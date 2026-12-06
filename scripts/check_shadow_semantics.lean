@@ -1,14 +1,14 @@
 /-
   Track B0 (spec v4, deliverables 3 + 4): shadow-semantics checker and ratchet.
 
-  Run from `lean/`:
-    lake env lean --run ../scripts/check_shadow_semantics.lean [--base REV] [--json-out PATH]
+  Run from the repository root:
+    lake env lean --run scripts/check_shadow_semantics.lean [--base REV] [--json-out PATH]
         [--coverage-out PATH] [--self-test] [--bootstrap]
 
   The checker imports every built module under the inventory `source_roots` (compiling any
   standalone `<root>.lean` file excluded by Lake globs into a scratch `.olean`), collects every
   constant that belongs to a pinned target module or namespace (`scripts/shadow_inventory.json`)
-  or opens a banned local shadow namespace inside `lean/LeanNative/Proofs/`, and reports each
+  or opens a banned local shadow namespace inside `LeanNative/Proofs/`, and reports each
   violation identity `(target declaration, forbidden constant, kind)` with
   `kind ∈ {call≤3, call∞, clone, shadow-origin}`:
 

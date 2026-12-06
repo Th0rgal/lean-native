@@ -181,4 +181,90 @@ private def siblingSummaries : List BackendDeclSummary :=
   (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
   some (["inc_u64", "call_inc_u64"], ["inc_u64", "call_inc_u64"], [], true)
 
+-- 9. Monotone callee-closure fixed point in `--backend=hybrid`:
+--    When `f` falls back (e.g., `.tested` or unsupported external call), any proved caller `g` of `f`
+--    (and transitive caller `k` of `g`) MUST also fall back so `emitLLVMOptimized` over the compiled
+--    subset emits zero `call void @llvm.trap()` instructions.
+private def callTestedDecl : LNIRDecl := {
+  name := "call_tested_decl"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "tested_decl" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def callTransitiveDecl : LNIRDecl := {
+  name := "call_transitive_decl"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "call_tested_decl" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def testedCalleePairMod : LNIRModule := {
+  moduleName := "TestedCalleePair"
+  decls := [testedDecl, callTestedDecl]
+}
+
+private def testedCalleePairSummaries : List BackendDeclSummary :=
+  summarizeModuleForBackend testedCalleePairMod testedCalleePairMod .x86_64 false
+
+#guard (planBackendDispatch .hybrid "TestedCalleePair" testedCalleePairSummaries).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some ([], [], ["tested_decl", "call_tested_decl"], false)
+
+private def transitiveFallbackMod : LNIRModule := {
+  moduleName := "TransitiveFallbackFixture"
+  decls := [scalarDecl, testedDecl, callTestedDecl, callTransitiveDecl]
+}
+
+private def transitiveFallbackSummaries : List BackendDeclSummary :=
+  summarizeModuleForBackend transitiveFallbackMod transitiveFallbackMod .x86_64 false
+
+private def transitiveHybridReceipt : BackendReceipt :=
+  match planBackendDispatch .hybrid "TransitiveFallbackFixture" transitiveFallbackSummaries with
+  | .ok r => r
+  | .error _ => default
+
+#guard transitiveHybridReceipt.provedDecls == ["inc_u64"]
+#guard transitiveHybridReceipt.compiledDecls == ["inc_u64"]
+#guard transitiveHybridReceipt.fallbackDecls == ["tested_decl", "call_tested_decl", "call_transitive_decl"]
+#guard transitiveHybridReceipt.fullyProvedClosure == false
+
+private def transitiveNativeOptMod : LNIRModule :=
+  { transitiveFallbackMod with
+    decls := transitiveFallbackMod.decls.filter fun d => transitiveHybridReceipt.compiledDecls.contains d.name }
+
+#guard (LeanNative.Backend.LLVM.findUnsupportedLLVMCallWith? false transitiveNativeOptMod .x86_64).isNone
+private def transitiveNativeSigs : List (String × List LNIRType × LNIRType) :=
+  LeanNative.Backend.LLVM.localScalarSigsOfModule transitiveNativeOptMod
+#guard transitiveNativeOptMod.decls.all fun d =>
+  ((LeanNative.Backend.LLVM.emitDeclLLVM true d .x86_64 transitiveNativeSigs).splitOn "call void @llvm.trap()").length == 1
+private def transitiveNativeIr : String :=
+  LeanNative.Backend.LLVM.emitLLVMOptimized transitiveNativeOptMod .x86_64
+#guard (transitiveNativeIr.splitOn "@inc_u64(").length > 1
+#guard (transitiveNativeIr.splitOn "@call_tested_decl(").length == 1
+#guard (transitiveNativeIr.splitOn "@call_transitive_decl(").length == 1
+
+-- Caller of an unsupported-extern declaration also cascades to `fallback_decls`.
+private def callExtCallerDecl : LNIRDecl := {
+  name := "call_ext_caller"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "call_ext" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def extCascadeMod : LNIRModule := {
+  moduleName := "ExtCascadeFixture"
+  decls := [scalarDecl, externalFallbackDecl, callExtCallerDecl]
+}
+
+private def extCascadeSummaries : List BackendDeclSummary :=
+  summarizeModuleForBackend extCascadeMod extCascadeMod .x86_64 false
+
+#guard (planBackendDispatch .hybrid "ExtCascadeFixture" extCascadeSummaries).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64"], ["call_ext", "call_ext_caller"], false)
+
 end LeanNative.Tests.BackendModeTests

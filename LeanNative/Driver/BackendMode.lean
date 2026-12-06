@@ -171,28 +171,43 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
         fallbackNames.isEmpty && !compiled.isEmpty && proved.length == compiled.length
     }
 
+/-- Monotone callee-closure fixed point: repeatedly prunes candidate declarations whose
+    LLVM calls are unsupported relative to `{ optMod with decls := cands }` until the set
+    stabilizes. Guarantees that if a sibling callee `f` falls back (due to assurance, RC-ADT,
+    or an unsupported external call), every caller `g` of `f` also falls back rather than
+    lowering to `@llvm.trap()` when `f` is omitted from the native LLVM module. -/
+private def pruneCalleeClosure (optMod : LNIRModule) (arch : TargetArch) (allowRcAdt : Bool) :
+    Nat → List LNIRDecl → List LNIRDecl
+  | 0, cands => cands
+  | fuel + 1, cands =>
+    let candMod : LNIRModule := { optMod with decls := cands }
+    let localSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule candMod
+    let cDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule candMod
+    let next := cands.filter fun d =>
+      let callErr? :=
+        if !allowRcAdt then
+          LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl localSigs d arch
+        else
+          LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl localSigs d arch cDecls
+      callErr?.isNone
+    if next.length == cands.length then cands
+    else pruneCalleeClosure optMod arch allowRcAdt fuel next
+
 /-- Classify every declaration in an `LNIRModule` for LLVM native eligibility under
-    `(arch, allowRcAdt)`. Preserves full-module sibling call signatures (`localScalarSigsOfModule`
-    and `closureBoxedDeclsOfModule` over `optMod`) and refuses assurance laundering by requiring
-    both the raw and optimized declarations to carry `.verifiedKernelProof` (`A_L3`). -/
+    `(arch, allowRcAdt)`. Refuses assurance laundering by requiring both raw and optimized
+    declarations to carry `.verifiedKernelProof` (`A_L3`), then computes the greatest
+    callee-closed native subset via `pruneCalleeClosure` so sibling calls among proved
+    declarations succeed while callers of fallback declarations also fall back cleanly. -/
 def summarizeModuleForBackend (rawMod optMod : LNIRModule)
     (arch : TargetArch := .host) (allowRcAdt : Bool := false) : List BackendDeclSummary :=
-  let localSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule optMod
-  let cDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule optMod
-  optMod.decls.map fun d =>
+  let intrinsicCheck (d : LNIRDecl) : Bool × Option String × Option String :=
     let rawDecl? := rawMod.decls.find? fun rd => rd.name == d.name
     let singleRaw : LNIRModule :=
       { rawMod with decls := match rawDecl? with | some rd => [rd] | none => [d] }
+    let hasRcAdt := singleRaw.findRcAdtDecl?.isSome
     let rcReject? : Option String :=
-      if allowRcAdt then none
-      else (singleRaw.findRcAdtDecl?).map fun _ => "rc_adt_requires_opt_in"
-    let callReject? : Option String :=
-      if !allowRcAdt then
-        (LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl localSigs d arch).map
-          fun callee => s!"unsupported_llvm_call:{callee}"
-      else
-        (LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl localSigs d arch cDecls).map
-          fun callee => s!"unsupported_llvm_call:{callee}"
+      if allowRcAdt || !hasRcAdt then none
+      else some "rc_adt_requires_opt_in"
     let rawVerified := (rawDecl?.map (·.assurance == .verifiedKernelProof)).getD false
     let optVerified := d.assurance == .verifiedKernelProof
     let assuranceReject? : Option String :=
@@ -200,9 +215,30 @@ def summarizeModuleForBackend (rawMod optMod : LNIRModule)
       else
         let rawTag := (rawDecl?.map (toString ·.assurance)).getD "MissingRawDecl"
         some s!"unproved_assurance:raw={rawTag},opt={d.assurance}"
-    let reason? := rcReject? <|> callReject? <|> assuranceReject?
+    (rawVerified && optVerified && !hasRcAdt, rcReject?, assuranceReject?)
+  let initialCands := optMod.decls.filter fun d =>
+    let (_, rcReject?, assuranceReject?) := intrinsicCheck d
+    rcReject?.isNone && assuranceReject?.isNone
+  let closedDecls :=
+    pruneCalleeClosure optMod arch allowRcAdt (optMod.decls.length + 1) initialCands
+  let closedMod : LNIRModule := { optMod with decls := closedDecls }
+  let closedLocalSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule closedMod
+  let closedCDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule closedMod
+  let closedNames := closedDecls.map (·.name)
+  optMod.decls.map fun d =>
+    let (intrinsicallyProved, rcReject?, assuranceReject?) := intrinsicCheck d
+    let callReject? : Option String :=
+      if !allowRcAdt then
+        (LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl closedLocalSigs d arch).map
+          fun callee => s!"unsupported_llvm_call:{callee}"
+      else
+        (LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl closedLocalSigs d arch closedCDecls).map
+          fun callee => s!"unsupported_llvm_call:{callee}"
+    let closureReject? : Option String :=
+      if closedNames.contains d.name then none else some "callee_closure_pruned"
+    let reason? := rcReject? <|> callReject? <|> assuranceReject? <|> closureReject?
     let ok := reason?.isNone
-    let isProved := ok && rawVerified && optVerified && !singleRaw.findRcAdtDecl?.isSome
+    let isProved := ok && intrinsicallyProved
     {
       name := d.name
       proved := isProved

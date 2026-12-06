@@ -1,6 +1,6 @@
 /-! Shadow-semantics negative fixtures for banned local shadow/stub namespaces (`ConLeche`,
 `LCNF`, `LeanMLIR`, `LNSym`) outside their pinned grandfather modules (and specifically inside
-`lean/LeanNative/Proofs/`), including the two reward-hacking stubs from Contract V1–V3:
+`LeanNative/Proofs/`), including the two reward-hacking stubs from Contract V1–V3:
 1. Toy `ConLeche.CICValid` asserting syntactic equality (`d.ty = d.val`).
 2. Size-only `ConLeche.parseOleanShard` returning an empty `decls := []` list.
 3. Local `LCNF` / `LeanMLIR` / `LNSym` shadow definitions referencing no `eval*` constants.

@@ -252,6 +252,9 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
     | .lakeLlvm => { optMod with decls := [] }
     | .hybrid => { optMod with decls := optMod.decls.filter fun d => receipt.compiledDecls.contains d.name }
   let emitLnirNative := backendMode != .lakeLlvm && !nativeOptMod.decls.isEmpty
+  if emitLnirNative && backendMode == .hybrid then
+    if let some (fn, callee) := LeanNative.Backend.LLVM.findUnsupportedLLVMCallWith? allowRcAdt nativeOptMod hostArch then
+      throw <| IO.userError s!"[lean-native] internal invariant violation: hybrid native subset still has unsupported LLVM call '{callee}' in '{fn}'"
   let superoptTgt := LeanNative.Transform.SuperoptTarget.ofTargetArch hostArch
   let batchEnv ← IO.getEnv "SANDBOXED_TELEMETRY_BATCH_ONLY"
   let isBatchOnly := (batchEnv.map (fun s => s.trimAscii.toString) |>.getD "") == "1"

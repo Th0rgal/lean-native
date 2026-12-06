@@ -3,7 +3,7 @@
 
 Validates any JSONL-stdio plugin executable (default: `sdk/accelerator-template/plugin.py`)
 against the exact Rust (`ExternalProcessAccelerator` in `crates/turbo-lean/src/accelerators.rs`)
-and Lean (`runExternalOptPlugin` / `verifyOptPluginGate` in `lean/LeanNative/Transform/Plugins.lean`)
+and Lean (`runExternalOptPlugin` / `verifyOptPluginGate` in `LeanNative/Transform/Plugins.lean`)
 protocol contracts in under 1 second using Python 3 standard library only:
 
 1. `accelerators.example.json` schema validation (`AcceleratorConfig` / `ExternalAcceleratorSpec`).

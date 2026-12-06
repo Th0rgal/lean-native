@@ -3,8 +3,8 @@
 
 Verifies:
 1. `verification/lnsym-bridge/LNSymBridge/MirroredModel.lean` contains byte-identical slices of:
-   - `clmul64` and `clmul64Hi` from `lean/LeanNative/IR/Types.lean`
-   - `namespace LNSym ... end LNSym` from `lean/LeanNative/Backend/Semantics.lean`
+   - `clmul64` and `clmul64Hi` from `LeanNative/IR/Types.lean`
+   - `namespace LNSym ... end LNSym` from `LeanNative/Backend/Semantics.lean`
    preventing any drift or shadow divergence between the main `LeanNative` compiler and the
    upstream `leanprover/LNSym` formal bisimulation package.
 2. `verification/lnsym-bridge/lean-toolchain` pins `leanprover/lean4:v4.35.0`, and both

@@ -65,18 +65,18 @@ The `con-leche` number is the H3 exit metric (§6), not a per-leaf gate.
 
 ### 1.2 What `main` has today (`e7097d6e`)
 
-- `LNIRType` (`lean/LeanNative/IR/Types.lean:479`) has `objPtr`, `taggedPtr`, `sarray elem` and
+- `LNIRType` (`LeanNative/IR/Types.lean:479`) has `objPtr`, `taggedPtr`, `sarray elem` and
   `rawPtr elem`. It has no string, closure or boxed-array type.
-- `Val` (`lean/LeanNative/Semantics/Value.lean:10`) has nine constructors: `u64`, `u256`, `bool`,
+- `Val` (`LeanNative/Semantics/Value.lean:10`) has nine constructors: `u64`, `u256`, `bool`,
   `tuple`, `objPtr`, `sarrayId`, `rawPtrId`, `storageMapId`, `unit`. It has no `Nat`, string or code
   pointer.
 - `HeapObj` (`Value.lean:167`) is `{ id, tag, objFields, scalarFields }`. Release is
   `decRefValsFuel` (`Value.lean:392`), which is total-or-error (HEAPOBJ_CONTRACT C5).
 - `evalExpr` refuses every extern call: `.call fnName args _retTy isExtern` → `if isExtern then .error
-  (.unsupportedCall fnName)` (`lean/LeanNative/Semantics/Eval.lean:392-396`). Non-extern calls go
+  (.unsupportedCall fnName)` (`LeanNative/Semantics/Eval.lean:392-396`). Non-extern calls go
   through `FuncTable := String → Option FnSem` (`Eval.lean:219`). Ten runtime intrinsics are interpreted
   before that (`builtinCallNames`, `Eval.lean:222`).
-- Type lowering (`lowerImpureType`, `lean/LeanNative/IR/BridgeHelpers/TypesAndSigs.lean:177`) maps
+- Type lowering (`lowerImpureType`, `LeanNative/IR/BridgeHelpers/TypesAndSigs.lean:177`) maps
   `Nat ↦ .taggedPtr` (`:200`), `ByteArray ↦ .sarray .i8` (`:208`) and **`Array α ↦ .sarray (lower α)`**
   (`:210`). `validateSupportedTypeM` rejects runtime `Nat`, `tobject` and function types with
   `Unsupported` (`TypesAndSigs.lean:339-342`).
@@ -86,7 +86,7 @@ The `con-leche` number is the H3 exit metric (§6), not a per-leaf gate.
   `Array`-typed value modelled as an `ArrayBuffer` of packed `UInt64` (`Value.lean:110`) has the wrong
   element layout. This document does not establish whether such a value can reach LLVM emission today.
   H3.2-A1 removes the mapping and adds a regression test (§3.3).
-- Closures: `lean/LeanNative/IR/ClosureADT.lean` defunctionalizes *statically known* closures into
+- Closures: `LeanNative/IR/ClosureADT.lean` defunctionalizes *statically known* closures into
   `.allocCtor` plus tag dispatch (C8). It does not model the `lean_closure_object` runtime layout. It
   stays as an optimization for known closures (§3.5).
 
@@ -196,7 +196,7 @@ abbrev RuntimeTable := String → Option RuntimeEntry
 
 - **R1.** `evalExpr` handles `.call f args _ true` as `match rt f with | some e => e.sem vals st | none =>
   .error (.unsupportedCall f)`. The `RuntimeTable` is a new explicit argument next to `funcs`. The table
-  is a single `def leanRuntimeTable` in a new `lean/LeanNative/Semantics/Runtime/` directory, with one
+  is a single `def leanRuntimeTable` in a new `LeanNative/Semantics/Runtime/` directory, with one
   file per family. `RealLCNFSemantics` consults **the same** `rt`. The bridge theorem becomes
   `lowerRealLCNFDecl_sound_rt (rt) …`, in the shape of `lowerRealLCNFDecl_sound`
   (`Proofs/RealLCNFBridgeProofs.lean:507`) with `rt` universally quantified. It is therefore relative to
@@ -217,7 +217,7 @@ abbrev RuntimeTable := String → Option RuntimeEntry
   of the trusted base.
 - **R5. Shim.** The LLVM backend never calls a `lean.h` name directly, because the `static inline` ones
   have no symbol (§1.3). It calls `lean_native_rt_<name>`, defined once in
-  `crates/turbo-lean/runtime/lean_native_rt.c` (H3.2-0). Each definition is one line that forwards to the
+  `runtime/lean_native_rt.c` (H3.2-0). Each definition is one line that forwards to the
   `lean.h` function of the same name, compiled with `#include <lean/lean.h>` from the pinned toolchain.
   The shim is generated from the table (`lean-native runtime-table --emit-shim`) and is in the trusted
   base (§7, T2).
@@ -430,7 +430,7 @@ gate template that every leaf instantiates is in §4.
 - Mutant: `initClass` returns `leanBody` for an `@[implemented_by]` constant (must be killed by a
   differential vector where the two bodies differ, e.g. `Array.foldl` / `implemented_by` loop).
 - Status (H3.2-X landed):
-  - Classifier: `lean/LeanNative/Runtime/InitCalls.lean`. `readInitCallFact` is the only
+  - Classifier: `LeanNative/Runtime/InitCalls.lean`. `readInitCallFact` is the only
     `Environment` reader (`Lean.isExtern`, `getExternAttrData?`, `implementedByAttr`); `hasExtern` and
     `externSym?` are separate, so an `@[extern]` without a plain C symbol is never `leanBody`
     (`initClassify_extern_ne_leanBody`). `initClassify_leanBody_iff` / `_tableEntry_iff` state the
@@ -1881,7 +1881,7 @@ was rejected on the call (`Unsupported non-scalar argument …`, `Unsupported ex
 | `Lean.Level.mkData` | `lean_level_mk_data` | `(u64, owned Nat, u8, u8) → u64` | tagged `depth < 2^24`, flags `≤ 1` |
 | `Lean.Expr.mkAppData` | `lean_expr_mk_app_data` | `(u64, u64) → u64` | total |
 
-The derived bodies (`lean_native_rt_*`, regenerated into `crates/turbo-lean/runtime/lean_native_rt.c`)
+The derived bodies (`lean_native_rt_*`, regenerated into `runtime/lean_native_rt.c`)
 implement the pinned bit layout: hash in bits 0–31, approximate depth clamped to 255 in bits 32–39
 (`mkAppData` clamps `max + 1` at `254 + 1`), the four `has*` flags in bits 40–43 (or-ed by
 `mkAppData`), `looseBVarRange` from bit 44; for a level, the two flags at 32/33 and the depth from
@@ -2550,7 +2550,7 @@ container shims in sibling family `Runtime/WaveBContainersRuntime.lean` /
      - `con-leche` lowering delta (`0` regressions): `rejected`: 220 → 204 (-16); `proved_closure`: 1,695 → 1,705 (+10); `lowered_unproved`: 35,196 → 35,202 (+6); `source.fully_lowered`: 1,651 → 1,654 / 1,875 (+3); `partly_lowered`: 134 → 132 (-2); `mutual_cycle` (96) and `timeout` (0) unchanged.
    - **Phase 2 Slice 40B (`H3.2-MT-ST-TASKS`, 0 protected files)**:
      - **Opus 5.5 C3 finding**: `lowerPapPure` currently emits a numeric `funId : i64` rather than a C function pointer (`&closureBoxedSym`) in `m_fun`, and `Backend/LLVM.lean` stays fail-closed on closure shims; therefore `BaseIO.asTask` and `IO.wait` fail closed cleanly in Slice 40B, and strictly **8** hosted 64-bit `ST.Ref` & `IO.Promise` shims are admitted: `ST.Prim.mkRef` (`lean_st_mk_ref`), `ST.Prim.Ref.get` (`lean_st_ref_get`), `ST.Prim.Ref.put` (`lean_st_ref_put`), `ST.Prim.Ref.take` (`lean_st_ref_take`), `ST.Prim.Ref.swap` (`lean_st_ref_swap`), `IO.Promise.new` (`lean_io_promise_new`), `IO.Promise.resolve` (`lean_io_promise_resolve`), and `IO.Promise.result?` (`lean_io_promise_result_opt`, C8 verified: 1 leading `lcErased`, 1 borrowed runtime arg, NO trailing `lcVoid`).
-     - Sibling modules: `Runtime/MtStTasksRuntime.lean` / `Runtime/MtStTasksLowering.lean` wired into `InitCalls.lean`, `RealBridgeCtxAndSlices.lean`, `LibClosureIngest.lean`, `scripts/h3_runtime_table.lean`, and `crates/turbo-lean/runtime/lean_native_rt.c` (keeping all 6 protected files 0-diff and `WaveBContainersLowering.lean:150-154` untouched).
+     - Sibling modules: `Runtime/MtStTasksRuntime.lean` / `Runtime/MtStTasksLowering.lean` wired into `InitCalls.lean`, `RealBridgeCtxAndSlices.lean`, `LibClosureIngest.lean`, `scripts/h3_runtime_table.lean`, and `runtime/lean_native_rt.c` (keeping all 6 protected files 0-diff and `WaveBContainersLowering.lean:150-154` untouched).
      - Gates (C1/T6): `!arch.isFreestandingEmbedded && !arch.isILP32 && allowStage1DHeap`; exact `(isErased, borrow, isVoid)` signature + call-site `(totalArgs, runtimeArgs, erasedPositions)`; `.taggedPtr` for all 5 `ST.Prim.*`, `IO.Promise.new`, `IO.Promise.resolve`, and `.objPtr` for `IO.Promise.result?`; standing exclusions (`ptrAddrUnsafe`, `Runtime.markPersistent`, `ST.Prim.Ref.ptrEq`, `Task.*`, `BaseIO.{asTask,mapTask,bindTask}`, `IO.wait`, `IO.getNumHeartbeats`) fail closed.
      - Proofs & tests: `Proofs/H3/MtStTasksBridge.lean` (23/23 tight, 0 warnings under `audit-spec --policy strict-proofs`, including concrete C2 non-vacuity WF & `ST.Prim.Ref.put` simulation witnesses; `AxiomAudit`: 1,930 theorems, `0 sorryAx`), `Tests/H3MtStTasksTests.lean`, and live multi-thread C ABI probe in `scripts/h3_runtime_sig_check.py` (4-thread `ST.Ref` swap/get/put stress + resolved & dropped `IO.Promise` with Slice 40A's `@lean_native_dec_obj`).
      - `con-leche` lowering delta (`0` regressions): `rejected`: 204 → 179 (-25); `proved`: 3,355 → 3,357 (+2); `proved_arr`: 286 → 290 (+4); `proved_str`: 73 → 75 (+2); `proved_lib`: 495 → 498 (+3); `lowered_unproved`: 35,202 → 35,216 (+14); `source.fully_lowered`: 1,654 → 1,670 / 1,875 (+16); `fully_proved_with_nat_arr`: 192 → 194 (+2); `fully_proved_with_nat_arr_closure`: 226 → 228 (+2); `fully_proved_with_runtime_shims`: 240 → 244 (+4); `fully_proved_with_lib`: 267 → 273 (+6); `partly_lowered`: 132 → 124 (-8); `mutual_cycle` (96) and `timeout` (0) unchanged.
@@ -2569,7 +2569,7 @@ container shims in sibling family `Runtime/WaveBContainersRuntime.lean` /
     - **Phase 2 Slice 42 (`H3.4-HYBRID-FALLBACK-AND-RECEIPT`, 0 protected files — `con-leche-native -O3` Built & 159-Module `--jobs=8` Differential Parity Verified)**:
       - Adds non-protected `Driver/HybridFallback.lean`, updates `Driver/BuildExe.lean` (replacing `-Wl,--allow-multiple-definition` with `objcopy --weaken-symbols` clean ELF linking), and adds multi-module hybrid builder `scripts/h3_con_leche_native_build.lean` + `scripts/h3_con_leche_native_build.py` (keeping all 6 protected files — `LLVM.lean`, `RealLCNFBridge.lean`, `RealLCNFSemantics.lean`, `RealLCNFBridgeProofs.lean`, `NatRuntime.lean`, `Semantics/Value.lean` — 0-diff).
       - **C6 & C7 (Exact `v4.35.0` Mangling, ABI Guards & Disjoint Classification)**: lowers across all 124 `con-leche` modules using exact `lp_con_x2dleche_<mangled>` / `_lean_main` C symbols (0 C-vs-LLVM ABI signature mismatches across all 11,194 stock C signatures), excluding ctor scalar-slot layouts (`codeHasCtorScalarLayout`), raw untagged scalar-to-pointer coercions (`declHasScalarToPtrCoercion`), `>4096`-node LNIR bodies (`lnirCodeSizeCapped`), nullary/closed/init symbols (`initialize_*`, `runtime_initialize_*`, `meta_initialize_*`, `_init_*`, `*_closed_*`), `unsafe`, and policy exclusions into a strictly disjoint 3-way partition (`590 native_proved + 589 native_lowered + 43,876 stock_linked = 45,055` total declarations; `1,179` LNIR native symbols + `291` private helpers = `1,470` defined LNIR `T` text symbols; `0` native init/closed symbols).
-      - **C8 (Clean Linking & `nm` Symbol-Resolution Receipt)**: compiles LNIR `.ll` + `crates/turbo-lean/runtime/lean_native_rt.c` at `clang 23.1.0 -O3`, weakens only the 1,179 overridden stock `T` symbols via `objcopy --weaken-symbols`, and links `/tmp/s42-build/con-leche-native` (`26,133,088` bytes, `sha256: ffc5826cee57d4adbe59f5b19ef5a1108a1f35bf92fd2784122c81eaf204163d`) cleanly with **0 `-Wl,--allow-multiple-definition`** (`nm` verifies `1,179/1,179` claimed native symbols in both LNIR `.o` and final binary, `0` native `initialize_*`/`_init_*`/`*_closed_*`).
+      - **C8 (Clean Linking & `nm` Symbol-Resolution Receipt)**: compiles LNIR `.ll` + `runtime/lean_native_rt.c` at `clang 23.1.0 -O3`, weakens only the 1,179 overridden stock `T` symbols via `objcopy --weaken-symbols`, and links `/tmp/s42-build/con-leche-native` (`26,133,088` bytes, `sha256: ffc5826cee57d4adbe59f5b19ef5a1108a1f35bf92fd2784122c81eaf204163d`) cleanly with **0 `-Wl,--allow-multiple-definition`** (`nm` verifies `1,179/1,179` claimed native symbols in both LNIR `.o` and final binary, `0` native `initialize_*`/`_init_*`/`*_closed_*`).
       - **C10 & C11 (159-Module `--jobs=8` Differential Parity & Strengthened Receipt)**: both `con-leche-native` (`96.558s` wall, `5.7s` parse, `90.7s` check, `2.486 GiB` peak RSS) and `con-leche-stock` (`95.589s` wall, `5.8s` parse, `89.6s` check, `2.583 GiB` peak RSS) exit `0` and accept **`253,133` declarations** across all **159** `LeanNative/Proofs/**` `.olean` modules (`0` mismatches, `0.99×` wall parity, `~100 MiB` lower peak RSS), and kill the truncated-`.olean` mutant identically (`exit 3`). Strengthened `scripts/h3_con_leche_lowering.py` (`check_receipt` + 28/28 `SelfTest`s killing stock-only, `--allow-multiple-definition`, native-init, parity-mismatch, and disjoint-sum mutants) and flipped `benchmarks/h3_con_leche_native_receipt.json` to `status: "built"`.
       - Proofs & tests: `Proofs/H3/HybridFallbackBridge.lean` (`23/23` tight, `0` warnings under `audit-spec --policy strict-proofs`, registered in `AxiomAudit.lean` (`2,025` theorems, `0 sorryAx`), `CertChecker.lean`, and `scripts/ci_verify.sh`) and `Tests/H3HybridFallbackTests.lean`.
 
@@ -2649,7 +2649,7 @@ is rejected by the receipt check. Receipt: `benchmarks/h3_con_leche_native_recei
   - **C5**: `Backend/RuntimeAbiTable.lean` & `LLVM.lean` admit `lean_native_rt_*` shims strictly by
     the verified closed `RuntimeTable` symbol, hosted 64-bit target, arity, and return-slot compatibility.
   - **C9**: `Driver/BuildExe.lean` & `Driver/BuildExeHelpers.lean` resolve
-    `crates/turbo-lean/runtime/lean_native_rt.c` hermetically (zero hardcoded job paths) and fail
+    `runtime/lean_native_rt.c` hermetically (zero hardcoded job paths) and fail
     closed when `-O3` optimization fails (no silent unoptimized fallback).
   - Proved in `Proofs/H3/ClosureMfunLiteralsBridge.lean` (`audit-spec --policy strict-proofs`), tested in
     `Tests/H3ClosureMfunLiteralsTests.lean`, and probed live at `clang -O3` against `libleanshared.so`

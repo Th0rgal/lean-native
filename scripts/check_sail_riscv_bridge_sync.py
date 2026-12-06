@@ -4,7 +4,7 @@
 Verifies:
 1. `verification/sail-riscv-bridge/SailRiscvBridge/MirroredModel.lean` contains byte-identical slices of:
    - `riscvDivU64Spec` and `riscvRemU64Spec` from `lean/TurboLean/PolicyGates.lean`
-   - `clmul64` and `clmul64Hi` from `lean/LeanNative/IR/Types.lean`
+   - `clmul64` and `clmul64Hi` from `LeanNative/IR/Types.lean`
    preventing any drift or shadow divergence between the main `TurboLean` / `LeanNative` modules
    and the upstream `opencompl/sail-riscv-lean` formal RV64 bisimulation package.
 2. `verification/sail-riscv-bridge/lean-toolchain` pins `leanprover/lean4:v4.29.0`, and both

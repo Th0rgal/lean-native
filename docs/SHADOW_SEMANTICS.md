@@ -4,7 +4,7 @@
 `(target declaration, forbidden constant, kind)` with
 `kind ∈ {call≤3, call∞, clone, shadow-origin}`, where the targets are the declarations of the
 pinned modules and namespaces in `scripts/shadow_inventory.json` (plus any declaration inside
-`lean/LeanNative/Proofs/` opening a banned local shadow namespace), and the forbidden set is
+`LeanNative/Proofs/` opening a banned local shadow namespace), and the forbidden set is
 `LeanNative.Semantics.eval*` together with all of their auxiliaries (plus banned shadow namespace
 origins for `shadow-origin`).
 

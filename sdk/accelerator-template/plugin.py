@@ -7,7 +7,7 @@ Speaks both zero-trust external protocols with Python 3 standard library only:
    `imports_csv`, `available_constants`, `budget_ms`) and emits an
    `AcceleratorCertificate` (`rewritten_proof`, `counterexample_found`,
    `subgoal_cuts`) or `{}` to abstain.
-2. `runExternalOptPlugin` (`lean/LeanNative/Transform/Plugins.lean`):
+2. `runExternalOptPlugin` (`LeanNative/Transform/Plugins.lean`):
    Reads `{"decl_name":...,"target":...,"budget_ms":...,"wire":"LNIR_WIRE_V1|..."}`
    and emits `{"wire":"LNIR_WIRE_V1|..."}` (or `{}` to abstain).
 """

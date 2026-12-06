@@ -3,7 +3,7 @@
 
 Verifies:
 1. `verification/lean-mlir-bridge/LeanNative/Backend/{TargetIR.lean,LLVMAst/Syntax.lean,LLVMAst/Eval.lean}`
-   are byte-identical to `lean/LeanNative/Backend/{TargetIR.lean,LLVMAst/Syntax.lean,LLVMAst/Eval.lean}`
+   are byte-identical to `LeanNative/Backend/{TargetIR.lean,LLVMAst/Syntax.lean,LLVMAst/Eval.lean}`
    (preventing any drift or shadow divergence between the main `LeanNative` compiler and the
    `opencompl/lean-mlir` bisimulation package).
 2. `verification/lean-mlir-bridge/SSA/Projects/InstCombine/{ForStd.lean,LLVM/SimpSet.lean}` match the

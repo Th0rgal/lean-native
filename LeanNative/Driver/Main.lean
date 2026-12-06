@@ -114,6 +114,42 @@ def runBackendModeExeSelfTest : IO Bool := do
     if !hybOk then
       IO.eprintln s!"[backend-selftest] FAIL: --backend=hybrid rc={hybRun.exitCode} out={hybRun.stdout.quote} rec={hybRecJson}"
       return false
+    -- 4. `--backend=hybrid` callee-closure fixed point: proved scalar `g` calling an unsupported helper `f`
+    --    must also fall back cleanly (zero `@llvm.trap()` miscompile) and run printing expected output.
+    let cascadeSrcPath := (workDir / "HybridCalleeCascade.lean").toString
+    IO.FS.writeFile cascadeSrcPath
+      "@[noinline] def pureAdd (x : UInt64) : UInt64 := x + 1\n@[noinline] def unsupportedStrLen (x : UInt64) : UInt64 := (toString x).length.toUInt64\n@[noinline] def callUnsupported (x : UInt64) : UInt64 := unsupportedStrLen x + pureAdd x\ndef main : IO Unit := IO.println s!\"hybrid={callUnsupported 41}\"\n"
+    let cascadeBin := (workDir / "cascade_hybrid").toString
+    let cascadeRecPath := (workDir / "cascade_hybrid.json").toString
+    let cascadeBuild ← IO.Process.output {
+      cmd := selfBin
+      args := #["build-exe", cascadeSrcPath, "--backend=hybrid", "--backend-receipt", cascadeRecPath, "-o", cascadeBin]
+    }
+    if cascadeBuild.exitCode != 0 then
+      IO.eprintln s!"[backend-selftest] FAIL: --backend=hybrid cascade build failed: {cascadeBuild.stderr}"
+      return false
+    let cascadeRun ← IO.Process.output { cmd := cascadeBin, args := #[] }
+    let cascadeRecJson ← IO.FS.readFile cascadeRecPath
+    let cascadeLlPath := System.FilePath.mk s!"{cascadeBin}.lnir.ll"
+    let cascadeLlNoTrap ←
+      if (← cascadeLlPath.pathExists) then
+        let llText ← IO.FS.readFile cascadeLlPath
+        let userDefs := (llText.splitOn "\ndefine ").drop 1 |>.filter fun chunk =>
+          (chunk.splitOn "@l_").length > 1
+        let noUserTrap := userDefs.all fun chunk => (chunk.splitOn "call void @llvm.trap()").length == 1
+        let noTrappedCaller :=
+          (llText.splitOn "@l_callUnsupported(").length == 1 &&
+          (llText.splitOn "@l_unsupportedStrLen(").length == 1
+        pure (noUserTrap && noTrappedCaller)
+      else
+        pure true
+    let cascadeOk := cascadeRun.exitCode == 0 && cascadeRun.stdout == "hybrid=44\n" &&
+      cascadeLlNoTrap &&
+      (cascadeRecJson.splitOn "\"backend\":\"hybrid\"").length > 1 &&
+      (cascadeRecJson.splitOn "\"fully_proved_closure\":false").length > 1
+    if !cascadeOk then
+      IO.eprintln s!"[backend-selftest] FAIL: --backend=hybrid cascade rc={cascadeRun.exitCode} out={cascadeRun.stdout.quote} noTrap={cascadeLlNoTrap} rec={cascadeRecJson}"
+      return false
     return true
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()

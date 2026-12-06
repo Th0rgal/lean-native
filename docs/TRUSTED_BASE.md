@@ -11,7 +11,7 @@
 
 ## 1. Lean's kernel — trusted, upstream
 
-- The toolchain is pinned by `lean/lean-toolchain` (`cat lean/lean-toolchain` → `leanprover/lean4:v4.36.0`).
+- The toolchain is pinned by `lean-toolchain` (`cat lean-toolchain` → `leanprover/lean4:v4.36.0`).
   The kernel that finally accepts proofs is the upstream Lean 4 v4.36.0 kernel shipped by that toolchain.
 - `turbo-lean` wraps kernel *selection*, not the kernel itself: `crates/turbo-lean/src/kernel.rs`
   (`parse_selection`, `resolve_kernel_engine_in_workspace`), with the routing rule
@@ -33,10 +33,10 @@
 
 ## 2. The `LCNF` semantics
 
-- `lean/LeanNative/IR/RealLCNFSemantics.lean` — an operational semantics of real
+- `LeanNative/IR/RealLCNFSemantics.lean` — an operational semantics of real
   `Lean.Compiler.LCNF` declarations (namespace at `RealLCNFSemantics.lean:7`, section header at `:14`,
   ends at `:872`).
-- Independence caveat, stated honestly: `lean/LeanNative/IR/RealLCNFBridge.lean:17` calls it the
+- Independence caveat, stated honestly: `LeanNative/IR/RealLCNFBridge.lean:17` calls it the
   "independent `RealLCNFSemantics` evaluator", while `roadmap/HORIZONS.md` ("What the review found")
   records that it imports the lowerer's file and shares layout/type-lowering definitions. Both are
   claims-in-files; whether the semantics is independent of the lowerer is **not yet established** —
@@ -44,32 +44,32 @@
 
 ## 3. The `LNIR` semantics
 
-- `lean/LeanNative/Semantics/Eval.lean:561`: `def evalCode (fuel : Nat) : VarEnv → HeapState → LNIRCode
+- `LeanNative/Semantics/Eval.lean:561`: `def evalCode (fuel : Nat) : VarEnv → HeapState → LNIRCode
   → Except UBError (Val × HeapState)` — the operational interpreter the proofs and conformance
   harnesses target.
-- `LNIRCode` is defined at `lean/LeanNative/IR/AST.lean:92`.
+- `LNIRCode` is defined at `LeanNative/IR/AST.lean:92`.
 - **Not yet inventoried**: a constructor-level inventory of `Val` and the exact language coverage of
   `evalCode` (closures, big `Nat`, strings) — `roadmap/HORIZONS.md` records the IR lacks them, but an
   exhaustive constructor listing needs a full read of `IR/AST.lean`, which this pass did not do.
 
 ## 4. The proved bridge (what the above are used for)
 
-- `theorem lowerRealLCNFDecl_sound`, `lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean:479` — the
+- `theorem lowerRealLCNFDecl_sound`, `LeanNative/Proofs/RealLCNFBridgeProofs.lean:479` — the
   statement `roadmap/HORIZONS.md` cites as the one proved `LCNF → LNIR` path.
-- Per-case proof modules: `lean/LeanNative/Proofs/RealLCNFBridge/{CtorIntrinsic,CtorScalarCall,JpTag,LetValue,Scalar}.lean`.
+- Per-case proof modules: `LeanNative/Proofs/RealLCNFBridge/{CtorIntrinsic,CtorScalarCall,JpTag,LetValue,Scalar}.lean`.
 - Static axiom scan (this pass, no build): `grep -c "^axiom"` returns **0** in
   `Proofs/RealLCNFBridgeProofs.lean`, `IR/RealLCNFBridge.lean`, `IR/RealLCNFSemantics.lean`, and
   `lean/TurboLean/ConLeche.lean`; `grep sorry` returns nothing in `RealLCNFBridgeProofs.lean`.
 - **Not yet inventoried**: the transitive axiom closure of the proved theorems (`#print axioms
   lowerRealLCNFDecl_sound` and the audit over all theorems). The in-repo mechanism for that audit
-  exists — `lean/LeanNative/Proofs/AxiomAudit.lean:831-866` (`AxiomAuditReport`; "fails the build if
+  exists — `LeanNative/Proofs/AxiomAudit.lean:831-866` (`AxiomAuditReport`; "fails the build if
   any theorem depends on `sorryAx`, `trustCompiler`, or non-standard axioms") — but running it
   requires a Lean build, which this docs pass did not do.
 
 ## 5. The LLVM & GPU printers
 
 - **LLVM production string emitter (unverified, part of the trusted base)**:
-  `lean/LeanNative/Backend/LLVM.lean` — **3,716 LOC** (`wc -l`), **397 lines containing `s!`**
+  `LeanNative/Backend/LLVM.lean` — **3,716 LOC** (`wc -l`), **397 lines containing `s!`**
   (`grep -c 's!'`), **416 `s!"..."` string-interpolation sites** (417 total `s!` occurrences).
   All production LLVM codegen entrypoints route through `Backend/LLVM.lean`:
   `emitLLVMOptimized` / `emitLLVMBaseline` / `emitLLVMFreestanding?`
@@ -77,7 +77,7 @@
   `Driver/Worker.lean:182-184,402`, `Driver/CostAutotuneCLI.lean:548-581`) and
   `emitDeclLLVMWithMeta` (`Driver/HybridFallback.lean:399`, used to emit `con-leche-native`).
 - **LLVM proved typed-AST path (verification & differential gates only, NOT yet wired into
-  production executable emission)**: `lean/LeanNative/Backend/LLVMAst/` +
+  production executable emission)**: `LeanNative/Backend/LLVMAst/` +
   `Backend/LLVMLower.lean` + `Proofs/LLVMLowerProofs.lean` + `Backend/LLVMEmitVerify.lean`
   (e.g., `theorem ppType_injective` at `LLVMAst/RoundtripProofs.lean:212` and
   `theorem emitDeclLLVMViaAST_matches_lowering` at `LLVMEmitVerify.lean:24`). Exercised by
@@ -117,10 +117,10 @@
 ## 7. The Lean runtime — trusted, upstream
 
 - The runtime that compiled/emitted code links against is the one shipped with the toolchain pinned in
-  `lean/lean-toolchain` (`leanprover/lean4:v4.36.0`).
+  `lean-toolchain` (`leanprover/lean4:v4.36.0`).
 - **H3.1–H3.3 runtime table & fail-closed classifier (`#539`, `#556`, `#558`, `#561`, `#564`, `#565`, `#567`, `#568`)**:
   external `Init` and runtime helpers are explicitly enumerated in `leanRuntimeTable` and classified
-  fail-closed by `initClassOf` (`lean/LeanNative/Runtime/InitCalls.lean`, refusing any `@[extern]` or
+  fail-closed by `initClassOf` (`LeanNative/Runtime/InitCalls.lean`, refusing any `@[extern]` or
   `@[implemented_by]` fallback onto a Lean body). C signatures against the pinned `lean.h` are
   mechanically checked by `scripts/h3_runtime_sig_check.py`, while the pinned `libleanrt` / GMP
   implementations, the generated `lean_native_rt.c` forwarding shim, opaque oracles and the H3.2-P1
@@ -128,7 +128,7 @@
   [`docs/H3_RUNTIME_OBJECTS.md`](./H3_RUNTIME_OBJECTS.md) §7) remain trusted and differentially tested
   rather than proved.
 - **H3.2-INT-LOCAL signed-scalar gate (Slice 19), zero TCB added**: `declUsesSignedScalarLocally`
-  (`lean/LeanNative/IR/BridgeHelpers/TypesAndSigs.lean`) is a fail-closed pre-filter, not a soundness
+  (`LeanNative/IR/BridgeHelpers/TypesAndSigs.lean`) is a fail-closed pre-filter, not a soundness
   premise. The bridge theorems hold for every admitted declaration. It reads the kernel type and value,
   the declaration's own LCNF code (`codeSignedLocal`) and its direct callees' signatures, and never a
   callee's body. Position completeness and body independence (`codeSignedLocal_mono`,
@@ -149,7 +149,7 @@
   v4.36.0 kernel in §1 remains the primary trusted kernel.
 - **H3.5 certified accelerator pass runner (`#571`) — zero TCB added**: untrusted `AccelProposer`
   search is gated per site by the proved `RewriteCert` checker `checkClaim`
-  (`runAccelCode_sound` and `runAccelCode_rejected_id` in `lean/LeanNative/Proofs/H3/AccelCertSoundness.lean`,
+  (`runAccelCode_sound` and `runAccelCode_rejected_id` in `LeanNative/Proofs/H3/AccelCertSoundness.lean`,
   audited in `Proofs/AxiomAudit.lean`); 0 accelerator passes are enabled in `defaultPasses`.
 - **Not yet inventoried**: the exact linkage of a shipped artifact (which runtime objects the produced
   binaries import) — that needs `ldd`/`nm` on a build product, and no builds were run for this pass.
@@ -199,6 +199,6 @@ never conflated with end-to-end semantic proof coverage:
 
 ### Release TCB Contraction Ratchets
 1. **Strict `fully_proved` closure metric (`#608`)**: Distinguish single-decl self-call/runtime-table `proved` buckets from **100% transitively proved closures** (every transitive local callee proved under a shared whole-module `FuncsRel` context), publishing both alongside `compiled` on every release.
-2. **Backend emitter contraction (§5)**: Track and monotonically reduce unverified string-interpolation sites in `lean/LeanNative/Backend/LLVM.lean` as production emission migrates onto proved `LLVMAst` pretty-printing.
+2. **Backend emitter contraction (§5)**: Track and monotonically reduce unverified string-interpolation sites in `LeanNative/Backend/LLVM.lean` as production emission migrates onto proved `LLVMAst` pretty-printing.
 3. **Zero-string-registry certificate hygiene**: Keep `Proofs/CertChecker.lean` 100% elaboration-checked `Lean.Name` `ConstantInfo.thmInfo` references covered by `Proofs/AxiomAudit.lean` (`0 sorryAx`, `0` dangling references).
 4. **Runtime shim accountability (§7)**: Every `lean_native_rt_*` shim added to `lean_native_rt.c` stays explicitly enumerated in `leanRuntimeTable`, signature-checked by `scripts/h3_runtime_sig_check.py`, and accounted for in the release TCB diff.
