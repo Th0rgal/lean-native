@@ -267,4 +267,50 @@ private def extCascadeSummaries : List BackendDeclSummary :=
   (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
   some (["inc_u64"], ["inc_u64"], ["call_ext", "call_ext_caller"], false)
 
+-- 10. Separate `isProved` from `isCompilableNative`:
+--     `A_L2` (`translationValidated`) fails closed under `--backend=lnir`, while `--backend=hybrid`
+--     compiles it natively (`compiledDecls`) WITHOUT claiming `proved` (`fullyProvedClosure = false`).
+private def tvL2Decl : LNIRDecl := {
+  scalarDecl with
+  name := "tv_l2_decl"
+  assurance := .translationValidated
+}
+
+private def mixedL3L2Mod : LNIRModule := {
+  moduleName := "MixedL3L2Fixture"
+  decls := [scalarDecl, tvL2Decl]
+}
+
+#guard !(planBackendDispatch .lnir "MixedL3L2Fixture"
+  (summarizeModuleForBackend mixedL3L2Mod mixedL3L2Mod .x86_64 false .lnir)).isOk
+#guard (planBackendDispatch .hybrid "MixedL3L2Fixture"
+  (summarizeModuleForBackend mixedL3L2Mod mixedL3L2Mod .x86_64 false .hybrid)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64", "tv_l2_decl"], [], false)
+
+-- 11. `HybridFallback` ABI/layout guards under `--backend=hybrid`:
+--     `initialize_*` symbols and ctor-scalar-layout RC-ADT decls route cleanly to `fallback_decls`.
+private def initSymDecl : LNIRDecl := {
+  scalarDecl with
+  name := "initialize_Demo"
+}
+
+private def ctorScalarDecl : LNIRDecl := {
+  name := "ctor_with_scalar"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .objPtr
+  body := .letBind 1 .objPtr (.allocCtor 0 [] [0]) (.ret 1)
+  assurance := .tested
+}
+
+private def hybridAbiGuardMod : LNIRModule := {
+  moduleName := "HybridAbiGuardFixture"
+  decls := [scalarDecl, initSymDecl, ctorScalarDecl]
+}
+
+#guard (planBackendDispatch .hybrid "HybridAbiGuardFixture"
+  (summarizeModuleForBackend hybridAbiGuardMod hybridAbiGuardMod .x86_64 true .hybrid true)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64"], ["initialize_Demo", "ctor_with_scalar"], false)
+
 end LeanNative.Tests.BackendModeTests

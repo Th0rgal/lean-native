@@ -907,7 +907,7 @@ def dispatchSharedCommand (tag : String) (elaborateHook? : Option (String → Ta
   validateValueTakingFlags args
   let isCabiFallback := !(args.headD "").startsWith "compile" && (hasFlag args "--c-abi" || hasFlag args "--emit-c-abi")
   if hasFlag args "--allow-rc-adt" && (!(rcAdtSupportedCommands.contains (args.headD "")) || isCabiFallback) then
-    throw <| IO.userError "[lean-native] --allow-rc-adt is only supported by emit-lnir, eval-lnir, validate-tv, and verify-certs"
+    throw <| IO.userError "[lean-native] --allow-rc-adt is only supported by emit-lnir, eval-lnir, validate-tv, verify-certs, and backend-plan"
   if hasFlag args "--signatures-only" && ((args.head? != some "emit-cabi-bindings" && args.head? != some "emit-c-abi") || elaborateHook?.isSome) then
     throw <| IO.userError "[lean-native] --signatures-only is only supported by lean-native-core emit-cabi-bindings (the full frontend applies the Stage 1D gate)"
   if args.head? != some "eval-lnir" && (args.contains "--args" || args.contains "--cases-file") then
@@ -927,10 +927,12 @@ def dispatchSharedCommand (tag : String) (elaborateHook? : Option (String → Ta
   | "backend-plan" :: rest => some <$> do
       let mode ← IO.ofExcept (LeanNative.Driver.parseBackendModeFlag rest .lnir)
       let opts ← parseCoreCLIOptions rest
-      let allowRcAdt := hasFlag rest "--allow-rc-adt" || rcAdtLLVMOptIn rest
-      let rawMod ← loadInputModule elaborateHook? rest false true allowRcAdt
-      let (optMod, _) := runDefaultPipeline rawMod
-      let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod opts.arch allowRcAdt
+      let nativeAllowRcAdt := rcAdtLLVMOptIn rest
+      let rawMod ← loadInputModule elaborateHook? rest false true true
+      let (optMod, _) :=
+        if sel.isLeanSource then runVerifiedKernelPipeline rawMod
+        else runDefaultPipeline rawMod
+      let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod opts.arch nativeAllowRcAdt mode
       let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch mode rawMod.moduleName summaries)
       IO.println receipt.toJson
       return 0

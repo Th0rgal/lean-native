@@ -2,6 +2,7 @@ import LeanNative.IR.Types
 import LeanNative.IR.AST
 import LeanNative.IR.Codec
 import LeanNative.Backend.LLVM
+import LeanNative.Driver.HybridFallback
 
 /-!
 # Backend Mode Interoperability (`--backend=lnir|lake-llvm|hybrid`)
@@ -13,7 +14,7 @@ Explicit backend selection and structured receipt generation for `lean-native`:
   stock Lake/LLVM for unsupported ABI constructs, emitting a structured JSON receipt
   (`proved_decls`, `compiled_decls`, `fallback_decls`, `fully_proved_closure`).
 
-Zero `import Lean`, zero `sorryAx`: usable from both `lean-native-core` and `lean-native`.
+Zero `sorryAx`: usable from both `lean-native-core` and `lean-native`.
 -/
 
 namespace LeanNative.Driver
@@ -171,36 +172,103 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
         fallbackNames.isEmpty && !compiled.isEmpty && proved.length == compiled.length
     }
 
+private def scalarHasNonStage1BOp : ScalarExpr → Bool
+  | .binOp op lhs rhs =>
+    let isGfSimd := match op with
+      | .clmul64 | .clmul64Hi | .gf2Affine | .eor3 => true
+      | _ => false
+    isGfSimd || scalarHasNonStage1BOp lhs || scalarHasNonStage1BOp rhs
+  | .unaryOp _ arg => scalarHasNonStage1BOp arg
+  | .select c t e => scalarHasNonStage1BOp c || scalarHasNonStage1BOp t || scalarHasNonStage1BOp e
+  | .fma a b c => scalarHasNonStage1BOp a || scalarHasNonStage1BOp b || scalarHasNonStage1BOp c
+  | .constU64 _ | .constBool _ | .var _ => false
+
+/-- Check whether an `LNIRCode` block calls any `@[extern]` / `lean_native_rt_*` shim or uses
+    non-Stage-1B GF-SIMD / slice / heap operations. -/
+private def codeHasNonStage1BOp : LNIRCode → Bool
+  | .letBind _ _ (.call _ _ _ isExt) k => isExt || codeHasNonStage1BOp k
+  | .letBind _ _ (.scalar se) k => scalarHasNonStage1BOp se || codeHasNonStage1BOp k
+  | .letBind _ _ (.sarrayLen _) _ | .letBind _ _ (.sarrayDataPtr _ _) _
+  | .letBind _ _ (.sarrayEnsureExclusive _ _) _ | .letBind _ _ (.sarrayGet _ _ _) _
+  | .letBind _ _ (.sarraySet _ _ _ _) _ | .letBind _ _ (.rawLoad _ _ _) _ => true
+  | .letBind _ _ _ k | .parFor _ _ _ _ _ k => codeHasNonStage1BOp k
+  | .rawStore _ _ _ _ _ | .incRef _ _ _ | .decRef _ _ _ => true
+  | .ite _ t e | .seqFor _ _ _ _ _ _ t e =>
+    codeHasNonStage1BOp t || codeHasNonStage1BOp e
+  | .ret _ | .unreachable => false
+
+private def isPureStage1BScalarType : LNIRType → Bool
+  | .i1 | .i8 | .i16 | .i32 | .i64 | .usize | .unit => true
+  | .tuple fs => !fs.isEmpty && fs.all fun f =>
+      match f with
+      | .i1 | .i8 | .i16 | .i32 | .i64 | .usize | .unit => true
+      | _ => false
+  | _ => false
+
+/-- Stamp `.verifiedKernelProof` (`A_L3`) on LCNF-ingested `.lean` declarations that lie strictly
+    inside the kernel-proved Stage 1B/H1 subset (`lowerRealLCNFDecl_sound_with` + `WholeModuleClosure`:
+    non-RC-ADT, no `@[extern]`/runtime shims, no trusted pre-passes/slices/GF-SIMD, and untouched by
+    `compressScalarCode` TV compression). Keeps `.tested` / `.translationValidated` / `.unverifiedFallback`
+    unchanged on everything outside that subset. -/
+def classifyIngestedStage1BDecl (allowRcAdt : Bool) (d : LNIRDecl) : LNIRDecl :=
+  let eligible :=
+    !allowRcAdt &&
+    d.assurance == .tested &&
+    !d.containsRcAdt &&
+    d.params.all (fun p => isPureStage1BScalarType p.ty) &&
+    isPureStage1BScalarType d.retTy &&
+    !codeHasNonStage1BOp d.body
+  if eligible then { d with assurance := .verifiedKernelProof } else d
+
+def classifyIngestedStage1BModule (allowRcAdt : Bool) (m : LNIRModule) : LNIRModule :=
+  { m with decls := m.decls.map (classifyIngestedStage1BDecl allowRcAdt) }
+
 /-- Monotone callee-closure fixed point: repeatedly prunes candidate declarations whose
-    LLVM calls are unsupported relative to `{ optMod with decls := cands }` until the set
-    stabilizes. Guarantees that if a sibling callee `f` falls back (due to assurance, RC-ADT,
-    or an unsupported external call), every caller `g` of `f` also falls back rather than
-    lowering to `@llvm.trap()` when `f` is omitted from the native LLVM module. -/
-private def pruneCalleeClosure (optMod : LNIRModule) (arch : TargetArch) (allowRcAdt : Bool) :
-    Nat → List LNIRDecl → List LNIRDecl
+    LLVM calls are unsupported relative to `{ optMod with decls := cands }` (or, in hybrid mode,
+    whose bodies contain raw scalar-to-pointer coercions against the candidate signature table)
+    until the candidate set stabilizes. Guarantees that if a sibling callee `f` falls back,
+    every caller `g` of `f` also falls back rather than lowering to `@llvm.trap()` when `f` is
+    omitted from the native LLVM module. -/
+private def pruneCalleeClosure (optMod : LNIRModule) (arch : TargetArch) (allowRcAdt : Bool)
+    (checkHybridCoercion : Bool) : Nat → List LNIRDecl → List LNIRDecl
   | 0, cands => cands
   | fuel + 1, cands =>
     let candMod : LNIRModule := { optMod with decls := cands }
     let localSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule candMod
     let cDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule candMod
+    let sigMap : Std.HashMap String (List LNIRType × LNIRType) :=
+      if checkHybridCoercion then
+        localSigs.foldl (fun acc (nm, ps, r) => acc.insert nm (ps, r)) {}
+      else {}
     let next := cands.filter fun d =>
       let callErr? :=
         if !allowRcAdt then
           LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl localSigs d arch
         else
           LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl localSigs d arch cDecls
-      callErr?.isNone
+      let coercionBad := checkHybridCoercion &&
+        LeanNative.Driver.HybridFallback.declHasScalarToPtrCoercion sigMap d
+      callErr?.isNone && !coercionBad
     if next.length == cands.length then cands
-    else pruneCalleeClosure optMod arch allowRcAdt fuel next
+    else pruneCalleeClosure optMod arch allowRcAdt checkHybridCoercion fuel next
 
 /-- Classify every declaration in an `LNIRModule` for LLVM native eligibility under
-    `(arch, allowRcAdt)`. Refuses assurance laundering by requiring both raw and optimized
-    declarations to carry `.verifiedKernelProof` (`A_L3`), then computes the greatest
-    callee-closed native subset via `pruneCalleeClosure` so sibling calls among proved
-    declarations succeed while callers of fallback declarations also fall back cleanly. -/
+    `(arch, allowRcAdt, mode, checkStockLinkAbi)`.
+    - `proved` (`isProved`): strictly requires `.verifiedKernelProof` (`A_L3`) on BOTH raw and
+      optimized declarations and zero RC-ADT (anti-laundering).
+    - `compiledNative` (`isCompilableNative`): allows `.verifiedKernelProof` (`A_L3`), plus
+      `A_L2` (`translationValidated`) under `.hybrid` and opted-in RC-ADT when `allowRcAdt = true`
+      (with `proved = false` and `fully_proved_closure = false`). Never accepts `A_L1`
+      (`unverifiedFallback`), `.unsupported`, or unopted RC-ADT; under `.lnir` without
+      `allowRcAdt`, rejects any non-`A_L3` declaration fail-closed.
+    - Under `.hybrid`, also applies `HybridFallback` ABI/layout guards (`isInitOrClosedSymbol`,
+      `codeHasCtorScalarLayout`, `declHasScalarToPtrCoercion`, and full `hybridDeclAbiReason?`
+      when `checkStockLinkAbi = true`) before computing the monotone callee-closure fixed point. -/
 def summarizeModuleForBackend (rawMod optMod : LNIRModule)
-    (arch : TargetArch := .host) (allowRcAdt : Bool := false) : List BackendDeclSummary :=
-  let intrinsicCheck (d : LNIRDecl) : Bool × Option String × Option String :=
+    (arch : TargetArch := .host) (allowRcAdt : Bool := false)
+    (mode : BackendMode := .lnir) (checkStockLinkAbi : Bool := false) : List BackendDeclSummary :=
+  let isHybrid := mode == .hybrid
+  let intrinsicCheck (d : LNIRDecl) : Bool × Option String × Option String × Option String :=
     let rawDecl? := rawMod.decls.find? fun rd => rd.name == d.name
     let singleRaw : LNIRModule :=
       { rawMod with decls := match rawDecl? with | some rd => [rd] | none => [d] }
@@ -208,25 +276,57 @@ def summarizeModuleForBackend (rawMod optMod : LNIRModule)
     let rcReject? : Option String :=
       if allowRcAdt || !hasRcAdt then none
       else some "rc_adt_requires_opt_in"
-    let rawVerified := (rawDecl?.map (·.assurance == .verifiedKernelProof)).getD false
+    let rawAssurance? := rawDecl?.map (·.assurance)
+    let rawVerified := rawAssurance? == some .verifiedKernelProof
     let optVerified := d.assurance == .verifiedKernelProof
+    let laundered := optVerified && !rawVerified
+    let rawCompilableOptInRc :=
+      rawAssurance? == some .verifiedKernelProof ||
+      rawAssurance? == some .translationValidated ||
+      rawAssurance? == some .tested
+    let optCompilableOptInRc :=
+      d.assurance == .verifiedKernelProof ||
+      d.assurance == .translationValidated ||
+      d.assurance == .tested
+    let hybridL2Ok :=
+      isHybrid &&
+      (rawAssurance? == some .verifiedKernelProof || rawAssurance? == some .translationValidated) &&
+      d.assurance == .translationValidated
+    let optInRcOk :=
+      allowRcAdt && hasRcAdt && !laundered && rawCompilableOptInRc && optCompilableOptInRc
+    let assuranceCompilable :=
+      (rawVerified && optVerified) || hybridL2Ok || optInRcOk
     let assuranceReject? : Option String :=
-      if rawVerified && optVerified then none
+      if assuranceCompilable then none
       else
-        let rawTag := (rawDecl?.map (toString ·.assurance)).getD "MissingRawDecl"
+        let rawTag := (rawAssurance?.map toString).getD "MissingRawDecl"
         some s!"unproved_assurance:raw={rawTag},opt={d.assurance}"
-    (rawVerified && optVerified && !hasRcAdt, rcReject?, assuranceReject?)
+    let hybridAbiReject? : Option String :=
+      if !isHybrid then none
+      else if LeanNative.Driver.HybridFallback.isInitOrClosedSymbol d.name then
+        some "init_or_closed_const"
+      else if checkStockLinkAbi then
+        LeanNative.Driver.HybridFallback.hybridDeclAbiReason? d
+      else if LeanNative.Driver.HybridFallback.codeHasCtorScalarLayout d.body then
+        some "ctor_scalar_layout_abi"
+      else none
+    (rawVerified && optVerified && !hasRcAdt, rcReject?, assuranceReject?, hybridAbiReject?)
   let initialCands := optMod.decls.filter fun d =>
-    let (_, rcReject?, assuranceReject?) := intrinsicCheck d
-    rcReject?.isNone && assuranceReject?.isNone
+    let (_, rcReject?, assuranceReject?, hybridAbiReject?) := intrinsicCheck d
+    rcReject?.isNone && assuranceReject?.isNone && hybridAbiReject?.isNone
+  let checkHybridCoercion := isHybrid && (checkStockLinkAbi || allowRcAdt)
   let closedDecls :=
-    pruneCalleeClosure optMod arch allowRcAdt (optMod.decls.length + 1) initialCands
+    pruneCalleeClosure optMod arch allowRcAdt checkHybridCoercion (optMod.decls.length + 1) initialCands
   let closedMod : LNIRModule := { optMod with decls := closedDecls }
   let closedLocalSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule closedMod
   let closedCDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule closedMod
+  let closedSigMap : Std.HashMap String (List LNIRType × LNIRType) :=
+    if checkHybridCoercion then
+      closedLocalSigs.foldl (fun acc (nm, ps, r) => acc.insert nm (ps, r)) {}
+    else {}
   let closedNames := closedDecls.map (·.name)
   optMod.decls.map fun d =>
-    let (intrinsicallyProved, rcReject?, assuranceReject?) := intrinsicCheck d
+    let (intrinsicallyProved, rcReject?, assuranceReject?, hybridAbiReject?) := intrinsicCheck d
     let callReject? : Option String :=
       if !allowRcAdt then
         (LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl closedLocalSigs d arch).map
@@ -234,9 +334,13 @@ def summarizeModuleForBackend (rawMod optMod : LNIRModule)
       else
         (LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl closedLocalSigs d arch closedCDecls).map
           fun callee => s!"unsupported_llvm_call:{callee}"
+    let coercionReject? : Option String :=
+      if checkHybridCoercion && LeanNative.Driver.HybridFallback.declHasScalarToPtrCoercion closedSigMap d then
+        some "scalar_to_ptr_coercion_abi"
+      else none
     let closureReject? : Option String :=
       if closedNames.contains d.name then none else some "callee_closure_pruned"
-    let reason? := rcReject? <|> callReject? <|> assuranceReject? <|> closureReject?
+    let reason? := rcReject? <|> hybridAbiReject? <|> coercionReject? <|> callReject? <|> assuranceReject? <|> closureReject?
     let ok := reason?.isNone
     let isProved := ok && intrinsicallyProved
     {

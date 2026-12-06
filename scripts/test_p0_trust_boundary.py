@@ -988,10 +988,43 @@ class TestP0TrustBoundary(unittest.TestCase):
             tdir = Path(tmp)
             lean_file = tdir / "HelloBackend.lean"
             lean_file.write_text(
-                "def addOne (x : UInt64) : UInt64 := x + 1\n"
-                'def main : IO Unit := IO.println "hello"\n',
+                "@[noinline] def addOne (x : UInt64) : UInt64 := x + 1\n"
+                'def main : IO Unit := IO.println s!"{addOne 41}"\n',
                 encoding="utf-8",
             )
+            add_only_file = tdir / "AddOneOnly.lean"
+            add_only_file.write_text(
+                "@[noinline] def addOne (x : UInt64) : UInt64 := x + 1\n",
+                encoding="utf-8",
+            )
+            # Proved pure Stage 1B `.lean` file passes `backend-plan --backend=lnir` with `fully_proved_closure=true`.
+            add_plan = subprocess.run(
+                [str(full_bin), "backend-plan", str(add_only_file), "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(add_plan.returncode, 0, add_plan.stderr + add_plan.stdout)
+            add_rec = json.loads(add_plan.stdout)
+            self.assertEqual(add_rec["backend"], "lnir")
+            self.assertIn("l_addOne", add_rec["proved_decls"])
+            self.assertIn("l_addOne", add_rec["compiled_decls"])
+            self.assertEqual(add_rec["fallback_decls"], [])
+            self.assertTrue(add_rec["fully_proved_closure"])
+
+            # Flag misuse before `runFrontendBackendPlan` fails closed identically to `lean-native-core`.
+            bad_flag_plan = subprocess.run(
+                [
+                    str(full_bin), "backend-plan", str(lean_file),
+                    "--backend=hybrid", "--allow-rc-adt-llvm", "--emit-ptx",
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_flag_plan.returncode, 0)
+            self.assertIn("--allow-rc-adt-llvm", bad_flag_plan.stderr)
+
             lnir_res = subprocess.run(
                 [str(full_bin), "build-exe", str(lean_file), "--backend=lnir", "-o", str(tdir / "hello_lnir")],
                 cwd=ROOT,
@@ -1015,7 +1048,7 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(lake_res.returncode, 0, lake_res.stderr + lake_res.stdout)
             lake_run = subprocess.run([str(lake_bin)], capture_output=True, text=True)
             self.assertEqual(lake_run.returncode, 0, lake_run.stderr)
-            self.assertEqual(lake_run.stdout, "hello\n")
+            self.assertEqual(lake_run.stdout, "42\n")
             lake_rec = json.loads(lake_rec_path.read_text(encoding="utf-8"))
             self.assertEqual(lake_rec["backend"], "lake-llvm")
             self.assertEqual(lake_rec["proved_decls"], [])
@@ -1038,11 +1071,41 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(hyb_res.returncode, 0, hyb_res.stderr + hyb_res.stdout)
             hyb_run = subprocess.run([str(hyb_bin)], capture_output=True, text=True)
             self.assertEqual(hyb_run.returncode, 0, hyb_run.stderr)
-            self.assertEqual(hyb_run.stdout, "hello\n")
+            self.assertEqual(hyb_run.stdout, "42\n")
             hyb_rec = json.loads(hyb_rec_path.read_text(encoding="utf-8"))
             self.assertEqual(hyb_rec["backend"], "hybrid")
+            self.assertIn("l_addOne", hyb_rec["proved_decls"])
+            self.assertIn("l_addOne", hyb_rec["compiled_decls"])
             self.assertIn("main", hyb_rec["fallback_decls"])
             self.assertFalse(hyb_rec["fully_proved_closure"])
+            # Unopted RC-ADT `.lnir` routes cleanly to `fallback_decls` under `backend-plan --backend=hybrid`.
+            rc_lean = tdir / "RcAdtFixture.lean"
+            rc_lean.write_text(
+                "inductive MyList where | nil | cons (head : UInt64) (tail : MyList)\n"
+                "def headOrZero (xs : MyList) : UInt64 := match xs with | .nil => 0 | .cons h _ => h\n",
+                encoding="utf-8",
+            )
+            rc_lnir_path = tdir / "rc_adt.lnir"
+            emit_rc = subprocess.run(
+                [str(full_bin), "emit-lnir", str(rc_lean), "--allow-rc-adt", "-o", str(rc_lnir_path)],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(emit_rc.returncode, 0, emit_rc.stderr + emit_rc.stdout)
+            self.assertTrue(rc_lnir_path.is_file())
+            rc_hyb = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--lnir", str(rc_lnir_path), "--backend=hybrid"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(rc_hyb.returncode, 0, rc_hyb.stderr + rc_hyb.stdout)
+            rc_rec = json.loads(rc_hyb.stdout)
+            self.assertEqual(rc_rec["proved_decls"], [])
+            self.assertEqual(rc_rec["compiled_decls"], [])
+            self.assertGreater(rc_rec["fallback_count"], 0)
+            self.assertFalse(rc_rec["fully_proved_closure"])
             # Fully verified closure (`--fastcheck-sample`) succeeds under `--backend=lnir`.
             fc_plan = subprocess.run(
                 [str(CORE_BIN), "backend-plan", "--fastcheck-sample", "--backend=lnir"],
@@ -1055,7 +1118,7 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(fc_rec["proved_count"], 2)
             self.assertEqual(fc_rec["fallback_count"], 0)
             self.assertTrue(fc_rec["fully_proved_closure"])
-            # Mixed A_L3/A_L2 canonical benchmark fails closed under `lnir` and splits honestly under `hybrid`.
+            # Mixed A_L3/A_L2 canonical benchmark fails closed under `lnir` and separates proved vs compiled under `hybrid`.
             canon_lnir = subprocess.run(
                 [str(CORE_BIN), "backend-plan", "--canonical-benchmark", "--backend=lnir"],
                 cwd=ROOT,
@@ -1072,7 +1135,8 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(canon_hyb.returncode, 0, canon_hyb.stderr + canon_hyb.stdout)
             canon_rec = json.loads(canon_hyb.stdout)
             self.assertEqual(canon_rec["proved_count"], 6)
-            self.assertEqual(canon_rec["fallback_count"], 2)
+            self.assertEqual(canon_rec["compiled_count"], 8)
+            self.assertEqual(canon_rec["fallback_count"], 0)
             self.assertFalse(canon_rec["fully_proved_closure"])
 
 

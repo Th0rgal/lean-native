@@ -15,7 +15,9 @@ open LeanNative.Backend.FastCheck
 open LeanNative.Driver.CoreCLI
 
 def frontendHook (allowRcAdt : Bool := false) : Option (String → TargetArch → IO LNIRModule) :=
-  some (fun path arch => ingestLeanSourceFile path path arch allowRcAdt)
+  some (fun path arch => do
+    let m ← ingestLeanSourceFile path path arch allowRcAdt
+    pure (classifyIngestedStage1BModule allowRcAdt m))
 
 def runBuildExe (args : List String) : IO UInt32 := do
   -- one resolved input (conflicting selectors are a hard error); `--lnir` is not a `.lean` source
@@ -65,7 +67,7 @@ def runBackendModeExeSelfTest : IO Bool := do
   try
     let srcPath := (workDir / "HelloHybrid.lean").toString
     IO.FS.writeFile srcPath
-      "def addOne (x : UInt64) : UInt64 := x + 1\ndef main : IO Unit := IO.println \"hello\"\n"
+      "@[noinline] def addOne (x : UInt64) : UInt64 := x + 1\ndef main : IO Unit := IO.println s!\"{addOne 41}\"\n"
     -- 1. `--backend=lnir` must fail closed on `def main : IO Unit`
     let lnirOut ← IO.Process.output {
       cmd := selfBin
@@ -74,7 +76,7 @@ def runBackendModeExeSelfTest : IO Bool := do
     if lnirOut.exitCode == 0 then
       IO.eprintln "[backend-selftest] FAIL: --backend=lnir unexpectedly accepted IO main"
       return false
-    -- 2. `--backend=lake-llvm` must compile, execute printing "hello\n", and emit honest fallback receipt
+    -- 2. `--backend=lake-llvm` must compile, execute printing "42\n", and emit honest fallback receipt
     let lakeBin := (workDir / "hello_lake").toString
     let lakeRecPath := (workDir / "lake.json").toString
     let lakeBuild ← IO.Process.output {
@@ -86,7 +88,7 @@ def runBackendModeExeSelfTest : IO Bool := do
       return false
     let lakeRun ← IO.Process.output { cmd := lakeBin, args := #[] }
     let lakeRecJson ← IO.FS.readFile lakeRecPath
-    let lakeOk := lakeRun.exitCode == 0 && lakeRun.stdout == "hello\n" &&
+    let lakeOk := lakeRun.exitCode == 0 && lakeRun.stdout == "42\n" &&
       (lakeRecJson.splitOn "\"backend\":\"lake-llvm\"").length > 1 &&
       (lakeRecJson.splitOn "\"proved_decls\":[]").length > 1 &&
       (lakeRecJson.splitOn "\"compiled_decls\":[]").length > 1 &&
@@ -95,7 +97,8 @@ def runBackendModeExeSelfTest : IO Bool := do
     if !lakeOk then
       IO.eprintln s!"[backend-selftest] FAIL: --backend=lake-llvm rc={lakeRun.exitCode} out={lakeRun.stdout.quote} rec={lakeRecJson}"
       return false
-    -- 3. `--backend=hybrid` must compile, execute printing "hello\n", and emit honest hybrid receipt
+    -- 3. `--backend=hybrid` must compile `l_addOne` natively (in both `proved_decls` and `compiled_decls`),
+    --    execute printing "42\n", and keep `main` in `fallback_decls`.
     let hybBin := (workDir / "hello_hybrid").toString
     let hybRecPath := (workDir / "hybrid.json").toString
     let hybBuild ← IO.Process.output {
@@ -107,8 +110,10 @@ def runBackendModeExeSelfTest : IO Bool := do
       return false
     let hybRun ← IO.Process.output { cmd := hybBin, args := #[] }
     let hybRecJson ← IO.FS.readFile hybRecPath
-    let hybOk := hybRun.exitCode == 0 && hybRun.stdout == "hello\n" &&
+    let hybOk := hybRun.exitCode == 0 && hybRun.stdout == "42\n" &&
       (hybRecJson.splitOn "\"backend\":\"hybrid\"").length > 1 &&
+      (hybRecJson.splitOn "\"proved_decls\":[\"l_addOne\"]").length > 1 &&
+      (hybRecJson.splitOn "\"compiled_decls\":[\"l_addOne\"]").length > 1 &&
       (hybRecJson.splitOn "\"main\"").length > 1 &&
       (hybRecJson.splitOn "\"fully_proved_closure\":false").length > 1
     if !hybOk then
@@ -146,6 +151,8 @@ def runBackendModeExeSelfTest : IO Bool := do
     let cascadeOk := cascadeRun.exitCode == 0 && cascadeRun.stdout == "hybrid=44\n" &&
       cascadeLlNoTrap &&
       (cascadeRecJson.splitOn "\"backend\":\"hybrid\"").length > 1 &&
+      (cascadeRecJson.splitOn "\"proved_decls\":[\"l_pureAdd\"]").length > 1 &&
+      (cascadeRecJson.splitOn "\"compiled_decls\":[\"l_pureAdd\"]").length > 1 &&
       (cascadeRecJson.splitOn "\"fully_proved_closure\":false").length > 1
     if !cascadeOk then
       IO.eprintln s!"[backend-selftest] FAIL: --backend=hybrid cascade rc={cascadeRun.exitCode} out={cascadeRun.stdout.quote} noTrap={cascadeLlNoTrap} rec={cascadeRecJson}"
@@ -163,7 +170,7 @@ def runFrontendBackendPlan (args : List String) : IO (Option UInt32) := do
     throw <| IO.userError s!"[lean-native] Input file '{sel.path}' does not exist"
   let mode ← IO.ofExcept (parseBackendModeFlag args .lnir)
   let arch ← parseTargetArchIO (findFlagValue args "--arch" (findFlagValue args "--target" TargetArch.hostName))
-  let allowRcAdt := hasFlag args "--allow-rc-adt" || LeanNative.Backend.LLVM.rcAdtLLVMOptIn args
+  let nativeAllowRcAdt := LeanNative.Backend.LLVM.rcAdtLLVMOptIn args
   match mode with
   | .lnir => return none
   | .lakeLlvm =>
@@ -175,9 +182,10 @@ def runFrontendBackendPlan (args : List String) : IO (Option UInt32) := do
     IO.println receipt.toJson
     return some 0
   | .hybrid =>
-    let (_, rawNativeMod, ingestFallbacks) ← emitLeanCHybridFromSourceFile sel.path `Main arch allowRcAdt
-    let (optMod, _) := runDefaultPipeline rawNativeMod
-    let nativeSummaries := summarizeModuleForBackend rawNativeMod optMod arch allowRcAdt
+    let (_, rawNativeMod0, ingestFallbacks) ← emitLeanCHybridFromSourceFile sel.path `Main arch nativeAllowRcAdt
+    let rawNativeMod := classifyIngestedStage1BModule nativeAllowRcAdt rawNativeMod0
+    let (optMod, _) := runVerifiedKernelPipeline rawNativeMod
+    let nativeSummaries := summarizeModuleForBackend rawNativeMod optMod arch nativeAllowRcAdt .hybrid true
     let fallbackSummaries : List BackendDeclSummary :=
       ingestFallbacks.map fun (n, r) =>
         { name := n, proved := false, compiledNative := false, fallbackReason? := some r }
@@ -199,11 +207,20 @@ def runMain (args : List String) : IO UInt32 := do
   unsafe Lean.enableInitializersExecution
   try
     if let "backend-plan" :: rest := args then
+      if let some err := rcAdtLLVMMisuse? args then throw <| IO.userError err
       validateValueTakingFlags args
+      if hasFlag args "--signatures-only" then
+        throw <| IO.userError "[lean-native] --signatures-only is only supported by lean-native-core emit-cabi-bindings (the full frontend applies the Stage 1D gate)"
+      if args.contains "--args" || args.contains "--cases-file" then
+        throw <| IO.userError "[lean-native] --args / --cases-file are only supported by eval-lnir"
       if let some rc ← runFrontendBackendPlan rest then
         return rc
-    let allowRcAdt := (hasFlag args "--allow-rc-adt" || LeanNative.Backend.LLVM.rcAdtLLVMOptIn args) &&
-      rcAdtSupportedCommands.contains (args.headD "")
+    let allowRcAdt :=
+      if args.head? == some "backend-plan" then
+        LeanNative.Backend.LLVM.rcAdtLLVMOptIn args
+      else
+        (hasFlag args "--allow-rc-adt" || LeanNative.Backend.LLVM.rcAdtLLVMOptIn args) &&
+          rcAdtSupportedCommands.contains (args.headD "")
     if let some rc ← dispatchSharedCommand "lean-native" (frontendHook allowRcAdt) args then
       return rc
     match args with

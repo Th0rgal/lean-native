@@ -100,4 +100,4 @@ Emit `{}` to abstain, or `{"wire":"LNIR_WIRE_V1|..."}` (raw `LNIR_WIRE_V1|...` i
 - [`accelerators.example.json`](./accelerators.example.json) — Ready-to-use `AcceleratorConfig` manifest.
 - [`fixtures/`](./fixtures/) — Sample `tactic_requests.jsonl`, `lnir_opt_requests.jsonl`, and `adversarial_requests.jsonl`.
 
-See [`roadmap/OPEN_CHALLENGES.md`](../../roadmap/OPEN_CHALLENGES.md) for open contributor challenges (`A1`–`A5`, `B1`–`B5`) and production plugin examples in [`plugins/`](../../plugins/).
+See [`roadmap/HORIZONS.md`](../../roadmap/HORIZONS.md) for the compiler horizon roadmap and production plugin examples in [`plugins/`](../../plugins/).

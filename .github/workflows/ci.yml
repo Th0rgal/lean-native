@@ -79,7 +79,7 @@ jobs:
           ./.lake/build/bin/lean-native-core pr-verify --json | jq -e '.status == "pr_verified"'
           ./.lake/build/bin/lean-native-core backend-plan --fastcheck-sample --backend=lnir | jq -e '.backend == "lnir" and .fully_proved_closure == true and (.fallback_decls | length == 0)'
           ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=lake-llvm | jq -e '.backend == "lake-llvm" and .fully_proved_closure == false'
-          ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=hybrid | jq -e '.backend == "hybrid" and .proved_count == 6 and .fallback_count == 2 and .fully_proved_closure == false'
+          ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=hybrid | jq -e '.backend == "hybrid" and .proved_count == 6 and .compiled_count == 8 and .fallback_count == 0 and .fully_proved_closure == false'
 
       - name: Shadow-semantics anti-shadowing gate & self-test
         run: |

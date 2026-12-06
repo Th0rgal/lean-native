@@ -164,9 +164,9 @@ def main():
               'geomean_ratio': {label: math.exp(statistics.mean(math.log(r[label]['ratio']) for r in rows[:8]))
                                 for label in ['baseline', 'optimized']}}
     result['calibration'] = json.loads(run([CORE, 'calibrate-cost', '--target', HOST_TARGET, '--json']))
-    result['evolution'] = json.loads(run([TURBO, 'superopt-evolve',
+    result['evolution'] = json.loads(run([CORE, 'superopt-evolve',
                                         '--generations', '2', '--seed', '1', '--input', 'canonical',
-                                        '--json', '--no-telemetry']))
+                                        '--json']))
     print(json.dumps(result, indent=2))
     if args.json:
         args.json.write_text(json.dumps(result, indent=2) + '\n')

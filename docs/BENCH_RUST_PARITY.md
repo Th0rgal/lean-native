@@ -16,8 +16,7 @@ slower than Rust. No measurements have been dropped from the final run.
 ```bash
 source /var/lib/orb-node/orb-warm/env.sh # Boat toolchain setup
 export TURBO_LEAN_TELEMETRY=off
-(cd lean && lake build lean-native-core lean-native turbo-zygote LeanNative.Proofs.AxiomAudit LeanNative.Tests.CostAutotuneTests LeanNative.Tests.ProofRetentionTests)
-cargo build --release --bin turbo-lean
+lake build lean-native-core lean-native LeanNative.Proofs.AxiomAudit LeanNative.Tests.CostAutotuneTests LeanNative.Tests.ProofRetentionTests
 python3 scripts/bench_rust_parity.py --trials 7 --json /tmp/bench_rust_parity.json
 ```
 
@@ -153,12 +152,10 @@ excluded from the eight-kernel geomean. Same timer, parity gate and trials.
 The runner also executes these real commands after the timed suite:
 
 ```bash
-./lean/.lake/build/bin/lean-native-core calibrate-cost --target x86_64 --json
+./.lake/build/bin/lean-native-core calibrate-cost --target x86_64 --json
 # On an aarch64 host, calibrate the arm64 profile instead:
-# ./lean/.lake/build/bin/lean-native-core calibrate-cost --target arm64 --json
-export LEAN_NATIVE_CORE_BIN="$PWD/lean/.lake/build/bin/lean-native-core"
-./target/release/turbo-lean superopt-evolve --help
-./target/release/turbo-lean superopt-evolve --generations 2 --seed 1 --input canonical --json --no-telemetry
+# ./.lake/build/bin/lean-native-core calibrate-cost --target arm64 --json
+./.lake/build/bin/lean-native-core superopt-evolve --generations 2 --seed 1 --input canonical --json
 ```
 
 The `--help` command was checked separately. D3's deterministic smoke receipt:

@@ -7,7 +7,7 @@
 > **Provenance**: written by R0b from `main` at `2ede4dd` (2026-11-16). Every entry cites a file and
 > line, or a command whose output shows the claim. An entry that could not be supported from the
 > repository is marked **not yet inventoried**, with the reason. Nothing here changes any statement
-> in [`roadmap/VALIDATION_CONTRACTS.md`](../roadmap/VALIDATION_CONTRACTS.md).
+> in `Th0rgal/turbo-lean`'s `roadmap/VALIDATION_CONTRACTS.md` or [`roadmap/CONFORMANCE_SUITE.md`](../roadmap/CONFORMANCE_SUITE.md).
 
 ## 1. Lean's kernel — trusted, upstream
 

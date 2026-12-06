@@ -11,6 +11,7 @@ import LeanNative.Backend.LLVM
 import LeanNative.Backend.FastCheck
 import LeanNative.Driver.BuildExeHelpers
 import LeanNative.Driver.BackendMode
+import LeanNative.Driver.HybridFallback
 
 set_option autoImplicit true
 
@@ -222,9 +223,10 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
   let allowRcAdt := LeanNative.Backend.LLVM.rcAdtLLVMOptIn cliArgs
   let (cCode, rawMod, optMod, receipt) ← match backendMode with
     | .lnir => do
-      let (cCode, rawMod) ← emitLeanCFromSourceFile filePath `Main hostArch allowRcAdt
-      let (optMod, _) := LeanNative.Transform.runDefaultPipeline rawMod
-      let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod hostArch allowRcAdt
+      let (cCode, rawMod0) ← emitLeanCFromSourceFile filePath `Main hostArch allowRcAdt
+      let rawMod := LeanNative.Driver.classifyIngestedStage1BModule allowRcAdt rawMod0
+      let (optMod, _) := LeanNative.Transform.runVerifiedKernelPipeline rawMod
+      let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod hostArch allowRcAdt .lnir false
       let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch .lnir rawMod.moduleName summaries)
       if let some err := buildExeLLVMGate? rawMod optMod hostArch allowRcAdt then
         throw <| IO.userError err
@@ -238,9 +240,10 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
       let emptyMod : LNIRModule := { moduleName := "Main", decls := [] }
       pure (cCode, emptyMod, emptyMod, receipt)
     | .hybrid => do
-      let (cCode, rawNativeMod, ingestFallbacks) ← emitLeanCHybridFromSourceFile filePath `Main hostArch allowRcAdt
-      let (optMod, _) := LeanNative.Transform.runDefaultPipeline rawNativeMod
-      let nativeSummaries := LeanNative.Driver.summarizeModuleForBackend rawNativeMod optMod hostArch allowRcAdt
+      let (cCode, rawNativeMod0, ingestFallbacks) ← emitLeanCHybridFromSourceFile filePath `Main hostArch allowRcAdt
+      let rawNativeMod := LeanNative.Driver.classifyIngestedStage1BModule allowRcAdt rawNativeMod0
+      let (optMod, _) := LeanNative.Transform.runVerifiedKernelPipeline rawNativeMod
+      let nativeSummaries := LeanNative.Driver.summarizeModuleForBackend rawNativeMod optMod hostArch allowRcAdt .hybrid true
       let fallbackSummaries : List LeanNative.Driver.BackendDeclSummary :=
         ingestFallbacks.map fun (n, r) =>
           { name := n, proved := false, compiledNative := false, fallbackReason? := some r }
@@ -265,7 +268,11 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
   let lnirLlPath := s!"{outBin}.lnir.ll"
   let lnirOptLlPath := s!"{outBin}.lnir.opt.ll"
   if emitLnirNative then
-    let lnirLlText := LeanNative.Backend.LLVM.emitLLVMOptimized nativeOptMod hostArch
+    let lnirLlText :=
+      if backendMode == .hybrid then
+        LeanNative.Driver.HybridFallback.emitHybridLLVMModule nativeOptMod.moduleName nativeOptMod.decls [] hostArch true
+      else
+        LeanNative.Backend.LLVM.emitLLVMOptimized nativeOptMod hostArch
     IO.FS.writeFile lnirLlPath lnirLlText
 
   let cPath := s!"{outBin}.lean.c"
@@ -378,7 +385,9 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
       for line in nmOut.stdout.splitOn "\n" do
         let parts := (line.splitOn " ").filter (!·.isEmpty)
         match parts with
-        | [_, "T", sym] => lnirSyms := lnirSyms.push sym
+        | [_, "T", sym] =>
+          if !sym.startsWith "lean_native_abi_" && !LeanNative.Driver.HybridFallback.isInitOrClosedSymbol sym then
+            lnirSyms := lnirSyms.push sym
         | _ => pure ()
       if !lnirSyms.isEmpty then
         IO.FS.writeFile symsPath (String.intercalate "\n" lnirSyms.toList ++ "\n")
