@@ -1,11 +1,16 @@
 import LeanNative.IR.Types
 import LeanNative.IR.AST
 import LeanNative.Backend.GPUIR
+import LeanNative.Backend.PTXAst
+import LeanNative.Backend.PTXLower
+import LeanNative.Backend.StableHLOAst
 
 namespace LeanNative.Backend.MLIRGPU
 
 open LeanNative.IR
 open LeanNative.Backend.GPUIR
+open LeanNative.Backend.PTXAst
+open LeanNative.Backend.PTXLower
 
 /-- Inspect an `LNIRExpr` for constructs incompatible with GPU execution.
     Delegates to `LeanNative.Backend.GPUIR.checkExprGpuCompatibility`. -/
@@ -45,7 +50,7 @@ def toMLIRType : LNIRType → String
   | _           => "i64"
 
 /-- Lower a `ScalarExpr` to MLIR `arith.*` SSA instructions, returning `(preambleLines, resultSSA)`. -/
-partial def emitMLIRScalarExpr (e : ScalarExpr) (counter : Nat) : List String × String × Nat :=
+def emitMLIRScalarExpr (e : ScalarExpr) (counter : Nat) : List String × String × Nat :=
   match e with
   | .constU64 v =>
     let ssa := s!"%c_{counter}"
@@ -128,7 +133,13 @@ def emitMLIRKernelBody (elemTy : LNIRType) (kernel : ParallelKernelKind) : Strin
       s!"      memref.store %res, %out[%iv] : memref<?x{mlirElem}>"
     ]
   | .zipAdd => emitBinArith "arith.addi"
-  | .zipMul | .dotProduct => emitBinArith "arith.muli"
+  | .zipMul => emitBinArith "arith.muli"
+  | .dotProduct =>
+    String.intercalate "\n" [
+      s!"      %lhs = memref.load %in0[%iv] : memref<?x{mlirElem}>",
+      s!"      %rhs = memref.load %in1[%iv] : memref<?x{mlirElem}>",
+      s!"      %prod = arith.muli %lhs, %rhs : {mlirElem}"
+    ]
   | .saxpy alphaBits =>
     String.intercalate "\n" [
       s!"      %x_val = memref.load %in0[%iv] : memref<?x{mlirElem}>",
@@ -174,15 +185,35 @@ def emitMLIRGpuFunc (declName : String) (regionIdx : Nat) (elemTy : LNIRType)
   let mlirElem := toMLIRType elemTy
   let kName := s!"@{declName}_parfor_{regionIdx}"
   let bodyStr := emitMLIRKernelBody elemTy kernel
-  String.intercalate "\n" [
-    s!"    gpu.func {kName}(%out: memref<?x{mlirElem}>, %in0: memref<?x{mlirElem}>, %in1: memref<?x{mlirElem}>, %n: i64) kernel attributes \{nvvm.maxntid = array<i32: 256, 1, 1>} \{",
-    "      %tidx = nvvm.read.ptx.sreg.tid.x : i32\n      %bidx = nvvm.read.ptx.sreg.ctaid.x : i32\n      %bdim = nvvm.read.ptx.sreg.ntid.x : i32\n      %gdim = nvvm.read.ptx.sreg.nctaid.x : i32",
-    "      %bid_mul = arith.muli %bidx, %bdim : i32\n      %gid_i32 = arith.addi %bid_mul, %tidx : i32\n      %stride_i32 = arith.muli %bdim, %gdim : i32",
-    "      %gid = arith.index_cast %gid_i32 : i32 to index\n      %stride = arith.index_cast %stride_i32 : i32 to index\n      %c0_idx = arith.constant 0 : index\n      %n_idx = arith.index_cast %n : i64 to index",
-    "      scf.parallel (%iv) = (%gid) to (%n_idx) step (%stride) {",
-    bodyStr,
-    "        scf.reduce\n      }\n      gpu.return\n    }"
-  ]
+  match kernel with
+  | .dotProduct =>
+    String.intercalate "\n" [
+      s!"    gpu.func {kName}(%out: memref<?x{mlirElem}>, %in0: memref<?x{mlirElem}>, %in1: memref<?x{mlirElem}>, %n: i64) kernel attributes \{nvvm.maxntid = array<i32: 256, 1, 1>} \{",
+      "      %tidx = nvvm.read.ptx.sreg.tid.x : i32\n      %bidx = nvvm.read.ptx.sreg.ctaid.x : i32\n      %bdim = nvvm.read.ptx.sreg.ntid.x : i32\n      %gdim = nvvm.read.ptx.sreg.nctaid.x : i32",
+      "      %bid_mul = arith.muli %bidx, %bdim : i32\n      %gid_i32 = arith.addi %bid_mul, %tidx : i32\n      %stride_i32 = arith.muli %bdim, %gdim : i32",
+      "      %gid = arith.index_cast %gid_i32 : i32 to index\n      %stride = arith.index_cast %stride_i32 : i32 to index\n      %c0_idx = arith.constant 0 : index\n      %n_idx = arith.index_cast %n : i64 to index",
+      s!"      %zero = arith.constant 0 : {mlirElem}",
+      s!"      %dot_sum = scf.parallel (%iv) = (%gid) to (%n_idx) step (%stride) init (%zero) -> {mlirElem} \{",
+      bodyStr,
+      s!"        scf.reduce(%prod : {mlirElem}) \{",
+      s!"        ^bb0(%acc_l: {mlirElem}, %acc_r: {mlirElem}):",
+      s!"          %acc_sum = arith.addi %acc_l, %acc_r : {mlirElem}",
+      s!"          scf.reduce.return %acc_sum : {mlirElem}",
+      "        }",
+      "      }",
+      s!"      memref.store %dot_sum, %out[%c0_idx] : memref<?x{mlirElem}>",
+      "      gpu.return\n    }"
+    ]
+  | _ =>
+    String.intercalate "\n" [
+      s!"    gpu.func {kName}(%out: memref<?x{mlirElem}>, %in0: memref<?x{mlirElem}>, %in1: memref<?x{mlirElem}>, %n: i64) kernel attributes \{nvvm.maxntid = array<i32: 256, 1, 1>} \{",
+      "      %tidx = nvvm.read.ptx.sreg.tid.x : i32\n      %bidx = nvvm.read.ptx.sreg.ctaid.x : i32\n      %bdim = nvvm.read.ptx.sreg.ntid.x : i32\n      %gdim = nvvm.read.ptx.sreg.nctaid.x : i32",
+      "      %bid_mul = arith.muli %bidx, %bdim : i32\n      %gid_i32 = arith.addi %bid_mul, %tidx : i32\n      %stride_i32 = arith.muli %bdim, %gdim : i32",
+      "      %gid = arith.index_cast %gid_i32 : i32 to index\n      %stride = arith.index_cast %stride_i32 : i32 to index\n      %c0_idx = arith.constant 0 : index\n      %n_idx = arith.index_cast %n : i64 to index",
+      "      scf.parallel (%iv) = (%gid) to (%n_idx) step (%stride) {",
+      bodyStr,
+      "        scf.reduce\n      }\n      gpu.return\n    }"
+    ]
 
 /-- Lower GPU-compatible `LNIRDecl`s and `parFor` kernels in `m` to valid MLIR
     (`gpu.module`, `gpu.func`, `scf.parallel`, `arith.*`, `memref.*`, `nvvm.*`). -/
@@ -319,19 +350,137 @@ private def emitPTXBinaryU64Kernel (fnSymbol p1 p2 doneLbl opLine : String) : St
     s!"{doneLbl}:\n    ret;\n}"
   ]
 
-private def emitPTXUnaryU64Kernel (fnSymbol regDecls opLine outReg : String) : String :=
-  String.intercalate "\n" [
-    s!".visible .entry {fnSymbol}(\n    .param .u64 param_out,\n    .param .u64 param_in0,\n    .param .u64 param_n\n)\n\{",
-    s!"    .reg .pred %p<2>;\n    .reg .b32  %r<4>;\n    .reg .b64  {regDecls};",
-    "    ld.param.u64 %rd1, [param_out];\n    ld.param.u64 %rd2, [param_in0];\n    ld.param.u64 %rd3, [param_n];",
-    "    mov.u32      %r1, %ctaid.x;\n    mov.u32      %r2, %ntid.x;\n    mov.u32      %r3, %tid.x;\n    mul.wide.u32 %rd4, %r1, %r2;\n    cvt.u64.u32  %rd5, %r3;\n    add.u64      %rd6, %rd4, %rd5;",
-    s!"    setp.ge.u64  %p1, %rd6, %rd3;\n    @%p1 bra     $L_done_{fnSymbol};",
-    "    cvta.to.global.u64 %rd1, %rd1;\n    cvta.to.global.u64 %rd2, %rd2;\n    shl.b64      %rd7, %rd6, 3;\n    add.u64      %rd8, %rd2, %rd7;\n    ld.global.u64 %rd9, [%rd8];",
-    s!"    {opLine}\n    add.u64      %rd8, %rd1, %rd7;\n    st.global.u64 [%rd8], {outReg};",
-    s!"$L_done_{fnSymbol}:\n    ret;\n}"
-  ]
+/-- Lower a `ScalarExpr` AST to NVIDIA PTX 8.0 `.b64` / `.pred` register instructions,
+    returning `(lines, resultReg, nextRd, nextPred)`. -/
+def emitPTXScalarExpr (e : ScalarExpr) (varMap : List (VarId × String))
+    (nextRd : Nat) (nextPred : Nat) : List String × String × Nat × Nat :=
+  match e with
+  | .constU64 v =>
+    let dst := s!"%rd{nextRd}"
+    ([s!"    mov.u64      {dst}, {v};"], dst, nextRd + 1, nextPred)
+  | .constBool b =>
+    let dst := s!"%rd{nextRd}"
+    let lit := if b then 1 else 0
+    ([s!"    mov.u64      {dst}, {lit};"], dst, nextRd + 1, nextPred)
+  | .var id =>
+    match varMap.lookup id with
+    | some reg => ([], reg, nextRd, nextPred)
+    | none =>
+      let dst := s!"%rd{nextRd}"
+      ([s!"    mov.u64      {dst}, 0;"], dst, nextRd + 1, nextPred)
+  | .binOp op lhs rhs =>
+    let (lLines, lReg, r1, p1) := emitPTXScalarExpr lhs varMap nextRd nextPred
+    let (rLines, rReg, r2, p2) := emitPTXScalarExpr rhs varMap r1 p1
+    let dst := s!"%rd{r2}"
+    let (opLines, r3, p3) := match op with
+      | .add | .addChecked256 => ([s!"    add.u64      {dst}, {lReg}, {rReg};"], r2 + 1, p2)
+      | .sub | .subChecked256 => ([s!"    sub.u64      {dst}, {lReg}, {rReg};"], r2 + 1, p2)
+      | .mul | .mulChecked256 => ([s!"    mul.lo.u64   {dst}, {lReg}, {rReg};"], r2 + 1, p2)
+      | .clmul64 | .clmul64Hi =>
+        let isHi := op == .clmul64Hi
+        let tBit := s!"%rd{r2 + 1}"
+        let tShift := s!"%rd{r2 + 2}"
+        let startIdx := if isHi then 1 else 0
+        let stepLines := (List.range (64 - startIdx)).foldl (fun acc k =>
+          let i := startIdx + k
+          let shLine :=
+            if isHi then s!"    shr.u64      {tShift}, {lReg}, {64 - i};"
+            else if i == 0 then s!"    mov.u64      {tShift}, {lReg};"
+            else s!"    shl.b64      {tShift}, {lReg}, {i};"
+          let bitShift :=
+            if i == 0 then s!"    mov.u64      {tBit}, {rReg};"
+            else s!"    shr.u64      {tBit}, {rReg}, {i};"
+          acc ++ [
+            bitShift,
+            s!"    and.b64      {tBit}, {tBit}, 1;",
+            s!"    neg.s64      {tBit}, {tBit};",
+            shLine,
+            s!"    and.b64      {tShift}, {tShift}, {tBit};",
+            s!"    xor.b64      {dst}, {dst}, {tShift};"
+          ]
+        ) [s!"    mov.u64      {dst}, 0;"]
+        (stepLines, r2 + 3, p2)
+      | .gf2Affine =>
+        let t0 := s!"%rd{r2 + 1}"
+        let t1 := s!"%rd{r2 + 2}"
+        let stepLines := (List.range 8).foldl (fun acc i =>
+          let rowLine :=
+            if i == 0 then s!"    mov.u64      {t0}, {rReg};"
+            else s!"    shr.u64      {t0}, {rReg}, {i * 8};"
+          let placeLine :=
+            if i == 0 then []
+            else [s!"    shl.b64      {t0}, {t0}, {i};"]
+          acc ++ [
+            rowLine,
+            s!"    and.b64      {t0}, {t0}, {lReg};",
+            s!"    and.b64      {t0}, {t0}, 255;",
+            s!"    shr.u64      {t1}, {t0}, 4;",
+            s!"    xor.b64      {t0}, {t0}, {t1};",
+            s!"    shr.u64      {t1}, {t0}, 2;",
+            s!"    xor.b64      {t0}, {t0}, {t1};",
+            s!"    shr.u64      {t1}, {t0}, 1;",
+            s!"    xor.b64      {t0}, {t0}, {t1};",
+            s!"    and.b64      {t0}, {t0}, 1;"
+          ] ++ placeLine ++ [
+            s!"    or.b64       {dst}, {dst}, {t0};"
+          ]
+        ) [s!"    mov.u64      {dst}, 0;"]
+        (stepLines, r2 + 3, p2)
+      | .div =>
+        ([s!"    setp.eq.u64  %p{p2}, {rReg}, 0;",
+          s!"    selp.u64     {dst}, 1, {rReg}, %p{p2};",
+          s!"    div.u64      {dst}, {lReg}, {dst};",
+          s!"    selp.u64     {dst}, 0, {dst}, %p{p2};"], r2 + 1, p2 + 1)
+      | .mod =>
+        ([s!"    setp.eq.u64  %p{p2}, {rReg}, 0;",
+          s!"    selp.u64     {dst}, 1, {rReg}, %p{p2};",
+          s!"    rem.u64      {dst}, {lReg}, {dst};",
+          s!"    selp.u64     {dst}, {lReg}, {dst}, %p{p2};"], r2 + 1, p2 + 1)
+      | .bitAnd => ([s!"    and.b64      {dst}, {lReg}, {rReg};"], r2 + 1, p2)
+      | .bitOr => ([s!"    or.b64       {dst}, {lReg}, {rReg};"], r2 + 1, p2)
+      | .bitXor => ([s!"    xor.b64      {dst}, {lReg}, {rReg};"], r2 + 1, p2)
+      | .eor3 =>
+        let t0 := s!"%rd{r2 + 1}"
+        ([s!"    shr.u64      {t0}, {rReg}, 32;",
+          s!"    xor.b64      {dst}, {lReg}, {t0};",
+          s!"    and.b64      {t0}, {rReg}, 4294967295;",
+          s!"    xor.b64      {dst}, {dst}, {t0};"], r2 + 2, p2)
+      | .shl => ([s!"    cvt.u32.u64  %r4, {rReg};\n    shl.b64      {dst}, {lReg}, %r4;"], r2 + 1, p2)
+      | .shr => ([s!"    cvt.u32.u64  %r4, {rReg};\n    shr.u64      {dst}, {lReg}, %r4;"], r2 + 1, p2)
+      | .sar => ([s!"    cvt.u32.u64  %r4, {rReg};\n    shr.s64      {dst}, {lReg}, %r4;"], r2 + 1, p2)
+      | .eq => ([s!"    setp.eq.u64  %p{p2}, {lReg}, {rReg};\n    selp.u64     {dst}, 1, 0, %p{p2};"], r2 + 1, p2 + 1)
+      | .lt => ([s!"    setp.lt.u64  %p{p2}, {lReg}, {rReg};\n    selp.u64     {dst}, 1, 0, %p{p2};"], r2 + 1, p2 + 1)
+      | .le => ([s!"    setp.le.u64  %p{p2}, {lReg}, {rReg};\n    selp.u64     {dst}, 1, 0, %p{p2};"], r2 + 1, p2 + 1)
+    (lLines ++ rLines ++ opLines, dst, r3, p3)
+  | .unaryOp op arg =>
+    let (aLines, aReg, r1, p1) := emitPTXScalarExpr arg varMap nextRd nextPred
+    let dst := s!"%rd{r1}"
+    let opLines := match op with
+      | .not => [s!"    not.b64      {dst}, {aReg};"]
+      | .neg => [s!"    neg.s64      {dst}, {aReg};"]
+      | .clz256 => [s!"    clz.b64      %r4, {aReg};\n    cvt.u64.u32  {dst}, %r4;"]
+    (aLines ++ opLines, dst, r1 + 1, p1)
+  | .select cond thenVal elseVal =>
+    let (cLines, cReg, r1, p1) := emitPTXScalarExpr cond varMap nextRd nextPred
+    let (tLines, tReg, r2, p2) := emitPTXScalarExpr thenVal varMap r1 p1
+    let (eLines, eReg, r3, p3) := emitPTXScalarExpr elseVal varMap r2 p2
+    let dst := s!"%rd{r3}"
+    (cLines ++ tLines ++ eLines ++ [
+      s!"    setp.ne.u64  %p{p3}, {cReg}, 0;",
+      s!"    selp.u64     {dst}, {tReg}, {eReg}, %p{p3};"
+    ], dst, r3 + 1, p3 + 1)
+  | .fma a b c =>
+    let (aLines, aReg, r1, p1) := emitPTXScalarExpr a varMap nextRd nextPred
+    let (bLines, bReg, r2, p2) := emitPTXScalarExpr b varMap r1 p1
+    let (cLines, cReg, r3, p3) := emitPTXScalarExpr c varMap r2 p2
+    let dst := s!"%rd{r3}"
+    (aLines ++ bLines ++ cLines ++ [
+      s!"    mad.lo.u64   {dst}, {aReg}, {bReg}, {cReg};"
+    ], dst, r3 + 1, p3)
 
-/-- Emit a specialized per-declaration PTX entry point for a `ParallelKernelKind`. -/
+/-- Emit a specialized per-declaration PTX entry point for a `ParallelKernelKind`.
+Top-level entry points unconditionally retain the SIMT tail-lane guard (`setp.ge.u64` / `@%p bra`)
+because host launches round grids up to `blockThreads = 256` (`gridDim.x * blockDim.x ≥ n`). -/
 def emitPTXDeclKernel (fnSymbol : String) (kernel : ParallelKernelKind) : String :=
   if fnSymbol == "lean_native_decl_dot_product_u64" then
     emitPTXDotReduceKernel fnSymbol
@@ -339,30 +488,11 @@ def emitPTXDeclKernel (fnSymbol : String) (kernel : ParallelKernelKind) : String
     emitPTXMatMulTiledKernel fnSymbol
   else
   match kernel with
-  | .mapScaleAdd scale bias =>
-    emitPTXUnaryU64Kernel fnSymbol "%rd<11>" s!"mad.lo.u64   %rd10, %rd9, {scale}, {bias};" "%rd10"
-  | .zipAdd =>
-    emitPTXBinaryU64Kernel fnSymbol "param_in0" "param_in1" s!"$L_done_{fnSymbol}" "add.u64      %rd11, %rd11, %rd12;"
+  | .mapScaleAdd _ _ | .zipAdd | .zipMul | .saxpy _ | .stencil1D3Pt _ _ _ =>
+    ppPTXKernel (lowerKind fnSymbol kernel)
   | .dotProduct =>
     emitPTXDotReduceKernel fnSymbol
-  | .zipMul =>
-    emitPTXBinaryU64Kernel fnSymbol "param_in0" "param_in1" s!"$L_done_{fnSymbol}" "mul.lo.u64   %rd11, %rd11, %rd12;"
-  | .saxpy alphaBits =>
-    emitPTXBinaryU64Kernel fnSymbol "param_x" "param_y" s!"$L_done_{fnSymbol}" s!"mad.lo.u64   %rd11, %rd11, {alphaBits}, %rd12;"
-  | .stencil1D3Pt wLeft wCenter wRight =>
-    String.intercalate "\n" [
-      s!".visible .entry {fnSymbol}(\n    .param .u64 param_out,\n    .param .u64 param_in0,\n    .param .u64 param_n\n)\n\{",
-      "    .reg .pred %p<4>;\n    .reg .b32  %r<4>;\n    .reg .b64  %rd<16>;\n",
-      "    ld.param.u64 %rd1, [param_out];\n    ld.param.u64 %rd2, [param_in0];\n    ld.param.u64 %rd3, [param_n];\n",
-      "    mov.u32      %r1, %ctaid.x;\n    mov.u32      %r2, %ntid.x;\n    mov.u32      %r3, %tid.x;\n    mul.wide.u32 %rd4, %r1, %r2;\n    cvt.u64.u32  %rd5, %r3;\n    add.u64      %rd6, %rd4, %rd5;\n",
-      s!"    setp.ge.u64  %p1, %rd6, %rd3;\n    @%p1 bra     $L_done_{fnSymbol};\n",
-      "    cvta.to.global.u64 %rd1, %rd1;\n    cvta.to.global.u64 %rd2, %rd2;\n    shl.b64      %rd7, %rd6, 3;\n    add.u64      %rd8, %rd2, %rd7;\n    add.u64      %rd9, %rd1, %rd7;\n    ld.global.u64 %rd10, [%rd8];\n",
-      s!"    setp.eq.u64  %p2, %rd6, 0;\n    add.u64      %rd11, %rd6, 1;\n    setp.ge.u64  %p3, %rd11, %rd3;\n    or.pred      %p2, %p2, %p3;\n    @%p2 bra     $L_boundary_{fnSymbol};\n",
-      s!"    ld.global.u64 %rd12, [%rd8+-8];\n    ld.global.u64 %rd13, [%rd8+8];\n    mul.lo.u64   %rd14, %rd12, {wLeft};\n    mad.lo.u64   %rd14, %rd10, {wCenter}, %rd14;\n    mad.lo.u64   %rd10, %rd13, {wRight}, %rd14;\n",
-      s!"$L_boundary_{fnSymbol}:\n    st.global.u64 [%rd9], %rd10;\n\n$L_done_{fnSymbol}:\n    ret;\n}"
-    ]
-  | .customScalar _ _ _ =>
-    s!".error \"{fnSymbol}: unsupported customScalar lowering\""
+  | .customScalar _ _ _ => ppPTXKernel (lowerKind fnSymbol kernel)
 
 /-- Lower GPU-compatible kernels in `m` directly to valid NVIDIA PTX 8.0 assembly
     (`.version 8.0`, `.target sm_90`, `.address_size 64`). -/
@@ -472,7 +602,8 @@ def emitPTXModule (m : LNIRModule) (smArch : String := "sm_90") : String :=
             List (VarId × VarId × List VarId × LNIRType × ParallelKernelKind) → List String
           | [] => []
           | (_, _, _, _, k) :: tail =>
-            emitPTXDeclKernel s!"lean_native_decl_{d.name}_region_{idx}" k :: emitExtraRegions (idx + 1) tail
+            emitPTXDeclKernel s!"lean_native_decl_{d.name}_region_{idx}" k ::
+              emitExtraRegions (idx + 1) tail
         (acc ++ [primary] ++ emitExtraRegions 1 rest, names ++ [sym])
   ) ([], [])
 
@@ -499,14 +630,40 @@ def emitPTXModule (m : LNIRModule) (smArch : String := "sm_90") : String :=
 
 /-- Emit a StableHLO function (`func.func @...`) targeting Google Cloud TPU v5e
     (`128x128` MXU systolic array and `128x8` VPU vector lanes) for a `ParallelKernelKind`. -/
-def emitStableHLODeclFunc (fnName : String) (elemTy : LNIRType) (kernel : ParallelKernelKind) : String :=
+def lowerStableHLODeclFunc (fnName : String) (kernel : ParallelKernelKind) : Option StableHLOAst.FuncOp := do
+  let ty : StableHLOAst.TensorType := { shape := [262144], elem := .ui64 }
+  let constant (name : String) (n : UInt64) : StableHLOAst.StableHLOOp :=
+    .constant name { ty, data := Array.replicate ty.numElements n.toBitVec }
+  let (names, result, body) ← match kernel with
+    | .mapScaleAdd scale bias => some (["in0"], ty,
+      [constant "c_scale" scale, constant "c_bias" bias,
+       .multiply "scaled" "in0" "c_scale", .add "res" "scaled" "c_bias", .returnOp "res"])
+    | .zipAdd => some (["in0", "in1"], ty, [.add "res" "in0" "in1", .returnOp "res"])
+    | .zipMul => some (["in0", "in1"], ty, [.multiply "res" "in0" "in1", .returnOp "res"])
+    | .saxpy alpha => some (["x", "y"], ty,
+      [constant "c_alpha" alpha, .multiply "ax" "c_alpha" "x", .add "res" "ax" "y", .returnOp "res"])
+    | .dotProduct => some (["lhs", "rhs"], { shape := [], elem := .ui64 },
+      [.dotGeneral "dot" "lhs" "rhs" [] [] [0] [0] [], .returnOp "dot"])
+    | _ => none
+  return { name := fnName, params := names.map (·, ty), result, body }
+
+def emitStableHLODeclFunc (fnName : String) (elemTy : LNIRType) (kernel : ParallelKernelKind) : String := Id.run do
+  if elemTy == .i64 then
+    if let some f := lowerStableHLODeclFunc fnName kernel then
+      let params := String.intercalate ", " (f.params.map fun (n, ty) => s!"%{n}: {StableHLOAst.ppTensorType ty}")
+      let tenv := f.params.foldl (fun e (n, ty) => StableHLOAst.TypeEnv.bind e n ty) StableHLOAst.TypeEnv.empty
+      let attrs := match kernel with
+        | .dotProduct => "tpu.unit = \"mxu_256x256\""
+        | _ => "tpu.unit = \"vpu_trillium\", tpu.vmem_block = 2048 : i64"
+      return String.intercalate "\n" ([s!"  func.func @{fnName}({params}) -> {StableHLOAst.ppTensorType f.result} attributes \{{attrs}} \{"] ++
+        StableHLOAst.ppBody tenv f.body ++ ["  }"])
   let shloElem := match elemTy with | .f32 => "f32" | .f64 => "f64" | .i32 => "ui32" | _ => "ui64"
   let tensorTy := s!"tensor<262144x{shloElem}>"
   let mkVpu (params : String) (retVar : String) (body : List String) : String :=
     String.intercalate "\n" ([
       s!"  func.func @{fnName}({params}) -> {tensorTy} attributes \{tpu.unit = \"vpu_trillium\", tpu.vmem_block = 2048 : i64} \{"
     ] ++ body ++ [s!"    return {retVar} : {tensorTy}\n  }"])
-  match kernel with
+  return match kernel with
   | .mapScaleAdd scale bias =>
     mkVpu s!"%in0: {tensorTy}" "%res" [
       s!"    %c_scale = stablehlo.constant dense<{scale}> : {tensorTy}\n    %c_bias = stablehlo.constant dense<{bias}> : {tensorTy}",
@@ -585,7 +742,7 @@ def emitStableHLOModule (m : LNIRModule) : String :=
     if !ok then acc
     else
        match extractParForRegions d.body with
-       | [] => acc
+       | [] | (_, _, _, _, .customScalar _ _ _) :: _ => acc
        | (_, _, _, elemTy, firstK) :: _ => acc ++ [emitStableHLODeclFunc s!"decl_{d.name}" elemTy firstK]
   ) []
   String.intercalate "\n\n" ([header] ++ builtinFuncs ++ declFuncs ++ ["}"]) ++ "\n"

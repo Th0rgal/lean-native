@@ -23,23 +23,53 @@ theorem uint64_or_self (a : UInt64) : a ||| a = a := UInt64.or_self
 theorem uint64_or_zero (a : UInt64) : a ||| (0 : UInt64) = a := UInt64.or_zero
 theorem uint64_zero_or (a : UInt64) : (0 : UInt64) ||| a = a := UInt64.zero_or
 
-theorem uint64_mul_two (a : UInt64) : a * (2 : UInt64) = a <<< (1 : UInt64) := by cases a with | ofBitVec bv => exact congrArg UInt64.ofBitVec (by change bv * 2#64 = bv <<< 1; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
-theorem uint64_mul_four (a : UInt64) : a * (4 : UInt64) = a <<< (2 : UInt64) := by cases a with | ofBitVec bv => exact congrArg UInt64.ofBitVec (by change bv * 4#64 = bv <<< 2; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
-theorem uint64_mul_eight (a : UInt64) : a * (8 : UInt64) = a <<< (3 : UInt64) := by cases a with | ofBitVec bv => exact congrArg UInt64.ofBitVec (by change bv * 8#64 = bv <<< 3; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
-theorem uint64_mul_sixteen (a : UInt64) : a * (16 : UInt64) = a <<< (4 : UInt64) := by cases a with | ofBitVec bv => exact congrArg UInt64.ofBitVec (by change bv * 16#64 = bv <<< 4; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
-theorem uint64_mul_thirtytwo (a : UInt64) : a * (32 : UInt64) = a <<< (5 : UInt64) := by cases a with | ofBitVec bv => exact congrArg UInt64.ofBitVec (by change bv * 32#64 = bv <<< 5; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
+theorem uint64_mul_two (a : UInt64) : a * (2 : UInt64) = a <<< (1 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    exact congrArg UInt64.ofBitVec (by change bv * 2#64 = bv <<< 1; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
+theorem uint64_mul_four (a : UInt64) : a * (4 : UInt64) = a <<< (2 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    exact congrArg UInt64.ofBitVec (by change bv * 4#64 = bv <<< 2; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
+theorem uint64_mul_eight (a : UInt64) : a * (8 : UInt64) = a <<< (3 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    exact congrArg UInt64.ofBitVec (by change bv * 8#64 = bv <<< 3; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
+theorem uint64_mul_sixteen (a : UInt64) : a * (16 : UInt64) = a <<< (4 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    exact congrArg UInt64.ofBitVec (by change bv * 16#64 = bv <<< 4; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
+theorem uint64_mul_thirtytwo (a : UInt64) : a * (32 : UInt64) = a <<< (5 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    exact congrArg UInt64.ofBitVec (by change bv * 32#64 = bv <<< 5; rw [BitVec.shiftLeft_eq_mul_twoPow]; rfl)
 theorem uint64_two_mul (a : UInt64) : (2 : UInt64) * a = a <<< (1 : UInt64) := by rw [UInt64.mul_comm, uint64_mul_two]
 theorem uint64_four_mul (a : UInt64) : (4 : UInt64) * a = a <<< (2 : UInt64) := by rw [UInt64.mul_comm, uint64_mul_four]
 theorem uint64_eight_mul (a : UInt64) : (8 : UInt64) * a = a <<< (3 : UInt64) := by rw [UInt64.mul_comm, uint64_mul_eight]
-theorem uint64_div_two (a : UInt64) : a / (2 : UInt64) = a >>> (1 : UInt64) := by cases a with | ofBitVec bv => rcases bv with ⟨n, _⟩; exact congrArg UInt64.ofBitVec (BitVec.eq_of_toNat_eq (by change n / 2 = n >>> 1; rw [Nat.shiftRight_eq_div_pow]))
-theorem uint64_div_four (a : UInt64) : a / (4 : UInt64) = a >>> (2 : UInt64) := by cases a with | ofBitVec bv => rcases bv with ⟨n, _⟩; exact congrArg UInt64.ofBitVec (BitVec.eq_of_toNat_eq (by change n / 4 = n >>> 2; rw [Nat.shiftRight_eq_div_pow]))
-theorem uint64_div_eight (a : UInt64) : a / (8 : UInt64) = a >>> (3 : UInt64) := by cases a with | ofBitVec bv => rcases bv with ⟨n, _⟩; exact congrArg UInt64.ofBitVec (BitVec.eq_of_toNat_eq (by change n / 8 = n >>> 3; rw [Nat.shiftRight_eq_div_pow]))
-theorem uint64_add_self_shl_one (a : UInt64) : a + a = a <<< (1 : UInt64) := by rw [← uint64_mul_two]; cases a with | ofBitVec bv => exact congrArg UInt64.ofBitVec (by change bv + bv = bv * 2#64; rw [BitVec.mul_two])
+theorem uint64_div_two (a : UInt64) : a / (2 : UInt64) = a >>> (1 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    rcases bv with ⟨n, _⟩
+    exact congrArg UInt64.ofBitVec (BitVec.eq_of_toNat_eq (by change n / 2 = n >>> 1; rw [Nat.shiftRight_eq_div_pow]))
+theorem uint64_div_four (a : UInt64) : a / (4 : UInt64) = a >>> (2 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    rcases bv with ⟨n, _⟩
+    exact congrArg UInt64.ofBitVec (BitVec.eq_of_toNat_eq (by change n / 4 = n >>> 2; rw [Nat.shiftRight_eq_div_pow]))
+theorem uint64_div_eight (a : UInt64) : a / (8 : UInt64) = a >>> (3 : UInt64) := by
+  cases a with | ofBitVec bv =>
+    rcases bv with ⟨n, _⟩
+    exact congrArg UInt64.ofBitVec (BitVec.eq_of_toNat_eq (by change n / 8 = n >>> 3; rw [Nat.shiftRight_eq_div_pow]))
+theorem uint64_add_self_shl_one (a : UInt64) : a + a = a <<< (1 : UInt64) := by
+  rw [← uint64_mul_two]
+  cases a with | ofBitVec bv =>
+    exact congrArg UInt64.ofBitVec (by change bv + bv = bv * 2#64; rw [BitVec.mul_two])
 theorem uint64_add_assoc_const (a c1 c2 : UInt64) : (a + c1) + c2 = a + (c1 + c2) := UInt64.add_assoc a c1 c2
-theorem uint64_and_mask_coalesce (a m1 m2 : UInt64) : (a &&& m1) &&& m2 = a &&& (m1 &&& m2) := by cases a; cases m1; cases m2; exact congrArg UInt64.ofBitVec (BitVec.and_assoc ..)
-theorem uint64_or_mask_coalesce (a m1 m2 : UInt64) : (a ||| m1) ||| m2 = a ||| (m1 ||| m2) := by cases a; cases m1; cases m2; exact congrArg UInt64.ofBitVec (BitVec.or_assoc ..)
-theorem uint64_xor_mask_coalesce (a m1 m2 : UInt64) : (a ^^^ m1) ^^^ m2 = a ^^^ (m1 ^^^ m2) := by cases a; cases m1; cases m2; exact congrArg UInt64.ofBitVec (BitVec.xor_assoc ..)
-theorem uint64_mul_add_distrib_const (a b c : UInt64) : a * b + a * c = a * (b + c) := by cases a; cases b; cases c; exact congrArg UInt64.ofBitVec BitVec.mul_add.symm
+theorem uint64_and_mask_coalesce (a m1 m2 : UInt64) : (a &&& m1) &&& m2 = a &&& (m1 &&& m2) := by
+  cases a; cases m1
+  cases m2; exact congrArg UInt64.ofBitVec (BitVec.and_assoc ..)
+theorem uint64_or_mask_coalesce (a m1 m2 : UInt64) : (a ||| m1) ||| m2 = a ||| (m1 ||| m2) := by
+  cases a; cases m1
+  cases m2; exact congrArg UInt64.ofBitVec (BitVec.or_assoc ..)
+theorem uint64_xor_mask_coalesce (a m1 m2 : UInt64) : (a ^^^ m1) ^^^ m2 = a ^^^ (m1 ^^^ m2) := by
+  cases a; cases m1
+  cases m2; exact congrArg UInt64.ofBitVec (BitVec.xor_assoc ..)
+theorem uint64_mul_add_distrib_const (a b c : UInt64) : a * b + a * c = a * (b + c) := by
+  cases a; cases b
+  cases c; exact congrArg UInt64.ofBitVec BitVec.mul_add.symm
 
 /-! ## Semantic Lemmas for `evalBinOp` -/
 
@@ -55,18 +85,29 @@ theorem uint64_mul_add_distrib_const (a b c : UInt64) : a * b + a * c = a * (b +
 @[simp] theorem evalBinOp_and_self (v : Val) : evalBinOp .bitAnd v v = .ok v := by unfold evalBinOp; cases v <;> simp [Val.beq_self]
 @[simp] theorem evalBinOp_or_self (v : Val) : evalBinOp .bitOr v v = .ok v := by unfold evalBinOp; cases v <;> simp [Val.beq_self]
 
-theorem evalBinOp_mul_two (v : Val) : evalBinOp .mul v (.u64 2) = evalBinOp .shl v (.u64 1) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_two] | _ => rfl
-theorem evalBinOp_mul_four (v : Val) : evalBinOp .mul v (.u64 4) = evalBinOp .shl v (.u64 2) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_four] | _ => rfl
-theorem evalBinOp_mul_eight (v : Val) : evalBinOp .mul v (.u64 8) = evalBinOp .shl v (.u64 3) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_eight] | _ => rfl
-theorem evalBinOp_mul_sixteen (v : Val) : evalBinOp .mul v (.u64 16) = evalBinOp .shl v (.u64 4) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_sixteen] | _ => rfl
-theorem evalBinOp_mul_thirtytwo (v : Val) : evalBinOp .mul v (.u64 32) = evalBinOp .shl v (.u64 5) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_thirtytwo] | _ => rfl
-theorem evalBinOp_two_mul (v : Val) : evalBinOp .mul (.u64 2) v = evalBinOp .shl v (.u64 1) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_two_mul] | _ => rfl
-theorem evalBinOp_four_mul (v : Val) : evalBinOp .mul (.u64 4) v = evalBinOp .shl v (.u64 2) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_four_mul] | _ => rfl
-theorem evalBinOp_eight_mul (v : Val) : evalBinOp .mul (.u64 8) v = evalBinOp .shl v (.u64 3) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_eight_mul] | _ => rfl
+theorem evalBinOp_mul_two (v : Val) : evalBinOp .mul v (.u64 2) = evalBinOp .shl v (.u64 1) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_two] | _ => rfl
+theorem evalBinOp_mul_four (v : Val) : evalBinOp .mul v (.u64 4) = evalBinOp .shl v (.u64 2) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_four] | _ => rfl
+theorem evalBinOp_mul_eight (v : Val) : evalBinOp .mul v (.u64 8) = evalBinOp .shl v (.u64 3) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_eight] | _ => rfl
+theorem evalBinOp_mul_sixteen (v : Val) : evalBinOp .mul v (.u64 16) = evalBinOp .shl v (.u64 4) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_sixteen] | _ => rfl
+theorem evalBinOp_mul_thirtytwo (v : Val) : evalBinOp .mul v (.u64 32) = evalBinOp .shl v (.u64 5) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_mul_thirtytwo] | _ => rfl
+theorem evalBinOp_two_mul (v : Val) : evalBinOp .mul (.u64 2) v = evalBinOp .shl v (.u64 1) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_two_mul] | _ => rfl
+theorem evalBinOp_four_mul (v : Val) : evalBinOp .mul (.u64 4) v = evalBinOp .shl v (.u64 2) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_four_mul] | _ => rfl
+theorem evalBinOp_eight_mul (v : Val) : evalBinOp .mul (.u64 8) v = evalBinOp .shl v (.u64 3) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_eight_mul] | _ => rfl
 @[simp] theorem evalBinOp_div_one (v : Val) : evalBinOp .div v (.u64 1) = .ok v := by unfold evalBinOp; cases v <;> simp
-theorem evalBinOp_div_two (v : Val) : evalBinOp .div v (.u64 2) = evalBinOp .shr v (.u64 1) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_div_two] | _ => rfl
-theorem evalBinOp_div_four (v : Val) : evalBinOp .div v (.u64 4) = evalBinOp .shr v (.u64 2) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_div_four] | _ => rfl
-theorem evalBinOp_div_eight (v : Val) : evalBinOp .div v (.u64 8) = evalBinOp .shr v (.u64 3) := by unfold evalBinOp; cases v with | u64 _ => simp [uint64_div_eight] | _ => rfl
+theorem evalBinOp_div_two (v : Val) : evalBinOp .div v (.u64 2) = evalBinOp .shr v (.u64 1) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_div_two] | _ => rfl
+theorem evalBinOp_div_four (v : Val) : evalBinOp .div v (.u64 4) = evalBinOp .shr v (.u64 2) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_div_four] | _ => rfl
+theorem evalBinOp_div_eight (v : Val) : evalBinOp .div v (.u64 8) = evalBinOp .shr v (.u64 3) := by
+  unfold evalBinOp; cases v with | u64 _ => simp [uint64_div_eight] | _ => rfl
 @[simp] theorem evalBinOp_shl_zero (v : Val) : evalBinOp .shl v (.u64 0) = .ok v := by unfold evalBinOp; cases v <;> simp
 @[simp] theorem evalBinOp_shr_zero (v : Val) : evalBinOp .shr v (.u64 0) = .ok v := by unfold evalBinOp; cases v <;> simp
 
@@ -212,7 +253,10 @@ theorem rewriteBinOpStep_sound (op : BinOp) (lhs rhs : ScalarExpr) :
 
 theorem rewriteSelectStep_sound (cond thenVal elseVal : ScalarExpr) :
     ScalarExprEquiv (.select cond thenVal elseVal) (rewriteSelectStep cond thenVal elseVal) := by
-  intro env; unfold rewriteSelectStep; split <;> first | (subst ‹_›; simp [evalScalarExpr]) | (split <;> first | (subst ‹_›; simp [evalScalarExpr]) | rfl)
+  intro env; unfold rewriteSelectStep
+  split <;> first
+    | (subst ‹_›; simp [evalScalarExpr])
+    | (split <;> first | (subst ‹_›; simp [evalScalarExpr]) | rfl)
 
 theorem rewriteScalarPeepholeStep_sound (e : ScalarExpr) :
     ScalarExprEquiv e (rewriteScalarPeepholeStep e) := by
@@ -294,7 +338,8 @@ theorem evalCode_rewriteCodePeephole_eq (c : LNIRCode) :
     cases env ptrVar with | none => rfl | some pval =>
       cases env idxVar with | none => cases pval <;> rfl | some ival =>
         cases env valVar with | none => cases pval <;> cases ival <;> rfl | some vval =>
-          cases pval <;> cases ival <;> cases vval <;> try rfl
+          cases pval <;> cases ival <;>
+            (cases vval <;> try rfl)
           all_goals (simp only; cases st.writeElemExclusive _ _ _ with | error _ => rfl | ok st1 => exact ih fuel env st1)
   | incRef objVar count k ih =>
     intro fuel env st; rw [rewriteCodePeephole, evalCode, evalCode]
@@ -323,7 +368,7 @@ theorem evalCode_rewriteCodePeephole_eq (c : LNIRCode) :
           | error _ => rfl | ok pair => exact ihk fuel (env.bind accVar pair.1) pair.2
   | parFor outVar lenVar inputs elemTy kernel k ih =>
     intro fuel env st; rw [rewriteCodePeephole, evalCode, evalCode]
-    cases evalParFor fuel env st lenVar inputs kernel with
+    cases evalParFor fuel env st lenVar inputs kernel elemTy with
     | error _ => rfl
     | ok pair => exact ih fuel (env.bind outVar pair.1) pair.2
   | ret _ => intro _ _ _; rfl
@@ -341,7 +386,9 @@ theorem rewriteCodePeephole_refines (c : LNIRCode) :
 
 theorem evalBinOp_u256_and_self (w : UInt256) : evalBinOp .bitAnd (.u256 w) (.u256 w) = .ok (.u256 w) := by unfold evalBinOp; simp
 theorem evalBinOp_u256_or_self (w : UInt256) : evalBinOp .bitOr (.u256 w) (.u256 w) = .ok (.u256 w) := by unfold evalBinOp; simp
-theorem evalBinOp_u256_xor_zero (w : UInt256) : evalBinOp .bitXor (.u256 w) (.u256 UInt256.zero) = .ok (.u256 w) := by unfold evalBinOp; simp
+theorem evalBinOp_u256_xor_zero (w : UInt256) :
+    evalBinOp .bitXor (.u256 w) (.u256 UInt256.zero) = .ok (.u256 w) := by
+  unfold evalBinOp; simp
 theorem evalBinOp_u256_or_zero (w : UInt256) : evalBinOp .bitOr (.u256 w) (.u256 UInt256.zero) = .ok (.u256 w) := by unfold evalBinOp; simp
 
 /-- EVM `SLOAD` after `SSTORE` to the same 256-bit slot returns the stored `UInt256` value (`storageStore_load_same_sound`). -/
@@ -392,6 +439,8 @@ def rewriteConstFoldBinOp (op : BinOp) (a b : UInt64) : ScalarExpr :=
   | .add => .constU64 (a + b)
   | .sub => .constU64 (a - b)
   | .mul => .constU64 (a * b)
+  | .div => .constU64 (a / b)
+  | .mod => .constU64 (a % b)
   | .bitAnd => .constU64 (a &&& b)
   | .bitOr => .constU64 (a ||| b)
   | .bitXor => .constU64 (a ^^^ b)
@@ -409,7 +458,8 @@ def rewriteConstFoldBinOp (op : BinOp) (a b : UInt64) : ScalarExpr :=
 theorem evalBinOp_const_fold_sound (op : BinOp) (a b : UInt64) (env : VarEnv) :
     evalScalarExpr env (rewriteConstFoldBinOp op a b) =
     evalScalarExpr env (.binOp op (.constU64 a) (.constU64 b)) := by
-  cases op <;> unfold rewriteConstFoldBinOp evalScalarExpr evalBinOp <;> try (unfold evalScalarExpr; simp)
+  cases op <;> unfold rewriteConstFoldBinOp evalScalarExpr evalBinOp <;>
+    try (unfold evalScalarExpr; simp)
 
 /-- Single-step verified constant-folding wrapper on `ScalarExpr`. -/
 def rewriteConstFoldStep : ScalarExpr → ScalarExpr
@@ -438,25 +488,129 @@ theorem rewriteScalarVerified_sound (e : ScalarExpr) :
     (rewriteScalarPeephole_sound e)
     (rewriteConstFoldStep_sound (rewriteScalarPeephole e))
 
+/-- Lift `rewriteScalarVerified` (peephole + binary constant folding) to `LNIRExpr`. -/
+def rewriteLNIRExprVerified : LNIRExpr → LNIRExpr
+  | .scalar se => .scalar (rewriteScalarVerified se)
+  | other      => other
+
+theorem rewriteLNIRExprVerified_sound (e : LNIRExpr) :
+    ExprRefines e (rewriteLNIRExprVerified e) := by
+  cases e with
+  | scalar se => exact ExprRefines.of_scalar_equiv (rewriteScalarVerified_sound se)
+  | _ => exact ExprRefines.refl _
+
+theorem evalExpr_rewriteLNIRExprVerified_eq (env : VarEnv) (st : HeapState) (e : LNIRExpr) :
+    evalExpr env st (rewriteLNIRExprVerified e) = evalExpr env st e := by
+  cases e with
+  | scalar se => simp only [rewriteLNIRExprVerified, evalExpr, ← rewriteScalarVerified_sound se env]
+  | _ => rfl
+
+/-- Recursive verified code-level optimizer on `LNIRCode` combining peephole identities
+    and binary constant folding (`rewriteScalarVerified`). -/
+def rewriteCodeVerified : LNIRCode → LNIRCode
+  | .letBind dst ty val k =>
+    .letBind dst ty (rewriteLNIRExprVerified val) (rewriteCodeVerified k)
+  | .rawStore ptrVar idxVar valVar elemTy k =>
+    .rawStore ptrVar idxVar valVar elemTy (rewriteCodeVerified k)
+  | .incRef objVar count k =>
+    .incRef objVar count (rewriteCodeVerified k)
+  | .decRef objVar count k =>
+    .decRef objVar count (rewriteCodeVerified k)
+  | .ite condVar thenBranch elseBranch =>
+    .ite condVar (rewriteCodeVerified thenBranch) (rewriteCodeVerified elseBranch)
+  | .seqFor idxVar loVar hiVar accVar accInit accTy stepBody k =>
+    .seqFor idxVar loVar hiVar accVar accInit accTy (rewriteCodeVerified stepBody) (rewriteCodeVerified k)
+  | .parFor outVar lenVar inputs elemTy kernel k =>
+    .parFor outVar lenVar inputs elemTy kernel (rewriteCodeVerified k)
+  | .ret v => .ret v
+  | .unreachable => .unreachable
+
+/-- Exact operational evaluation equality for recursive `rewriteCodeVerified` across `LNIRCode`. -/
+theorem evalCode_rewriteCodeVerified_eq (c : LNIRCode) :
+    ∀ (fuel : Nat) (env : VarEnv) (st : HeapState),
+      evalCode fuel env st (rewriteCodeVerified c) = evalCode fuel env st c := by
+  induction c with
+  | letBind dst ty val k ih =>
+    intro fuel env st; rw [rewriteCodeVerified, evalCode, evalCode, evalExpr_rewriteLNIRExprVerified_eq]
+    cases evalExpr env st val with | error _ => rfl | ok pair => exact ih fuel (env.bind dst pair.1) pair.2
+  | rawStore ptrVar idxVar valVar elemTy k ih =>
+    intro fuel env st; rw [rewriteCodeVerified, evalCode, evalCode]
+    cases env ptrVar with | none => rfl | some pval =>
+      cases env idxVar with | none => cases pval <;> rfl | some ival =>
+        cases env valVar with | none => cases pval <;> cases ival <;> rfl | some vval =>
+          cases pval <;> cases ival <;>
+            (cases vval <;> try rfl)
+          all_goals (simp only; cases st.writeElemExclusive _ _ _ with | error _ => rfl | ok st1 => exact ih fuel env st1)
+  | incRef objVar count k ih =>
+    intro fuel env st; rw [rewriteCodeVerified, evalCode, evalCode]
+    cases st.evalIncRef env objVar count with
+    | error _ => rfl
+    | ok st1 => exact ih fuel env st1
+  | decRef objVar count k ih =>
+    intro fuel env st; rw [rewriteCodeVerified, evalCode, evalCode]
+    cases st.evalDecRef env objVar count with
+    | error _ => rfl
+    | ok st1 => exact ih fuel env st1
+  | ite condVar thenBranch elseBranch iht ihe =>
+    intro fuel env st
+    simp only [rewriteCodeVerified, evalCode, iht fuel env st, ihe fuel env st]
+  | seqFor idxVar loVar hiVar accVar accInit accTy stepBody k ihs ihk =>
+    intro fuel env st; rw [rewriteCodeVerified, evalCode, evalCode]
+    have hstep : (fun stepEnv stepSt => evalCode fuel stepEnv stepSt (rewriteCodeVerified stepBody)) =
+                 (fun stepEnv stepSt => evalCode fuel stepEnv stepSt stepBody) := by
+      funext stepEnv stepSt; exact ihs fuel stepEnv stepSt
+    rw [hstep]
+    cases env loVar with | none => rfl | some loval =>
+      cases env hiVar with | none => cases loval <;> rfl | some hival =>
+        cases env accInit with | none => cases loval <;> cases hival <;> rfl | some initVal =>
+          cases loval <;> cases hival <;> try rfl
+          simp only; cases evalSeqLoop _ _ idxVar accVar initVal env st _ with
+          | error _ => rfl | ok pair => exact ihk fuel (env.bind accVar pair.1) pair.2
+  | parFor outVar lenVar inputs elemTy kernel k ih =>
+    intro fuel env st; rw [rewriteCodeVerified, evalCode, evalCode]
+    cases evalParFor fuel env st lenVar inputs kernel elemTy with
+    | error _ => rfl
+    | ok pair => exact ih fuel (env.bind outVar pair.1) pair.2
+  | ret _ => intro _ _ _; rfl
+  | unreachable => intro _ _ _; rfl
+
+/-- End-to-end recursive `LNIRCode` pass refinement theorem (`rewriteCodeVerified_refines`):
+    applying `rewriteCodeVerified` across an entire `LNIRCode` block refines the original code. -/
+theorem rewriteCodeVerified_refines (c : LNIRCode) :
+    CodeRefines c (rewriteCodeVerified c) := by
+  intro fuel env st v st' hsrc
+  rw [evalCode_rewriteCodeVerified_eq c fuel env st]
+  exact hsrc
+
 /-! ## Superoptimizer Multi-Node Template Soundness Theorems (`evalScalarExpr`) -/
 
 theorem evalScalarExpr_add_self_u64 (env : VarEnv) (x : ScalarExpr) (a : UInt64) (hx : evalScalarExpr env x = .ok (.u64 a)) :
     evalScalarExpr env (.binOp .add x x) = evalScalarExpr env (.binOp .shl x (.constU64 1)) := by
   simp only [evalScalarExpr, hx]; exact congrArg (Except.ok ∘ Val.u64) (uint64_add_self_shl_one a)
-theorem evalScalarExpr_add_assoc_const_u64 (env : VarEnv) (x : ScalarExpr) (a c1 c2 : UInt64) (hx : evalScalarExpr env x = .ok (.u64 a)) :
-    evalScalarExpr env (.binOp .add (.binOp .add x (.constU64 c1)) (.constU64 c2)) = evalScalarExpr env (.binOp .add x (.constU64 (c1 + c2))) := by
+theorem evalScalarExpr_add_assoc_const_u64 (env : VarEnv) (x : ScalarExpr) (a c1 c2 : UInt64)
+    (hx : evalScalarExpr env x = .ok (.u64 a)) :
+    evalScalarExpr env (.binOp .add (.binOp .add x (.constU64 c1)) (.constU64 c2)) =
+    evalScalarExpr env (.binOp .add x (.constU64 (c1 + c2))) := by
   simp only [evalScalarExpr, hx]; exact congrArg (Except.ok ∘ Val.u64) (uint64_add_assoc_const a c1 c2)
-theorem evalScalarExpr_and_mask_coalesce_u64 (env : VarEnv) (x : ScalarExpr) (a m1 m2 : UInt64) (hx : evalScalarExpr env x = .ok (.u64 a)) :
-    evalScalarExpr env (.binOp .bitAnd (.binOp .bitAnd x (.constU64 m1)) (.constU64 m2)) = evalScalarExpr env (.binOp .bitAnd x (.constU64 (m1 &&& m2))) := by
+theorem evalScalarExpr_and_mask_coalesce_u64 (env : VarEnv) (x : ScalarExpr) (a m1 m2 : UInt64)
+    (hx : evalScalarExpr env x = .ok (.u64 a)) :
+    evalScalarExpr env (.binOp .bitAnd (.binOp .bitAnd x (.constU64 m1)) (.constU64 m2)) =
+    evalScalarExpr env (.binOp .bitAnd x (.constU64 (m1 &&& m2))) := by
   simp only [evalScalarExpr, hx]; exact congrArg (Except.ok ∘ Val.u64) (uint64_and_mask_coalesce a m1 m2)
-theorem evalScalarExpr_or_mask_coalesce_u64 (env : VarEnv) (x : ScalarExpr) (a m1 m2 : UInt64) (hx : evalScalarExpr env x = .ok (.u64 a)) :
-    evalScalarExpr env (.binOp .bitOr (.binOp .bitOr x (.constU64 m1)) (.constU64 m2)) = evalScalarExpr env (.binOp .bitOr x (.constU64 (m1 ||| m2))) := by
+theorem evalScalarExpr_or_mask_coalesce_u64 (env : VarEnv) (x : ScalarExpr) (a m1 m2 : UInt64)
+    (hx : evalScalarExpr env x = .ok (.u64 a)) :
+    evalScalarExpr env (.binOp .bitOr (.binOp .bitOr x (.constU64 m1)) (.constU64 m2)) =
+    evalScalarExpr env (.binOp .bitOr x (.constU64 (m1 ||| m2))) := by
   simp only [evalScalarExpr, hx]; exact congrArg (Except.ok ∘ Val.u64) (uint64_or_mask_coalesce a m1 m2)
-theorem evalScalarExpr_xor_mask_coalesce_u64 (env : VarEnv) (x : ScalarExpr) (a m1 m2 : UInt64) (hx : evalScalarExpr env x = .ok (.u64 a)) :
-    evalScalarExpr env (.binOp .bitXor (.binOp .bitXor x (.constU64 m1)) (.constU64 m2)) = evalScalarExpr env (.binOp .bitXor x (.constU64 (m1 ^^^ m2))) := by
+theorem evalScalarExpr_xor_mask_coalesce_u64 (env : VarEnv) (x : ScalarExpr) (a m1 m2 : UInt64)
+    (hx : evalScalarExpr env x = .ok (.u64 a)) :
+    evalScalarExpr env (.binOp .bitXor (.binOp .bitXor x (.constU64 m1)) (.constU64 m2)) =
+    evalScalarExpr env (.binOp .bitXor x (.constU64 (m1 ^^^ m2))) := by
   simp only [evalScalarExpr, hx]; exact congrArg (Except.ok ∘ Val.u64) (uint64_xor_mask_coalesce a m1 m2)
-theorem evalScalarExpr_mul_add_distrib_const_u64 (env : VarEnv) (x : ScalarExpr) (v a b : UInt64) (hx : evalScalarExpr env x = .ok (.u64 v)) :
-    evalScalarExpr env (.binOp .add (.binOp .mul x (.constU64 a)) (.binOp .mul x (.constU64 b))) = evalScalarExpr env (.binOp .mul x (.constU64 (a + b))) := by
+theorem evalScalarExpr_mul_add_distrib_const_u64 (env : VarEnv) (x : ScalarExpr) (v a b : UInt64)
+    (hx : evalScalarExpr env x = .ok (.u64 v)) :
+    evalScalarExpr env (.binOp .add (.binOp .mul x (.constU64 a)) (.binOp .mul x (.constU64 b))) =
+    evalScalarExpr env (.binOp .mul x (.constU64 (a + b))) := by
   simp only [evalScalarExpr, hx]; exact congrArg (Except.ok ∘ Val.u64) (uint64_mul_add_distrib_const v a b)
 
 theorem bitvec64_allOnes_getLsbD (j : Nat) (hj : j < 64) : (0xffffffffffffffff#64).getLsbD j = true := by
@@ -472,8 +626,10 @@ theorem bitvec64_shr_shl_mask_collapse (bvx : BitVec 64) (s : Nat) :
 theorem uint64_shr_shl_mask_collapse (x k : UInt64) : (x >>> k) <<< k = x &&& (0xffffffffffffffff <<< k) := by
   cases x with | ofBitVec bvx => cases k with | ofBitVec bvk =>
     exact congrArg UInt64.ofBitVec (bitvec64_shr_shl_mask_collapse bvx (bvk % 64#64).toNat)
-theorem evalScalarExpr_shr_shl_mask_collapse_u64 (env : VarEnv) (x : ScalarExpr) (v k : UInt64) (hx : evalScalarExpr env x = .ok (.u64 v)) :
-    evalScalarExpr env (.binOp .shl (.binOp .shr x (.constU64 k)) (.constU64 k)) = evalScalarExpr env (.binOp .bitAnd x (.constU64 (0xffffffffffffffff <<< k))) := by
+theorem evalScalarExpr_shr_shl_mask_collapse_u64 (env : VarEnv) (x : ScalarExpr) (v k : UInt64)
+    (hx : evalScalarExpr env x = .ok (.u64 v)) :
+    evalScalarExpr env (.binOp .shl (.binOp .shr x (.constU64 k)) (.constU64 k)) =
+    evalScalarExpr env (.binOp .bitAnd x (.constU64 (0xffffffffffffffff <<< k))) := by
   simp only [evalScalarExpr, hx]; exact congrArg (Except.ok ∘ Val.u64) (uint64_shr_shl_mask_collapse v k)
 theorem evalScalarExpr_fma_fusion_u64 (env : VarEnv) (a b c : ScalarExpr) (va vb vc : UInt64)
     (ha : evalScalarExpr env a = .ok (.u64 va)) (hb : evalScalarExpr env b = .ok (.u64 vb)) (hc : evalScalarExpr env c = .ok (.u64 vc)) :
@@ -481,6 +637,86 @@ theorem evalScalarExpr_fma_fusion_u64 (env : VarEnv) (a b c : ScalarExpr) (va vb
   simp only [evalScalarExpr, ha, hb, hc]
 theorem uint64_rotl_comm_or (x k : UInt64) : (x <<< k) ||| (x >>> (64 - k)) = (x >>> (64 - k)) ||| (x <<< k) := by
   cases x with | ofBitVec bvx => cases k with | ofBitVec bvk => exact congrArg UInt64.ofBitVec (BitVec.or_comm _ _)
+
+/-- Verified declarative expression rewrite rule (`VerifiedExprRule`) over real `LNIRExpr` / `ExprRefines`. -/
+structure VerifiedExprRule where
+  name  : String
+  apply : LNIRExpr → LNIRExpr
+  sound : ∀ e : LNIRExpr, ExprRefines e (apply e)
+
+/-- Apply a list of verified rewrite rules sequentially to an `LNIRExpr`. -/
+def applyExprRules : List VerifiedExprRule → LNIRExpr → LNIRExpr
+  | [], e => e
+  | r :: rs, e => applyExprRules rs (r.apply e)
+
+theorem applyExprRules_sound (rules : List VerifiedExprRule) (e : LNIRExpr) :
+    ExprRefines e (applyExprRules rules e) := by
+  induction rules generalizing e with
+  | nil => exact ExprRefines.refl e
+  | cons r rs ih =>
+    exact ExprRefines.trans (r.sound e) (ih (r.apply e))
+
+/-- Lift declarative `VerifiedExprRule` table across all 9 `LNIRCode` constructors. -/
+def applyRewriteTable (rules : List VerifiedExprRule) : LNIRCode → LNIRCode
+  | .letBind dst ty val k =>
+    .letBind dst ty (applyExprRules rules val) (applyRewriteTable rules k)
+  | .rawStore pv iv vv ty k =>
+    .rawStore pv iv vv ty (applyRewriteTable rules k)
+  | .incRef ov c k =>
+    .incRef ov c (applyRewriteTable rules k)
+  | .decRef ov c k =>
+    .decRef ov c (applyRewriteTable rules k)
+  | .ite cv t e =>
+    .ite cv (applyRewriteTable rules t) (applyRewriteTable rules e)
+  | .seqFor iv lv hv av ai aty step k =>
+    .seqFor iv lv hv av ai aty step (applyRewriteTable rules k)
+  | .parFor ov lv ins ety kern k =>
+    .parFor ov lv ins ety kern (applyRewriteTable rules k)
+  | .ret v => .ret v
+  | .unreachable => .unreachable
+
+/-- Declarative Equality-Saturation / Rewrite Table congruence soundness over `LNIRCode` (`CodeRefines`). -/
+theorem applyRewriteTable_sound (rules : List VerifiedExprRule) (code : LNIRCode) :
+    CodeRefines code (applyRewriteTable rules code) := by
+  induction code with
+  | letBind dst ty val k ih =>
+    exact CodeRefines.letBind_congr (applyExprRules_sound rules val) ih
+  | rawStore pv iv vv ty k ih =>
+    exact CodeRefines.rawStore_congr ih
+  | incRef ov c k ih =>
+    exact CodeRefines.incRef_congr ih
+  | decRef ov c k ih =>
+    exact CodeRefines.decRef_congr ih
+  | ite cv t e iht ihe =>
+    exact CodeRefines.ite_congr iht ihe
+  | seqFor iv lv hv av ai aty step k _ ihk =>
+    intro fuel env st v st' hsrc
+    dsimp only [applyRewriteTable, evalCode] at hsrc ⊢
+    cases hlo : env lv with
+    | none => rw [hlo] at hsrc; contradiction
+    | some vlo =>
+      cases hhi : env hv with
+      | none => rw [hlo, hhi] at hsrc; cases vlo <;> contradiction
+      | some vhi =>
+        cases hinit : env ai with
+        | none =>
+          rw [hlo, hhi, hinit] at hsrc
+          cases vlo <;> cases vhi <;> contradiction
+        | some vinit =>
+          rw [hlo, hhi, hinit] at hsrc
+          cases vlo <;> cases vhi <;> try contradiction
+          simp only at hsrc ⊢
+          cases hloop : evalSeqLoop _ _ iv av vinit env st (fun stepEnv stepSt => evalCode fuel stepEnv stepSt step) with
+          | error _ => rw [hloop] at hsrc; contradiction
+          | ok pair =>
+            rw [hloop] at hsrc
+            exact ihk fuel (env.bind av pair.1) pair.2 v st' hsrc
+  | parFor ov lv ins ety kern k ih =>
+    exact CodeRefines.parFor_congr ih
+  | ret v =>
+    exact CodeRefines.refl (.ret v)
+  | unreachable =>
+    exact CodeRefines.refl .unreachable
 
 namespace PeepholeProofs
   abbrev rewriteScalarPeephole_sound := @LeanNative.Proofs.rewriteScalarPeephole_sound
@@ -497,6 +733,10 @@ namespace PeepholeProofs
   abbrev evalBinOp_const_fold_sound := @LeanNative.Proofs.evalBinOp_const_fold_sound
   abbrev rewriteConstFoldStep_sound := @LeanNative.Proofs.rewriteConstFoldStep_sound
   abbrev rewriteScalarVerified_sound := @LeanNative.Proofs.rewriteScalarVerified_sound
+  abbrev rewriteLNIRExprVerified_sound := @LeanNative.Proofs.rewriteLNIRExprVerified_sound
+  abbrev evalExpr_rewriteLNIRExprVerified_eq := @LeanNative.Proofs.evalExpr_rewriteLNIRExprVerified_eq
+  abbrev evalCode_rewriteCodeVerified_eq := @LeanNative.Proofs.evalCode_rewriteCodeVerified_eq
+  abbrev rewriteCodeVerified_refines := @LeanNative.Proofs.rewriteCodeVerified_refines
   abbrev uint64_shr_shl_mask_collapse := @LeanNative.Proofs.uint64_shr_shl_mask_collapse
   abbrev evalScalarExpr_shr_shl_mask_collapse_u64 := @LeanNative.Proofs.evalScalarExpr_shr_shl_mask_collapse_u64
   abbrev evalScalarExpr_fma_fusion_u64 := @LeanNative.Proofs.evalScalarExpr_fma_fusion_u64

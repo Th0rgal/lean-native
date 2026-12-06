@@ -14,13 +14,14 @@ open LeanNative.Backend.Hybrid
 open LeanNative.Backend.FastCheck
 open LeanNative.Driver.CoreCLI
 
-def frontendHook : Option (String → IO LNIRModule) :=
-  some (fun path => ingestLeanSourceFile path path)
+def frontendHook (allowRcAdt : Bool := false) : Option (String → TargetArch → IO LNIRModule) :=
+  some (fun path arch => ingestLeanSourceFile path path arch allowRcAdt)
 
 def runBuildExe (args : List String) : IO UInt32 := do
-  let inFile :=
-    let explicit := findFlagValue args "--input" ""
-    if !explicit.isEmpty then explicit else findFirstPositional args
+  -- one resolved input (conflicting selectors are a hard error); `--lnir` is not a `.lean` source
+  let sel ← resolveInput args
+  let inFile := sel.path
+  if sel.flag == "--lnir" then throw <| IO.userError "[lean-native] build-exe: --lnir is unsupported; pass a <file.lean> source"
   if inFile.isEmpty then
     IO.eprintln "[lean-native] Error: build-exe requires a <file.lean> input path"
     return 1
@@ -47,15 +48,22 @@ def runTurboStatus : IO UInt32 := do
 def runFullSelfTest : IO UInt32 := do
   let coreRc ← runCoreSelfTest "lean-native"
   let turboOk ← runFastCheckBridgeSelfTest
+  let ledgerSmokeOk ← LeanNative.Tests.LedgerEmbedded32Tests.runLedgerEmbeddedClangSmokeSuite
   IO.println s!"15. Turbo Lean Receipt & Fast-Check: {if turboOk then "PASSED" else "FAILED"}"
-  return if coreRc == 0 && turboOk then 0 else 1
+  IO.println s!"16. Ledger 32-Bit Freestanding ELF : {if ledgerSmokeOk then "PASSED" else "FAILED"} (thumbv6m, thumbv8m.main, riscv32imac)"
+  return if coreRc == 0 && turboOk && ledgerSmokeOk then 0 else 1
 
-unsafe def runMain (args : List String) : IO UInt32 := do
-  Lean.enableInitializersExecution
+def runMain (args : List String) : IO UInt32 := do
+  unsafe Lean.enableInitializersExecution
   try
-    if let some rc ← dispatchSharedCommand "lean-native" frontendHook args then
+    let allowRcAdt := hasFlag args "--allow-rc-adt" && rcAdtSupportedCommands.contains (args.headD "")
+    if let some rc ← dispatchSharedCommand "lean-native" (frontendHook allowRcAdt) args then
       return rc
     match args with
+    | "eval-lcnf" :: rest | "eval-lcnf-diff" :: rest => LeanNative.Driver.EvalLCNFCLI.run rest
+    | "llvm-diff-suite" :: rest => LeanNative.Driver.LLVMDiffCLI.run rest
+    | "gpu-tpu-diff-suite" :: rest => LeanNative.Driver.GPUDiffCLI.run rest
+    | "target-ir-fuzz-suite" :: rest => LeanNative.Driver.TargetIRFuzzCLI.run rest
     | "build-exe" :: rest    => runBuildExe rest
     | "audit-axioms" :: rest => runAuditAxioms rest
     | "turbo-status" :: _    => runTurboStatus
@@ -76,5 +84,5 @@ unsafe def runMain (args : List String) : IO UInt32 := do
 
 end LeanNative.Driver
 
-unsafe def main (args : List String) : IO UInt32 :=
+def main (args : List String) : IO UInt32 :=
   LeanNative.Driver.runMain args

@@ -78,7 +78,9 @@ theorem map_ensureExclusive_idempotent (bs : List ArrayBuffer) (bufId : Nat)
   | cons b rest ih =>
     have hhead : (if b.id == bufId then { b with exclusive := true } else b) = b := by
       by_cases h : (b.id == bufId) = true
-      · have he := hexcl b (List.mem_cons_self ..) h; cases b; simp only at he; simp [h, he]
+      · have he := hexcl b (List.mem_cons_self ..) h
+        cases b
+        simp only at he; simp [h, he]
       · simp [Bool.eq_false_iff.mpr h]
     have hrest : BuffersExclusiveFor rest bufId := fun x hx => hexcl x (List.mem_cons_of_mem b hx)
     simp only [List.map, hhead, ih hrest]
@@ -234,7 +236,8 @@ theorem unboxedLoopStep_sound (count curIdx : Nat) (idxVar accVar : VarId)
 
 /-- Simulation / refinement form of `unboxedLoopStep_sound`:
     When a boxed loop step wraps its scalar accumulator `acc : UInt64` in a 1-field tuple `.tuple [.u64 acc]`
-    and the unboxed loop step keeps `.u64 acc` directly in registers via `stepFn : Nat → UInt64 → HeapState → Except UBError (UInt64 × HeapState)`,
+    and the unboxed loop step keeps `.u64 acc` directly in registers via
+    `stepFn : Nat → UInt64 → HeapState → Except UBError (UInt64 × HeapState)`,
     running `count` iterations of the unboxed loop and wrapping at exit equals running the boxed loop. -/
 theorem unboxedLoopAccumulator_sim (count curIdx : Nat) (idxVar accVar : VarId)
     (acc : UInt64) (env : VarEnv) (st : HeapState)
@@ -347,7 +350,8 @@ theorem unboxNestedTupleDeadElim_refines
       (.letBind dst dstTy (.scalar (.var v1)) (.ret dst)) := by
   intro fuel env st v st' hsrc
   simp only [evalCode, evalExpr, evalVarList] at hsrc ⊢
-  cases hv1 : env v1 <;> cases hv2 : env v2 <;> try (simp only [hv1, hv2] at hsrc; contradiction)
+  cases hv1 : env v1 <;> cases hv2 : env v2 <;>
+    try (simp only [hv1, hv2] at hsrc; contradiction)
   rename_i val1 val2
   have hv0_bind : (env.bind tInner (.tuple [val1, val2])) v0 = env v0 :=
     VarEnv.bind_ne env tInner v0 _ (by rw [Bool.beq_comm]; exact hne0)
@@ -356,7 +360,8 @@ theorem unboxNestedTupleDeadElim_refines
 
 theorem varEnv_bind_idem (env : VarEnv) (x : VarId) (v : Val) :
     (env.bind x v).bind x v = env.bind x v := by
-  funext y; simp only [VarEnv.bind]; cases y == x <;> rfl
+  funext y
+  simp only [VarEnv.bind]; cases y == x <;> rfl
 
 /-- End-to-end `CodeRefines` theorem for Preheader Exclusivity Hoisting (`hoistExclusivityPreheader_refines`):
     Once `sarrayEnsureExclusive arrVar elemTy` is bound to `exclVar` in the loop preheader,
@@ -389,9 +394,48 @@ theorem hoistExclusivityPreheader_refines
         cases hval : (env.bind exclVar (.sarrayId bufId)) valVar with
         | none => simp only [hidx, hval] at hsrc; contradiction
         | some vval =>
-          cases ival <;> cases vval <;> try (simp only [hidx, hval] at hsrc; contradiction)
+          cases ival <;> cases vval <;>
+            try (simp only [hidx, hval] at hsrc; contradiction)
           simp only [hidx, hval, hens1] at hsrc ⊢
           cases hw : st1.writeElemExclusive _ _ _ <;> simp only [hw, varEnv_bind_idem] at hsrc ⊢ <;> exact hsrc
+
+/-! ## 5. Parallel Loop Chunk Partition Equivalence (`evalParKernelLoop_append` & `parFor_chunk_partition_sound`) -/
+
+/-- Parallel chunk partition equivalence (`evalParKernelLoop_append`):
+    splitting an index range `xs ++ ys` across two disjoint worker chunks produces
+    the exact concatenated output `.ok (outX ++ outY)` without shared-heap mutation. -/
+theorem evalParKernelLoop_append (env : VarEnv) (st : HeapState) (inputs : List VarId) (len : Nat)
+    (kernel : ParallelKernelKind) (xs ys : List Nat) (outX outY : List UInt64)
+    (hx : evalParKernelLoop env st inputs len kernel xs = .ok outX)
+    (hy : evalParKernelLoop env st inputs len kernel ys = .ok outY) :
+    evalParKernelLoop env st inputs len kernel (xs ++ ys) = .ok (outX ++ outY) := by
+  induction xs generalizing outX with
+  | nil =>
+    simp only [evalParKernelLoop, Except.ok.injEq] at hx
+    subst hx
+    simpa using hy
+  | cons i rest ih =>
+    simp only [evalParKernelLoop] at hx ⊢
+    cases hi : evalParKernelElem env st inputs len kernel i <;>
+      cases hr : evalParKernelLoop env st inputs len kernel rest <;>
+      simp only [hi, hr] at hx <;> try contradiction
+    rename_i x xs'
+    injection hx with hx'
+    subst hx'
+    simp only [List.cons_append, evalParKernelLoop, hi, ih xs' hr]
+
+/-- Parallel loop chunk partition soundness (`parFor_chunk_partition_sound`):
+    when a `parFor` iteration domain `List.range len` is partitioned into disjoint worker chunks
+    `chunk0 ++ chunk1 = List.range len`, evaluating the chunks independently and concatenating
+    their outputs is observationally identical to sequential full-range evaluation. -/
+theorem parFor_chunk_partition_sound (env : VarEnv) (st : HeapState) (inputs : List VarId) (len : Nat)
+    (kernel : ParallelKernelKind) (chunk0 chunk1 : List Nat) (out0 out1 : List UInt64)
+    (hpart : chunk0 ++ chunk1 = List.range len)
+    (h0 : evalParKernelLoop env st inputs len kernel chunk0 = .ok out0)
+    (h1 : evalParKernelLoop env st inputs len kernel chunk1 = .ok out1) :
+    evalParKernelLoop env st inputs len kernel (List.range len) = .ok (out0 ++ out1) := by
+  rw [← hpart]
+  exact evalParKernelLoop_append env st inputs len kernel chunk0 chunk1 out0 out1 h0 h1
 
 namespace LoopOptProofs
   abbrev unboxTupleProj0_sound := @LeanNative.Proofs.unboxTupleProj0_sound
@@ -407,6 +451,8 @@ namespace LoopOptProofs
   abbrev hoistExclusivityPreheader_refines := @LeanNative.Proofs.hoistExclusivityPreheader_refines
   abbrev unboxedLoopStep_sound := @LeanNative.Proofs.unboxedLoopStep_sound
   abbrev unboxedLoopAccumulator_sim := @LeanNative.Proofs.unboxedLoopAccumulator_sim
+  abbrev evalParKernelLoop_append := @LeanNative.Proofs.evalParKernelLoop_append
+  abbrev parFor_chunk_partition_sound := @LeanNative.Proofs.parFor_chunk_partition_sound
 end LoopOptProofs
 
 end LeanNative.Proofs

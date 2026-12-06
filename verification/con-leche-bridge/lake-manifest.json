@@ -1,0 +1,16 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/leanprover/con-leche.git",
+   "type": "git",
+   "subDir": null,
+   "scope": "",
+   "rev": "525bff7f8fc2eb65e0a5ea909cba43bdebb540a0",
+   "name": "«con-leche»",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "525bff7f8fc2eb65e0a5ea909cba43bdebb540a0",
+   "inherited": false,
+   "configFile": "lakefile.lean"}],
+ "name": "«con-leche-bridge»",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}

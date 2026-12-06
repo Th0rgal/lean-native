@@ -63,7 +63,27 @@ end
 theorem beq_self (v : Val) : (v == v) = true :=
   beq_refl v
 
+mutual
+  theorem eq_of_beq {a b : Val} (h : Val.beq a b = true) : a = b := by
+    cases a <;> cases b
+    all_goals simp_all [Val.beq]
+    exact eqList_of_beqList h
+
+  theorem eqList_of_beqList : ∀ {xs ys : List Val}, Val.beqList xs ys = true → xs = ys
+    | [], [], _ => rfl
+    | _ :: _, _ :: _, h => by
+      simp only [Val.beqList, Bool.and_eq_true] at h; rw [eq_of_beq h.1, eqList_of_beqList h.2]
+    | [], _ :: _, h | _ :: _, [], h => by simp [Val.beqList] at h
+end
+
+/-- `DecidableEq Val` is decided by `Val.beq`, so `==` and `=` agree by construction. -/
+instance : LawfulBEq Val where
+  eq_of_beq := eq_of_beq
+  rfl := beq_refl _
+
 end Val
+
+instance : DecidableEq Val := instDecidableEqOfLawfulBEq
 
 /-- Explicit undefined behavior / runtime trap conditions in LNIR semantics. -/
 inductive UBError where
@@ -75,6 +95,8 @@ inductive UBError where
   | arithmeticOverflow : String → UBError
   | useAfterFree       : Nat → UBError
   | unsupportedCall    : String → UBError
+  /-- Fuel-bounded recursive release ran out of fuel (HEAPOBJ_CONTRACT C5.1): never a partial `.ok`. -/
+  | fuelExhausted      : UBError
   deriving Repr, DecidableEq, Inhabited, BEq
 
 /-- SSA/ANF variable environment mapping `VarId` to optional runtime values. -/
@@ -160,7 +182,29 @@ theorem lookupSlot_writeSlot_ne (m : StorageMapBuffer) (slot1 slot2 val : UInt25
 
 end StorageMapBuffer
 
-/-- Abstract heap state tracking contiguous scalar array buffers, EVM storage maps, allocation IDs, and reference counts.
+/-- Model of a heap-allocated constructor object (`lean_ctor_object`, HEAPOBJ_CONTRACT C1): object slots
+    `objFields` (owning edges or non-owning immediates) and scalar slots `scalarFields` are separate index spaces. -/
+structure HeapObj where
+  id           : Nat
+  tag          : Nat
+  objFields    : List Val
+  scalarFields : List Val
+  deriving Repr, Inhabited, BEq
+
+deriving instance DecidableEq for HeapObj
+
+/-- `true` iff `v` is or contains (at any tuple depth) an owning edge (`.objPtr` / `.sarrayId`). -/
+def Val.owns : Val → Bool
+  | .objPtr _ | .sarrayId _ => true
+  | .tuple vs => vs.attach.any fun ⟨v, _⟩ => v.owns
+  | _ => false
+
+/-- HEAPOBJ_CONTRACT C5.2 well-formedness of a field value: no tuple that owns an edge. -/
+def Val.wfField : Val → Bool
+  | .tuple vs => !(Val.tuple vs).owns
+  | _ => true
+
+/-- Abstract heap state tracking contiguous scalar array buffers, EVM storage maps, heap objects, allocation IDs, and reference counts.
     `refCounts` stores `(isObj, id, rc)` where `isObj = false` tracks `.sarrayId` buffers with `rc ≥ 3`
     (`rc = 1` and `rc = 2` are represented canonically by `buf.exclusive = true` and `buf.exclusive = false`
     with no entry in `refCounts`), and `isObj = true` tracks `.objPtr` heap objects in a disjoint key space. -/
@@ -169,6 +213,7 @@ structure HeapState where
   nextId      : Nat
   storageMaps : List StorageMapBuffer := []
   refCounts   : List (Bool × Nat × Nat) := []
+  heapObjs    : List HeapObj := []
   deriving Repr, DecidableEq, Inhabited, BEq
 
 namespace HeapState
@@ -253,6 +298,58 @@ def allocObj (st : HeapState) (objId : Nat) : HeapState :=
   let refs' := st.refCounts.filter (fun (isObj, id, _) => !isObj || id != objId)
   { st with refCounts := (true, objId, 1) :: refs' }
 
+/-- Look up a heap-allocated constructor object by `objId`. -/
+def findHeapObj (st : HeapState) (objId : Nat) : Option HeapObj :=
+  st.heapObjs.find? (fun o => o.id == objId)
+
+/-- Allocate a fresh heap constructor object (`rc = 1`) with separate object and scalar slots (C1.1). -/
+def allocHeapCtor (st : HeapState) (tag : Nat) (objFields scalarFields : List Val) : Nat × HeapState :=
+  let objId := st.nextId + 1
+  let refs' := st.refCounts.filter (fun (isObj, id, _) => !isObj || id != objId)
+  let objs' := st.heapObjs.filter (fun o => o.id != objId)
+  (objId, { st with
+    nextId := objId
+    refCounts := (true, objId, 1) :: refs'
+    heapObjs := { id := objId, tag, objFields, scalarFields } :: objs' })
+
+/-- A live heap constructor object (`rc ≠ 0`), else `.useAfterFree` (C1.1 / C4.1). -/
+def liveHeapObj (st : HeapState) (objId : Nat) : Except UBError HeapObj :=
+  if st.getObjRefCount objId == 0 then .error (.useAfterFree objId)
+  else match st.findHeapObj objId with
+    | some obj => .ok obj
+    | none => .error (.useAfterFree objId)
+
+/-- In-place mutation of a live, exclusive (`rc == 1`) heap object (C4.2): `useAfterFree` if freed,
+    `nonExclusiveWrite` if shared, otherwise `f obj` computes the new object (or its own error). -/
+def mutateHeapObjExclusive (st : HeapState) (objId : Nat) (f : HeapObj → Except UBError HeapObj) :
+    Except UBError HeapState := do
+  let obj ← st.liveHeapObj objId
+  if st.getObjRefCount objId != 1 then throw (.nonExclusiveWrite objId)
+  let obj' ← f obj
+  pure { st with heapObjs := st.heapObjs.map fun o => if o.id == objId then obj' else o }
+
+/-- Overwrite slot `idx` of an exclusive heap object: an object slot (`Code.oset`, `isObj = true`, value must be
+    well-formed per C5.2) or a scalar slot (`Code.uset`/`Code.sset`, `isObj = false`). -/
+def writeHeapObjFieldExclusive (st : HeapState) (objId idx : Nat) (val : Val) (isObj : Bool := true) :
+    Except UBError HeapState :=
+  st.mutateHeapObjExclusive objId fun o =>
+    let fs := if isObj then o.objFields else o.scalarFields
+    if isObj && !val.wfField then .error (.typeError "ctor_set: field value is a tuple owning an edge")
+    else if idx < fs.length then
+      .ok (if isObj then { o with objFields := fs.set idx val } else { o with scalarFields := fs.set idx val })
+    else .error (.outOfBounds idx fs.length)
+
+/-- `Code.setTag` / `lean_ctor_set_tag` on an exclusive heap object (C4.2). -/
+def setHeapObjTagExclusive (st : HeapState) (objId tag : Nat) : Except UBError HeapState :=
+  st.mutateHeapObjExclusive objId fun o => .ok { o with tag }
+
+/-- `Code.del` / `lean_del_object`: free the shell of an exclusive object **without** releasing its fields (C4.2). -/
+def delObjShell (st : HeapState) (objId : Nat) : Except UBError HeapState := do
+  let _ ← st.mutateHeapObjExclusive objId .ok
+  pure { st with
+    refCounts := st.refCounts.filter (fun (isObj, id, _) => !isObj || id != objId)
+    heapObjs := st.heapObjs.filter (fun o => o.id != objId) }
+
 /-- Increment the reference count of `.objPtr objId` by `count`, failing with `useAfterFree` if unknown or freed (`rc = 0`). -/
 def incRefObj (st : HeapState) (objId count : Nat) : Except UBError HeapState :=
   let rc := st.getObjRefCount objId
@@ -263,18 +360,52 @@ def incRefObj (st : HeapState) (objId count : Nat) : Except UBError HeapState :=
     let refs' := st.refCounts.filter (fun (isObj, id, _) => !isObj || id != objId)
     .ok { st with refCounts := (true, objId, rc') :: refs' }
 
-/-- Decrement the reference count of `.objPtr objId` by `count`, removing the entry when freed (`rc' = 0`). -/
-def decRefObj (st : HeapState) (objId count : Nat) : Except UBError HeapState :=
+/-- Set the reference count of live `.objPtr objId` to `rc` (`rc = 0` frees the object and its shell). -/
+def setObjRc (st : HeapState) (objId rc : Nat) : HeapState :=
+  let refs' := st.refCounts.filter (fun (isObj, id, _) => !isObj || id != objId)
+  if rc == 0 then { st with refCounts := refs', heapObjs := st.heapObjs.filter (fun o => o.id != objId) }
+  else { st with refCounts := (true, objId, rc) :: refs' }
+
+/-- Worklist release of owning edges (HEAPOBJ_CONTRACT C5): one fuel unit per popped entry plus one per object
+    freed. Total-or-error for **every** fuel: the result is the complete release or an explicit `.error`
+    (`fuelExhausted`, `useAfterFree`, or `typeError` for a nested owning tuple, C5.2), never a partial `.ok`. -/
+def decRefValsFuel : Nat → HeapState → List Val → Except UBError HeapState
+  | _, st, [] => .ok st
+  | 0, _, _ :: _ => .error .fuelExhausted
+  | fuel + 1, st, v :: rest =>
+    match v with
+    | .objPtr o =>
+      let rc := st.getObjRefCount o
+      if rc == 0 then .error (.useAfterFree o)
+      else if rc == 1 then
+        match fuel with
+        | 0 => .error .fuelExhausted
+        | f + 1 => decRefValsFuel f (st.setObjRc o 0) (((st.findHeapObj o).map (·.objFields)).getD [] ++ rest)
+      else decRefValsFuel fuel (st.setObjRc o (rc - 1)) rest
+    | .sarrayId b => (st.decRefBuf b 1).bind (decRefValsFuel fuel · rest)
+    | .tuple vs =>
+      if (Val.tuple vs).owns then .error (.typeError "release: nested tuple ownership")
+      else decRefValsFuel fuel st rest
+    | _ => decRefValsFuel fuel st rest
+
+/-- Decrement `.objPtr objId` by `count`; reaching `0` releases its owning edges recursively via
+    `decRefValsFuel` (total-or-error for any `fuel`). -/
+def decRefObjFuel (fuel : Nat) (st : HeapState) (objId count : Nat) : Except UBError HeapState :=
   let rc := st.getObjRefCount objId
   if rc == 0 || count > rc then .error (.useAfterFree objId)
   else if count == 0 then .ok st
-  else
-    let rc' := rc - count
-    let refs' := st.refCounts.filter (fun (isObj, id, _) => !isObj || id != objId)
-    if rc' == 0 then
-      .ok { st with refCounts := refs' }
-    else
-      .ok { st with refCounts := (true, objId, rc') :: refs' }
+  else if count < rc then .ok (st.setObjRc objId (rc - count))
+  else decRefValsFuel fuel (st.setObjRc objId 1) [.objPtr objId]
+
+/-- Fuel bound `B(heap)` of C5.3 (over-approximated: every live object, `HeapObj` shells and rc-only objects,
+    costs one unit, plus every `objFields` entry). Complete release of any acyclic well-formed heap fits in it. -/
+def releaseFuelBound (st : HeapState) : Nat :=
+  1 + st.refCounts.length + st.heapObjs.length + (st.heapObjs.map (·.objFields.length)).sum
+
+/-- Decrement the reference count of `.objPtr objId` by `count`, freeing the object and releasing its owning
+    edges recursively when it reaches `0` (C3.2 / C5). -/
+def decRefObj (st : HeapState) (objId count : Nat) : Except UBError HeapState :=
+  decRefObjFuel st.releaseFuelBound st objId count
 
 /-- Evaluate an `incRef` instruction on variable `objVar` in `env`. -/
 def evalIncRef (st : HeapState) (env : VarEnv) (objVar : VarId) (count : Nat) : Except UBError HeapState :=
@@ -299,9 +430,9 @@ theorem incRefObj_decRefObj_cancel (bufs : List ArrayBuffer) (nid objId count : 
      | .ok st1 => st1.decRefObj objId count
      | .error e => .error e) = .ok st := by
   cases count with
-  | zero => simp [incRefObj, decRefObj, getObjRefCount]
+  | zero => simp [incRefObj, decRefObj, decRefObjFuel, getObjRefCount]
   | succ c =>
-    simp [incRefObj, decRefObj, getObjRefCount, Nat.add_sub_cancel 1 (c + 1)]
+    simp [incRefObj, decRefObj, decRefObjFuel, getObjRefCount, setObjRc, Nat.add_sub_cancel 1 (c + 1)]
 
 @[simp]
 theorem decRefBuf_one_frees_buffer (bufId nextId : Nat) (data : Array UInt64) :
@@ -387,5 +518,23 @@ theorem storageLoad_after_storageStore_ne (st : HeapState) (mapId : Nat) (slot1 
     exact StorageMapBuffer.lookupSlot_writeSlot_ne m slot1 slot2 val hne
 
 end HeapState
+
+/-- Normalize a 64-bit scalar word to the storage width of `elemTy` when read or written in a packed
+    scalar array (`.i1`/`.i8` → 8-bit, `.i16` → 16-bit, `.i32`/`.f32` → 32-bit, 64-bit otherwise),
+    matching LLVM's element-width `trunc` / `zext` in `LLVM.lean`. -/
+@[inline] def maskElemVal (elemTy : LNIRType) (v : UInt64) : UInt64 :=
+  match elemTy with
+  | .i1 | .i8 => v &&& 0xff
+  | .i16 => v &&& 0xffff
+  | .i32 | .f32 => v &&& 0xffffffff
+  | _ => v
+
+@[simp] theorem maskElemVal_i64_fun : maskElemVal .i64 = id := rfl
+@[simp] theorem maskElemVal_i64 (v : UInt64) : maskElemVal .i64 v = v := rfl
+@[simp] theorem maskElemVal_f64_fun : maskElemVal .f64 = id := rfl
+@[simp] theorem maskElemVal_f64 (v : UInt64) : maskElemVal .f64 v = v := rfl
+
+/-- Semantics of a first-order callee: arguments and heap in, result and heap out (W2-L2). -/
+abbrev FnSem := List Val → HeapState → Except UBError (Val × HeapState)
 
 end LeanNative.Semantics

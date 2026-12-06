@@ -1,9 +1,20 @@
 import LeanNative.IR.Types
 import LeanNative.IR.AST
+import LeanNative.Proofs.SymbolicTVRefinesSoundness
 import LeanNative.Transform.Pass
+import LeanNative.Transform.EqSat
+import LeanNative.Transform.LoopSchedule
+import LeanNative.Transform.OwnershipRC
 import LeanNative.Transform.AlgebraicOpt
 import LeanNative.Transform.UnboxTupleSROA
 import LeanNative.Transform.HoistExclusivity
+import LeanNative.Transform.AsyncStateMachine
+import LeanNative.Frontend.ProofRetention
+import LeanNative.Proofs.ProofRetentionProofs
+import LeanNative.Transform.StochasticCert
+import LeanNative.Proofs.StochasticCertSoundness
+import LeanNative.Transform.CostAutotune
+import LeanNative.Proofs.CostAutotuneSoundness
 
 namespace LeanNative.Transform
 
@@ -48,25 +59,54 @@ def hasRawMemoryAccess : LNIRCode → Bool
 
 /-- Check whether `objVar` is only read (borrowed) and never mutated or returned in `code`. -/
 def isBorrowedReadOnlyIn (objVar : VarId) : LNIRCode → Bool
-  | .letBind _ _ (.sarrayEnsureExclusive a _) _ => a != objVar
-  | .letBind _ _ (.sarraySet a _ v _) _ => a != objVar && v != objVar
-  | .letBind _ _ (.storageStore m _ v) k =>
-    m != objVar && v != objVar && isBorrowedReadOnlyIn objVar k
+  | .letBind _ _ (.sarrayEnsureExclusive a _) k
+  | .letBind _ _ (.ctorGetObj a _) k
+  | .letBind _ _ (.isExclusive a) k
+  | .letBind _ _ (.boxScalar a _) k
+  | .letBind _ _ (.unboxScalar a _) k
+  | .letBind _ _ (.projTuple a _) k
+  | .letBind _ _ (.sarrayDataPtr a _) k =>
+    a != objVar && isBorrowedReadOnlyIn objVar k
+  | .letBind _ _ (.sarraySet a _ v _) k
+  | .letBind _ _ (.storageStore a _ v) k =>
+    a != objVar && v != objVar && isBorrowedReadOnlyIn objVar k
   | .letBind _ _ (.allocCtor _ os ss) k =>
     !(os.contains objVar) && !(ss.contains objVar) && isBorrowedReadOnlyIn objVar k
-  | .letBind _ _ (.call _ args _ _) k =>
-    !(args.contains objVar) && isBorrowedReadOnlyIn objVar k
+  | .letBind _ _ (.mkTuple fs) k
+  | .letBind _ _ (.call _ fs _ _) k =>
+    !(fs.contains objVar) && isBorrowedReadOnlyIn objVar k
+  | .letBind _ _ (.scalar e) k =>
+    !(scalarExprUsesVar objVar e) && isBorrowedReadOnlyIn objVar k
   | .letBind _ _ _ k => isBorrowedReadOnlyIn objVar k
   | .rawStore _ _ val _ k => val != objVar && isBorrowedReadOnlyIn objVar k
   | .incRef v _ k => v != objVar && isBorrowedReadOnlyIn objVar k
   | .decRef _ _ k => isBorrowedReadOnlyIn objVar k
   | .ite _ t e => isBorrowedReadOnlyIn objVar t && isBorrowedReadOnlyIn objVar e
-  | .seqFor _ _ _ _ init _ s k =>
-    init != objVar && isBorrowedReadOnlyIn objVar s && isBorrowedReadOnlyIn objVar k
-  | .parFor outVar _ _ _ _ k =>
-    outVar != objVar && isBorrowedReadOnlyIn objVar k
+  | .seqFor _ lo hi _ init _ s k =>
+    lo != objVar && hi != objVar && init != objVar && isBorrowedReadOnlyIn objVar s && isBorrowedReadOnlyIn objVar k
+  | .parFor outVar _ inputs _ _ k =>
+    outVar != objVar && !(inputs.contains objVar) && isBorrowedReadOnlyIn objVar k
   | .ret v => v != objVar
   | .unreachable => true
+
+/-- Alias-insensitive RC neutrality: `code` contains no operation that can observe or change a reference count
+    of an object other than through `objVar`'s own matching `decRef`. Variables are not alias-tracked (a field
+    loaded from another object, a call argument or a tuple projection may be the same heap object as `objVar`),
+    so any `isExclusive`, ensure-exclusive/in-place update, call, or `decRef` of a different variable blocks
+    eliding an `incRef objVar`/`decRef objVar` pair (P-cert C2: the elided pair changes an observed
+    `isExclusive` from `false` to `true`). -/
+def isRcNeutralExcept (objVar : VarId) : LNIRCode → Bool
+  | .letBind _ _ (.isExclusive _) _ | .letBind _ _ (.sarrayEnsureExclusive _ _) _
+  | .letBind _ _ (.sarraySet _ _ _ _) _ | .letBind _ _ (.storageStore _ _ _) _
+  | .letBind _ _ (.call _ _ _ _) _ => false
+  | .letBind _ _ _ k => isRcNeutralExcept objVar k
+  | .rawStore _ _ _ _ k => isRcNeutralExcept objVar k
+  | .incRef _ _ k => isRcNeutralExcept objVar k
+  | .decRef v _ k => v == objVar && isRcNeutralExcept objVar k
+  | .ite _ t e => isRcNeutralExcept objVar t && isRcNeutralExcept objVar e
+  | .seqFor _ _ _ _ _ _ s k => isRcNeutralExcept objVar s && isRcNeutralExcept objVar k
+  | .parFor _ _ _ _ _ k => isRcNeutralExcept objVar k
+  | .ret _ | .unreachable => true
 
 /-- Remove matching `decRef objVar count` from `code` if present along the continuation spine. -/
 def removeMatchingDecRef (objVar : VarId) (count : Nat) : LNIRCode → Option LNIRCode
@@ -87,14 +127,16 @@ def isAsciiDelimByteMatch : ScalarExpr → Bool
   | .binOp .bitOr l r | .select l r (.constBool false) => isAsciiDelimByteMatch l && isAsciiDelimByteMatch r
   | _ => false
 
-/-- Check whether `code` contains an unboxed byte load + ASCII delimiter comparison eligible for 64-bit SWAR / ARM64 NEON (`vceqq_u8` + `vmaxvq_u8`) lowering. -/
+/-- Check whether `code` contains an unboxed byte load + ASCII delimiter comparison
+    eligible for 64-bit SWAR / ARM64 NEON (`vceqq_u8` + `vmaxvq_u8`) lowering. -/
 def isSwarNeonByteScanBody : LNIRCode → Bool
   | .letBind _ _ (.rawLoad _ _ .i8) k => isSwarNeonByteScanBody k
   | .letBind _ _ (.scalar e) k => isAsciiDelimByteMatch e || isSwarNeonByteScanBody k
   | .ite _ t e => isSwarNeonByteScanBody t || isSwarNeonByteScanBody e
   | _ => false
 
-/-- Verify that an `LNIRCode` block has zero Lean runtime allocations, reference-counting ops, or boxed scalar conversions (`NoRuntimeCheck`, `nm -u == 0`). -/
+/-- Verify that an `LNIRCode` block has zero Lean runtime allocations, reference-counting ops,
+    or boxed scalar conversions (`NoRuntimeCheck`, `nm -u == 0`). -/
 def checkNoRuntimeCode : LNIRCode → Bool
   | .letBind _ _ (.allocCtor _ _ _) _ | .letBind _ _ (.boxScalar _ _) _
   | .letBind _ _ (.unboxScalar _ _) _ | .letBind _ _ (.sarrayEnsureExclusive _ _) _ => false
@@ -129,7 +171,7 @@ def optimizeCodeLoopVectorize (inLoop : Bool) (code : LNIRCode) : LNIRCode × Na
   match code with
   | .incRef objVar count k =>
     let (k', vecCount) := optimizeCodeLoopVectorize inLoop k
-    if isBorrowedReadOnlyIn objVar k' then
+    if isBorrowedReadOnlyIn objVar k' && isRcNeutralExcept objVar k' then
       match removeMatchingDecRef objVar count k' with
       | some kWithoutDec => (kWithoutDec, vecCount + 1)
       | none => (.incRef objVar count k', vecCount)
@@ -183,19 +225,178 @@ def loopVectorizeOptDecl (d : LNIRDecl) : LNIRDecl × Nat :=
 
 def loopVectorizeOptPass : TransformPass where
   name := "LoopVectorizeOpt"
-  assurance := .verifiedKernelProof
-  theoremRef := "LeanNative.Proofs.LoopOptProofs.hoistExclusivity_sound"
+  assurance := .translationValidated
+  theoremRef := ``LeanNative.Proofs.hoistExclusivity_sound
   runDecl := fun d =>
     let inHash := d.structuralHash
-    let (d', vecCount) := loopVectorizeOptDecl d
+    let (candDecl, vecCount) := loopVectorizeOptDecl d
+    let declUnchanged := candDecl.body == d.body && candDecl.params == d.params && candDecl.isGpuCand == d.isGpuCand
+    let (d', stepAssurance, stepThmRef, stepNotes) :=
+      if declUnchanged then
+        let comb := AssuranceLevel.combine d.assurance .verifiedKernelProof
+        ({ candDecl with assurance := comb },
+         comb,
+         ``LeanNative.Semantics.CodeRefines.refl,
+         s!"Analyzed {vecCount} SIMD/data-parallel loop/borrow regions (declaration unchanged)")
+      else if candDecl.body == d.body then
+        let comb := AssuranceLevel.combine d.assurance .tested
+        ({ candDecl with assurance := comb },
+         comb,
+          `LoopVectorizeOpt.metadata_tested,
+          s!"Annotated {vecCount} SIMD/borrow metadata flags (body unchanged; TV not run; metadata tested)")
+      else
+        let tvRes := LeanNative.Proofs.validateTranslationDecl d candDecl 64
+        if tvRes.passed then
+          let metadataChanged := candDecl.params != d.params || candDecl.isGpuCand != d.isGpuCand
+          let branch := if metadataChanged then AssuranceLevel.tested else .translationValidated
+          let comb := AssuranceLevel.combine d.assurance branch
+          ({ candDecl with assurance := comb },
+           comb,
+           ``LeanNative.Proofs.validateTranslationDecl,
+           s!"Contracted {vecCount} loop FMA/borrow regions (body validated by SymbolicTV; metadata outside TV; branch assurance={comb})")
+        else
+          let comb := AssuranceLevel.combine d.assurance .verifiedKernelProof
+          ({ d with assurance := comb },
+           comb,
+           ``LeanNative.Semantics.CodeRefines.refl,
+           "TV rejected loop vectorize body rewrite; preserved original declaration via CodeRefines.refl")
     let outHash := d'.structuralHash
     (d', { passName := "LoopVectorizeOpt", declName := d.name, inputHash := inHash, outputHash := outHash,
-           changed := inHash != outHash || d != d', assurance := .verifiedKernelProof,
-           theoremRef := "LeanNative.Proofs.LoopOptProofs.hoistExclusivity_sound",
-           notes := s!"Analyzed and annotated {vecCount} SIMD/data-parallel loop/borrow regions (!llvm.loop.vectorize.enable)" })
+           changed := inHash != outHash || d != d', assurance := stepAssurance,
+           theoremRef := stepThmRef,
+           notes := stepNotes })
 
-def defaultPasses : List TransformPass := [algebraicOptPass, unboxTupleSROAPass, hoistExclusivityPass, loopVectorizeOptPass]
+/-- Verified TV pass contract (`Contract V2`) for `UnboxTupleSROA` gated by `symbolicCodeRefines`. -/
+def verifiedUnboxTupleSROATVContract : VerifiedTVPassContract where
+  name       := "UnboxTupleSROA"
+  theoremRef := ``LeanNative.Proofs.symbolicValidatedDeclOpt_sound
+  notes      := "Tuple SROA projection forwarding and dead tuple elimination gated by symbolicCodeRefines_sound"
+  run        := LeanNative.Proofs.runSymbolicValidatedDecl unboxTupleSROADecl
+  sound      := LeanNative.Proofs.symbolicValidatedDeclOpt_sound unboxTupleSROADecl
+
+/-- Verified TV pass contract (`Contract V2`) for `LoopVectorizeOpt` gated by `symbolicCodeRefines`. -/
+def verifiedLoopVectorizeTVContract : VerifiedTVPassContract where
+  name       := "LoopVectorizeOpt"
+  theoremRef := ``LeanNative.Proofs.symbolicValidatedDeclOpt_sound
+  notes      := "Loop FMA contraction and read-only borrow region optimization gated by symbolicCodeRefines_sound"
+  run        := LeanNative.Proofs.runSymbolicValidatedDecl (fun d => (loopVectorizeOptDecl d).1)
+  sound      := LeanNative.Proofs.symbolicValidatedDeclOpt_sound (fun d => (loopVectorizeOptDecl d).1)
+
+/-- Kernel-verified pass pipeline (`Contract V2` / `P3` baseline): every pass is a `VerifiedCodePassContract`
+    backed by an unconditional Lean 4 kernel theorem `∀ c, CodeRefines c (runCode c)`. -/
+def proofRetentionContract : VerifiedCodePassContract :=
+  LeanNative.Frontend.ProofRetention.verifiedProofRetentionContract
+    ``LeanNative.Proofs.dischargeLocalExclusivity_refines
+    LeanNative.Proofs.dischargeLocalExclusivity_refines
+
+def proofRetentionPass : TransformPass :=
+  TransformPass.ofVerifiedContract proofRetentionContract
+
+def costAutotuneContract : VerifiedCodePassContract :=
+  verifiedCostAutotuneContract (HardwareCostProfile.forTarget .x86_64) [] [] []
+    ``LeanNative.Proofs.autotuneCodeWithAmdahl_sound
+    (LeanNative.Proofs.autotuneCodeWithAmdahl_sound
+      (HardwareCostProfile.forTarget .x86_64) [] [] [])
+
+def costAutotunePassFor (base : HardwareCostProfile) (samples : List OpTimingSample)
+    (corpus : List CorpusTimingSample) (ablations : List CandidateAblationSample := []) :
+    TransformPass :=
+  TransformPass.ofVerifiedTransformContract {
+    name := "CostAutotune"
+    theoremRef := ``LeanNative.Proofs.autotuneDeclWithAmdahl_sound
+    notes := "Declaration-bound calibration and ablation evidence"
+    run := fun d => (autotuneDeclWithAmdahl base samples corpus d ablations).1
+    sound := fun d => LeanNative.Proofs.autotuneDeclWithAmdahl_sound base samples corpus d ablations }
+
+def costAutotunePass : TransformPass :=
+  TransformPass.ofVerifiedContract costAutotuneContract
+
+def verifiedKernelPasses : List TransformPass :=
+  [eqSatPass, loopSchedulePass, ownershipRCPass, asyncStateMachinePass, proofRetentionPass]
+
+/-- Extended TV-validated pass pipeline (`UnboxTupleSROA`, `HoistExclusivity`, `LoopVectorizeOpt`,
+    and extended `AlgebraicOpt` rules gated by `SymbolicTV.validateTranslationDecl`). -/
+def extendedTVPasses : List TransformPass :=
+  [algebraicOptPass, unboxTupleSROAPass, hoistExclusivityPass, loopVectorizeOptPass]
+
+def defaultPasses : List TransformPass := extendedTVPasses
+def runVerifiedKernelPipeline (m : LNIRModule) : LNIRModule × List PassStepCert := runPassPipeline verifiedKernelPasses m
 def runDefaultPipelineDecl (d : LNIRDecl) : LNIRDecl × List PassStepCert := runPassPipelineDecl defaultPasses d
 def runDefaultPipeline (m : LNIRModule) : LNIRModule × List PassStepCert := runPassPipeline defaultPasses m
+
+private def sharedObjExclusivityBodyReg : LNIRCode :=
+  .letBind 1 .objPtr (.scalar (.var 0))
+    (.decRef 1 1
+      (.letBind 2 .i1 (.isExclusive 0)
+        (.decRef 0 1
+          (.ret 2))))
+
+private def sharedObjExclusivityCodeReg : LNIRCode :=
+  .incRef 0 1 sharedObjExclusivityBodyReg
+
+private def selectAliasExclusivityBodyReg : LNIRCode :=
+  .letBind 1 .objPtr (.scalar (.select (.constBool true) (.var 0) (.var 0)))
+    (.letBind 2 .i1 (.isExclusive 1)
+      (.decRef 0 1
+        (.ret 2)))
+
+private def selectAliasExclusivityCodeReg : LNIRCode :=
+  .incRef 0 1 selectAliasExclusivityBodyReg
+
+private def boxScalarExclusivityBodyReg : LNIRCode :=
+  .letBind 1 .objPtr (.boxScalar 0 .i64)
+    (.decRef 1 1
+      (.letBind 2 .i1 (.isExclusive 0)
+        (.decRef 0 1
+          (.ret 2))))
+
+private def boxScalarExclusivityCodeReg : LNIRCode :=
+  .incRef 0 1 boxScalarExclusivityBodyReg
+
+#guard isBorrowedReadOnlyIn 0 sharedObjExclusivityBodyReg == false
+#guard isBorrowedReadOnlyIn 0 sharedObjExclusivityCodeReg == false
+#guard (optimizeCodeLoopVectorize false sharedObjExclusivityCodeReg).1 == sharedObjExclusivityCodeReg
+#guard isBorrowedReadOnlyIn 0 selectAliasExclusivityBodyReg == false
+#guard isBorrowedReadOnlyIn 0 selectAliasExclusivityCodeReg == false
+#guard (optimizeCodeLoopVectorize false selectAliasExclusivityCodeReg).1 == selectAliasExclusivityCodeReg
+#guard isBorrowedReadOnlyIn 0 boxScalarExclusivityBodyReg == false
+#guard isBorrowedReadOnlyIn 0 boxScalarExclusivityCodeReg == false
+#guard (optimizeCodeLoopVectorize false boxScalarExclusivityCodeReg).1 == boxScalarExclusivityCodeReg
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 .objPtr (.ctorGetObj 0 0) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 .i1 (.isExclusive 0) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 (.tuple [.objPtr]) (.mkTuple [0]) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 .objPtr (.scalar (.var 0)) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 .objPtr (.scalar (.binOp .add (.var 0) (.constU64 0))) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 .objPtr (.boxScalar 0 .i64) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 .i64 (.unboxScalar 0 .i64) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 .objPtr (.projTuple 0 0) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 (.rawPtr .i64) (.sarrayDataPtr 0 .i64) (.ret 2)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 (.sarray .i64) (.sarrayEnsureExclusive 3 .i64) (.ret 0)) == false
+#guard isBorrowedReadOnlyIn 0 (.letBind 1 (.sarray .i64) (.sarraySet 3 4 5 .i64) (.ret 0)) == false
+#guard isBorrowedReadOnlyIn 0 (.seqFor 1 0 3 4 5 .i64 (.ret 4) (.ret 4)) == false
+#guard isBorrowedReadOnlyIn 0 (.seqFor 1 2 0 4 5 .i64 (.ret 4) (.ret 4)) == false
+#guard isBorrowedReadOnlyIn 0 (.seqFor 1 2 3 4 0 .i64 (.ret 4) (.ret 4)) == false
+#guard isBorrowedReadOnlyIn 0 (.parFor 1 2 [0] .i64 (.mapScaleAdd 1 0) (.ret 3)) == false
+
+/-! P-cert C2 proposer alias regressions: `x2 := ctorGetObj x1 0` may be the same object as `x0`, so dropping
+    `incRef 0 1 … decRef 0 1` changes an observed exclusivity (or a release through the alias) and must not be
+    proposed. The pass-level SymbolicTV gate already rejected these; the proposer itself is now fail-closed. -/
+private def heapFieldAliasExclusivityCodeReg : LNIRCode :=
+  .incRef 0 1 (.letBind 2 .objPtr (.ctorGetObj 1 0) (.letBind 3 .i1 (.isExclusive 2) (.decRef 0 1 (.ret 3))))
+
+private def callAliasCodeReg : LNIRCode :=
+  .incRef 0 1 (.letBind 3 .i1 (.call "f" [1] .i1) (.decRef 0 1 (.ret 3)))
+
+private def aliasDecRefCodeReg : LNIRCode :=
+  .incRef 0 1 (.letBind 2 .objPtr (.ctorGetObj 1 0)
+    (.decRef 2 1 (.letBind 4 .i64 (.scalar (.constU64 7)) (.decRef 0 1 (.ret 4)))))
+
+private def readOnlyPairCodeReg : LNIRCode :=
+  .incRef 0 1 (.letBind 4 .i64 (.scalar (.constU64 7)) (.decRef 0 1 (.ret 4)))
+
+#guard (optimizeCodeLoopVectorize false heapFieldAliasExclusivityCodeReg).1 == heapFieldAliasExclusivityCodeReg
+#guard (optimizeCodeLoopVectorize false callAliasCodeReg).1 == callAliasCodeReg
+#guard (optimizeCodeLoopVectorize false aliasDecRefCodeReg).1 == aliasDecRefCodeReg
+#guard (optimizeCodeLoopVectorize false readOnlyPairCodeReg).1 == .letBind 4 .i64 (.scalar (.constU64 7)) (.ret 4)
 
 end LeanNative.Transform

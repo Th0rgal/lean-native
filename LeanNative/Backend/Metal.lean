@@ -1,17 +1,21 @@
 import LeanNative.IR.Types
 import LeanNative.IR.AST
 import LeanNative.Backend.GPUIR
+import LeanNative.Backend.MetalAst
+import LeanNative.Backend.MetalLower
 
 namespace LeanNative.Backend.Metal
 
 open LeanNative.IR
 open LeanNative.Backend.GPUIR
+open LeanNative.Backend.MetalAst
+open LeanNative.Backend.MetalLower
 
 /-- Convert an `LNIRType` into an Apple Metal Shading Language (MSL 3.0) type string. -/
 def toMSLType : LNIRType → String
   | .i1 => "bool" | .i8 => "uchar" | .i16 => "ushort" | .i32 => "uint"
   | .i64 | .usize => "ulong" | .u256 | .i256 => "ln_u256"
-  | .f32 => "float" | .f64 => "double"
+  | .f16 => "half" | .f32 => "float" | .f64 => "double"
   | .sarray el | .rawPtr el => s!"device {toMSLType el}*"
   | .storageMap => "device ln_u256*" | _ => "ulong"
 
@@ -55,17 +59,28 @@ def emitMetalU256Library : String :=
     "    if (b == 0UL || a == 0UL) { return 0UL; }",
     "    if (b == 0x87UL) { return a ^ (a << 1UL) ^ (a << 2UL) ^ (a << 7UL); }",
     "    ulong r = 0UL;",
-    "    for (uint i = 0u; i < 64u; ++i) {",
-    "        r ^= a & (0UL - ((b >> i) & 1UL));",
-    "        a <<= 1UL;",
+    "    for (uint s = 0u; s < 64u; s += 8u) {",
+    "        ulong ak = a << s;",
+    "        ulong bk = (b >> s) & 0xffUL;",
+    "        r ^= (ak & (0UL - (bk & 1UL))) ^ ((ak << 1UL) & (0UL - ((bk >> 1UL) & 1UL)))",
+    "           ^ ((ak << 2UL) & (0UL - ((bk >> 2UL) & 1UL))) ^ ((ak << 3UL) & (0UL - ((bk >> 3UL) & 1UL)))",
+    "           ^ ((ak << 4UL) & (0UL - ((bk >> 4UL) & 1UL))) ^ ((ak << 5UL) & (0UL - ((bk >> 5UL) & 1UL)))",
+    "           ^ ((ak << 6UL) & (0UL - ((bk >> 6UL) & 1UL))) ^ ((ak << 7UL) & (0UL - ((bk >> 7UL) & 1UL)));",
     "    }",
     "    return r;\n}",
     "inline ulong ln_clmul64_hi(ulong a, ulong b) {",
     "    if (b == 0UL || a == 0UL) { return 0UL; }",
     "    if (b == 0x87UL) { return (a >> 63UL) ^ (a >> 62UL) ^ (a >> 57UL); }",
     "    ulong r = 0UL;",
-    "    for (uint i = 1u; i < 64u; ++i) {",
-    "        r ^= (a >> (64u - i)) & (0UL - ((b >> i) & 1UL));",
+    "    for (uint s = 0u; s < 64u; s += 8u) {",
+    "        ulong bk = (b >> s) & 0xffUL;",
+    "        uint sh0 = (s == 0u) ? 0u : (64u - s);",
+    "        ulong m0 = (s == 0u) ? 0UL : (0UL - (bk & 1UL));",
+    "        r ^= ((a >> sh0) & m0)",
+    "           ^ ((a >> (63u - s)) & (0UL - ((bk >> 1UL) & 1UL))) ^ ((a >> (62u - s)) & (0UL - ((bk >> 2UL) & 1UL)))",
+    "           ^ ((a >> (61u - s)) & (0UL - ((bk >> 3UL) & 1UL))) ^ ((a >> (60u - s)) & (0UL - ((bk >> 4UL) & 1UL)))",
+    "           ^ ((a >> (59u - s)) & (0UL - ((bk >> 5UL) & 1UL))) ^ ((a >> (58u - s)) & (0UL - ((bk >> 6UL) & 1UL)))",
+    "           ^ ((a >> (57u - s)) & (0UL - ((bk >> 7UL) & 1UL)));",
     "    }",
     "    return r;\n}",
     "inline uint4 ln_gf128_mulx(uint4 v) {",
@@ -115,67 +130,89 @@ def emitMetalMatMulTiledKernel (fnName : String) : String :=
     "    if (row < dim && col < dim) {\n        C[row * dim + col] = acc;\n    }\n}"
   ]
 
-partial def emitMetalScalarExpr (e : ScalarExpr) : String :=
-  match e with
-  | .constU64 v => s!"{v}UL"
-  | .constBool b => if b then "1UL" else "0UL"
-  | .var id => s!"v{id}"
-  | .binOp op l r =>
-    let ls := emitMetalScalarExpr l
-    let rs := emitMetalScalarExpr r
-    match op with
-    | .add => s!"({ls} + {rs})"
-    | .sub => s!"({ls} - {rs})"
-    | .mul => s!"({ls} * {rs})"
-    | .div => s!"(({rs} == 0UL) ? 0UL : ({ls} / {rs}))"
-    | .mod => s!"(({rs} == 0UL) ? 0UL : ({ls} % {rs}))"
-    | .bitAnd => s!"({ls} & {rs})"
-    | .bitOr => s!"({ls} | {rs})"
-    | .bitXor => s!"({ls} ^ {rs})"
-    | .shl => s!"({ls} << ({rs} & 63UL))"
-    | .shr => s!"({ls} >> ({rs} & 63UL))"
-    | .sar => s!"((ulong)(((long){ls}) >> ({rs} & 63UL)))"
-    | .eq => s!"(({ls} == {rs}) ? 1UL : 0UL)"
-    | .lt => s!"(({ls} < {rs}) ? 1UL : 0UL)"
-    | .le => s!"(({ls} <= {rs}) ? 1UL : 0UL)"
-    | .clmul64 => s!"ln_clmul64({ls}, {rs})"
-    | .clmul64Hi => s!"ln_clmul64_hi({ls}, {rs})"
-    | .eor3 => s!"({ls} ^ ({rs} >> 32UL) ^ ({rs} & 0xffffffffUL))"
-    | _ => s!"({ls} ^ {rs})"
-  | .unaryOp op a =>
-    let as_ := emitMetalScalarExpr a
-    match op with
-    | .not => s!"(~{as_})"
-    | .neg => s!"(0UL - {as_})"
-    | .clz256 => s!"((ulong)clz({as_}))"
-  | .select c t e =>
-    s!"((({emitMetalScalarExpr c}) != 0UL) ? ({emitMetalScalarExpr t}) : ({emitMetalScalarExpr e}))"
-  | .fma a b c =>
-    s!"(({emitMetalScalarExpr a}) * ({emitMetalScalarExpr b}) + ({emitMetalScalarExpr c}))"
+def maxVarPlusOne : ScalarExpr → Nat
+  | .var id => id + 1
+  | .binOp _ l r => max (maxVarPlusOne l) (maxVarPlusOne r)
+  | .unaryOp _ a => maxVarPlusOne a
+  | .select a b c | .fma a b c => max (maxVarPlusOne a) (max (maxVarPlusOne b) (maxVarPlusOne c))
+  | _ => 0
 
-partial def emitMetalCodeBody (c : LNIRCode) (indent : String := "    ") : Option String :=
+/-- Helpers outside the scalar lowerer's supported fragment retain their library ABI. -/
+def usesMetalScalarHelper : ScalarExpr → Bool
+  | .binOp op l r =>
+    (match op with | .clmul64 | .clmul64Hi => true | _ => false) ||
+      usesMetalScalarHelper l || usesMetalScalarHelper r
+  | .unaryOp op a => (match op with | .clz256 => true | _ => false) || usesMetalScalarHelper a
+  | .select a b c | .fma a b c =>
+    usesMetalScalarHelper a || usesMetalScalarHelper b || usesMetalScalarHelper c
+  | _ => false
+
+def lowerMetalScalarExpr (e : ScalarExpr) : MSLExpr :=
+  if !usesMetalScalarHelper e then lowerScalar "" (maxVarPlusOne e) e else
+  match e with
+  | .constU64 n => .immU64 n.toBitVec
+  | .constBool b => u (if b then 1 else 0)
+  | .var id => v id
+  | .binOp op l r =>
+    let ls := lowerMetalScalarExpr l
+    let rs := lowerMetalScalarExpr r
+    match op with
+    | .add | .addChecked256 => .add ls rs
+    | .sub | .subChecked256 => .sub ls rs
+    | .mul | .mulChecked256 => .mul ls rs
+    | .div => .select (.eq rs (u 0)) (u 0) (.div ls rs)
+    | .mod => .select (.eq rs (u 0)) ls (.rem ls rs)
+    | .bitAnd => .bitAnd ls rs
+    | .bitOr => .bitOr ls rs
+    | .bitXor | .gf2Affine => .bitXor ls rs
+    | .shl => .shl ls (m63 rs)
+    | .shr => .shr ls (m63 rs)
+    | .sar => .cast .ulong (.shr (.cast .long ls) (m63 rs))
+    | .eq => .cast .ulong (.eq ls rs)
+    | .lt => .cast .ulong (.lt ls rs)
+    | .le => .cast .ulong (.le ls rs)
+    | .clmul64 => .call "ln_clmul64" (.cons ls (.cons rs .nil))
+    | .clmul64Hi => .call "ln_clmul64_hi" (.cons ls (.cons rs .nil))
+    | .eor3 => .bitXor (.bitXor ls (.shr rs (u 32))) (.bitAnd rs (.immU64 0xffffffff#64))
+  | .unaryOp op a =>
+    let as_ := lowerMetalScalarExpr a
+    match op with
+    | .not => .bitNot as_
+    | .neg => .sub (u 0) as_
+    | .clz256 => .cast .ulong (.clz as_)
+  | .select c t e =>
+    .select (.ne (lowerMetalScalarExpr c) (u 0)) (lowerMetalScalarExpr t) (lowerMetalScalarExpr e)
+  | .fma a b c =>
+    .add (.mul (lowerMetalScalarExpr a) (lowerMetalScalarExpr b)) (lowerMetalScalarExpr c)
+
+def emitMetalScalarExpr (e : ScalarExpr) : String := ppMSLExpr (lowerMetalScalarExpr e)
+
+def lowerMetalCodeBody (c : LNIRCode) : Option MSLBlock :=
   match c with
   | .letBind dst _ (.scalar e) k => do
-    let rest ← emitMetalCodeBody k indent
-    some s!"{indent}ulong v{dst} = {emitMetalScalarExpr e};\n{rest}"
+    return .cons (.varDecl .ulong s!"v{dst}" (lowerMetalScalarExpr e)) (← lowerMetalCodeBody k)
   | .letBind dst _ (.call fnName args _ _) k => do
-    let rest ← emitMetalCodeBody k indent
-    let argStr := String.intercalate ", " (args.map fun a => s!"v{a}")
-    some s!"{indent}ulong v{dst} = {fnName}({argStr});\n{rest}"
-  | .incRef _ _ k | .decRef _ _ k => emitMetalCodeBody k indent
+    return .cons (.varDecl .ulong s!"v{dst}"
+      (.call fnName (MSLExprList.ofList (args.map v)))) (← lowerMetalCodeBody k)
+  | .incRef _ _ k | .decRef _ _ k => lowerMetalCodeBody k
   | .ite cv t e => do
-    let tb ← emitMetalCodeBody t (indent ++ "    ")
-    let eb ← emitMetalCodeBody e (indent ++ "    ")
-    some s!"{indent}if (v{cv} != 0UL) \{\n{tb}\n{indent}} else \{\n{eb}\n{indent}}"
-  | .ret v => some s!"{indent}return v{v};"
+    return .cons (.ifElse (.ne (v cv) (u 0)) (← lowerMetalCodeBody t)
+      (← lowerMetalCodeBody e)) .nil
+  | .ret id => some (.cons (.returnVal (v id)) .nil)
   | _ => none
+
+def emitMetalCodeBody (c : LNIRCode) (indent : String := "    ") : Option String :=
+  (lowerMetalCodeBody c).map fun body => String.intercalate "\n" (ppMSLBlockLines indent body)
 
 def emitMetalDeclKernel (d : LNIRDecl) : Option String :=
   let fnName := s!"lean_native_metal_decl_{d.name}"
   if d.name == "dot_product_u64" then
     some (String.intercalate "\n" [
       s!"kernel void {fnName}(\n    device const ulong* in0 [[buffer(0)]],\n    device const ulong* in1 [[buffer(1)]],\n    device atomic_uint* out_lo [[buffer(2)]],\n    constant ulong& n [[buffer(3)]],\n    uint gid [[thread_position_in_grid]],\n    uint tid [[thread_position_in_threadgroup]],\n    uint simd_lane [[thread_index_in_simdgroup]],\n    uint simd_id [[simdgroup_index_in_threadgroup]]\n) \{",
-      "    threadgroup ulong sdata[8];\n    ulong local_sum = (gid < n) ? (in0[gid] * in1[gid]) : 0UL;\n    ulong sg_sum = simd_sum(local_sum);",
+      "    threadgroup ulong sdata[8];\n    ulong local_sum = (gid < n) ? (in0[gid] * in1[gid]) : 0UL;",
+      "    local_sum += simd_shuffle_xor(local_sum, 16u); local_sum += simd_shuffle_xor(local_sum, 8u);",
+      "    local_sum += simd_shuffle_xor(local_sum, 4u);  local_sum += simd_shuffle_xor(local_sum, 2u);",
+      "    ulong sg_sum = local_sum + simd_shuffle_xor(local_sum, 1u);",
       "    if (simd_lane == 0u) { sdata[simd_id] = sg_sum; }\n    threadgroup_barrier(mem_flags::mem_threadgroup);",
       "    if (simd_id == 0u) {\n        ulong final_val = (simd_lane < 8u) ? sdata[simd_lane] : 0UL;\n        ulong block_sum = simd_sum(final_val);",
       "        if (simd_lane == 0u) {\n            uint lo = (uint)(block_sum & 0xffffffffUL);\n            uint hi = (uint)(block_sum >> 32UL);",
@@ -186,23 +223,28 @@ def emitMetalDeclKernel (d : LNIRDecl) : Option String :=
   else
     match extractParForRegions d.body with
     | [(_, _, _, .i64, .saxpy alpha)] =>
-      some (emitMetal1DKernel fnName ["device const ulong* x", "device const ulong* y", "device ulong* out", "constant ulong& n"] s!"out[gid] = {alpha}UL * x[gid] + y[gid];")
+      some (ppMSLKernel (lowerSaxpyNamed fnName alpha))
     | [(_, _, _, .i64, .mapScaleAdd scale bias)] =>
-      some (emitMetal1DKernel fnName ["device const ulong* in0", "device ulong* out", "constant ulong& n"] s!"out[gid] = in0[gid] * {scale}UL + {bias}UL;")
+      some (ppMSLKernel (lowerKind fnName (.mapScaleAdd scale bias)))
     | [(_, _, _, .i64, .zipAdd)] =>
-      some (emitMetal1DKernel fnName ["device const ulong* in0", "device const ulong* in1", "device ulong* out", "constant ulong& n"] "out[gid] = in0[gid] + in1[gid];")
+      some (ppMSLKernel (lowerKind fnName .zipAdd))
     | [(_, _, _, .i64, .zipMul)] =>
-      some (emitMetal1DKernel fnName ["device const ulong* in0", "device const ulong* in1", "device ulong* out", "constant ulong& n"] "out[gid] = in0[gid] * in1[gid];")
+      some (ppMSLKernel (lowerKind fnName .zipMul))
+    | [(_, _, _, .i64, .stencil1D3Pt wl wc wr)] =>
+      some (ppMSLKernel (lowerKind fnName (.stencil1D3Pt wl wc wr)))
     | _ =>
-      if d.retTy == .i64 && !d.params.isEmpty && d.params.all (fun p => p.ty == .i64) && !(d.name.endsWith "___boxed") then
-        match emitMetalCodeBody d.body "    " with
-        | some bodyStr =>
-          let paramSig := String.intercalate ", " (d.params.map fun p => s!"ulong v{p.id}")
-          let devFn := s!"inline ulong {d.name}({paramSig}) \{\n{bodyStr}\n}"
-          let inBufs := (List.range d.params.length).map fun idx => s!"device const ulong* in{idx}"
-          let allBufs := inBufs ++ ["device ulong* out", "constant ulong& n"]
-          let callArgs := String.intercalate ", " ((List.range d.params.length).map fun idx => s!"in{idx}[gid]")
-          let kernFn := emitMetal1DKernel fnName allBufs s!"out[gid] = {d.name}({callArgs});"
+      let isI64Ty : LNIRType → Bool | .i64 => true | _ => false
+      if isI64Ty d.retTy && !d.params.isEmpty && d.params.all (fun p => isI64Ty p.ty) &&
+          (d.name.toList.reverse.take 8 != "___boxed".toList.reverse) then
+        match lowerMetalCodeBody d.body with
+        | some body =>
+          let devFn := ppMSLFuncDecl {
+            retTy := .ulong
+            name := d.name
+            params := d.params.map (fun p => { ty := .ulong, name := s!"v{p.id}" })
+            body := body }
+          let callArgs := MSLExprList.ofList ((List.range d.params.length).map fun idx => elem s!"in{idx}")
+          let kernFn := ppMSLKernel (kernelOf fnName d.params.length (.call d.name callArgs))
           some (devFn ++ "\n\n" ++ kernFn)
         | none => none
       else none
@@ -226,11 +268,17 @@ def emitMetalModule (m : LNIRModule) : String :=
   ]
   let kDotReduceU64 := String.intercalate "\n" [
     "kernel void lean_native_kernel_dot_reduce_u64(\n    device const ulong* in0 [[buffer(0)]],\n    device const ulong* in1 [[buffer(1)]],\n    device ulong* block_partials [[buffer(2)]],\n    constant ulong& n [[buffer(3)]],\n    uint gid [[thread_position_in_grid]],\n    uint tid [[thread_position_in_threadgroup]],\n    uint bid [[threadgroup_position_in_grid]],\n    uint simd_lane [[thread_index_in_simdgroup]],\n    uint simd_id [[simdgroup_index_in_threadgroup]]\n) {",
-    "    threadgroup ulong sdata[8];\n    ulong acc = ((ulong)gid < n) ? (in0[gid] * in1[gid]) : 0UL;\n    ulong sg_sum = simd_sum(acc);",
+    "    threadgroup ulong sdata[8];\n    ulong acc = ((ulong)gid < n) ? (in0[gid] * in1[gid]) : 0UL;",
+    "    acc += simd_shuffle_xor(acc, 16u); acc += simd_shuffle_xor(acc, 8u);",
+    "    acc += simd_shuffle_xor(acc, 4u);  acc += simd_shuffle_xor(acc, 2u);",
+    "    ulong sg_sum = acc + simd_shuffle_xor(acc, 1u);",
     "    if (simd_lane == 0u) { sdata[simd_id] = sg_sum; }\n    threadgroup_barrier(mem_flags::mem_threadgroup);",
     "    if (simd_id == 0u) {\n        ulong final_val = (simd_lane < 8u) ? sdata[simd_lane] : 0UL;\n        ulong block_sum = simd_sum(final_val);",
     "        if (simd_lane == 0u) { block_partials[bid] = block_sum; }\n    }\n}"
   ]
+  let kSaxpyF16 := emitMetal1DKernel "lean_native_kernel_saxpy_f16"
+    ["device const half* x", "device const half* y", "device half* out", "constant half& alpha", "constant ulong& n"]
+    "out[gid] = fma(alpha, x[gid], y[gid]);"
   let kMatMulTiledU64 := emitMetalMatMulTiledKernel "lean_native_kernel_matmul_tiled_u64"
   let declKernels := m.decls.foldl (fun acc d =>
     if !(analyzeDeclGpuSuitability d).1 then acc
@@ -239,6 +287,42 @@ def emitMetalModule (m : LNIRModule) : String :=
                          m.decls.any (fun d => d.name == "snark_fast_ntt_btf_u_lo")
   let snarkFastNttKernel := if hasSnarkFastNtt then [
     String.intercalate "\n" [
+      "inline uint4 ln_gf128_mulx_ct(uint4 v) {",
+      "    uint msb = v.w >> 31u;",
+      "    uint4 sh = uint4(v.x << 1u, (v.y << 1u) | (v.x >> 31u), (v.z << 1u) | (v.y >> 31u), (v.w << 1u) | (v.z >> 31u));",
+      "    sh.x ^= (0u - msb) & 0x87u;",
+      "    return sh;",
+      "}",
+      "inline uint4 ln_gf128_shl4(uint4 v) {",
+      "    uint top = v.w >> 28u;",
+      "    uint4 sh = uint4(v.x << 4u, (v.y << 4u) | (v.x >> 28u), (v.z << 4u) | (v.y >> 28u), (v.w << 4u) | (v.z >> 28u));",
+      "    uint red = ((top & 1u) ? 0x087u : 0u) ^ ((top & 2u) ? 0x10eu : 0u) ^ ((top & 4u) ? 0x21cu : 0u) ^ ((top & 8u) ? 0x438u : 0u);",
+      "    sh.x ^= red;",
+      "    return sh;",
+      "}",
+      "inline ulong2 ln_gf128_mul_pair(ulong2 a, ulong2 b) {",
+      "    uint4 a4 = uint4((uint)a.x, (uint)(a.x >> 32UL), (uint)a.y, (uint)(a.y >> 32UL));",
+      "    uint4 b4 = uint4((uint)b.x, (uint)(b.x >> 32UL), (uint)b.y, (uint)(b.y >> 32UL));",
+      "    uint4 t1 = a4;",
+      "    uint4 t2 = ln_gf128_mulx_ct(t1);",
+      "    uint4 t4 = ln_gf128_mulx_ct(t2);",
+      "    uint4 t8 = ln_gf128_mulx_ct(t4);",
+      "    uint4 tab[16];",
+      "    tab[0] = uint4(0u); tab[1] = t1; tab[2] = t2; tab[3] = t1 ^ t2;",
+      "    tab[4] = t4; tab[5] = t4 ^ t1; tab[6] = t4 ^ t2; tab[7] = t4 ^ t2 ^ t1;",
+      "    tab[8] = t8; tab[9] = t8 ^ t1; tab[10] = t8 ^ t2; tab[11] = t8 ^ t2 ^ t1;",
+      "    tab[12] = t8 ^ t4; tab[13] = t8 ^ t4 ^ t1; tab[14] = t8 ^ t4 ^ t2; tab[15] = t8 ^ t4 ^ t2 ^ t1;",
+      "    uint4 acc = uint4(0u);",
+      "    uint bw[4] = { b4.w, b4.z, b4.y, b4.x };",
+      "    for (uint w = 0u; w < 4u; ++w) {",
+      "        uint word = bw[w];",
+      "        for (int s = 28; s >= 0; s -= 4) {",
+      "            acc = ln_gf128_shl4(acc) ^ tab[(word >> (uint)s) & 0xfu];",
+      "        }",
+      "    }",
+      "    return ulong2(((ulong)acc.y << 32UL) | (ulong)acc.x, ((ulong)acc.w << 32UL) | (ulong)acc.z);",
+      "}",
+      "",
       "kernel void lean_native_kernel_ntt_butterfly_f128(",
       "    device ulong2* top [[buffer(0)]],",
       "    device ulong2* bot [[buffer(1)]],",
@@ -249,12 +333,11 @@ def emitMetalModule (m : LNIRModule) : String :=
       "    if ((ulong)gid < n) {",
       "        ulong2 u = top[gid];",
       "        ulong2 v = bot[gid];",
-      "        ulong p_lo = snark_fast_ghash_mul_lo(v.x, v.y, twiddle.x, twiddle.y);",
-      "        ulong p_hi = snark_fast_ghash_mul_hi(v.x, v.y, twiddle.x, twiddle.y);",
-      "        ulong nu_lo = snark_fast_ntt_btf_u_lo(u.x, p_lo);",
-      "        ulong nu_hi = snark_fast_ntt_btf_u_lo(u.y, p_hi);",
-      "        ulong nv_lo = snark_fast_ntt_btf_v_lo(u.x, v.x, p_lo);",
-      "        ulong nv_hi = snark_fast_ntt_btf_v_lo(u.y, v.y, p_hi);",
+      "        ulong2 p = ln_gf128_mul_pair(v, twiddle);",
+      "        ulong nu_lo = snark_fast_ntt_btf_u_lo(u.x, p.x);",
+      "        ulong nu_hi = snark_fast_ntt_btf_u_lo(u.y, p.y);",
+      "        ulong nv_lo = snark_fast_ntt_btf_v_lo(u.x, v.x, p.x);",
+      "        ulong nv_hi = snark_fast_ntt_btf_v_lo(u.y, v.y, p.y);",
       "        top[gid] = ulong2(nu_lo, nu_hi);",
       "        bot[gid] = ulong2(nv_lo, nv_hi);",
       "    }",
@@ -285,12 +368,11 @@ def emitMetalModule (m : LNIRModule) : String :=
       "        ulong2 u = data[off_top];",
       "        ulong2 v = data[off_bot];",
       "        ulong2 tw = layer_twiddles[block];",
-      "        ulong p_lo = snark_fast_ghash_mul_lo(v.x, v.y, tw.x, tw.y);",
-      "        ulong p_hi = snark_fast_ghash_mul_hi(v.x, v.y, tw.x, tw.y);",
-      "        ulong nu_lo = snark_fast_ntt_btf_u_lo(u.x, p_lo);",
-      "        ulong nu_hi = snark_fast_ntt_btf_u_lo(u.y, p_hi);",
-      "        ulong nv_lo = snark_fast_ntt_btf_v_lo(u.x, v.x, p_lo);",
-      "        ulong nv_hi = snark_fast_ntt_btf_v_lo(u.y, v.y, p_hi);",
+      "        ulong2 p = ln_gf128_mul_pair(v, tw);",
+      "        ulong nu_lo = snark_fast_ntt_btf_u_lo(u.x, p.x);",
+      "        ulong nu_hi = snark_fast_ntt_btf_u_lo(u.y, p.y);",
+      "        ulong nv_lo = snark_fast_ntt_btf_v_lo(u.x, v.x, p.x);",
+      "        ulong nv_hi = snark_fast_ntt_btf_v_lo(u.y, v.y, p.y);",
       "        data[off_top] = ulong2(nu_lo, nu_hi);",
       "        data[off_bot] = ulong2(nv_lo, nv_hi);",
       "    }",
@@ -324,18 +406,14 @@ def emitMetalModule (m : LNIRModule) : String :=
       "        ulong2 tw_out = twiddles_l0[block];",
       "        ulong2 tw_ia = twiddles_l1[block << 1u];",
       "        ulong2 tw_ib = twiddles_l1[(block << 1u) | 1u];",
-      "        ulong pc_lo = snark_fast_ghash_mul_lo(c.x, c.y, tw_out.x, tw_out.y);",
-      "        ulong pc_hi = snark_fast_ghash_mul_hi(c.x, c.y, tw_out.x, tw_out.y);",
-      "        ulong pd_lo = snark_fast_ghash_mul_lo(d.x, d.y, tw_out.x, tw_out.y);",
-      "        ulong pd_hi = snark_fast_ghash_mul_hi(d.x, d.y, tw_out.x, tw_out.y);",
-      "        ulong2 na = ulong2(a.x ^ pc_lo, a.y ^ pc_hi); ulong2 nc = ulong2(c.x ^ na.x, c.y ^ na.y);",
-      "        ulong2 nb = ulong2(b.x ^ pd_lo, b.y ^ pd_hi); ulong2 nd = ulong2(d.x ^ nb.x, d.y ^ nb.y);",
-      "        ulong pb2_lo = snark_fast_ghash_mul_lo(nb.x, nb.y, tw_ia.x, tw_ia.y);",
-      "        ulong pb2_hi = snark_fast_ghash_mul_hi(nb.x, nb.y, tw_ia.x, tw_ia.y);",
-      "        ulong pd2_lo = snark_fast_ghash_mul_lo(nd.x, nd.y, tw_ib.x, tw_ib.y);",
-      "        ulong pd2_hi = snark_fast_ghash_mul_hi(nd.x, nd.y, tw_ib.x, tw_ib.y);",
-      "        ulong2 fa = ulong2(na.x ^ pb2_lo, na.y ^ pb2_hi); ulong2 fb = ulong2(nb.x ^ fa.x, nb.y ^ fa.y);",
-      "        ulong2 fc = ulong2(nc.x ^ pd2_lo, nc.y ^ pd2_hi); ulong2 fd = ulong2(nd.x ^ fc.x, nd.y ^ fc.y);",
+      "        ulong2 pc = ln_gf128_mul_pair(c, tw_out);",
+      "        ulong2 pd = ln_gf128_mul_pair(d, tw_out);",
+      "        ulong2 na = a ^ pc; ulong2 nc = c ^ na;",
+      "        ulong2 nb = b ^ pd; ulong2 nd = d ^ nb;",
+      "        ulong2 pb2 = ln_gf128_mul_pair(nb, tw_ia);",
+      "        ulong2 pd2 = ln_gf128_mul_pair(nd, tw_ib);",
+      "        ulong2 fa = na ^ pb2; ulong2 fb = nb ^ fa;",
+      "        ulong2 fc = nc ^ pd2; ulong2 fd = nd ^ fc;",
       "        data[o0] = fa; data[o1] = fb; data[o2] = fc; data[o3] = fd;",
       "    }",
       "}"
@@ -449,7 +527,7 @@ def emitMetalModule (m : LNIRModule) : String :=
     ]
   ] else []
   String.intercalate "\n\n" ([
-    headerComment, emitMetalU256Library, kMapScaleAdd, kZipAdd, kZipMul, kSaxpy,
+    headerComment, emitMetalU256Library, kMapScaleAdd, kZipAdd, kZipMul, kSaxpy, kSaxpyF16,
     kStencil1D, kDotReduceU64, kMatMulTiledU64
   ] ++ declKernels ++ snarkFastNttKernel ++ snarkFastBlake3Kernels) ++ "\n"
 
@@ -457,8 +535,9 @@ def emitMetalModule (m : LNIRModule) : String :=
     with per-thread SplitMix64 PRNG, equality constraint propagation (`x0 = x1 + 42`),
     `atomic_fetch_add_explicit` on `satisfied_preconditions_count`, and atomic counterexample witness capture. -/
 def emitFastCheckMetal (m : LNIRModule) : String :=
+  let declNames := String.intercalate ", " (m.decls.map (·.name))
   String.intercalate "\n" [
-    s!"// LeanNative FastCheck Metal 3.0 GPU Fuzzing Kernel for module: {m.moduleName}",
+    s!"// LeanNative FastCheck Metal 3.0 GPU Fuzzing Kernel for module: {m.moduleName}\n// Declarations ({m.decls.length}): {declNames}",
     emitMetalU256Library,
     "inline ulong ln_splitmix64_next(thread ulong& state) {",
     "    state += 0x9e3779b97f4a7c15UL; ulong z = state;",

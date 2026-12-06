@@ -37,8 +37,7 @@ def evalBinOp (op : BinOp) (v1 v2 : Val) : Except UBError Val :=
     | _, _ => .error (.typeError "evalBinOp: invalid operand types")
   | .div =>
     match v1, v2 with
-    | .u64 a, .u64 b =>
-      if b == 0 then .error .divisionByZero else .ok (.u64 (a / b))
+    | .u64 a, .u64 b => .ok (.u64 (a / b))
     | v, .u64 1 => .ok v
     | .u256 a, .u256 b =>
       match UInt256.div a b with
@@ -47,8 +46,7 @@ def evalBinOp (op : BinOp) (v1 v2 : Val) : Except UBError Val :=
     | _, _ => .error (.typeError "evalBinOp: invalid operand types")
   | .mod =>
     match v1, v2 with
-    | .u64 a, .u64 b =>
-      if b == 0 then .error .divisionByZero else .ok (.u64 (a % b))
+    | .u64 a, .u64 b => .ok (.u64 (a % b))
     | .u256 a, .u256 b =>
       match UInt256.mod a b with
       | some r => .ok (.u256 r)
@@ -202,8 +200,35 @@ def evalVarList (env : VarEnv) : List VarId → Except UBError (List Val)
     | none, _ => .error (.unboundVar x)
     | some _, .error err => .error err
 
-/-- Total evaluator for right-hand side LNIR expressions (`LNIRExpr`). -/
-def evalExpr (env : VarEnv) (st : HeapState) (e : LNIRExpr) : Except UBError (Val × HeapState) :=
+/-- `ctorGetObj` (`isObj`) / `ctorGetScalar` (C1.1): separate index spaces on a live heap object; legacy
+    constructor tuples `.tuple (tag :: vals)` index `vals`. -/
+def evalCtorGet (env : VarEnv) (st : HeapState) (ctorVar : VarId) (idx : Nat) (isObj : Bool) :
+    Except UBError (Val × HeapState) :=
+  let get (fs : List Val) : Except UBError (Val × HeapState) :=
+    match fs[idx]? with
+    | some v => .ok (v, st)
+    | none => .error (.outOfBounds idx fs.length)
+  match env ctorVar with
+  | some (.objPtr objId) => (st.liveHeapObj objId).bind fun o => get (if isObj then o.objFields else o.scalarFields)
+  | some (.tuple (_tag :: vals)) => get vals
+  | some (.tuple []) => .error (.outOfBounds idx 0)
+  | some _ => .error (.typeError "ctorGet expects heap constructor or constructor tuple")
+  | none => .error (.unboundVar ctorVar)
+
+/-- First-order call table (W2-L2): lowered symbol ↦ callee semantics. -/
+abbrev FuncTable := String → Option FnSem
+
+/-- Runtime-intrinsic call names `evalExpr` interprets before it consults the `FuncTable`. -/
+def builtinCallNames : List String :=
+  ["lean_native_box_u64", "lean_native_unbox_u64", "lean_native_ensure_exclusive",
+   "lean_native_sarray_len", "lean_mark_mt", "lean_native_ctor_set", "lean_native_ctor_set_scalar",
+   "lean_native_ctor_set_tag", "lean_native_del_obj", "lean_native_ctor_tag",
+   "lean_native_dec_box"]
+
+/-- Total evaluator for right-hand side LNIR expressions (`LNIRExpr`). A non-extern `.call` to a
+    name that is not a runtime intrinsic runs the callee recorded in `funcs` (empty by default). -/
+def evalExpr (env : VarEnv) (st : HeapState) (e : LNIRExpr) (funcs : FuncTable := fun _ => none) :
+    Except UBError (Val × HeapState) :=
   match e with
   | .scalar se =>
     match evalScalarExpr env se with
@@ -273,33 +298,26 @@ def evalExpr (env : VarEnv) (st : HeapState) (e : LNIRExpr) : Except UBError (Va
     | some _ => .error (.typeError "projTuple expects tuple value")
     | none => .error (.unboundVar tupleVar)
   | .allocCtor tag objFields scalarFields =>
-    match evalVarList env (objFields ++ scalarFields) with
-    | .ok vals => .ok (.tuple (.u64 tag.toUInt64 :: vals), st)
-    | .error err => .error err
-  | .ctorGetObj ctorVar idx =>
-    match env ctorVar with
-    | some (.tuple (_tag :: vals)) =>
-      match vals[idx]? with
-      | some v => .ok (v, st)
-      | none => .error (.outOfBounds idx vals.length)
-    | some (.tuple []) => .error (.outOfBounds idx 0)
-    | some _ => .error (.typeError "ctorGetObj expects constructor tuple")
-    | none => .error (.unboundVar ctorVar)
-  | .ctorGetScalar ctorVar idx _ty =>
-    match env ctorVar with
-    | some (.tuple (_tag :: vals)) =>
-      match vals[idx]? with
-      | some v => .ok (v, st)
-      | none => .error (.outOfBounds idx vals.length)
-    | some (.tuple []) => .error (.outOfBounds idx 0)
-    | some _ => .error (.typeError "ctorGetScalar expects constructor tuple")
-    | none => .error (.unboundVar ctorVar)
+    match evalVarList env objFields, evalVarList env scalarFields with
+    | .ok objs, .ok scalars =>
+      if objs.isEmpty && scalars.isEmpty then .ok (.tuple [.u64 tag.toUInt64], st)  -- C1.1 fieldless ctor
+      else if !objs.all Val.wfField then .error (.typeError "allocCtor: object field is a tuple owning an edge")
+      else
+        let (objId, st') := st.allocHeapCtor tag objs scalars
+        .ok (.objPtr objId, st')
+    | .error err, _ | _, .error err => .error err
+  | .ctorGetObj ctorVar idx => evalCtorGet env st ctorVar idx true
+  | .ctorGetScalar ctorVar idx _ty => evalCtorGet env st ctorVar idx false
   | .isExclusive objVar =>
     match env objVar with
     | some (.sarrayId bufId) =>
       match st.findBuffer bufId with
       | some buf => .ok (.bool buf.exclusive, st)
       | none => .error (.typeError s!"unknown sarray buffer {bufId}")
+    | some (.objPtr objId) =>
+      let rc := st.getObjRefCount objId
+      if rc == 0 then .error (.useAfterFree objId)
+      else .ok (.bool (rc == 1), st)
     | some _ => .ok (.bool true, st)
     | none => .error (.unboundVar objVar)
   | .sarrayLen arrVar =>
@@ -329,21 +347,21 @@ def evalExpr (env : VarEnv) (st : HeapState) (e : LNIRExpr) : Except UBError (Va
       | .error err => .error err
     | some _ => .error (.typeError "sarrayEnsureExclusive expects sarrayId")
     | none => .error (.unboundVar arrVar)
-  | .sarrayGet arrVar idxVar _elemTy =>
+  | .sarrayGet arrVar idxVar elemTy =>
     match env arrVar, env idxVar with
     | some (.sarrayId bufId), some (.u64 idx) =>
       match st.readElem bufId idx.toNat with
-      | .ok v => .ok (.u64 v, st)
+      | .ok v => .ok (.u64 (maskElemVal elemTy v), st)
       | .error err => .error err
     | none, _ => .error (.unboundVar arrVar)
     | _, none => .error (.unboundVar idxVar)
     | _, _ => .error (.typeError "sarrayGet expects sarrayId and u64 index")
-  | .sarraySet arrVar idxVar valVar _elemTy =>
+  | .sarraySet arrVar idxVar valVar elemTy =>
     match env arrVar, env idxVar, env valVar with
     | some (.sarrayId bufId), some (.u64 idx), some (.u64 val) =>
       match st.ensureExclusive bufId with
       | .ok st1 =>
-        match st1.writeElemExclusive bufId idx.toNat val with
+        match st1.writeElemExclusive bufId idx.toNat (maskElemVal elemTy val) with
         | .ok st2 => .ok (.sarrayId bufId, st2)
         | .error err => .error err
       | .error err => .error err
@@ -351,15 +369,15 @@ def evalExpr (env : VarEnv) (st : HeapState) (e : LNIRExpr) : Except UBError (Va
     | _, none, _ => .error (.unboundVar idxVar)
     | _, _, none => .error (.unboundVar valVar)
     | _, _, _ => .error (.typeError "sarraySet expects sarrayId, u64 index, and u64 value")
-  | .rawLoad ptrVar idxVar _elemTy =>
+  | .rawLoad ptrVar idxVar elemTy =>
     match env ptrVar, env idxVar with
     | some (.rawPtrId bufId), some (.u64 idx) =>
       match st.readElem bufId idx.toNat with
-      | .ok v => .ok (.u64 v, st)
+      | .ok v => .ok (.u64 (maskElemVal elemTy v), st)
       | .error err => .error err
     | some (.sarrayId bufId), some (.u64 idx) =>
       match st.readElem bufId idx.toNat with
-      | .ok v => .ok (.u64 v, st)
+      | .ok v => .ok (.u64 (maskElemVal elemTy v), st)
       | .error err => .error err
     | none, _ => .error (.unboundVar ptrVar)
     | _, none => .error (.unboundVar idxVar)
@@ -396,8 +414,51 @@ def evalExpr (env : VarEnv) (st : HeapState) (e : LNIRExpr) : Except UBError (Va
           | some buf => .ok (.u64 buf.data.size.toUInt64, st)
           | none => .error (.typeError s!"unknown sarray buffer {bufId}")
         | _ => .error (.typeError "lean_native_sarray_len expects 1 sarrayId argument")
+      else if fnName == "lean_mark_mt" then
+        match vals with
+        | [.sarrayId bufId] =>
+          match st.findBuffer bufId with
+          | some _ => .ok (.u64 0, st)
+          | none => .error (.useAfterFree bufId)
+        | [.objPtr objId] =>
+          if st.getObjRefCount objId == 0 then .error (.useAfterFree objId)
+          else .ok (.u64 0, st)
+        | [_] => .ok (.u64 0, st)
+        | _ => .error (.typeError "lean_mark_mt expects 1 argument")
+      else if fnName == "lean_native_ctor_set" || fnName == "lean_native_ctor_set_scalar" then
+        -- C4.2: `Code.oset` (object slot) / `Code.uset`·`Code.sset` (scalar slot, `scalarFields` index)
+        match vals with
+        | [.objPtr objId, .u64 idx, val] =>
+          (st.writeHeapObjFieldExclusive objId idx.toNat val (fnName == "lean_native_ctor_set")).map (.unit, ·)
+        | _ => .error (.typeError s!"{fnName} expects (objPtr, u64, val)")
+      else if fnName == "lean_native_ctor_set_tag" then
+        -- C4.2: `Code.setTag` / `lean_ctor_set_tag`
+        match vals with
+        | [.objPtr objId, .u64 tag] => (st.setHeapObjTagExclusive objId tag.toNat).map (.unit, ·)
+        | _ => .error (.typeError "lean_native_ctor_set_tag expects (objPtr, u64)")
+      else if fnName == "lean_native_del_obj" then
+        -- C4.2: `Code.del` / `lean_del_object` frees the shell without releasing its fields
+        match vals with
+        | [.objPtr objId] => (st.delObjShell objId).map (.unit, ·)
+        | _ => .error (.typeError "lean_native_del_obj expects (objPtr)")
+      else if fnName == "lean_native_ctor_tag" then
+        match vals with
+        | [.objPtr objId] => (st.liveHeapObj objId).map fun o => (.u64 o.tag.toUInt64, st)
+        | [.u64 tag] => .ok (.u64 tag, st)
+        | [.bool b] => .ok (.u64 (if b then 1 else 0), st)
+        | [.tuple (.u64 tag :: _)] => .ok (.u64 tag, st)
+        | _ => .error (.typeError "lean_native_ctor_tag expects heap object or unboxed tag")
+      else if fnName == "lean_native_dec_box" then
+        -- H3.2 Batch 2B (Slice 38, C4): release a fresh temporary `.boxScalar` allocation after a
+        -- borrowed (`@&`) call. Since `.boxScalar` does not allocate a `HeapObj` in `Eval`'s
+        -- abstract heap, releasing that temporary box leaves `st` unchanged.
+        match vals with
+        | [_] => .ok (.unit, st)
+        | _ => .error (.typeError "lean_native_dec_box expects 1 argument")
       else
-        .error (.unsupportedCall fnName)
+        match funcs fnName with
+        | some f => f vals st
+        | none => .error (.unsupportedCall fnName)
     | .error err => .error err
 
 /-- Read element `elemIdx` from the `argIdx`-th input buffer/scalar of a `parFor` kernel, propagating UB errors. -/
@@ -473,24 +534,29 @@ def evalParKernelLoop (env : VarEnv) (st : HeapState) (inputs : List VarId) (len
     | .error err, _ => .error err
     | _, .error err => .error err
 
-/-- Deterministic parallel loop evaluator allocating a fresh output `ArrayBuffer` (`st.nextId + 1`) in `HeapState`. -/
+/-- Deterministic parallel loop evaluator allocating a fresh output `ArrayBuffer` (`st.nextId + 1`) in `HeapState`.
+    Both parallel input buffer reads (`stIn`) and element results are normalized to `elemTy`'s storage width via
+    `maskElemVal` so narrow `.parFor` kernels match packed `emitTypedArrayLoadValue` / `emitTypedArrayStore` in `LLVM.lean`. -/
 def evalParFor (fuel : Nat) (env : VarEnv) (st : HeapState) (lenVar : VarId) (inputs : List VarId)
-    (kernel : ParallelKernelKind) : Except UBError (Val × HeapState) :=
+    (kernel : ParallelKernelKind) (elemTy : LNIRType := .i64) : Except UBError (Val × HeapState) :=
   match env lenVar with
   | none => .error (.unboundVar lenVar)
   | some (.u64 n) =>
     let len := n.toNat
-    if len > fuel then .error (.outOfBounds len fuel)
+    if len > fuel then .error .fuelExhausted  -- evaluator budget, never source UB (HEAPOBJ_CONTRACT C6.3)
     else
       match evalVarList env inputs with
       | .error err => .error err
       | .ok _ =>
-        match evalParKernelLoop env st inputs len kernel (List.range len) with
+        let stIn : HeapState :=
+          if maskElemVal elemTy 0xFFFFFFFFFFFFFFFF == 0xFFFFFFFFFFFFFFFF then st
+          else { st with buffers := st.buffers.map (fun b => { b with data := b.data.map (maskElemVal elemTy) }) }
+        match evalParKernelLoop env stIn inputs len kernel (List.range len) with
         | .error err => .error err
         | .ok elems =>
           let outData := match kernel with
-            | .dotProduct => #[elems.foldl (· + ·) 0]
-            | _ => elems.toArray
+            | .dotProduct => #[maskElemVal elemTy (elems.foldl (· + ·) 0)]
+            | _ => (elems.map (maskElemVal elemTy)).toArray
           let outId := st.nextId + 1
           let outBuf : ArrayBuffer := { id := outId, exclusive := true, data := outData }
           .ok (.sarrayId outId, { st with buffers := outBuf :: st.buffers, nextId := outId })
@@ -512,67 +578,94 @@ def evalSeqLoop (count : Nat) (curIdx : Nat) (idxVar accVar : VarId)
 
 /-- Total operational evaluator for structured `LNIRCode` by direct structural recursion on `code`.
     Because `LNIRCode` is a finite syntax tree and `seqFor` is bounded by `hi - lo`,
-    termination is structural on `code : LNIRCode` with no artificial `fuel = 0` truncation. -/
-def evalCode (fuel : Nat) : VarEnv → HeapState → LNIRCode → Except UBError (Val × HeapState)
-  | env, st, .letBind dst _ty val k =>
-    match evalExpr env st val with
-    | .ok (v, st') => evalCode fuel (env.bind dst v) st' k
+    termination is structural on `code : LNIRCode` with no artificial `fuel = 0` truncation.
+    `funcs` (W2-L2) resolves first-order calls; callees are closures, so recursion stays structural. -/
+def evalCode (fuel : Nat) :
+    VarEnv → HeapState → LNIRCode → optParam FuncTable (fun _ => none) → Except UBError (Val × HeapState)
+  | env, st, .letBind dst _ty val k, funcs =>
+    match evalExpr env st val funcs with
+    | .ok (v, st') => evalCode fuel (env.bind dst v) st' k funcs
     | .error err => .error err
-  | env, st, .rawStore ptrVar idxVar valVar _elemTy k =>
+  | env, st, .rawStore ptrVar idxVar valVar elemTy k, funcs =>
     match env ptrVar, env idxVar, env valVar with
     | some (.rawPtrId bufId), some (.u64 idx), some (.u64 val) =>
-      match st.writeElemExclusive bufId idx.toNat val with
-      | .ok st' => evalCode fuel env st' k
+      match st.writeElemExclusive bufId idx.toNat (maskElemVal elemTy val) with
+      | .ok st' => evalCode fuel env st' k funcs
       | .error err => .error err
     | some (.sarrayId bufId), some (.u64 idx), some (.u64 val) =>
-      match st.writeElemExclusive bufId idx.toNat val with
-      | .ok st' => evalCode fuel env st' k
+      match st.writeElemExclusive bufId idx.toNat (maskElemVal elemTy val) with
+      | .ok st' => evalCode fuel env st' k funcs
       | .error err => .error err
     | none, _, _ => .error (.unboundVar ptrVar)
     | _, none, _ => .error (.unboundVar idxVar)
     | _, _, none => .error (.unboundVar valVar)
     | _, _, _ => .error (.typeError "rawStore requires rawPtrId/sarrayId and u64 index/value")
-  | env, st, .incRef objVar count k =>
+  | env, st, .incRef objVar count k, funcs =>
     match st.evalIncRef env objVar count with
-    | .ok st' => evalCode fuel env st' k
+    | .ok st' => evalCode fuel env st' k funcs
     | .error err => .error err
-  | env, st, .decRef objVar count k =>
+  | env, st, .decRef objVar count k, funcs =>
     match st.evalDecRef env objVar count with
-    | .ok st' => evalCode fuel env st' k
+    | .ok st' => evalCode fuel env st' k funcs
     | .error err => .error err
-  | env, st, .ite condVar thenBranch elseBranch =>
+  | env, st, .ite condVar thenBranch elseBranch, funcs =>
     match env condVar with
-    | some (.bool true) => evalCode fuel env st thenBranch
-    | some (.bool false) => evalCode fuel env st elseBranch
+    | some (.bool true) => evalCode fuel env st thenBranch funcs
+    | some (.bool false) => evalCode fuel env st elseBranch funcs
     | some (.u64 n) =>
-      if n != 0 then evalCode fuel env st thenBranch
-      else evalCode fuel env st elseBranch
+      if n != 0 then evalCode fuel env st thenBranch funcs
+      else evalCode fuel env st elseBranch funcs
     | some (.u256 w) =>
-      if w != UInt256.zero then evalCode fuel env st thenBranch
-      else evalCode fuel env st elseBranch
+      if w != UInt256.zero then evalCode fuel env st thenBranch funcs
+      else evalCode fuel env st elseBranch funcs
     | some _ => .error (.typeError "ite condition must be bool, u64, or u64")
     | none => .error (.unboundVar condVar)
-  | env, st, .seqFor idxVar loVar hiVar accVar accInit _accTy stepBody k =>
+  | env, st, .seqFor idxVar loVar hiVar accVar accInit _accTy stepBody k, funcs =>
     match env loVar, env hiVar, env accInit with
     | some (.u64 lo), some (.u64 hi), some initVal =>
       let count := hi.toNat - lo.toNat
       match evalSeqLoop count lo.toNat idxVar accVar initVal env st
-          (fun stepEnv stepSt => evalCode fuel stepEnv stepSt stepBody) with
-      | .ok (finalAcc, st') => evalCode fuel (env.bind accVar finalAcc) st' k
+          (fun stepEnv stepSt => evalCode fuel stepEnv stepSt stepBody funcs) with
+      | .ok (finalAcc, st') => evalCode fuel (env.bind accVar finalAcc) st' k funcs
       | .error err => .error err
     | none, _, _ => .error (.unboundVar loVar)
     | _, none, _ => .error (.unboundVar hiVar)
     | _, _, none => .error (.unboundVar accInit)
     | _, _, _ => .error (.typeError "seqFor bounds must be u64")
-  | env, st, .parFor outVar lenVar inputs _elemTy kernel k =>
-    match evalParFor fuel env st lenVar inputs kernel with
-    | .ok (outVal, st') => evalCode fuel (env.bind outVar outVal) st' k
+  | env, st, .parFor outVar lenVar inputs elemTy kernel k, funcs =>
+    match evalParFor fuel env st lenVar inputs kernel elemTy with
+    | .ok (outVal, st') => evalCode fuel (env.bind outVar outVal) st' k funcs
     | .error err => .error err
-  | env, st, .ret v =>
+  | env, st, .ret v, _ =>
     match env v with
     | some val => .ok (val, st)
     | none => .error (.unboundVar v)
-  | _, _, .unreachable =>
+  | _, _, .unreachable, _ =>
     .error (.typeError "reached unreachable code")
+
+/-- Run a lowered declaration under `funcs`: bind `d.params` to `args` left to right, then run `d.body`. -/
+def evalDeclWith (fuel : Nat) (funcs : FuncTable) (d : LNIRDecl) (args : List Val) (hst : HeapState) :
+    Except UBError (Val × HeapState) :=
+  evalCode fuel ((d.params.zip args).foldl (fun acc (p, val) => acc.bind p.id val) VarEnv.empty) hst d.body funcs
+
+/-- Call table of an acyclic module, keyed by `LNIRDecl.name`: each declaration runs under the table of
+    the declarations after it (callees follow their callers in the list). -/
+def moduleFuncTable (fuel : Nat) : List LNIRDecl → FuncTable
+  | [] => fun _ => none
+  | d :: ds => fun s => if s == d.name then some (evalDeclWith fuel (moduleFuncTable fuel ds) d)
+    else moduleFuncTable fuel ds s
+
+/-- Call table of `ds`, keyed by `LNIRDecl.name`, in which every declaration runs under `inner` (W2-L3). -/
+def moduleFuncTableWith (fuel : Nat) (inner : FuncTable) : List LNIRDecl → FuncTable
+  | [] => fun _ => none
+  | d :: ds => fun s => if s == d.name then some (evalDeclWith fuel inner d)
+    else moduleFuncTableWith fuel inner ds s
+
+/-- Fuel-indexed call table of a possibly (mutually) recursive module (W2-L3): at call depth `depth + 1`
+    every declaration of `ds` runs under the depth-`depth` table; depth `0` has no entries, so a run
+    that needs more than `depth` nested calls fails with `unsupportedCall`. -/
+def recFuncTable (fuel : Nat) (ds : List LNIRDecl) : Nat → FuncTable
+  | 0 => fun _ => none
+  | depth + 1 => moduleFuncTableWith fuel (recFuncTable fuel ds depth) ds
 
 end LeanNative.Semantics
