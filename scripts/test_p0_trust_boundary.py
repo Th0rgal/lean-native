@@ -904,15 +904,21 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(failed_fuzz["checked"], 0)
             self.assertTrue(failed_fuzz["shrunk_failures"])
 
-        contract_sh = ROOT / "scripts" / "verify_roadmap_contract.sh"
         bad_auditor = subprocess.run(
-            ["bash", str(contract_sh)],
-            env={**os.environ, "TURBO_AUDITOR_BIN": "/nonexistent/turbo-lean"},
+            ["python3", str(ROOT / "scripts" / "h1_mutant_matrix.py"), "--core-bin", "/nonexistent/lean-native-core"],
             capture_output=True,
             text=True,
         )
         self.assertNotEqual(bad_auditor.returncode, 0)
-        self.assertIn("TURBO_AUDITOR_BIN", bad_auditor.stderr)
+        self.assertIn("/nonexistent/lean-native-core", bad_auditor.stdout + bad_auditor.stderr)
+
+        bad_backend = subprocess.run(
+            [str(CORE_BIN), "backend-plan", "--canonical-benchmark", "--backend=bogus"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(bad_backend.returncode, 0)
+        self.assertIn("unknown --backend value", bad_backend.stderr)
 
     def test_14_emitter_mutants_unit_and_negative_accounting(self):
         import emitter_mutants as em
