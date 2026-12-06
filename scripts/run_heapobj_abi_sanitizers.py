@@ -56,13 +56,13 @@ import fuzz_lcnf_conformance as fuzz_san
 import host_arch
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CORE_BIN = ROOT / "lean" / ".lake" / "build" / "bin" / "lean-native-core"
+DEFAULT_CORE_BIN = ROOT / ".lake" / "build" / "bin" / "lean-native-core"
 
 # The live CAbiEmit/compile-llvm legs emit IR for the HOST CPU (the objects are
 # linked into host-native ASan/UBSan harnesses), in the Lean `TargetArch`
 # spelling; the aarch64 triple/datalayout pair mirrors the Rust-side
 # `builtin_fastcheck_cpu_target` (crates/turbo-lean/src/gpu_fastcheck.rs) and
-# `TargetArch.llvmTriple`/`dataLayout` (lean/LeanNative/IR/Types.lean).
+# `TargetArch.llvmTriple`/`dataLayout` (LeanNative/IR/Types.lean).
 HOST_ARCH = host_arch.host_target_arch()
 
 
@@ -149,7 +149,7 @@ def find_host_clang() -> str | None:
     unusable override fails closed instead of falling through), then the
     system clangs, then the bundled clang of the Lean toolchain (the prefix
     `find_lean_prefix` resolves is passed as an extra candidate; the rest are
-    derived from `lean/lean-toolchain`). Every candidate is fast-rejected on a
+    derived from `lean-toolchain`). Every candidate is fast-rejected on a
     sub-16 banner and accepted ONLY by the functional probe — a >=16 banner
     does not short-circuit it. Only the IR-to-object compile uses this clang,
     so the bundled clang's missing sanitizer runtimes do not matter here; the

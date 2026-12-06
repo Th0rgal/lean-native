@@ -17,7 +17,7 @@ import tempfile
 import host_arch
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = ROOT / 'lean/.lake/build/bin/lean-native-core'
+CORE = ROOT / '.lake/build/bin/lean-native-core'
 TURBO = ROOT / 'target/release/turbo-lean'
 ENV = {**os.environ, 'TURBO_LEAN_TELEMETRY': 'off', 'LEAN_NATIVE_CORE_BIN': str(CORE)}
 
@@ -93,7 +93,7 @@ def run(args, **kw):
 
 def build(tmp):
     if HOST_TARGET != 'x86_64':
-        # emitParityHarness (lean/LeanNative/Driver/CostAutotuneCLI.lean:540) emits
+        # emitParityHarness (LeanNative/Driver/CostAutotuneCLI.lean:540) emits
         # .x86_64 modules only and its checkHost gate throws on non-x86 hosts; the
         # subcommand takes no --target (measured: appending `--target arm64` exits 1).
         # Name that here instead of dying inside clang with the triple override

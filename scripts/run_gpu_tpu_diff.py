@@ -1546,7 +1546,7 @@ def main() -> int:
 
 def _run_main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--core-bin", type=Path, default=ROOT_DIR / "lean" / ".lake" / "build" / "bin" / "lean-native-core")
+    ap.add_argument("--core-bin", type=Path, default=ROOT_DIR / ".lake" / "build" / "bin" / "lean-native-core")
     ap.add_argument("--fixtures-json", type=Path, default=None, help="Pre-generated `gpu-tpu-diff-suite` JSON")
     ap.add_argument("--tools-cache-dir", type=Path, default=Path(os.environ.get("GPU_TPU_TOOLS_CACHE", "/tmp/tl-gpu-tpu-tools")))
     ap.add_argument("--ensure-tools", action="store_true", help="Bootstrap ptxas + OpenXLA stablehlo wheels if missing")

@@ -97,7 +97,7 @@ def strip_lean_comments_and_strings(text: str) -> str:
 
 
 def check_bridge_tree(root_dir: Path, sync_mirrors: bool = False) -> dict[str, object]:
-    lean_root = root_dir / "lean"
+    lean_root = root_dir
     bridge_root = root_dir / "verification" / "lean-mlir-bridge"
     errors: list[str] = []
 
@@ -243,8 +243,8 @@ def check_bridge_tree(root_dir: Path, sync_mirrors: bool = False) -> dict[str, o
 class SelfTests(unittest.TestCase):
     def _populate_valid_fixture(self, root: Path) -> Path:
         for rel in MIRRORED_FILES:
-            src = ROOT_DIR / "lean" / rel
-            p1 = root / "lean" / rel
+            src = ROOT_DIR / rel
+            p1 = root / rel
             p2 = root / "verification" / "lean-mlir-bridge" / rel
             p1.parent.mkdir(parents=True, exist_ok=True)
             p2.parent.mkdir(parents=True, exist_ok=True)

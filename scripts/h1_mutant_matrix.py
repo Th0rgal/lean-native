@@ -4,7 +4,7 @@
 Work-graph leaf **H1.4** (`roadmap/HORIZONS.md`): mutant kill matrix in CI, coverage number
 published. The gate fails closed (exit 1) unless all of the following hold:
 
-1. `lean/LeanNative/Proofs/H1/SpecLocked.lean` hashes to `SPEC_LOCKED_SHA256` (the `H1.F` pin).
+1. `LeanNative/Proofs/H1/SpecLocked.lean` hashes to `SPEC_LOCKED_SHA256` (the `H1.F` pin).
 2. Every theorem in `H1_KILLED_MUTANTS` is declared in its source file as a negated statement
    (`theorem <name> : ¬ ...`), and at least `MIN_KILLED_MUTANTS` of them exist.
 3. The kernel axiom audit (`lean-native-core audit-axioms --json`) passed, audited at least
@@ -30,7 +30,7 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
-SPEC_LOCKED_PATH = "lean/LeanNative/Proofs/H1/SpecLocked.lean"
+SPEC_LOCKED_PATH = "LeanNative/Proofs/H1/SpecLocked.lean"
 SPEC_LOCKED_SHA256 = "1139c286dd53ddd9aa63f599f24c6d286836f88e2c2f27fa96d5ce4ec7a93970"
 
 AUDITED_THEOREM_FLOOR = 904
@@ -41,16 +41,16 @@ H1_NAMESPACE = "LeanNative.Proofs.H1"
 # (theorem short name, declaring file, rung, what the mutant breaks). Each theorem states
 # `¬ <H1 refinement> (mutate <mutant>)`: the mutated lowerer is refuted by the locked statement.
 H1_KILLED_MUTANTS: tuple[tuple[str, str, str, str], ...] = (
-    ("negWitnessInvertedBranch_killed", "lean/LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "branch arms swapped"),
-    ("negWitnessWrongReturn_killed", "lean/LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "wrong returned variable"),
-    ("negWitnessDroppedParam_killed", "lean/LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "parameter dropped"),
-    ("negWitnessWrongScrutinee_killed", "lean/LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "wrong case scrutinee"),
-    ("negWitnessSwappedArith_killed", "lean/LeanNative/Proofs/H1/LowerSound.lean", "L1", "arithmetic operands swapped"),
-    ("negWitnessWrongCallTarget_killed", "lean/LeanNative/Proofs/H1/FirstOrderCalls.lean", "L2", "call to the wrong callee"),
-    ("negWitnessSwappedCallArgs_killed", "lean/LeanNative/Proofs/H1/FirstOrderCalls.lean", "L2", "call arguments swapped"),
-    ("negWitnessBrokenRecStep_killed", "lean/LeanNative/Proofs/H1/RecursionAndJoinPoints.lean", "L3", "broken recursive step"),
-    ("negWitnessSwappedMutualTargets_killed", "lean/LeanNative/Proofs/H1/RecursionAndJoinPoints.lean", "L3", "mutual call targets swapped"),
-    ("negWitnessWrongJoinArg_killed", "lean/LeanNative/Proofs/H1/RecursionAndJoinPoints.lean", "L3", "wrong join-point argument"),
+    ("negWitnessInvertedBranch_killed", "LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "branch arms swapped"),
+    ("negWitnessWrongReturn_killed", "LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "wrong returned variable"),
+    ("negWitnessDroppedParam_killed", "LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "parameter dropped"),
+    ("negWitnessWrongScrutinee_killed", "LeanNative/Proofs/H1/SpecLocked.lean", "H1.F", "wrong case scrutinee"),
+    ("negWitnessSwappedArith_killed", "LeanNative/Proofs/H1/LowerSound.lean", "L1", "arithmetic operands swapped"),
+    ("negWitnessWrongCallTarget_killed", "LeanNative/Proofs/H1/FirstOrderCalls.lean", "L2", "call to the wrong callee"),
+    ("negWitnessSwappedCallArgs_killed", "LeanNative/Proofs/H1/FirstOrderCalls.lean", "L2", "call arguments swapped"),
+    ("negWitnessBrokenRecStep_killed", "LeanNative/Proofs/H1/RecursionAndJoinPoints.lean", "L3", "broken recursive step"),
+    ("negWitnessSwappedMutualTargets_killed", "LeanNative/Proofs/H1/RecursionAndJoinPoints.lean", "L3", "mutual call targets swapped"),
+    ("negWitnessWrongJoinArg_killed", "LeanNative/Proofs/H1/RecursionAndJoinPoints.lean", "L3", "wrong join-point argument"),
 )
 
 

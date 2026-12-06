@@ -1,4 +1,4 @@
-# turbo-lean repository configuration (`audit-spec` v2.1 Anti-Reward-Hacking Policy)
+# lean-native repository configuration (`turbo-lean audit-spec` Anti-Reward-Hacking Policy)
 
 [audit_spec]
 policy = "default"
@@ -8,11 +8,12 @@ reject_identity_stubs = true
 reject_unused_param_defs = true
 reject_size_only_parsers = true
 
-[audit_spec.path_rules."lean/**/Proofs/**"]
+[audit_spec.path_rules."LeanNative/Proofs/**"]
 forbid_decl_kinds = ["inductive"]
 allow_decl_names = ["SymExpr"]
 forbid_namespaces = [
   "ConLeche",
+  "TurboLean",
   "TurboLean.Kernel.ConLeche",
   "TurboLean.ElabAudit",
   "LCNF",

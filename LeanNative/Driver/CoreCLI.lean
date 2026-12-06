@@ -31,6 +31,7 @@ import LeanNative.Driver.EvalBatch
 import LeanNative.Driver.StochasticEvolve
 import LeanNative.Driver.CostAutotuneCLI
 import LeanNative.Driver.CoreUsage
+import LeanNative.Driver.BackendMode
 import LeanSys.Posix
 import LeanSys.Codec
 
@@ -915,7 +916,7 @@ def dispatchSharedCommand (tag : String) (elaborateHook? : Option (String → Ta
   let readsInput := ["compile", "compile-llvm", "emit-llvm", "compile-static-lib", "emit-freestanding-c-lib",
        "compile-mlir", "compile-ptx", "compile-metal", "compile-hybrid", "compile-fastcheck", "superopt",
        "plugins", "telemetry", "verify-certs", "validate-tv", "eval-lnir", "emit-lnir", "emit-cabi-bindings",
-       "emit-c-abi", "compile-c-abi", "--c-abi", "--emit-c-abi"].contains (args.headD "") || isCabiFallback
+       "emit-c-abi", "compile-c-abi", "backend-plan", "--c-abi", "--emit-c-abi"].contains (args.headD "") || isCabiFallback
   let sel ← if readsInput then resolveInput effArgs else pure {}
   if readsInput && sel.flag == "--slot-regression" && args.head? != some "compile-llvm" && args.head? != some "emit-llvm" then
     throw <| IO.userError "[lean-native] --slot-regression is only supported by compile-llvm"
@@ -923,6 +924,16 @@ def dispatchSharedCommand (tag : String) (elaborateHook? : Option (String → Ta
     throw <| IO.userError "[lean-native] Explicit input required (or --canonical-benchmark / --fastcheck-sample)"
   match args with
   | "audit-axioms" :: rest => some <$> runAuditAxioms rest
+  | "backend-plan" :: rest => some <$> do
+      let mode ← IO.ofExcept (LeanNative.Driver.parseBackendModeFlag rest .lnir)
+      let opts ← parseCoreCLIOptions rest
+      let allowRcAdt := rcAdtLLVMOptIn rest
+      let rawMod ← loadInputModule elaborateHook? rest false true allowRcAdt
+      let (optMod, _) := runDefaultPipeline rawMod
+      let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod opts.arch allowRcAdt
+      let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch mode rawMod.moduleName summaries)
+      IO.println receipt.toJson
+      return 0
   | "calibrate-cost" :: rest => some <$> LeanNative.Driver.CostAutotuneCLI.run rest
   | "bench-snark-kernels" :: rest => some <$> runBenchSnarkKernels rest
   | "eval-lnir" :: rest => some <$> runEvalLNIR elaborateHook? rest

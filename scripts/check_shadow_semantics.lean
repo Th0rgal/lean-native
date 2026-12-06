@@ -60,12 +60,14 @@ namespace ShadowCheck
 
 /-- Hard-coded minimum inventory: the JSON file may extend it, never shrink it. -/
 def minModules : List Name :=
-  [`LeanNative.Backend.Semantics, `LeanNative.IR.LCNF, `TurboLean.ConLeche]
-def minNamespaces : List Name := [`LeanMLIR, `LNSym, `ConLeche, `LCNF]
+  [`LeanNative.Backend.Semantics, `LeanNative.IR.LCNF]
+def minNamespaces : List Name := [`LeanMLIR, `LNSym, `LCNF]
+def minBannedShadowNames : List Name := [`LeanMLIR, `LNSym, `ConLeche, `TurboLean, `LCNF]
 def minNamespaceOwners : List (Name × List Name) :=
   [(`LeanMLIR, [`LeanNative.Backend.Semantics]),
    (`LNSym, [`LeanNative.Backend.Semantics]),
-   (`ConLeche, [`TurboLean.ConLeche]),
+   (`ConLeche, []),
+   (`TurboLean, []),
    (`LCNF, [`LeanNative.IR.LCNF])]
 def minProofPrefixes : List Name := [`LeanNative.Proofs]
 def forbiddenNs : Name := `LeanNative.Semantics
@@ -92,7 +94,7 @@ structure Inventory where
   sourceRoots : List String
   namespaceOwners : List (Name × List Name) := minNamespaceOwners
   proofPrefixes : List Name := minProofPrefixes
-  bannedShadowNames : List Name := minNamespaces
+  bannedShadowNames : List Name := minBannedShadowNames
   deriving Inhabited
 
 structure Violation where
@@ -146,7 +148,7 @@ def parseInventory (s : String) : Except String Inventory := do
       pure (ps.map strName)
   return { modules := mods.map strName, namespaces := nss.map strName, sourceRoots := roots,
            namespaceOwners := owners, proofPrefixes := pfx,
-           bannedShadowNames := minNamespaces ++ (nss.map strName).filter (!minNamespaces.contains ·) }
+           bannedShadowNames := minBannedShadowNames ++ (nss.map strName).filter (!minBannedShadowNames.contains ·) }
 
 def parseAllowlist (s : String) : Except String (List AllowEntry) := do
   let j ← Json.parse s
@@ -503,7 +505,7 @@ def declLoc (env : Environment) (leanDir : System.FilePath) (n : Name) : IO (Str
   let cand := ownerDecl env n
   let owner := if (env.getModuleIdxFor? cand).isSome then cand else n
   let file := match env.getModuleIdxFor? owner with
-    | some i => s!"lean/{(env.header.moduleNames[i.toNat]!).toString.replace "." "/"}.lean"
+    | some i => s!"{(env.header.moduleNames[i.toNat]!).toString.replace "." "/"}.lean"
     | none => ""
   let _ := leanDir
   let ranges := declRangeExt.find? (level := .server) env owner <|>
@@ -890,7 +892,7 @@ def selfTest (env : Environment) (leanDir : System.FilePath) : IO (Array String)
     sourceRoots := [],
     namespaceOwners := minNamespaceOwners,
     proofPrefixes := [`ShadowFixtures.ShadowNamespaceStubs],
-    bannedShadowNames := minNamespaces
+    bannedShadowNames := minBannedShadowNames
   }
   let env ← withImplementedByFixture env
   let r ← analyze env leanDir inv
@@ -993,9 +995,9 @@ def selfTest (env : Environment) (leanDir : System.FilePath) : IO (Array String)
       errs := errs.push s!"fixture shadow-origin [{label}]: expected {t} → {ns} (shadow-origin)"
   -- also verify top-level namespace owner check directly on synthetic module names
   unless shadowOriginForbidden? inv `LeanNative.Proofs.Fake `ConLeche.CICValid == some `ConLeche do
-    errs := errs.push "shadowOriginForbidden? failed to flag top-level ConLeche outside TurboLean.ConLeche"
-  unless shadowOriginForbidden? inv `TurboLean.ConLeche `ConLeche.CICValid == none do
-    errs := errs.push "shadowOriginForbidden? falsely flagged grandfathered TurboLean.ConLeche"
+    errs := errs.push "shadowOriginForbidden? failed to flag top-level ConLeche"
+  unless shadowOriginForbidden? inv `LeanNative.Proofs.Fake `TurboLean.Spec.Fake == some `TurboLean do
+    errs := errs.push "shadowOriginForbidden? failed to flag top-level TurboLean"
   unless shadowOriginForbidden? inv `LeanNative.Proofs.LCNFBridgeProofs `LeanNative.Proofs.evalLCNF == none do
     errs := errs.push "shadowOriginForbidden? falsely flagged non-shadow Proof declaration"
   -- (4) + ratchet: the REAL `checkRatchet` against a temporary git repository
@@ -1288,11 +1290,16 @@ def parseArgs : List String → Args → Except String Args
   | "--worker-out" :: o :: rest, a => parseArgs rest { a with workerOut := some o }
   | x :: _, _ => .error s!"unknown argument {x}"
 
+def resolveRepoRoot (leanDir : System.FilePath) : IO System.FilePath := do
+  if ← (leanDir / inventoryPath).pathExists then
+    return leanDir
+  return leanDir / ".."
+
 /-- Execute one isolated environment import + analysis in a fresh OS process so `.olean`
     compacted regions are never re-mapped across environments. -/
 unsafe def runWorkerBatch (args : Args) (modsFile outFile : String) : IO UInt32 := do
   let leanDir ← IO.currentDir
-  let repo := leanDir / ".."
+  let repo ← resolveRepoRoot leanDir
   let inv ← IO.ofExcept (parseInventory (← IO.FS.readFile (repo / inventoryPath)))
   let modLines := (← IO.FS.readFile modsFile).splitOn "\n" |>.filter (!·.trimAscii.isEmpty)
   let mods := (modLines.map fun l => strName l.trimAscii.toString).toArray
@@ -1322,9 +1329,9 @@ unsafe def run (args : Args) : IO UInt32 := do
       | throw <| IO.userError "--worker-batch requires --worker-out"
     return ← runWorkerBatch args modsFile outFile
   let leanDir ← IO.currentDir
-  let repo := leanDir / ".."
+  let repo ← resolveRepoRoot leanDir
   unless ← (leanDir / "lakefile.lean").pathExists do
-    throw <| IO.userError "run from the `lean/` directory: cd lean && lake env lean --run ../scripts/check_shadow_semantics.lean"
+    throw <| IO.userError "run from the repository root: lake env lean --run scripts/check_shadow_semantics.lean"
   let inv ← IO.ofExcept (parseInventory (← IO.FS.readFile (repo / inventoryPath)))
   let mut errs : Array String := #[]
   for m in minModules do

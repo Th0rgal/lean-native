@@ -317,32 +317,32 @@ RATCHET_TOP_BLOCKERS = 10
 _BATTERIES_CACHE: dict[str, dict[str, Any]] = {}
 
 TRACKED_BRIDGE_FILES: dict[str, str] = {
-    "lean/LeanNative/IR/Bridge.lean": "48c2250e5a0a5bd0fa760e7c04ac86d103872f87a68a40d6d0eaa2d8640a8eb9",
-    "lean/LeanNative/IR/BoxedWrapper.lean": "ffeae84d7ff7ab394cac03523dc16e9d2bbec58656dae37bad86b94bf279acba",
-    "lean/LeanNative/IR/RealLCNFBridge.lean": "1a334fe051adbfd153b68f894454a6ab17eda6a102203bcf5a5890994a44a71a",
-    "lean/LeanNative/IR/RealLCNFSemantics.lean": "ba23aeea056a2a63fa7f1917eac710f9d3a101b765f56213e4f9ee6abff45192",
-    "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean": "7f858c5900efb10a18f9feebcc44209bc7bb9448b3b33690b35e04ce78026267",
-    "lean/LeanNative/Proofs/RealLCNFBridge/CallTable.lean": "1742a8dafdae7563288553a11de29fa573085e9d718d806d9a6c9fad34f863d7",
-    "lean/LeanNative/Proofs/RealLCNFBridge/CtorIntrinsic.lean": "30b19144fef45d27f358976b961616d8747abdadf62cdaaf2810f494f930f3bb",
-    "lean/LeanNative/Proofs/RealLCNFBridge/CtorScalarCall.lean": "b9806069f980eae038ccb53a497b40d5e2061f54485394d3116c641a3e365bab",
-    "lean/LeanNative/Proofs/RealLCNFBridge/JpTag.lean": "754404945b96ed0eea9cf91b71ce27458cbfcce0dfafa8790179d42bdc2c9bc1",
-    "lean/LeanNative/Proofs/RealLCNFBridge/LetValue.lean": "08abda1efe3ea562ae1c4b8671cebac605526261ba029a90aac3f81f736d0784",
-    "lean/LeanNative/Proofs/RealLCNFBridge/LocalCall.lean": "7093885e412cfb9107b761cb92ea95d2d79bb9b7c5406707191f9cd25902e1be",
-    "lean/LeanNative/Proofs/RealLCNFBridge/Scalar.lean": "9170330b0108be147579c1f37e416e4616960c1b9076a22fca3b374267f6d967",
-    "lean/LeanNative/Proofs/RealLCNFBridge/StateInv.lean": "3f50d7caf73dcbe91359c1356e05acf0f7112b5afa0860eb5835884b5e0aaf20",
-    "lean/LeanNative/Proofs/RealLCNFBridge/StepCases.lean": "4f4e41adb45c64168d24aae225a318fe5dcadc5d4348694c863bc9d84e8622b7",
-    "lean/LeanNative/Proofs/RealLCNFBridge/StepMono.lean": "999b569863b0e300aa0baad4fd2eb767a177ba66e8c4dda35f37a0213173bd5c",
-    "lean/LeanNative/Proofs/RealLCNFBridge/UnaryCast.lean": "54d7db4cadfd202c0a823ba490a5f77d8de8801769bbc8b510b4e3387a1276c6",
-    "lean/LeanNative/IR/BridgeHelpers.lean": "ce4c56e754e3aa245defbf1092e034f188894a7b9342804a0a7537e6e48e61b7",
-    "lean/LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean": "3af24852bc803357c5dc37194884f85e1c0168f638b3569f9c19da2461e471cb",
-    "lean/LeanNative/IR/BridgeHelpers/HeapAndConstructors.lean": "f746a5dcae58592e19167cf184559a0f730b7982bed0f74e3fa77e1ab0632601",
-    "lean/LeanNative/IR/BridgeHelpers/LibClosureIngest.lean": "ec256db3c1269bd3b9794fcfa23647aca198558afc90cb494ea1c8158ecae927",
-    "lean/LeanNative/IR/BridgeHelpers/PanicNullaryFusion.lean": "06a8b335b1008a265ba7bdb6a12f57096b1743497f3a0667b4e0b14e02307f9c",
-    "lean/LeanNative/IR/BridgeHelpers/PtrEqFusion.lean": "ab3ac084063b83a0b668c769719e038ee2cbdb0cdbdce07cb6c6767292428c55",
-    "lean/LeanNative/IR/BridgeHelpers/RealBridgeCtxAndSlices.lean": "ba4649749d089bd6baa346177c0f19817c1d05854a5b23043a93084efd9796cc",
-    "lean/LeanNative/IR/BridgeHelpers/ScalarDagAndJoinPoints.lean": "c126f21a899a002e6b090ccab6dfaf286d0cb704187f8eef618683f9b6077169",
-    "lean/LeanNative/IR/BridgeHelpers/StateAndIntrinsics.lean": "c419d0389c915cae10a426d3a1d0ba4c0454c5e568f2f50fe98e8411e5516c70",
-    "lean/LeanNative/IR/BridgeHelpers/TypesAndSigs.lean": "090a276faecf10c56750d763beac2dfa53dd7b880ca806b0be138b3590d16d05",
+    "LeanNative/IR/Bridge.lean": "48c2250e5a0a5bd0fa760e7c04ac86d103872f87a68a40d6d0eaa2d8640a8eb9",
+    "LeanNative/IR/BoxedWrapper.lean": "ffeae84d7ff7ab394cac03523dc16e9d2bbec58656dae37bad86b94bf279acba",
+    "LeanNative/IR/RealLCNFBridge.lean": "1a334fe051adbfd153b68f894454a6ab17eda6a102203bcf5a5890994a44a71a",
+    "LeanNative/IR/RealLCNFSemantics.lean": "ba23aeea056a2a63fa7f1917eac710f9d3a101b765f56213e4f9ee6abff45192",
+    "LeanNative/Proofs/RealLCNFBridgeProofs.lean": "7f858c5900efb10a18f9feebcc44209bc7bb9448b3b33690b35e04ce78026267",
+    "LeanNative/Proofs/RealLCNFBridge/CallTable.lean": "1742a8dafdae7563288553a11de29fa573085e9d718d806d9a6c9fad34f863d7",
+    "LeanNative/Proofs/RealLCNFBridge/CtorIntrinsic.lean": "30b19144fef45d27f358976b961616d8747abdadf62cdaaf2810f494f930f3bb",
+    "LeanNative/Proofs/RealLCNFBridge/CtorScalarCall.lean": "b9806069f980eae038ccb53a497b40d5e2061f54485394d3116c641a3e365bab",
+    "LeanNative/Proofs/RealLCNFBridge/JpTag.lean": "754404945b96ed0eea9cf91b71ce27458cbfcce0dfafa8790179d42bdc2c9bc1",
+    "LeanNative/Proofs/RealLCNFBridge/LetValue.lean": "08abda1efe3ea562ae1c4b8671cebac605526261ba029a90aac3f81f736d0784",
+    "LeanNative/Proofs/RealLCNFBridge/LocalCall.lean": "7093885e412cfb9107b761cb92ea95d2d79bb9b7c5406707191f9cd25902e1be",
+    "LeanNative/Proofs/RealLCNFBridge/Scalar.lean": "9170330b0108be147579c1f37e416e4616960c1b9076a22fca3b374267f6d967",
+    "LeanNative/Proofs/RealLCNFBridge/StateInv.lean": "3f50d7caf73dcbe91359c1356e05acf0f7112b5afa0860eb5835884b5e0aaf20",
+    "LeanNative/Proofs/RealLCNFBridge/StepCases.lean": "4f4e41adb45c64168d24aae225a318fe5dcadc5d4348694c863bc9d84e8622b7",
+    "LeanNative/Proofs/RealLCNFBridge/StepMono.lean": "999b569863b0e300aa0baad4fd2eb767a177ba66e8c4dda35f37a0213173bd5c",
+    "LeanNative/Proofs/RealLCNFBridge/UnaryCast.lean": "54d7db4cadfd202c0a823ba490a5f77d8de8801769bbc8b510b4e3387a1276c6",
+    "LeanNative/IR/BridgeHelpers.lean": "ce4c56e754e3aa245defbf1092e034f188894a7b9342804a0a7537e6e48e61b7",
+    "LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean": "3af24852bc803357c5dc37194884f85e1c0168f638b3569f9c19da2461e471cb",
+    "LeanNative/IR/BridgeHelpers/HeapAndConstructors.lean": "f746a5dcae58592e19167cf184559a0f730b7982bed0f74e3fa77e1ab0632601",
+    "LeanNative/IR/BridgeHelpers/LibClosureIngest.lean": "ec256db3c1269bd3b9794fcfa23647aca198558afc90cb494ea1c8158ecae927",
+    "LeanNative/IR/BridgeHelpers/PanicNullaryFusion.lean": "06a8b335b1008a265ba7bdb6a12f57096b1743497f3a0667b4e0b14e02307f9c",
+    "LeanNative/IR/BridgeHelpers/PtrEqFusion.lean": "ab3ac084063b83a0b668c769719e038ee2cbdb0cdbdce07cb6c6767292428c55",
+    "LeanNative/IR/BridgeHelpers/RealBridgeCtxAndSlices.lean": "ba4649749d089bd6baa346177c0f19817c1d05854a5b23043a93084efd9796cc",
+    "LeanNative/IR/BridgeHelpers/ScalarDagAndJoinPoints.lean": "c126f21a899a002e6b090ccab6dfaf286d0cb704187f8eef618683f9b6077169",
+    "LeanNative/IR/BridgeHelpers/StateAndIntrinsics.lean": "c419d0389c915cae10a426d3a1d0ba4c0454c5e568f2f50fe98e8411e5516c70",
+    "LeanNative/IR/BridgeHelpers/TypesAndSigs.lean": "090a276faecf10c56750d763beac2dfa53dd7b880ca806b0be138b3590d16d05",
 }
 
 LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
@@ -352,7 +352,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "DeclValue",
         "construct": "Lean.Compiler.LCNF.DeclValue.code",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerRealLCNFDecl_sound",
         "notes": "Lowered by lowerRealLCNFDecl and proved refines evalRealLCNFDecl when evalRealLCNFDecl succeeds.",
     },
@@ -361,7 +361,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "DeclValue",
         "construct": "Lean.Compiler.LCNF.DeclValue.extern",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported `@[extern]` declaration",
         "notes": "Fails closed on @[extern] declarations without an LCNF code body.",
     },
@@ -371,7 +371,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.let",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerImpureStepPure_sound_aux",
         "notes": "Lowered by lowerImpureLetDeclPure and proved sound in RealLCNFBridgeProofs.",
     },
@@ -380,7 +380,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.jp (non-recursive DAG)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerImpureStepPure_sound_aux",
         "notes": "Non-recursive join-point declarations are recorded in RealBridgeState.jpDecls and proved sound.",
     },
@@ -389,7 +389,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.jp (recursive loop)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "unsupported recursive join point",
         "notes": "Recursive join points (hasJmpToPure = true) fail closed until rung L3 adds loop IR.",
     },
@@ -398,7 +398,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.jmp",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerImpureStepPure_sound_aux",
         "notes": "Join-point jumps bind parameters via bindJpCallArgsPure and inline the continuation.",
     },
@@ -407,7 +407,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.cases (Bool / Nat / scalar / enum / Stage-1D ADT)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerImpureStepPure_sound_aux",
         "notes": "Proved for Bool, scalar tags, multi-constructor enums, and Stage-1D 1/2-field heap ADTs.",
     },
@@ -416,7 +416,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.return",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerRealLCNFDecl_sound",
         "notes": "Returns mapped VarId or active constructor allocation.",
     },
@@ -425,7 +425,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.unreach",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerImpureStepPure_sound_aux",
         "notes": "Lowers to LNIRCode.unreachable and vacuously refines evalStep = .error.",
     },
@@ -434,7 +434,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.fun (local function / closure)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported local function",
         "notes": "Local function declarations and closures fail closed in RealLCNFBridge.",
     },
@@ -444,7 +444,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Alt",
         "construct": "Lean.Compiler.LCNF.Alt.alt (.pure phase)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "orderAltsPure",
         "notes": "Ordered and lowered via lowerImpureStepPure.",
     },
@@ -453,7 +453,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Alt",
         "construct": "Lean.Compiler.LCNF.Alt.ctorAlt (.impure phase)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerImpureStepPure_sound_aux",
         "notes": "Impure constructor alternatives lower to tag comparisons and proved ite chains.",
     },
@@ -462,7 +462,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Alt",
         "construct": "Lean.Compiler.LCNF.Alt.default",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerImpureStepPure_sound_aux",
         "notes": "Default case alternative lowers as the fallback branch of the ite chain.",
     },
@@ -472,7 +472,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.lit (.nat / .uint8 / .uint16 / .uint32 / .uint64 / .usize)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerLitValuePure",
         "notes": "Numeric literals lower to masked constU64 or constBool with proved refinement. H3.2-N1: a `.nat` literal at an object type lowers to the tagged scalar word, or, above maxSmallNat, to one i64 constant per limb and allocCtor leanMPZTag (250) (lowerLetBigNatLit_sound).",
     },
@@ -481,7 +481,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.lit (.str)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridge/CtorScalarCall.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridge/CtorScalarCall.lean",
         "evidence_symbol": "lowerLetStrLit_sound",
         "notes": "H3.2-S1: `let x := \"s\"` lowers in-IR to the UTF-8+NUL byte constants, their tuple and allocCtor strLitTag (249); the source allocates the same object (= Runtime.strLitSem). Covered by lowerRealLCNFDecl_sound; lowerRealLCNFDecl_sound_str lifts it to every runtime table.",
     },
@@ -490,7 +490,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.erased",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerImpureLetValuePure",
         "notes": "Erased proof/type bindings lower to unit/zero scalar constants when typed as unit/scalar.",
     },
@@ -499,7 +499,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.proj (.pure phase)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean",
+        "evidence_file": "LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean",
         "evidence_symbol": "has no local impure LCNF",
         "notes": "Pure-phase projections are not lowered: rung L1 removed lowerPureCode; a declaration without local impure LCNF fails closed.",
     },
@@ -508,7 +508,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.const (.pure phase)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean",
+        "evidence_file": "LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean",
         "evidence_symbol": "has no local impure LCNF",
         "notes": "Pure-phase constant applications are not lowered: rung L1 removed lowerPureCode; a declaration without local impure LCNF fails closed.",
     },
@@ -517,7 +517,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.fvar (zero-arg alias)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerImpureLetValuePure",
         "notes": "Zero-argument fvar aliases copy the mapped variable or active constructor state.",
     },
@@ -526,7 +526,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.fvar (non-empty args higher-order call)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "unsupported higher-order fvar call",
         "notes": "Higher-order closure applications fail closed.",
     },
@@ -535,7 +535,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.ctor (Bool / Enum / Prod / Stage-1D 1-2 field heap ADT)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerRealCtor",
         "notes": "Proved for Bool, enums, flat scalar tuples, and Stage-1D non-recursive heap constructors.",
     },
@@ -544,7 +544,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.ctor (general recursive/multi-field/scalar-payload ADT)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported payload-carrying constructor",
         "notes": "General recursive ADTs (>2 fields, mixed scalar/object payloads, or exported heap types) fail closed.",
     },
@@ -553,7 +553,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.fap (canonical UInt8/16/32/64, USize, Bool, cast, ByteArray/FloatArray slice intrinsics)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerCanonicalIntrinsicPure?",
         "notes": "Proved in RealLCNFBridgeProofs against RealLCNFSemantics.evalLetValue.",
     },
@@ -562,7 +562,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.fap (call to local user declaration in ctx.localCallees)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/Proofs/RealLCNFBridgeProofs.lean",
+        "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerRealLCNFDecl_sound_rt",
         "notes": "Lowered to LNIRExpr.call; proved under every related pair of call tables (lowerLocalCall_sound, lowerRealLCNFDecl_sound_rt, H1.callRefinement, H1.recRefinement) for callees with scalar, tuple or (H3.1, Stage 1D) heap-pointer results. The per-declaration driver counts a declaration as proved when its only local calls are self calls (one-entry module, same context and fuel); calls to other in-group declarations stay lowered_unproved until the driver lowers whole modules under one shared context.",
     },
@@ -571,7 +571,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.fap (GF(2^128) / BabyBear / Goldilocks SIMD intrinsic whitelist)",
         "status": "lowered_unproved",
-        "evidence_file": "lean/LeanNative/IR/BridgeHelpers/StateAndIntrinsics.lean",
+        "evidence_file": "LeanNative/IR/BridgeHelpers/StateAndIntrinsics.lean",
         "evidence_symbol": "tryLowerGfSimdIntrinsic",
         "notes": "Intercepted in BridgeHelpers before RealLCNFBridge with assurance := .tested; 0 hits across Std/Init+C2, C1, and con-leche.",
     },
@@ -580,7 +580,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.fap (self-tail recursion, mutual recursion, unmodeled external calls)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported external or non-scalar call",
         "notes": "Non-inlined recursive calls and unmodeled external functions fail closed in the driver (mutual_cycle). A module whose recursive callees are ctx.localCallees entries lowers via lowerRealLCNFModule and is proved under depth-indexed call tables (H1.recRefinement, W2-L3); the driver does not yet emit such modules.",
     },
@@ -589,7 +589,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.pap (partial application closure)",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported partial application",
         "notes": "Partial application closure allocation fails closed.",
     },
@@ -598,7 +598,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.oproj (tuple / Stage-1D object field projection)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerImpureLetValuePure",
         "notes": "Lowers to projTuple or ctorGetObj and is proved sound in RealLCNFBridgeProofs.",
     },
@@ -607,7 +607,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.uproj (USize field projection)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerImpureLetValuePure",
         "notes": "Lowers to projTuple on flat tuples or ctorGetScalar on C1.2 layouts; arbitrary heap uproj fails closed.",
     },
@@ -616,7 +616,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.sproj (unboxed scalar field projection)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerImpureLetValuePure",
         "notes": "Lowers to projTuple on flat scalar tuples or ctorGetScalar on C1.2 layouts; general heap sproj fails closed.",
     },
@@ -625,7 +625,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.box",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerImpureLetValuePure",
         "notes": "Boxes UInt64/USize/enum tags in flat tuples or Stage-1D heap ADT fields.",
     },
@@ -634,7 +634,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.unbox",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerImpureLetValuePure",
         "notes": "Unboxes scalar/tagged values with proved width masking.",
     },
@@ -643,7 +643,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.isShared (Stage-1D exclusivity check)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "unintercepted isShared",
         "notes": "Lowers to negated isExclusive on Stage-1D heap pointers; non-Stage-1D isShared fails closed.",
     },
@@ -652,7 +652,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "LetValue",
         "construct": "Lean.Compiler.LCNF.LetValue.reset / LetValue.reuse",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported heap reset instruction",
         "notes": "Legacy pure/impure reset/reuse outside Stage-1D del/setTag/oset fails closed on heap pointers.",
     },
@@ -661,7 +661,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.inc",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerRefOpPure",
         "notes": "Emits LNIRCode.incRef on heap/slice pointers and elides on unboxed scalars.",
     },
@@ -670,7 +670,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.dec",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerRefOpPure",
         "notes": "Emits LNIRCode.decRef on heap/slice pointers and elides on unboxed scalars.",
     },
@@ -679,7 +679,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.del",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lean_native_del_obj",
         "notes": "Emits lean_native_del_obj in the Stage-1D reset/reuse pattern.",
     },
@@ -688,7 +688,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.setTag (constructor tag mutation)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lean_native_ctor_set_tag",
         "notes": "Emits lean_native_ctor_set_tag during Stage-1D constructor reuse.",
     },
@@ -697,7 +697,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.oset (Stage-1D object slot mutation)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lean_native_ctor_set",
         "notes": "Emits lean_native_ctor_set on Stage-1D heap objects; fails closed on general heap types.",
     },
@@ -706,7 +706,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.uset (C1.2 USize slot mutation)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lean_native_ctor_set_scalar",
         "notes": "Emits lean_native_ctor_set_scalar on statically known C1.2 layouts; fails closed otherwise.",
     },
@@ -715,7 +715,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Code",
         "construct": "Lean.Compiler.LCNF.Code.sset (C1.2 scalar slot mutation)",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported scalar field mutation",
         "notes": "Emits lean_native_ctor_set_scalar on statically known C1.2 layouts; fails closed otherwise.",
     },
@@ -725,7 +725,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Arg",
         "construct": "Lean.Compiler.LCNF.Arg.fvar",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerRealArg",
         "notes": "Resolves mapped FVarId in RealBridgeState.fvarMap.",
     },
@@ -734,7 +734,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Arg",
         "construct": "Lean.Compiler.LCNF.Arg.type",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "collectSliceCallArgsPure",
         "notes": "Erased type arguments are filtered in slice/tuple/local-call lowering; runtime positions fail closed.",
     },
@@ -743,7 +743,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Arg",
         "construct": "Lean.Compiler.LCNF.Arg.erased",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "unsupported erased runtime argument in pure core",
         "notes": "Erased proof/prop arguments are filtered in slice/tuple/local-call lowering; runtime value positions fail closed.",
     },
@@ -753,7 +753,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Type",
         "construct": "UInt8 / UInt16 / UInt32 / UInt64 / USize / Bool / Multi-Ctor Enum / Flat Prod",
         "status": "proved",
-        "evidence_file": "lean/LeanNative/IR/RealLCNFBridge.lean",
+        "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "lowerGroundImpureTypeWith",
         "notes": "Proved unboxed scalar, USize, enum tag, and flat tuple lowering.",
     },
@@ -762,7 +762,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "category": "Type",
         "construct": "Int / Int8 / Int16 / Int32 / Int64 / ISize",
         "status": "rejected",
-        "evidence_file": "lean/LeanNative/IR/BridgeHelpers/TypesAndSigs.lean",
+        "evidence_file": "LeanNative/IR/BridgeHelpers/TypesAndSigs.lean",
         "evidence_symbol": "declUsesSignedScalarLocally",
         "notes": "Local scan (own code, kernel type/value, direct callee signatures) rejects signed integer types fail-closed before lowering.",
     },
@@ -1163,7 +1163,7 @@ def _run_audit_driver_with_output(
     root_dir: Path, driver_src: str, lib_dirs: list[str]
 ) -> tuple[tuple[int, int, int, int, int], str]:
     """`_run_audit_driver`, also returning the driver's stdout (for `AUDIT_REJECT:` lines)."""
-    lean_dir = root_dir / "lean"
+    lean_dir = root_dir
     env = _lean_env()
     with tempfile.TemporaryDirectory(prefix="lcnf-audit-driver-") as tmp:
         driver_path = Path(tmp) / "AuditDriver.lean"
@@ -1182,7 +1182,7 @@ def _run_audit_driver_with_output(
 
 def measure_fixture_corpus(root_dir: Path, lean_body: str, mod_name: str = "FixtureCorpus") -> dict[str, Any]:
     """Compile a small Lean fixture module and measure it live with the real lowerer."""
-    lean_dir = root_dir / "lean"
+    lean_dir = root_dir
     _ensure_lean_build(root_dir)
     env = _lean_env()
     with tempfile.TemporaryDirectory(prefix="lcnf-fixture-") as tmp:
@@ -1217,7 +1217,7 @@ def _ensure_lean_build(root_dir: Path) -> None:
     imports (`LeanNative.IR.Bridge`, and its cone) is built here when its `.olean` is
     missing. A warm tree is left untouched.
     """
-    lean_dir = root_dir / "lean"
+    lean_dir = root_dir
     bridge_olean = lean_dir / ".lake" / "build" / "lib" / "lean" / "LeanNative" / "IR" / "Bridge.olean"
     if bridge_olean.is_file():
         return
@@ -1239,7 +1239,7 @@ def execute_live_lean_audit(root_dir: Path = ROOT_DIR) -> dict[str, Any]:
     if cache_key in _LIVE_AUDIT_CACHE:
         return _LIVE_AUDIT_CACHE[cache_key]
 
-    lean_dir = root_dir / "lean"
+    lean_dir = root_dir
     if not (lean_dir / "lakefile.lean").is_file() or not (root_dir / "scripts" / "test_scalar_frontend.py").is_file():
         return {"executed": False, "reason": "missing_lean_workspace"}
     _ensure_lean_build(root_dir)
@@ -2907,7 +2907,7 @@ class TestLcnfCoverage(unittest.TestCase):
                 dst = root / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
-            target = root / "lean/LeanNative/IR/Bridge.lean"
+            target = root / "LeanNative/IR/Bridge.lean"
             target.write_text(target.read_text(encoding="utf-8") + "\n-- drift\n", encoding="utf-8")
             chk = check_coverage_report(root)
             self.assertFalse(chk["ok"])
@@ -2961,8 +2961,7 @@ class TestLcnfCoverage(unittest.TestCase):
         import unittest.mock as mock
 
         with tempfile.TemporaryDirectory(prefix="cold-lean-") as tmp:
-            lean = Path(tmp) / "lean"
-            lean.mkdir()
+            lean = Path(tmp)
             with mock.patch.object(sys.modules[__name__], "subprocess") as sp:
                 sp.run.return_value = mock.Mock(returncode=0, stdout="", stderr="")
                 _ensure_lean_build(Path(tmp))
@@ -2987,7 +2986,7 @@ class TestLcnfCoverage(unittest.TestCase):
         # Point 1: declarations with >6 join points must never skip the lowerer and be
         # classified as proved/rejected by a module-name heuristic. Either the lowerer
         # runs on them or they are reported in their own `not_evaluated` class.
-        lean_dir = ROOT_DIR / "lean"
+        lean_dir = ROOT_DIR
         _ensure_lean_build(ROOT_DIR)
         env = _lean_env()
         # A declaration in a `batch_*` module with >6 join points that applies a closure
@@ -3548,7 +3547,7 @@ class TestLcnfCoverage(unittest.TestCase):
         # call into a measured corpus declaration is a vacuous local call
         # (`lowered_unproved`) — eval `unsupportedCall` makes the pinned
         # simulation vacuous exactly like the same-module helper case.
-        lean_dir = ROOT_DIR / "lean"
+        lean_dir = ROOT_DIR
         _ensure_lean_build(ROOT_DIR)
         env = _lean_env()
         with tempfile.TemporaryDirectory(prefix="lcnf-xmod-") as tmp:
@@ -4465,7 +4464,7 @@ unsafe def main (_args : List String) : IO Unit := do
                     "category": "Code",
                     "construct": "Fake",
                     "status": "proved",
-                    "evidence_file": "lean/LeanNative/IR/DoesNotExist.lean",
+                    "evidence_file": "LeanNative/IR/DoesNotExist.lean",
                     "evidence_symbol": "anything",
                     "notes": "test missing evidence file",
                 }
@@ -4488,7 +4487,7 @@ unsafe def main (_args : List String) : IO Unit := do
                 "category": "Code",
                 "construct": "Fake",
                 "status": bad_status,
-                "evidence_file": "lean/LeanNative/IR/Bridge.lean",
+                "evidence_file": "LeanNative/IR/Bridge.lean",
                 "evidence_symbol": "ingestLCNFImpureDecl",
                 "notes": "invalid status test",
             }

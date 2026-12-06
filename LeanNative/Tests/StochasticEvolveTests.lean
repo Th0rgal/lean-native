@@ -178,7 +178,7 @@ def deepReceipt : SuperoptEvolveReceipt := executeSuperoptEvolve canonCfg (.modu
 -- Exercise the public loader, including its compressed-pack path, with exact byte hashes.
 #eval show IO Unit from do
   let payload := cachedStochasticBundle.toJson.toUTF8
-  let digest := TurboLean.Blake3.blake3Bytes payload
+  let digest := LeanNative.Blake3.blake3Bytes payload
   -- A per-run unique path under $TMPDIR rather than a fixed literal /tmp
   -- name: two concurrent builds of this module sharing one temp directory
   -- overwrite or remove each other's fixture mid-check, failing elaboration

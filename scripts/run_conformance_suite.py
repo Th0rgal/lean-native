@@ -34,7 +34,7 @@ from typing import Any
 import fuzz_lcnf_conformance as fuzz
 
 ROOT = Path(__file__).resolve().parent.parent
-CORE = ROOT / "lean/.lake/build/bin/lean-native-core"
+CORE = ROOT / ".lake/build/bin/lean-native-core"
 PINNED_CON_LECHE_REV = "525bff7f8fc2eb65e0a5ea909cba43bdebb540a0"
 PINNED_CON_LECHE_TOOLCHAIN = "leanprover/lean4:v4.36.0"
 BRIDGE_CON_LECHE_BIN = (

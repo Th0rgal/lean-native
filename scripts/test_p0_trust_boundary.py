@@ -49,7 +49,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import fuzz_lcnf_conformance as fuzzer  # noqa: E402
 import host_arch  # noqa: E402
 
-CORE_BIN = ROOT / "lean" / ".lake" / "build" / "bin" / "lean-native-core"
+CORE_BIN = ROOT / ".lake" / "build" / "bin" / "lean-native-core"
 
 # The primary CPU `--arch` legs run the host's TargetArch spelling; the opposite
 # CPU arch stays covered by explicit cross-emission legs (the Apple arm64 tests

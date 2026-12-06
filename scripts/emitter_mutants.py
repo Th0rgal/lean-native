@@ -22,7 +22,7 @@ C5 uses the default 50 fuzz seeds without --tier (keeping C5 runtime bounded
 per mutant), while `c5_flag_check` verifies `--tier` flag parsing and fail-closed
 rejection of unknown tiers.
 
-After baseline C1, a snapshot of `lean/.lake/build` is kept and restored
+After baseline C1, a snapshot of `.lake/build` is kept and restored
 before each mutant so `ci-verify`'s `.olean` writes cannot force a 157-job
 Lake rebuild. `TURBO_LEAN_HOME` is shared inside the disposable parent dir.
 """
@@ -47,25 +47,25 @@ BACKENDS = ("llvm", "mlir", "ptx", "metal")
 LOG_TAIL = 4000
 CHECKPOINT_SCHEMA = "emitter-mutants-checkpoint-v1"
 BIN_ARTIFACTS = (
-    "lean/.lake/build/bin/lean-native",
-    "lean/.lake/build/bin/lean-native-core",
-    "lean/.lake/build/bin/turbo-lean-native",
-    "lean/.lake/build/bin/turbo-zygote",
+    ".lake/build/bin/lean-native",
+    ".lake/build/bin/lean-native-core",
+    ".lake/build/bin/turbo-lean-native",
+    ".lake/build/bin/turbo-zygote",
     "target/release/turbo-lean",
 )
 LAKE_DEFAULT_TARGETS = (
-    "lean/.lake/build/lib/lean/LeanNative.olean",
-    "lean/.lake/build/lib/lean/LeanNative/Core.olean",
-    "lean/.lake/build/lib/lean/TurboLean/Spec.olean",
-    "lean/.lake/build/lib/lean/TurboLean/Orchestrator.olean",
-    "lean/.lake/build/lib/lean/TurboLean/ZygoteWorker.olean",
-    "lean/.lake/build/bin/lean-native",
-    "lean/.lake/build/bin/lean-native-core",
-    "lean/.lake/build/bin/turbo-lean-native",
-    "lean/.lake/build/bin/turbo-zygote",
+    ".lake/build/lib/lean/LeanNative.olean",
+    ".lake/build/lib/lean/LeanNative/Core.olean",
+    ".lake/build/lib/lean/TurboLean/Spec.olean",
+    ".lake/build/lib/lean/TurboLean/Orchestrator.olean",
+    ".lake/build/lib/lean/TurboLean/ZygoteWorker.olean",
+    ".lake/build/bin/lean-native",
+    ".lake/build/bin/lean-native-core",
+    ".lake/build/bin/turbo-lean-native",
+    ".lake/build/bin/turbo-zygote",
 )
 EMITTER_MODULES = tuple(
-    f"lean/.lake/build/lib/lean/LeanNative/Backend/{module}.olean"
+    f".lake/build/lib/lean/LeanNative/Backend/{module}.olean"
     for module in ("LLVM", "MLIRGPU", "Metal")
 )
 ALL_HASH_PATHS = (*LAKE_DEFAULT_TARGETS, *EMITTER_MODULES, "target/release/turbo-lean")
@@ -215,7 +215,7 @@ def prepare_env(root: Path, turbo_home: Path) -> dict[str, str]:
     turbo_home.mkdir(parents=True, exist_ok=True)
     env["TURBO_LEAN_HOME"] = str(turbo_home)
     prefix = [
-        str(root / "lean/.lake/build/bin"),
+        str(root / ".lake/build/bin"),
         str(root / "target/release"),
         str(Path.home() / ".elan/bin"),
         "/var/lib/sandboxed-node/caches/elan/toolchains/leanprover--lean4---v4.36.0/bin",
@@ -308,14 +308,14 @@ def seed_worktree(worktree: Path) -> None:
 
 
 def snapshot_lake_build(root: Path, snapshot: Path) -> None:
-    src = root / "lean/.lake/build"
+    src = root / ".lake/build"
     if snapshot.exists():
         shutil.rmtree(snapshot)
     shutil.copytree(src, snapshot, symlinks=True)
 
 
 def restore_lake_build(root: Path, snapshot: Path) -> None:
-    dest = root / "lean/.lake/build"
+    dest = root / ".lake/build"
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(snapshot, dest, symlinks=True)
@@ -593,7 +593,7 @@ def run_suite(
         "evaluated_universe": expected_universe,
         "mutations": [],
     }
-    snapshot_seed = ROOT / "lean/.lake/build"
+    snapshot_seed = ROOT / ".lake/build"
     completed = False
     try:
         work = make_worktree(parent, "work")
@@ -696,7 +696,7 @@ def build_fixtures(full_checks: bool = False) -> list[tuple[str, dict, tuple[str
             {
                 "id": "F1_build_breaking",
                 "backend": "llvm",
-                "file": "lean/LeanNative/Backend/LLVM.lean",
+                "file": "LeanNative/Backend/LLVM.lean",
                 "search": "| .sub    => emit (.sub \u00b7 fl w lVal rVal)",
                 "replace": "| .sub    => emit (__B0_FIXTURE_BUILD_BREAK__)",
                 "expected_match_count": 1,
@@ -709,7 +709,7 @@ def build_fixtures(full_checks: bool = False) -> list[tuple[str, dict, tuple[str
             {
                 "id": "F2_comment_only",
                 "backend": "llvm",
-                "file": "lean/LeanNative/Backend/LLVM.lean",
+                "file": "LeanNative/Backend/LLVM.lean",
                 "search": "| .sub    => emit (.sub \u00b7 fl w lVal rVal)",
                 "replace": "| .sub    => emit (.sub \u00b7 fl w lVal rVal) -- B0 comment-only fixture",
                 "expected_match_count": 1,
@@ -722,7 +722,7 @@ def build_fixtures(full_checks: bool = False) -> list[tuple[str, dict, tuple[str
             {
                 "id": "F3_non_matching",
                 "backend": "llvm",
-                "file": "lean/LeanNative/Backend/LLVM.lean",
+                "file": "LeanNative/Backend/LLVM.lean",
                 "search": "__B0_NON_EXISTENT_SEARCH_STRING_DOES_NOT_MATCH__",
                 "replace": "unreachable",
                 "expected_match_count": 1,
@@ -735,7 +735,7 @@ def build_fixtures(full_checks: bool = False) -> list[tuple[str, dict, tuple[str
             {
                 "id": "F4_runtime_only_c5",
                 "backend": "llvm",
-                "file": "lean/LeanNative/Backend/LLVM.lean",
+                "file": "LeanNative/Backend/LLVM.lean",
                 "search": "| .shl    => emitShift .shl\n    | .shr    => emitShift .shr",
                 "replace": "| .shl    => emitShift .shr\n    | .shr    => emitShift .shl",
                 "expected_match_count": 1,
@@ -833,9 +833,9 @@ def run_fixtures(logs: Path, full_checks: bool = False, checkpoint_path: Path | 
                     checks.get(cname, {}).get("exit") == 0 for cname in subset if cname != "C5"
                 )
                 core_rebuilt = (
-                    hashes.get("lean/.lake/build/bin/lean-native-core") is not None
-                    and hashes.get("lean/.lake/build/bin/lean-native-core")
-                    != base_hashes.get("lean/.lake/build/bin/lean-native-core")
+                    hashes.get(".lake/build/bin/lean-native-core") is not None
+                    and hashes.get(".lake/build/bin/lean-native-core")
+                    != base_hashes.get(".lake/build/bin/lean-native-core")
                 )
                 killed_by_c5 = killed_by == ["C5"]
                 passed = passed and compiled_cleanly and non_c5_clean and core_rebuilt and killed_by_c5
@@ -843,8 +843,8 @@ def run_fixtures(logs: Path, full_checks: bool = False, checkpoint_path: Path | 
                     "compiled_cleanly": compiled_cleanly,
                     "non_c5_checks_clean": non_c5_clean,
                     "lean_native_core_hash_changed_from_baseline": core_rebuilt,
-                    "baseline_lean_native_core_sha256": base_hashes.get("lean/.lake/build/bin/lean-native-core"),
-                    "mutant_lean_native_core_sha256": hashes.get("lean/.lake/build/bin/lean-native-core"),
+                    "baseline_lean_native_core_sha256": base_hashes.get(".lake/build/bin/lean-native-core"),
+                    "mutant_lean_native_core_sha256": hashes.get(".lake/build/bin/lean-native-core"),
                 }
 
             results[name] = {
@@ -946,7 +946,7 @@ def run_unit_tests() -> bool:
             # caller's inherited PATH, so a mixed-pin host whose PATH already
             # carries another `lean`/`clang` cannot shadow the pinned tools.
             decoy_dir = self.root / "decoy-bin"
-            pinned_dir = self.root / "lean/.lake/build/bin"
+            pinned_dir = self.root / ".lake/build/bin"
             for directory in (decoy_dir, pinned_dir):
                 directory.mkdir(parents=True, exist_ok=True)
             for name in ("lean", "clang"):
@@ -1163,7 +1163,7 @@ def run_unit_tests() -> bool:
         def test_fixture_checkpoints_complete_with_pass_summary(self):
             spec = self.synthetic_spec()
             checkpoint_path = self.root / "fixtures.checkpoint.json"
-            hashes = {"lean/.lake/build/bin/lean-native-core": "primed"}
+            hashes = {".lake/build/bin/lean-native-core": "primed"}
             baseline = ({"C1": self.clean_check(), "C2": self.clean_check()}, dict(hashes), {"all_default_targets_built": True})
             responses = [
                 baseline,
@@ -1171,7 +1171,7 @@ def run_unit_tests() -> bool:
                 ({name: self.clean_check() for name in ("C1", "C2", "C5", "C6", "C7")}, dict(hashes), {"all_default_targets_built": True}),
                 (
                     {**{name: self.clean_check() for name in ("C1", "C2", "C6", "C7")}, "C5": {"exit": 1, "infra_signature": None}},
-                    {**hashes, "lean/.lake/build/bin/lean-native-core": "mutant"},
+                    {**hashes, ".lake/build/bin/lean-native-core": "mutant"},
                     {"all_default_targets_built": True},
                 ),
             ]

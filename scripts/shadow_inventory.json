@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "comment": "Pinned target-side inventory for scripts/check_shadow_semantics.lean (Track B0 spec v4, deliverable 3). Code-owner review is requested via .github/CODEOWNERS but NOT enforced until a ruleset requires it (docs/SHADOW_SEMANTICS.md, Enforcement); the checker itself refuses any inventory that drops an entry present in the base revision or in its hard-coded minimum.",
+  "comment": "Pinned target-side inventory for scripts/check_shadow_semantics.lean in standalone Th0rgal/lean-native. Forbids any ConLeche.* or TurboLean.* shadow namespaces anywhere in the repository (empty namespace_owners) and pins every grandfathered target namespace to its exact owning modules.",
   "modules": [
     "LeanNative.Backend.Semantics",
     "LeanNative.Backend.StableHLOAst",
@@ -22,13 +22,11 @@
     "LeanNative.Backend.PTXAst.Eval",
     "LeanNative.Backend.PTXAst.Proofs",
     "LeanNative.IR.LCNF",
-    "LeanNative.IR.RealLCNFSemantics",
-    "TurboLean.ConLeche"
+    "LeanNative.IR.RealLCNFSemantics"
   ],
   "namespaces": [
     "LeanMLIR",
     "LNSym",
-    "ConLeche",
     "LCNF",
     "LeanNative.IR.RealLCNFSemantics",
     "LeanNative.Backend.StableHLOAst",
@@ -41,7 +39,8 @@
   "namespace_owners": {
     "LeanMLIR": ["LeanNative.Backend.Semantics"],
     "LNSym": ["LeanNative.Backend.Semantics"],
-    "ConLeche": ["TurboLean.ConLeche"],
+    "ConLeche": [],
+    "TurboLean": [],
     "LCNF": ["LeanNative.IR.LCNF"],
     "LeanNative.IR.RealLCNFSemantics": ["LeanNative.IR.RealLCNFSemantics"],
     "LeanNative.Backend.StableHLOAst": [
@@ -77,8 +76,7 @@
     "LeanNative.Proofs"
   ],
   "source_roots": [
-    "LeanNative",
-    "TurboLean"
+    "LeanNative"
   ],
   "forbidden": {
     "namespace": "LeanNative.Semantics",

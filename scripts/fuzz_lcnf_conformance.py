@@ -49,8 +49,8 @@ from typing import Any
 import clang_probe
 
 ROOT = Path(__file__).resolve().parent.parent
-LEAN_NATIVE_CORE = ROOT / "lean" / ".lake" / "build" / "bin" / "lean-native-core"
-LEAN_NATIVE_FULL = ROOT / "lean" / ".lake" / "build" / "bin" / "lean-native"
+LEAN_NATIVE_CORE = ROOT / ".lake" / "build" / "bin" / "lean-native-core"
+LEAN_NATIVE_FULL = ROOT / ".lake" / "build" / "bin" / "lean-native"
 MASK64 = (1 << 64) - 1
 
 BOUNDARY_SCALARS: tuple[int, ...] = (
@@ -513,7 +513,7 @@ def tree_to_lean_expr(node: dict[str, Any]) -> str:
 
 
 def find_lean_binary() -> str | None:
-    # Toolchain candidate paths are derived from `lean/lean-toolchain` (see
+    # Toolchain candidate paths are derived from `lean-toolchain` (see
     # `clang_probe.toolchain_bin_candidates`), not a hardcoded version literal,
     # so a toolchain bump cannot silently strand this picker on the old pin.
     for cand in [
@@ -522,7 +522,7 @@ def find_lean_binary() -> str | None:
     ]:
         if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
             try:
-                prefix = subprocess.run([cand, "--print-prefix"], cwd=ROOT / "lean",
+                prefix = subprocess.run([cand, "--print-prefix"], cwd=ROOT,
                                         check=True, capture_output=True, text=True).stdout.strip()
                 pinned = Path(prefix) / "bin" / "lean"
                 if pinned.is_file():
@@ -533,7 +533,7 @@ def find_lean_binary() -> str | None:
 
 
 def lean_toolchain_env(lean_bin: str | None = None) -> dict[str, str]:
-    """Environment pinning `ELAN_TOOLCHAIN` and `LEAN_SYSROOT` to `lean/lean-toolchain`."""
+    """Environment pinning `ELAN_TOOLCHAIN` and `LEAN_SYSROOT` to `lean-toolchain`."""
     env = dict(os.environ)
     tc = clang_probe.pinned_toolchain_channel()
     if tc:
@@ -543,7 +543,7 @@ def lean_toolchain_env(lean_bin: str | None = None) -> dict[str, str]:
         try:
             prefix = subprocess.run(
                 [lb, "--print-prefix"],
-                cwd=ROOT / "lean",
+                cwd=ROOT,
                 env=env,
                 check=True,
                 capture_output=True,
@@ -561,7 +561,7 @@ def find_clang_binary() -> str | None:
     banner major below `clang_probe.MIN_SYSTEM_CLANG_MAJOR` is a fast reject and the
     functional emitted-IR probe is the only accept, so a PATH-first clang 15 can no
     longer win over the working toolchain clang; the elan candidate paths are derived
-    from `lean/lean-toolchain` instead of a hardcoded toolchain literal."""
+    from `lean-toolchain` instead of a hardcoded toolchain literal."""
     return clang_probe.find_host_clang()
 
 

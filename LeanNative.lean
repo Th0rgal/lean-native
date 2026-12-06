@@ -9,6 +9,7 @@ import LeanNative.Tests.LedgerEmbedded32Tests
 import LeanNative.Tests.EvalLCNFCLITests
 import LeanNative.Tests.EvalLCNFSelfTestCLITests
 import LeanNative.Tests.TheoremRefResolveTests
+import LeanNative.Tests.BackendModeTests
 import LeanNative.Tests.C1xCorpus
 
 namespace LeanNative

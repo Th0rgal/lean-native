@@ -56,7 +56,6 @@ import LeanNative.Proofs.H1.FirstOrderCalls
 import LeanNative.Proofs.H1.RecursionAndJoinPoints
 import LeanNative.Proofs.H1.ErrorRefinement
 import LeanNative.Proofs.BackendProofs
-import LeanNative.Proofs.KernelElabProofs
 import LeanNative.Proofs.SymbolicTV
 import LeanNative.Proofs.SymbolicTVDenote
 import LeanNative.Proofs.SymbolicTVSoundness
@@ -257,15 +256,6 @@ def auditedTheoremNames : List Name :=
   , ``LeanNative.Backend.StableHLOAst.stablehlo_add_comm
   , ``LeanNative.Backend.StableHLOAst.stablehlo_add_assoc
   , ``LeanNative.Backend.StableHLOAst.evalOp_add_result_type
-  , ``ConLeche.inferType_sound
-  , ``ConLeche.con_leche_verify_decl_sound
-  , ``ConLeche.olean_mmap_bridge_sound
-  , ``TurboLean.Kernel.ConLeche.verifyDeclsPrefix_append_singleton
-  , ``TurboLean.Kernel.ConLeche.olean_mmap_bridge_sound
-  , ``TurboLean.Kernel.ConLeche.con_leche_verify_decl_sound
-  , ``TurboLean.Kernel.ConLeche.typecheck_rejects_ill_typed_app
-  , ``TurboLean.ElabAudit.header_pin_prevents_statement_spoofing
-  , ``TurboLean.ElabAudit.cas_proof_replay_sound
   , ``LeanNative.Proofs.mutant1_off_by_one_killed
   , ``LeanNative.Proofs.mutant2_exclusivity_violation_killed
   , ``LeanNative.Proofs.mutant3_algebraic_swap_killed
@@ -2107,7 +2097,7 @@ def auditedTheoremNames : List Name :=
   , ``LeanNative.Proofs.applyRewriteCertCode_sound
   ]
 
-#guard auditedTheoremNames.length == 2120
+#guard auditedTheoremNames.length == 2111
 #guard auditedTheoremNames.eraseDups.length == auditedTheoremNames.length
 
 /-- Per-theorem transitive axiom audit result from `Lean.collectAxioms`. -/

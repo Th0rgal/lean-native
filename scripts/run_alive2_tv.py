@@ -465,7 +465,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--core-bin",
-        default=str(ROOT_DIR / "lean" / ".lake" / "build" / "bin" / "lean-native-core"),
+        default=str(ROOT_DIR / ".lake" / "build" / "bin" / "lean-native-core"),
     )
     ap.add_argument("--alive-tv", default=None)
     ap.add_argument("--ensure-alive-tv", default=None, help="Build/cache alive-tv in directory")

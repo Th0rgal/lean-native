@@ -6,7 +6,7 @@
 2. R4: every entry's `sig` agrees with its prototype in the pinned `lean.h`
    (`lean_obj_arg` owned, `b_lean_obj_arg` borrowed, `u_lean_obj_arg` unique;
    an unannotated `lean_object *` accepts owned/borrowed; scalars by C spelling).
-3. Drift: the committed `crates/turbo-lean/runtime/lean_native_rt.c` equals the
+3. Drift: the committed `runtime/lean_native_rt.c` equals the
    regenerated shim byte for byte (`--write` refreshes it).
 4. Compile: `cc -c -Wall -Wextra -Werror -Wmissing-prototypes -std=c11` (and clang / C++
    when available) against the pinned `include/lean/lean.h`.
@@ -72,8 +72,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LEAN_DIR = ROOT / "lean"
-SHIM_PATH = ROOT / "crates/turbo-lean/runtime/lean_native_rt.c"
+LEAN_DIR = ROOT
+SHIM_PATH = ROOT / "runtime/lean_native_rt.c"
 GEN = ROOT / "scripts/h3_runtime_table.lean"
 CFLAGS = ["-Wall", "-Wextra", "-Werror", "-Wmissing-prototypes", "-std=c11"]
 

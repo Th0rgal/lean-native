@@ -39,8 +39,8 @@ PINNED_SAIL_RISCV_REV = "51c635c460125ac87955d061fcd902ce03b8011f"
 PINNED_SAIL_URL = "https://github.com/rems-project/lean-sail"
 PINNED_SAIL_REV = "079463134b9c50450b8393e1566a09fc492a34d9"
 
-POLICY_GATES_REL = "lean/TurboLean/PolicyGates.lean"
-TYPES_REL = "lean/LeanNative/IR/Types.lean"
+POLICY_GATES_REL = "LeanNative/Spec.lean"
+TYPES_REL = "LeanNative/IR/Types.lean"
 
 FORBIDDEN_PROOF_TOKENS = re.compile(
     r"\b(?:sorry|sorryAx|admit|axiom|native_decide|bv_decide|trustCompiler|ofReduceBool)\b",
@@ -231,8 +231,8 @@ def strip_lean_comments_and_strings(text: str) -> str:
 
 
 def extract_canonical_policy_slice(text: str) -> str:
-    start_marker = "@[inline]\ndef riscvDivU64Spec"
-    end_marker = "\n\n@[inline]\ndef specAuditWitnessGate"
+    start_marker = "def riscvDivU64Spec"
+    end_marker = "\n\ntheorem evalLoopStepBudget_monotone"
     s_idx = text.find(start_marker)
     e_idx = text.find(end_marker, s_idx if s_idx >= 0 else 0)
     if s_idx < 0 or e_idx < 0:
@@ -265,11 +265,11 @@ def render_mirrored_model(policy_slice: str, types_slice: str) -> str:
         "/-!\n"
         "# Stage 3E / Milestone `M5` Mirrored `TurboLean` & `LeanNative` RV64 Scalar/Zbc Model\n\n"
         "This module contains exact, byte-synchronized slices of:\n"
-        "1. `TurboLean.PolicyGates.riscvDivU64Spec` and `TurboLean.PolicyGates.riscvRemU64Spec`\n"
+        "1. `LeanNative.Spec.riscvDivU64Spec` and `LeanNative.Spec.riscvRemU64Spec`\n"
         f"   (`{POLICY_GATES_REL}`)\n"
         "2. `LeanNative.IR.clmul64` and `LeanNative.IR.clmul64Hi`\n"
         f"   (`{TYPES_REL}`)\n\n"
-        "Enforced byte-for-byte against the root `turbo-lean` repository by\n"
+        "Enforced byte-for-byte against the root `lean-native` repository by\n"
         "`scripts/check_sail_riscv_bridge_sync.py`.\n"
         "-/\n\n"
         "namespace TurboLean.PolicyGates\n\n"

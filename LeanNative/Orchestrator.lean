@@ -1,16 +1,15 @@
 /-
-  TurboLean/Orchestrator.lean — 100% Native Lean 4 Multi-Threaded DAG Wave, CAS/WAL & FastCheck Orchestrator
-  Zero `import Lean`, zero `sorryAx`, built directly on `LeanSys.{Par,Db,Os,Web,Scan,Gate}`,
-  `TurboLean.Spec`, and `LeanNative.Spec`.
+  LeanNative/Orchestrator.lean — 100% Native Lean 4 Multi-Threaded DAG Wave, CAS/WAL & FastCheck Orchestrator
+  Zero `import Lean`, zero `sorryAx`, built directly on `LeanSys.{Par,Db,Os,Web,Scan,Gate}`
+  and `LeanNative.Spec`.
 -/
 import LeanSys
-import TurboLean.Spec
 import LeanNative.Spec
 import LeanNative.Backend.Metal
 import LeanNative.Backend.Hybrid
 import LeanNative.Backend.GPUEmitVerify
 
-namespace TurboLean.Orchestrator
+namespace LeanNative.Orchestrator
 
 open LeanSys
 open LeanSys.Spec
@@ -19,9 +18,27 @@ open LeanSys.Hash
 open LeanSys.Store
 open LeanSys.Lsm
 open LeanSys.Par
-open TurboLean.Spec
 open LeanNative.Spec
 open LeanNative.Backend.Hybrid
+
+@[inline]
+def verifyDagScheduleStep (inDegree completedDeps totalDeps visitedNodes totalNodes : UInt64) : Bool :=
+  inDegree == 0 && completedDeps == totalDeps && visitedNodes < totalNodes
+
+@[inline]
+def verifyModuleCacheKey (toolchainMatch argsMatch srcMatch depOleansMatch configMatch : Bool) : Bool :=
+  toolchainMatch && argsMatch && srcMatch && depOleansMatch && configMatch
+
+@[inline]
+def verifyModuleArtifactSet (hasOlean hasIlean isModule hasServerOlean hasPrivateOlean needsC hasC : Bool) : Bool :=
+  hasOlean && hasIlean && (!isModule || (hasServerOlean && hasPrivateOlean)) && (!needsC || hasC)
+
+@[inline]
+def splitMix64C (x : UInt64) : UInt64 :=
+  let s := x + 0x9e3779b97f4a7c15
+  let z1 := (s ^^^ (s >>> 30)) * 0xbf58476d1ce4e5b9
+  let z2 := (z1 ^^^ (z1 >>> 27)) * 0x94d049bb133111eb
+  z2 ^^^ (z2 >>> 31)
 
 /-- Descriptor for a module in a topological DAG compilation wave. -/
 structure WaveModuleNode where
@@ -48,7 +65,7 @@ structure WaveModuleResult where
 def executeWaveModuleNode (totalNodes : UInt64) (visitedNodes : UInt64) (node : WaveModuleNode) : IO WaveModuleResult := do
   let dagOk := verifyDagScheduleStep node.inDegree node.completedDeps node.totalDeps visitedNodes totalNodes
   if !dagOk then
-    throw (IO.userError s!"TurboLean.Orchestrator: DAG schedule gate rejected module {node.name}")
+    throw (IO.userError s!"LeanNative.Orchestrator: DAG schedule gate rejected module {node.name}")
   let cacheOk := verifyModuleCacheKey true true true true true
   let artOk := verifyModuleArtifactSet true true true true true true true
   let digest := splitMix64C (node.srcSeed ^^^ node.waveIdx.toUInt64)
@@ -189,7 +206,7 @@ def runSelfTest : IO UInt32 := do
     { name := "LeanSys.Par",   waveIdx := 1, inDegree := 0, completedDeps := 3, totalDeps := 3, srcSeed := 0x2002 }
   ]
   let wave2 : Array WaveModuleNode := #[
-    { name := "TurboLean.Orchestrator", waveIdx := 2, inDegree := 0, completedDeps := 5, totalDeps := 5, srcSeed := 0x3001 }
+    { name := "LeanNative.Orchestrator", waveIdx := 2, inDegree := 0, completedDeps := 5, totalDeps := 5, srcSeed := 0x3001 }
   ]
   let waves := #[wave0, wave1, wave2]
   let waveResults ← runParallelDagWaves 4 waves
@@ -291,22 +308,22 @@ def runSelfTest : IO UInt32 := do
     IO.eprintln s!"TURBO_LEAN_NATIVE_SELF_TEST_FAIL modulesOk={allModulesOk} shardsOk={shardsOk} storeOk={storeOk} parCexOk={parCexOk}"
     return 1
 
-end TurboLean.Orchestrator
+end LeanNative.Orchestrator
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | [] | ["self-test"] => TurboLean.Orchestrator.runSelfTest
+  | [] | ["self-test"] => LeanNative.Orchestrator.runSelfTest
   | "compile-wave" :: leanBin :: files =>
-    let res ← TurboLean.Orchestrator.compileFilesWave leanBin 4 files.toArray
+    let res ← LeanNative.Orchestrator.compileFilesWave leanBin 4 files.toArray
     let allOk := res.all id
     IO.println s!"\{\"ok\":{allOk},\"compiled\":{res.size}}"
     return if allOk then 0 else 1
   | ["verify-shards", bytesStr, workersStr] =>
     let totalBytes := bytesStr.toNat?.getD 16384
     let workers := workersStr.toNat?.getD 4
-    let (ok, chunks, digest) ← TurboLean.Orchestrator.verifyParallelShardReduction totalBytes 1024 workers
+    let (ok, chunks, digest) ← LeanNative.Orchestrator.verifyParallelShardReduction totalBytes 1024 workers
     IO.println s!"\{\"ok\":{ok},\"bytes\":{totalBytes},\"chunks\":{chunks},\"digest\":{digest}}"
     return if ok then 0 else 1
   | _ =>
-    IO.println "Usage: turbo-lean-native [self-test | verify-shards <bytes> <workers>]"
+    IO.println "Usage: lean-native-orchestrator [self-test | verify-shards <bytes> <workers>]"
     return 0

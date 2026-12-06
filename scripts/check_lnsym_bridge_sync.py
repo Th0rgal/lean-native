@@ -36,8 +36,8 @@ PINNED_LNSYM_REV = "49f8a1d9e46f8dcfc345f4bc15d35b0ba845ff5c"
 PINNED_ELFSAGE_REV = "5820b10ff6594100f736c4009278188e14e96535"
 PINNED_DOCGEN4_REV = "0e1ffe2e4ba5ecfdfaf15c65b8d3805dbb7134ae"
 
-TYPES_REL = "lean/LeanNative/IR/Types.lean"
-SEMANTICS_REL = "lean/LeanNative/Backend/Semantics.lean"
+TYPES_REL = "LeanNative/IR/Types.lean"
+SEMANTICS_REL = "LeanNative/Backend/Semantics.lean"
 
 PINNED_SLICE_DIGESTS: dict[str, str] = {
     TYPES_REL: "c12a593956b4f77b7ce8ba7e1d6fea66af7918df9aea989f6cf5dfb62bb13576",
@@ -130,8 +130,8 @@ def render_mirrored_model(types_slice: str, lnsym_slice: str) -> str:
         "/-!\n"
         "# Stage 3D Mirrored `LeanNative` Carryless & `LNSym` Model\n\n"
         "This module contains exact, byte-synchronized slices of:\n"
-        "1. `LeanNative.IR.clmul64` and `LeanNative.IR.clmul64Hi` (`lean/LeanNative/IR/Types.lean`)\n"
-        "2. `LeanNative.Backend.Semantics.LNSym` (`lean/LeanNative/Backend/Semantics.lean`)\n\n"
+        "1. `LeanNative.IR.clmul64` and `LeanNative.IR.clmul64Hi` (`LeanNative/IR/Types.lean`)\n"
+        "2. `LeanNative.Backend.Semantics.LNSym` (`LeanNative/Backend/Semantics.lean`)\n\n"
         "Enforced byte-for-byte against the root `LeanNative` compiler by `scripts/check_lnsym_bridge_sync.py`.\n"
         "-/\n\n"
         "namespace LeanNative.IR\n\n"

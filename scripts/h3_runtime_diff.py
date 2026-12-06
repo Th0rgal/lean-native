@@ -29,7 +29,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LEAN_DIR = ROOT / "lean"
+LEAN_DIR = ROOT
 CFLAGS = ["-Wall", "-Wextra", "-Werror", "-std=c11"]
 
 STRINGS = ["L\u2203\u2200N", "a\U0001f600", "abc", ""]

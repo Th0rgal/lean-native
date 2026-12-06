@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-LEAN = REPO / "lean"
+LEAN = REPO
 INV = json.loads((REPO / "scripts/shadow_inventory.json").read_text())
 
 DECL = re.compile(

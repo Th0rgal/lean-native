@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fuzz_lcnf_conformance as fuzzer
 import host_arch
 
-SPEC_LEAN = fuzzer.ROOT / "lean" / "LeanNative" / "Spec.lean"
+SPEC_LEAN = fuzzer.ROOT / "LeanNative" / "Spec.lean"
 
 # The primary `--arch` legs run the host CPU's TargetArch spelling; the opposite
 # CPU arch stays covered as the symmetric cross-emission leg (an arm64 host
@@ -313,7 +313,7 @@ def intToNatCaller (n : Nat) : Nat := ((n : Int) - 1).toNat
             path = Path(tmp) / "Boundary.lean"
             path.write_text(source)
             result = subprocess.run(["lake", "env", "lean", str(path)],
-                                    cwd=fuzzer.ROOT / "lean", capture_output=True, text=True)
+                                    cwd=fuzzer.ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_unsigned_casts_and_input_dependent_boolean_branches(self):
@@ -726,7 +726,7 @@ def crcStep2 (crc : UInt32) (b : UInt8) : UInt32 :=
     def test_c1x_scalar_corpus_to_250(self):
         engines = fuzzer.probe_engines()
         self.assertTrue(all(engines[k] for k in ("stock_lean_c", "lnir_eval", "c_abi_llvm")), engines)
-        corpus = (fuzzer.ROOT / "lean" / "LeanNative" / "Tests" / "C1xCorpus.lean").read_text(encoding="utf-8")
+        corpus = (fuzzer.ROOT / "LeanNative" / "Tests" / "C1xCorpus.lean").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"\b(?:sorry|sorryAx|admit|axiom|native_decide)\b", corpus))
         names = re.findall(r"^def (c1x_\w+) \(x : UInt64\) : UInt64 :=", corpus, re.M)
         self.assertEqual(len(names), len(set(names)))
@@ -1175,7 +1175,7 @@ run_meta do
         with tempfile.TemporaryDirectory(prefix="unsupported_lcnf_") as directory:
             path = Path(directory) / "Boundary.lean"
             path.write_text(source)
-            result = subprocess.run(["lake", "env", "lean", str(path)], cwd=fuzzer.ROOT / "lean",
+            result = subprocess.run(["lake", "env", "lean", str(path)], cwd=fuzzer.ROOT,
                                     capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -1259,7 +1259,7 @@ def f (x : UInt64) : UInt64 :=
             )
             stock_out = subprocess.check_output(
                 ["lake", "env", "lean", "--run", str(stock_src)],
-                cwd=fuzzer.ROOT / "lean",
+                cwd=fuzzer.ROOT,
                 text=True,
             )
             self.assertEqual([int(r["value_u64"]) for r in ev_rows], json.loads(stock_out))
@@ -1449,7 +1449,7 @@ def probe_rc_drop (sel seed delta : UInt64) : UInt64 :=
                 encoding="utf-8",
             )
             expected = json.loads(subprocess.check_output(
-                ["lake", "env", "lean", "--run", str(stock_src)], cwd=fuzzer.ROOT / "lean", text=True,
+                ["lake", "env", "lean", "--run", str(stock_src)], cwd=fuzzer.ROOT, text=True,
             ))
             probes = [("probe_rc_reuse", [0, 7]), ("probe_rc_reuse", [42, 7]), ("probe_rc_alias", [42, 7]),
                       ("probe_rc_drop", [0, 42, 7]), ("probe_rc_drop", [1, 42, 7])]
@@ -3082,7 +3082,7 @@ open LeanNative.IR LeanNative.Proofs
   unless (validateTranslationDecl (mkEnsureExclCtorDecl false) (mkEnsureExclCtorDecl false) 8).passed do
     throw <| IO.userError "equivalent lean_native_ensure_exclusive constructor declaration rejected"
 ''', encoding="utf-8")
-            alias_res = subprocess.run(["lake", "env", "lean", str(alias_tv)], cwd=fuzzer.ROOT / "lean",
+            alias_res = subprocess.run(["lake", "env", "lean", str(alias_tv)], cwd=fuzzer.ROOT,
                                        capture_output=True, text=True)
             self.assertEqual(alias_res.returncode, 0, alias_res.stdout + alias_res.stderr)
 

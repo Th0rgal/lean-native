@@ -205,7 +205,7 @@ def run_driver(lib: Path, modules: list[str], decl_timeout: float, log=print) ->
             with open(out_path, "w") as out, open(err_path, "w") as err:
                 proc = subprocess.Popen(
                     ["lake", "env", "lean", "--run", str(GENERATOR), str(lib), str(skip_path), *modules],
-                    cwd=ROOT_DIR / "lean", stdout=out, stderr=err,
+                    cwd=ROOT_DIR, stdout=out, stderr=err,
                     env={**os.environ, "SANDBOXED_ALLOW_RAW_LAKE": "1"}, start_new_session=True)
                 current, since, done = None, time.monotonic(), False
                 setup_deadline = time.monotonic() + 900
@@ -791,7 +791,7 @@ def assemble(rows: list[dict], modules: list[str], source: list[str], decl_timeo
         "schema_version": SCHEMA_VERSION,
         "horizon_step": HORIZON_STEP,
         "method": METHOD,
-        "bridge": "LeanNative.IR.ingestLCNFImpureDecl (lean/LeanNative/IR/Bridge.lean), "
+        "bridge": "LeanNative.IR.ingestLCNFImpureDecl (LeanNative/IR/Bridge.lean), "
                   "arch x86_64, allowRcAdt true, local callees = in-closure con-leche callees",
         "proved_rule": "lowered and calls no other con-leche declaration "
                        "(lowerRealLCNFDecl_sound_rt + recRefinement, as scripts/lcnf_coverage.py); "

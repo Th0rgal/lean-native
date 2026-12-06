@@ -6,7 +6,7 @@ Orchestrates:
    using `scripts/h3_con_leche_native_build.lean` (exact `RealLCNFBridge` context, `v4.35.0`
    `lp_con_x2dleche_*` / `_lean_main` symbol mangling, disjoint `native_proved` / `native_lowered`
    / `stock_linked` classification).
-2. Parallel `clang -c -O3` compilation of all emitted LNIR `.ll` units + `crates/turbo-lean/runtime/lean_native_rt.c`.
+2. Parallel `clang -c -O3` compilation of all emitted LNIR `.ll` units + `runtime/lean_native_rt.c`.
 3. Clean ELF linking WITHOUT `-Wl,--allow-multiple-definition`: extracts strong `T` symbols
    defined by LNIR `.o`s, weakens those symbols in copies of the 124 stock `.o`s via
    `objcopy --weaken-symbols`, and links `con-leche-native` cleanly against pinned `libleanshared.so`.
@@ -28,9 +28,9 @@ from collections import Counter
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-LEAN_DIR = ROOT_DIR / "lean"
+LEAN_DIR = ROOT_DIR
 DRIVER = ROOT_DIR / "scripts" / "h3_con_leche_native_build.lean"
-RUNTIME_C = ROOT_DIR / "crates" / "turbo-lean" / "runtime" / "lean_native_rt.c"
+RUNTIME_C = ROOT_DIR / "runtime" / "lean_native_rt.c"
 def _resolve_sysroot() -> Path:
     try:
         out = subprocess.run(

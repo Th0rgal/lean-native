@@ -16,7 +16,7 @@ divergent pickers:
   * A `CLANG` environment override is used as given; an unusable override fails closed
     (returns None) instead of falling through to other candidates.
   * The pinned Lean toolchain's bundled clang is the last candidate group; its paths are
-    DERIVED from `lean/lean-toolchain` (elan's `--`/`---` directory encoding), never a
+    DERIVED from `lean-toolchain` (elan's `--`/`---` directory encoding), never a
     hardcoded toolchain version literal.
 
 Self-tests: `python3 scripts/clang_probe.py --self-test` (stub-clang based, host-independent;
@@ -38,7 +38,7 @@ from typing import Sequence
 import host_arch
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CORE_BIN = ROOT / "lean" / ".lake" / "build" / "bin" / "lean-native-core"
+DEFAULT_CORE_BIN = ROOT / ".lake" / "build" / "bin" / "lean-native-core"
 
 # The core binary's LLVM backend emits a `memory(none)` attribute group (LLVM 16+
 # syntax). clang 15 cannot parse it ("error: unterminated attribute group"), so a
@@ -63,12 +63,12 @@ _clang_ir_probe_cache: dict[tuple[str, int], bool] = {}
 
 
 def pinned_toolchain_channel(root: Path | None = None) -> str | None:
-    """Contents of `lean/lean-toolchain` (e.g. `leanprover/lean4:v4.35.0`), or None when
+    """Contents of `lean-toolchain` (e.g. `leanprover/lean4:v4.35.0`), or None when
     unreadable. The single source for which elan toolchain directory the bundled tools
     live in — candidate paths derive from this instead of a hardcoded version literal."""
     base = Path(root) if root is not None else ROOT
     try:
-        text = (base / "lean" / "lean-toolchain").read_text(encoding="utf-8").strip()
+        text = (base / "lean-toolchain").read_text(encoding="utf-8").strip()
     except OSError:
         return None
     return text or None
@@ -206,7 +206,7 @@ def find_host_clang(
     instead of falling through), then the system candidates (elan-bundled paths are
     excluded there — the toolchain group below is the deliberate last resort), then
     the pinned toolchain's bundled clang (`extra_toolchain_candidates` first, then
-    the paths derived from `lean/lean-toolchain`).
+    the paths derived from `lean-toolchain`).
 
     Every candidate passes the same gate: a readable banner major below
     `MIN_SYSTEM_CLANG_MAJOR` is skipped without probing (fast reject), and the

@@ -15,6 +15,8 @@ def runtimeShimCandidatePaths (envOverride? : Option String := none) : List Stri
     | some p => if p.isEmpty then [] else [p]
     | none => []
   envList ++ [
+    "runtime/lean_native_rt.c",
+    "../runtime/lean_native_rt.c",
     "crates/turbo-lean/runtime/lean_native_rt.c",
     "../crates/turbo-lean/runtime/lean_native_rt.c",
     "../../crates/turbo-lean/runtime/lean_native_rt.c"

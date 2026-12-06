@@ -190,7 +190,7 @@ def ensure_source(rev: str, cache: Path, url: str = UPSTREAM) -> str:
 
 
 def root_toolchain() -> str:
-    return (ROOT / "lean/lean-toolchain").read_text().strip()
+    return (ROOT / "lean-toolchain").read_text().strip()
 
 
 def prepare_con_leche_for_toolchain(src: Path, scratch: Path, target_tc: str) -> tuple[Path, dict[str, str]]:
@@ -340,7 +340,7 @@ def self_test() -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lean-native", default=str(ROOT / "lean/.lake/build/bin/lean-native"))
+    ap.add_argument("--lean-native", default=str(ROOT / ".lake/build/bin/lean-native"))
     ap.add_argument("--con-leche-src", type=Path, default=os.environ.get("TURBO_CON_LECHE_SRC") or None,
                     help="clean checkout at exactly the pin (also $TURBO_CON_LECHE_SRC)")
     ap.add_argument("--ensure-source", action="store_true",

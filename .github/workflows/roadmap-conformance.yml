@@ -1,0 +1,114 @@
+name: Roadmap Conformance & Formal Bridge Sync
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-native-conformance-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  TURBO_LEAN_REMOTE_CACHE: ""
+  LAKE_ARTIFACT_CACHE: "false"
+
+jobs:
+  conformance-sanitizers:
+    name: Tier C1/C2/C4 Conformance, HeapObj Sanitizers & Differential Suites (x86_64)
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-8vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    env:
+      TURBO_LLI_DIFF_STRICT_TOOLS: "true"
+    steps:
+      - name: Checkout lean-native
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install clang, sanitizer runtimes, and LLVM 18
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
+
+      - name: Restore Lean toolchain & Lake build cache (read-only on PR)
+        id: restore-conformance-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.elan
+            .lake/packages
+            .lake/build
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-
+
+      - name: Setup Lean 4 toolchain
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
+          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+
+      - name: Build LeanNative binaries
+        env:
+          LEAN_NUM_THREADS: "2"
+        run: |
+          set -euo pipefail
+          lake build lean-native lean-native-core
+
+      - name: Run Tier C1/C2/C4 conformance, ASan/UBSan/TSan, and frontend suites
+        run: |
+          set -euo pipefail
+          python3 scripts/emitter_mutants.py --unit-tests
+          python3 -m unittest -v scripts/test_fuzz_lcnf_conformance.py
+          python3 -m unittest -v scripts/test_p0_trust_boundary.py
+          python3 -m unittest -v scripts/test_scalar_frontend.py
+          python3 scripts/run_conformance_suite.py --tier C1,C2,C4 --c2-packages-dir auto --fuzz-seeds 32 --asan --ubsan
+          python3 scripts/run_heapobj_abi_sanitizers.py --self-test
+          python3 scripts/run_heapobj_abi_sanitizers.py --core-bin ./.lake/build/bin/lean-native-core --require-tsan
+          python3 scripts/run_llvm_lli_diff.py --self-test
+          python3 scripts/run_llvm_lli_diff.py --core-bin ./.lake/build/bin/lean-native-core
+
+      - name: Save Lean toolchain & Lake build cache (main push only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.restore-conformance-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.elan
+            .lake/packages
+            .lake/build
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain', 'lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+
+  formal-bridge-sync:
+    name: Formal Bridge AST/Model Sync & Pin Gates (lean-mlir, LNSym, sail-riscv)
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout lean-native
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify lean-mlir, LNSym, and sail-riscv bridge synchronization & pins
+        run: |
+          set -euo pipefail
+          python3 scripts/check_lean_mlir_bridge_sync.py --self-test
+          python3 scripts/check_lean_mlir_bridge_sync.py
+          python3 scripts/check_lnsym_bridge_sync.py --self-test
+          python3 scripts/check_lnsym_bridge_sync.py
+          python3 scripts/check_sail_riscv_bridge_sync.py --self-test
+          python3 scripts/check_sail_riscv_bridge_sync.py

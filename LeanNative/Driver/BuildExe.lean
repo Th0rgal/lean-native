@@ -10,6 +10,7 @@ import LeanNative.Transform.Plugins
 import LeanNative.Backend.LLVM
 import LeanNative.Backend.FastCheck
 import LeanNative.Driver.BuildExeHelpers
+import LeanNative.Driver.BackendMode
 
 set_option autoImplicit true
 
@@ -137,27 +138,39 @@ def buildExeLLVMGate? (rawMod optMod : LNIRModule) (arch : TargetArch := .host)
   ((LeanNative.Backend.LLVM.findUnsupportedLLVMCallWith? allowRcAdt optMod arch).map fun (d, c) =>
     s!"[lean-native] build-exe: unsupported external or non-scalar call '{c}' in '{d}'")
 
-/-- Full LCNF-to-Executable builder (`buildNativeExecutable` / `buildExecutableFromLeanFile`). -/
-def buildNativeExecutable (filePath : String) (outBin : String) (optLevel : String := "-O3")
-    (cliArgs : List String := []) : IO (LNIRModule × String) := do
+/-- Full LCNF-to-Executable builder with explicit `--backend=lnir|lake-llvm|hybrid` dispatch
+    and structured `BackendReceipt` emission. -/
+def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optLevel : String := "-O3")
+    (cliArgs : List String := []) : IO (LNIRModule × String × LeanNative.Driver.BackendReceipt) := do
+  let backendMode ← IO.ofExcept (LeanNative.Driver.parseBackendModeFlag cliArgs .lnir)
   let sysroot ← resolveLeanSysroot
   let hostArch : TargetArch := .host
   let allowRcAdt := LeanNative.Backend.LLVM.rcAdtLLVMOptIn cliArgs
   let (cCode, rawMod) ← emitLeanCFromSourceFile filePath `Main hostArch allowRcAdt
   let (optMod, _) := LeanNative.Transform.runDefaultPipeline rawMod
-  if let some err := buildExeLLVMGate? rawMod optMod hostArch allowRcAdt then
-    throw <| IO.userError err
+  let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod hostArch allowRcAdt
+  let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch backendMode rawMod.moduleName summaries)
+  if backendMode == .lnir then
+    if let some err := buildExeLLVMGate? rawMod optMod hostArch allowRcAdt then
+      throw <| IO.userError err
+  let nativeOptMod : LNIRModule :=
+    match backendMode with
+    | .lnir => optMod
+    | .lakeLlvm => { optMod with decls := [] }
+    | .hybrid => { optMod with decls := optMod.decls.filter fun d => receipt.compiledDecls.contains d.name }
+  let emitLnirNative := backendMode != .lakeLlvm && !nativeOptMod.decls.isEmpty
   let superoptTgt := LeanNative.Transform.SuperoptTarget.ofTargetArch hostArch
   let batchEnv ← IO.getEnv "SANDBOXED_TELEMETRY_BATCH_ONLY"
   let isBatchOnly := (batchEnv.map (fun s => s.trimAscii.toString) |>.getD "") == "1"
-  if !isBatchOnly then
+  if !isBatchOnly && emitLnirNative then
     let telCfg ← LeanNative.Backend.FastCheck.TelemetryConfig.probe cliArgs
     if telCfg.enabled then
       let _ ← LeanNative.Transform.emitModuleTelemetryEvents telCfg superoptTgt false rawMod
   let lnirLlPath := s!"{outBin}.lnir.ll"
   let lnirOptLlPath := s!"{outBin}.lnir.opt.ll"
-  let lnirLlText := LeanNative.Backend.LLVM.emitLLVMOptimized optMod hostArch
-  IO.FS.writeFile lnirLlPath lnirLlText
+  if emitLnirNative then
+    let lnirLlText := LeanNative.Backend.LLVM.emitLLVMOptimized nativeOptMod hostArch
+    IO.FS.writeFile lnirLlPath lnirLlText
 
   let cPath := s!"{outBin}.lean.c"
   let rawLlPath := s!"{outBin}.raw.ll"
@@ -174,7 +187,7 @@ def buildNativeExecutable (filePath : String) (outBin : String) (optLevel : Stri
   let runtimePath ← match resolveRuntimeShimPath rtCandidates with
     | .ok p => pure p
     | .error msg => throw <| IO.userError msg
-  let runtimeDir := ((System.FilePath.mk runtimePath).parent.getD (System.FilePath.mk "crates/turbo-lean/runtime")).toString
+  let runtimeDir := ((System.FilePath.mk runtimePath).parent.getD (System.FilePath.mk "runtime")).toString
   let cOptScript : System.FilePath := ((System.FilePath.mk runtimeDir).parent.getD (System.FilePath.mk ".")) / "scripts" / "ln_c_opt.py"
   let cOptPath := if (← cOptScript.pathExists) then cOptScript.toString else "scripts/ln_c_opt.py"
   if (← (System.FilePath.mk cOptPath).pathExists) then
@@ -199,15 +212,16 @@ def buildNativeExecutable (filePath : String) (outBin : String) (optLevel : Stri
   if clangEmitOut.exitCode != 0 then
     throw <| IO.userError s!"clang -emit-llvm failed:\n{clangEmitOut.stderr}"
 
-  let intrDecls := optMod.decls.filter fun d =>
-    ["l_clmul64Hi", "l_clmul64", "l_gf2Affine", "l_eor3"].any fun s => (d.name.splitOn s).length > 1
-  if !intrDecls.isEmpty then
-    let intrPath := s!"{outBin}.intr.ll"
-    IO.FS.writeFile intrPath ((LeanNative.Backend.LLVM.emitLLVMOptimized { optMod with decls := intrDecls } hostArch).replace ") #0 {" ") alwaysinline #0 {")
-    if (← (System.FilePath.mk "/usr/lib/llvm-18/bin/llvm-link").pathExists) then
-      discard <| IO.Process.output { cmd := "/usr/lib/llvm-18/bin/llvm-link", args := #["-S", rawLlPath, s!"--override={intrPath}", "-o", rawLlPath] }
-    else
-      discard <| IO.Process.output { cmd := "python3", args := #[cOptPath, "--override-ll", rawLlPath, intrPath, rawLlPath] }
+  if emitLnirNative then
+    let intrDecls := nativeOptMod.decls.filter fun d =>
+      ["l_clmul64Hi", "l_clmul64", "l_gf2Affine", "l_eor3"].any fun s => (d.name.splitOn s).length > 1
+    if !intrDecls.isEmpty then
+      let intrPath := s!"{outBin}.intr.ll"
+      IO.FS.writeFile intrPath ((LeanNative.Backend.LLVM.emitLLVMOptimized { nativeOptMod with decls := intrDecls } hostArch).replace ") #0 {" ") alwaysinline #0 {")
+      if (← (System.FilePath.mk "/usr/lib/llvm-18/bin/llvm-link").pathExists) then
+        discard <| IO.Process.output { cmd := "/usr/lib/llvm-18/bin/llvm-link", args := #["-S", rawLlPath, s!"--override={intrPath}", "-o", rawLlPath] }
+      else
+        discard <| IO.Process.output { cmd := "python3", args := #[cOptPath, "--override-ll", rawLlPath, intrPath, rawLlPath] }
 
   let optBin : System.FilePath := "/usr/lib/llvm-18/bin/opt"
   let hasOptBin ← optBin.pathExists
@@ -242,14 +256,14 @@ def buildNativeExecutable (filePath : String) (outBin : String) (optLevel : Stri
     | .ok _ => return ()
     | .error msg => throw <| IO.userError msg
   runOptPass rawLlPath optLlPath
-  runOptPass lnirLlPath lnirOptLlPath
+  if emitLnirNative then
+    runOptPass lnirLlPath lnirOptLlPath
 
   let isDarwin := isDarwinHost
   -- H3.4 (Slice 42, C8): clean ELF linking via `objcopy --weaken-symbols` (no duplicate-definition override flag)!
-  -- Compile stock & LNIR `.ll` to `.o`, extract strong `T` symbols defined by LNIR `.o`,
-  -- weaken those symbols in stock `.o` via `objcopy --weaken-symbols`, then link cleanly.
+  -- In `lake-llvm` mode (or hybrid with 0 native decls), delegate cleanly to the stock Lake/LLVM IR object.
   let linkInputs : Array String ← do
-    if isDarwin then
+    if isDarwin || !emitLnirNative then
       pure #[optLlPath, runtimePath]
     else
       let stockObjPath := s!"{outBin}.stock.o"
@@ -315,7 +329,13 @@ def buildNativeExecutable (filePath : String) (outBin : String) (optLevel : Stri
   if linkOut.exitCode != 0 then
     throw <| IO.userError s!"clang native link failed:\n{linkOut.stderr}"
 
-  return (optMod, lnirLlPath)
+  return (nativeOptMod, if emitLnirNative then lnirLlPath else optLlPath, receipt)
+
+/-- Backwards-compatible wrapper for `buildNativeExecutableWithBackend`. -/
+def buildNativeExecutable (filePath : String) (outBin : String) (optLevel : String := "-O3")
+    (cliArgs : List String := []) : IO (LNIRModule × String) := do
+  let (mod, llPath, _) ← buildNativeExecutableWithBackend filePath outBin optLevel cliArgs
+  return (mod, llPath)
 
 abbrev buildExecutableFromLeanFile := buildNativeExecutable
 

@@ -15,7 +15,7 @@ def valueTakingFlags : List String :=
    "--decl", "--args", "--cases-file", "--batch-file", "--fuel", "--clang-bin", "--ar-bin", "--emit-swift",
    "--swift", "--emit-modulemap", "--modulemap", "--emit-xcframework", "--xcframework",
    "--emit-swift-package-skeleton", "--base", "--artifact-bundle", "--stochastic-bundle",
-   "--samples-json", "--corpus-json"]
+   "--samples-json", "--corpus-json", "--backend", "--backend-receipt"]
 
 def moduleSelectorFlags : List String :=
   ["--canonical-benchmark", "--canonical", "--fastcheck-sample", "--slot-regression"]
@@ -26,7 +26,8 @@ def rcAdtSupportedCommands : List String :=
 def printCoreUsage (tag : String) (hasFrontend : Bool) : IO Unit := do
   let fe (xs : List String) : List String := if hasFrontend then xs else []
   let lines := [s!"{tag} v0.5.0 — Formally Validated Lean 4 Optimizer, TV, FastCheck & Multi-Target Codegen", s!"Usage: {tag} <command> [options]", "Commands:"] ++
-    fe ["  build-exe          Compile a .lean source file directly to a native executable (<file.lean> -o <bin>)"] ++ [
+    fe ["  build-exe          Compile a .lean source file directly to a native executable (<file.lean> -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>])"] ++ [
+    "  backend-plan       Inspect --backend=lnir|lake-llvm|hybrid dispatch plan and emit structured JSON receipt",
     "  compile-llvm       Emit baseline or optimized LLVM 18 IR (--input <file>, --arch <target>, --freestanding, --baseline, -o <path>)",
     "  emit-llvm          Alias of compile-llvm (--target thumbv6m|thumbv8m.main|riscv32imac, --freestanding, -o <path>)",
     "  --allow-rc-adt-llvm  Opt in: non-recursive RC-ADT decls through LLVM (compile*, build-exe)",

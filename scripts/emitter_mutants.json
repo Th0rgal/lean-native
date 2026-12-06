@@ -25,20 +25,20 @@
   "c5_flag_note": "scripts/run_conformance_suite.py supports --tier C1,C4 (and fails closed on C2/C3 or unknown tiers). C5 keeps its default 50-seed tier-C4 invocation for bounded per-mutant wall-clock time while blocking PR/push conformance runs --tier C1,C4 --asan --ubsan in roadmap-conformance.yml.",
   "checks": {
     "C1": {
-      "argv": ["bash", "-c", "cd lean && lake build"],
+      "argv": ["lake", "build"],
       "depends_on": [
-        "lean/.lake/build/lib/lean/LeanNative.olean",
-        "lean/.lake/build/lib/lean/LeanNative/Core.olean",
-        "lean/.lake/build/lib/lean/LeanNative/Backend/LLVM.olean",
-        "lean/.lake/build/lib/lean/LeanNative/Backend/MLIRGPU.olean",
-        "lean/.lake/build/lib/lean/LeanNative/Backend/Metal.olean",
-        "lean/.lake/build/lib/lean/TurboLean/Spec.olean",
-        "lean/.lake/build/lib/lean/TurboLean/Orchestrator.olean",
-        "lean/.lake/build/lib/lean/TurboLean/ZygoteWorker.olean",
-        "lean/.lake/build/bin/lean-native",
-        "lean/.lake/build/bin/lean-native-core",
-        "lean/.lake/build/bin/turbo-lean-native",
-        "lean/.lake/build/bin/turbo-zygote"
+        ".lake/build/lib/lean/LeanNative.olean",
+        ".lake/build/lib/lean/LeanNative/Core.olean",
+        ".lake/build/lib/lean/LeanNative/Backend/LLVM.olean",
+        ".lake/build/lib/lean/LeanNative/Backend/MLIRGPU.olean",
+        ".lake/build/lib/lean/LeanNative/Backend/Metal.olean",
+        ".lake/build/lib/lean/TurboLean/Spec.olean",
+        ".lake/build/lib/lean/TurboLean/Orchestrator.olean",
+        ".lake/build/lib/lean/TurboLean/ZygoteWorker.olean",
+        ".lake/build/bin/lean-native",
+        ".lake/build/bin/lean-native-core",
+        ".lake/build/bin/turbo-lean-native",
+        ".lake/build/bin/turbo-zygote"
       ]
     },
     "C2": {
@@ -63,63 +63,63 @@
         "zygote::tests::test_pidfd_revalidates_start_time_and_identity_before_signaling"
       ],
       "depends_on": [
-        "lean/.lake/build/bin/lean-native",
-        "lean/.lake/build/bin/lean-native-core",
-        "lean/.lake/build/bin/turbo-lean-native",
-        "lean/.lake/build/bin/turbo-zygote",
+        ".lake/build/bin/lean-native",
+        ".lake/build/bin/lean-native-core",
+        ".lake/build/bin/turbo-lean-native",
+        ".lake/build/bin/turbo-zygote",
         "target/release/turbo-lean"
       ]
     },
     "C4": {
       "argv": ["./scripts/ci_verify.sh"],
       "depends_on": [
-        "lean/.lake/build/bin/lean-native",
-        "lean/.lake/build/bin/lean-native-core",
-        "lean/.lake/build/bin/turbo-lean-native",
-        "lean/.lake/build/bin/turbo-zygote",
+        ".lake/build/bin/lean-native",
+        ".lake/build/bin/lean-native-core",
+        ".lake/build/bin/turbo-lean-native",
+        ".lake/build/bin/turbo-zygote",
         "target/release/turbo-lean"
       ]
     },
     "C5": {
       "argv": ["python3", "scripts/run_conformance_suite.py"],
       "depends_on": [
-        "lean/.lake/build/bin/lean-native",
-        "lean/.lake/build/bin/lean-native-core"
+        ".lake/build/bin/lean-native",
+        ".lake/build/bin/lean-native-core"
       ]
     },
     "C6": {
       "argv": ["bash", "-c", "cd lean && lake exe lean-native-core self-test"],
       "depends_on": [
-        "lean/.lake/build/bin/lean-native-core"
+        ".lake/build/bin/lean-native-core"
       ]
     },
     "C7": {
       "argv": ["bash", "-c", "cd lean && lake exe turbo-lean-native self-test"],
       "depends_on": [
-        "lean/.lake/build/bin/turbo-lean-native"
+        ".lake/build/bin/turbo-lean-native"
       ]
     }
   },
   "hash_paths": [
-    "lean/.lake/build/lib/lean/LeanNative.olean",
-    "lean/.lake/build/lib/lean/LeanNative/Core.olean",
-    "lean/.lake/build/lib/lean/LeanNative/Backend/LLVM.olean",
-    "lean/.lake/build/lib/lean/LeanNative/Backend/MLIRGPU.olean",
-    "lean/.lake/build/lib/lean/LeanNative/Backend/Metal.olean",
-    "lean/.lake/build/lib/lean/TurboLean/Spec.olean",
-    "lean/.lake/build/lib/lean/TurboLean/Orchestrator.olean",
-    "lean/.lake/build/lib/lean/TurboLean/ZygoteWorker.olean",
-    "lean/.lake/build/bin/lean-native",
-    "lean/.lake/build/bin/lean-native-core",
-    "lean/.lake/build/bin/turbo-lean-native",
-    "lean/.lake/build/bin/turbo-zygote",
+    ".lake/build/lib/lean/LeanNative.olean",
+    ".lake/build/lib/lean/LeanNative/Core.olean",
+    ".lake/build/lib/lean/LeanNative/Backend/LLVM.olean",
+    ".lake/build/lib/lean/LeanNative/Backend/MLIRGPU.olean",
+    ".lake/build/lib/lean/LeanNative/Backend/Metal.olean",
+    ".lake/build/lib/lean/TurboLean/Spec.olean",
+    ".lake/build/lib/lean/TurboLean/Orchestrator.olean",
+    ".lake/build/lib/lean/TurboLean/ZygoteWorker.olean",
+    ".lake/build/bin/lean-native",
+    ".lake/build/bin/lean-native-core",
+    ".lake/build/bin/turbo-lean-native",
+    ".lake/build/bin/turbo-zygote",
     "target/release/turbo-lean"
   ],
   "mutations": [
     {
       "id": "M1",
       "backend": "llvm",
-      "file": "lean/LeanNative/Backend/LLVM.lean",
+      "file": "LeanNative/Backend/LLVM.lean",
       "search": "| .sub    => emit (.sub \u00b7 fl w lVal rVal)",
       "replace": "| .sub    => emit (.sub \u00b7 fl w rVal lVal)",
       "expected_match_count": 1
@@ -127,7 +127,7 @@
     {
       "id": "M2",
       "backend": "llvm",
-      "file": "lean/LeanNative/Backend/LLVM.lean",
+      "file": "LeanNative/Backend/LLVM.lean",
       "search": "| .shl    => emitShift .shl\n    | .shr    => emitShift .shr",
       "replace": "| .shl    => emitShift .shr\n    | .shr    => emitShift .shl",
       "expected_match_count": 1
@@ -135,7 +135,7 @@
     {
       "id": "M3",
       "backend": "llvm",
-      "file": "lean/LeanNative/Backend/LLVM.lean",
+      "file": "LeanNative/Backend/LLVM.lean",
       "search": "| .lt     => emitCmp .ult",
       "replace": "| .lt     => emitCmp .ule",
       "expected_match_count": 1
@@ -143,7 +143,7 @@
     {
       "id": "M4",
       "backend": "llvm",
-      "file": "lean/LeanNative/Backend/LLVM.lean",
+      "file": "LeanNative/Backend/LLVM.lean",
       "search": "emitLine s!\"  {cmpVal} = icmp ult i64 {ivVal}, {nVal}\"",
       "replace": "emitLine s!\"  {cmpVal} = icmp ule i64 {ivVal}, {nVal}\"",
       "expected_match_count": 1
@@ -151,7 +151,7 @@
     {
       "id": "M5",
       "backend": "llvm",
-      "file": "lean/LeanNative/Backend/LLVM.lean",
+      "file": "LeanNative/Backend/LLVM.lean",
       "search": "let emitDivRem (isMod : Bool) : EmitM Operand :=\n      match is256, rhs with\n      | false, .constU64 d =>\n        emit fun r => if d == 0 then .add r .none w (if isMod then lVal else cw 0) (cw 0)\n          else if isMod then .urem r w lVal rVal else .udiv r false w lVal rVal\n      | _, _ => emitBuilt (LLVMLower.emitDivRem \u00b7 isMod lVal rVal w)",
       "replace": "let emitDivRem (isMod : Bool) : EmitM Operand :=\n      emit fun r => if isMod then .urem r w lVal rVal else .udiv r false w lVal rVal",
       "expected_match_count": 1
@@ -159,7 +159,7 @@
     {
       "id": "M6",
       "backend": "mlir",
-      "file": "lean/LeanNative/Backend/MLIRGPU.lean",
+      "file": "LeanNative/Backend/MLIRGPU.lean",
       "search": "| .shl           => s!\"{dst} = arith.shli {lVal}, {rVal} : i64\"\n      | .shr           => s!\"{dst} = arith.shrui {lVal}, {rVal} : i64\"",
       "replace": "| .shl           => s!\"{dst} = arith.shrui {lVal}, {rVal} : i64\"\n      | .shr           => s!\"{dst} = arith.shli {lVal}, {rVal} : i64\"",
       "expected_match_count": 1
@@ -167,7 +167,7 @@
     {
       "id": "M7",
       "backend": "ptx",
-      "file": "lean/LeanNative/Backend/PTXLower.lean",
+      "file": "LeanNative/Backend/PTXLower.lean",
       "search": "| .sub | .subChecked256 => arith (.sub .u64 d.name lo ro)",
       "replace": "| .sub | .subChecked256 => arith (.sub .u64 d.name ro lo)",
       "expected_match_count": 1
@@ -175,7 +175,7 @@
     {
       "id": "M8",
       "backend": "ptx",
-      "file": "lean/LeanNative/Backend/PTXLower.lean",
+      "file": "LeanNative/Backend/PTXLower.lean",
       "search": "let cmp := match op with | .lt => PTXCmpOp.lt | .le => .le | _ => .eq",
       "replace": "let cmp := match op with | .lt => PTXCmpOp.le | .le => .le | _ => .eq",
       "expected_match_count": 1
@@ -183,7 +183,7 @@
     {
       "id": "M9",
       "backend": "metal",
-      "file": "lean/LeanNative/Backend/MetalLower.lean",
+      "file": "LeanNative/Backend/MetalLower.lean",
       "search": "| .div => .select (.eq rs (u 0)) (u 0) (.div ls rs)",
       "replace": "| .div => .div ls rs",
       "expected_match_count": 1
@@ -191,7 +191,7 @@
     {
       "id": "M10",
       "backend": "metal",
-      "file": "lean/LeanNative/Backend/MetalLower.lean",
+      "file": "LeanNative/Backend/MetalLower.lean",
       "search": "def m63 (e : MSLExpr) : MSLExpr := .bitAnd e (u 63)",
       "replace": "def m63 (e : MSLExpr) : MSLExpr := .bitAnd e (u 31)",
       "expected_match_count": 1

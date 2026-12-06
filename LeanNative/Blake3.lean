@@ -1,8 +1,8 @@
 /-
-  TurboLean.Blake3 — Shared RFC-compliant pure Lean 4 BLAKE3 (256-bit hex digest).
-  Zero `import Lean`: usable from both `LeanNative` (`lean-native-core`) and `TurboLean` (`ZygoteWorker`).
+  LeanNative.Blake3 — Shared RFC-compliant pure Lean 4 BLAKE3 (256-bit hex digest).
+  Zero `import Lean`: usable from `lean-native-core` and `lean-native`.
 -/
-namespace TurboLean.Blake3
+namespace LeanNative.Blake3
 
 def IV : Array UInt32 := #[0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
 def MSG_PERMUTATION : Array Nat := #[2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]
@@ -87,4 +87,4 @@ def blake3Bytes (bytes : ByteArray) : String :=
 
 def blake3Hex (s : String) : String := blake3Bytes s.toUTF8
 
-end TurboLean.Blake3
+end LeanNative.Blake3

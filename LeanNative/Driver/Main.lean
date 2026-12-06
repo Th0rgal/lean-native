@@ -27,8 +27,14 @@ def runBuildExe (args : List String) : IO UInt32 := do
     return 1
   let outBin := findFlagValue args "-o" "a.out"
   let optLevel := findFlagValue args "--opt" "-O3"
-  let (optMod, lnirLlPath) ← buildNativeExecutable inFile outBin optLevel args
-  IO.println s!"[lean-native] Built native executable {outBin} from {inFile} (lowered & optimized {optMod.decls.length} LCNF declarations; LNIR LLVM IR at {lnirLlPath})"
+  let receiptPath := findFlagValue args "--backend-receipt" ""
+  let (optMod, lnirLlPath, receipt) ← buildNativeExecutableWithBackend inFile outBin optLevel args
+  if !receiptPath.isEmpty then
+    IO.FS.writeFile receiptPath (receipt.toJson ++ "\n")
+  if hasFlag args "--json" || receipt.mode == .hybrid then
+    IO.println receipt.toJson
+  else
+    IO.println s!"[lean-native] Built native executable {outBin} from {inFile} (backend={receipt.mode}, native={optMod.decls.length}, fallback={receipt.fallbackDecls.length}, IR={lnirLlPath})"
   return 0
 
 def runAuditAxioms (args : List String) : IO UInt32 := do

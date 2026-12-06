@@ -210,7 +210,7 @@ def resolve_clang(requested: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lean-native", default=str(ROOT / "lean/.lake/build/bin/lean-native"))
+    ap.add_argument("--lean-native", default=str(ROOT / ".lake/build/bin/lean-native"))
     ap.add_argument("--lean", default="lean")
     ap.add_argument("--clang", default=os.environ.get("CLANG", "clang"))
     ap.add_argument("--workdir", default=None)

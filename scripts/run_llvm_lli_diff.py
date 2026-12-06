@@ -28,7 +28,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 # `(llvm triple, datalayout)` per Lean `TargetArch` spelling, mirroring the
 # Rust-side `builtin_fastcheck_cpu_target` (crates/turbo-lean/src/gpu_fastcheck.rs)
 # and the Lean-side `TargetArch.llvmTriple` / `TargetArch.dataLayout` constants
-# (lean/LeanNative/IR/Types.lean).
+# (LeanNative/IR/Types.lean).
 HOST_CPU_TARGETS: dict[str, tuple[str, str]] = {
     "x86_64": (
         "x86_64-unknown-linux-gnu",
@@ -556,7 +556,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--core-bin",
-        default=str(ROOT_DIR / "lean" / ".lake" / "build" / "bin" / "lean-native-core"),
+        default=str(ROOT_DIR / ".lake" / "build" / "bin" / "lean-native-core"),
     )
     ap.add_argument("--lli-bin", default=None)
     ap.add_argument("--opt-bin", default=None)

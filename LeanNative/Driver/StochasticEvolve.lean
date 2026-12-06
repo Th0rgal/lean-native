@@ -3,7 +3,7 @@ import LeanNative.Transform.StochasticCert
 import LeanNative.Transform.StochasticCertPass
 import LeanNative.Transform.LoopVectorizeOpt
 import LeanNative.Driver.CAbiEmit
-import TurboLean.Blake3
+import LeanNative.Blake3
 
 set_option autoImplicit false
 
@@ -33,7 +33,7 @@ private def decodeStochasticPack? (bytes : ByteArray) : Option CertifiedRuleBund
         guard (offset + size ≤ bytes.size)
         let hash ← StochasticJson.string? (← StochasticJson.field? blob "blob_hash")
         let payload := bytes.extract offset (offset + size)
-        guard (hash == TurboLean.Blake3.blake3Bytes payload)
+        guard (hash == LeanNative.Blake3.blake3Bytes payload)
         let found := match (String.fromUTF8? payload).bind CertifiedRuleBundle.fromJson? with
             | some b => b :: found
             | none => found

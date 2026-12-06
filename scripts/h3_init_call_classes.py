@@ -120,7 +120,7 @@ def generate(con_leche_dir: Path) -> dict:
         raise SystemExit(f"{lib}/Main.olean missing: run `lake build +Main` in {con_leche_dir}")
     res = subprocess.run(
         ["lake", "env", "sh", "-c", f'LEAN_PATH="{lib}:$LEAN_PATH" exec lean --run "{GENERATOR}"'],
-        cwd=ROOT_DIR / "lean", capture_output=True, text=True, timeout=1800,
+        cwd=ROOT_DIR, capture_output=True, text=True, timeout=1800,
         env={**os.environ, "SANDBOXED_ALLOW_RAW_LAKE": "1"},
     )
     if res.returncode != 0:
@@ -133,7 +133,7 @@ def generate(con_leche_dir: Path) -> dict:
         "horizon_step": HORIZON_STEP,
         "method": "lcnf-call-graph-v1: roots = con-leche decls with mono/base LCNF in the `Main` closure; "
                   "walk continues through leanBody callees; constructors are allocations, not calls",
-        "classifier": "LeanNative.Runtime.initReasonOf (lean/LeanNative/Runtime/InitCalls.lean)",
+        "classifier": "LeanNative.Runtime.initReasonOf (LeanNative/Runtime/InitCalls.lean)",
         "con_leche": {"rev": PINNED_CON_LECHE_REV, "toolchain": PINNED_TOOLCHAIN, "scope": "exe_closure",
                       "exe_root_module": "Main"},
         "roots": raw["roots"],

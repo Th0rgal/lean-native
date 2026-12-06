@@ -2,15 +2,15 @@
 # Stage 3D Mirrored `LeanNative` Carryless & `LNSym` Model
 
 This module contains exact, byte-synchronized slices of:
-1. `LeanNative.IR.clmul64` and `LeanNative.IR.clmul64Hi` (`lean/LeanNative/IR/Types.lean`)
-2. `LeanNative.Backend.Semantics.LNSym` (`lean/LeanNative/Backend/Semantics.lean`)
+1. `LeanNative.IR.clmul64` and `LeanNative.IR.clmul64Hi` (`LeanNative/IR/Types.lean`)
+2. `LeanNative.Backend.Semantics.LNSym` (`LeanNative/Backend/Semantics.lean`)
 
 Enforced byte-for-byte against the root `LeanNative` compiler by `scripts/check_lnsym_bridge_sync.py`.
 -/
 
 namespace LeanNative.IR
 
--- BEGIN MIRRORED SLICE: lean/LeanNative/IR/Types.lean
+-- BEGIN MIRRORED SLICE: LeanNative/IR/Types.lean
 /-- Carryless product, low 64 bits. One definition for Eval, LLVM, Metal and PTX. -/
 def clmul64 (a b : UInt64) : UInt64 :=
   let rec go (i : Nat) (acc : UInt64) : UInt64 :=
@@ -21,13 +21,13 @@ def clmul64Hi (a b : UInt64) : UInt64 :=
   let rec go (i : Nat) (acc : UInt64) : UInt64 :=
     if _ : i < 64 then let iu := i.toUInt64; go (i + 1) (if ((b >>> iu) &&& 1) == 1 then acc ^^^ (a >>> (64 - iu)) else acc) else acc
   go 1 0
--- END MIRRORED SLICE: lean/LeanNative/IR/Types.lean
+-- END MIRRORED SLICE: LeanNative/IR/Types.lean
 
 end LeanNative.IR
 
 namespace LeanNative.Backend.Semantics
 
--- BEGIN MIRRORED SLICE: lean/LeanNative/Backend/Semantics.lean
+-- BEGIN MIRRORED SLICE: LeanNative/Backend/Semantics.lean
 namespace LNSym
 
 open LeanNative.IR
@@ -180,6 +180,6 @@ def butterflyStepInstrs (idx : Nat) : List Arm64Instr :=
   ]
 
 end LNSym
--- END MIRRORED SLICE: lean/LeanNative/Backend/Semantics.lean
+-- END MIRRORED SLICE: LeanNative/Backend/Semantics.lean
 
 end LeanNative.Backend.Semantics

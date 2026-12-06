@@ -25,7 +25,7 @@ import h1_mutant_matrix as mm  # noqa: E402
 import lcnf_coverage as cov  # noqa: E402
 
 MATRIX_PY = SCRIPTS_DIR / "h1_mutant_matrix.py"
-CORE_BIN = Path(os.environ.get("CORE_BIN", ROOT / "lean" / ".lake" / "build" / "bin" / "lean-native-core"))
+CORE_BIN = Path(os.environ.get("CORE_BIN", ROOT / ".lake" / "build" / "bin" / "lean-native-core"))
 STANDARD = ["propext", "Classical.choice", "Quot.sound"]
 
 

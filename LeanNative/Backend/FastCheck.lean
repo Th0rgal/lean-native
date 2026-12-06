@@ -8,7 +8,7 @@ import LeanNative.Semantics.Refinement
 import LeanSys.Posix
 import LeanSys.Codec
 import LeanSys.Store
-import TurboLean.Blake3
+import LeanNative.Blake3
 
 namespace LeanNative.Backend.FastCheck
 
@@ -690,7 +690,7 @@ def emitFastCheckCABI (m : LNIRModule) : String :=
 /-! ## 6. Self-Contained RFC-Compliant Pure Lean 4 BLAKE3 & Unified Rewrite FastCheck -/
 
 namespace Blake3
-export TurboLean.Blake3 (blake3Bytes blake3Hex)
+export LeanNative.Blake3 (blake3Bytes blake3Hex)
 end Blake3
 
 export Blake3 (blake3Bytes blake3Hex)
