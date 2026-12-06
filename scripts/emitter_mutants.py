@@ -49,26 +49,18 @@ CHECKPOINT_SCHEMA = "emitter-mutants-checkpoint-v1"
 BIN_ARTIFACTS = (
     ".lake/build/bin/lean-native",
     ".lake/build/bin/lean-native-core",
-    ".lake/build/bin/turbo-lean-native",
-    ".lake/build/bin/turbo-zygote",
-    "target/release/turbo-lean",
 )
 LAKE_DEFAULT_TARGETS = (
     ".lake/build/lib/lean/LeanNative.olean",
     ".lake/build/lib/lean/LeanNative/Core.olean",
-    ".lake/build/lib/lean/TurboLean/Spec.olean",
-    ".lake/build/lib/lean/TurboLean/Orchestrator.olean",
-    ".lake/build/lib/lean/TurboLean/ZygoteWorker.olean",
     ".lake/build/bin/lean-native",
     ".lake/build/bin/lean-native-core",
-    ".lake/build/bin/turbo-lean-native",
-    ".lake/build/bin/turbo-zygote",
 )
 EMITTER_MODULES = tuple(
     f".lake/build/lib/lean/LeanNative/Backend/{module}.olean"
     for module in ("LLVM", "MLIRGPU", "Metal")
 )
-ALL_HASH_PATHS = (*LAKE_DEFAULT_TARGETS, *EMITTER_MODULES, "target/release/turbo-lean")
+ALL_HASH_PATHS = (*LAKE_DEFAULT_TARGETS, *EMITTER_MODULES)
 
 
 def load_spec() -> dict:
@@ -195,11 +187,9 @@ def toolchain(root: Path, env: dict[str, str]) -> dict:
         return lines[0] if lines else f"exit {result.returncode}"
 
     return {
-        "lean_toolchain": (root / "lean/lean-toolchain").read_text(encoding="utf-8").strip(),
+        "lean_toolchain": (root / "lean-toolchain").read_text(encoding="utf-8").strip(),
         "lean": version(["lean", "--version"]),
         "lake": version(["lake", "--version"]),
-        "rustc": version(["rustc", "--version"]),
-        "cargo": version(["cargo", "--version"]),
         "clang": version(["clang", "--version"]),
         "commit": git(["rev-parse", "HEAD"], root).stdout.strip(),
     }
@@ -207,7 +197,10 @@ def toolchain(root: Path, env: dict[str, str]) -> dict:
 
 def prepare_env(root: Path, turbo_home: Path) -> dict[str, str]:
     env = os.environ.copy()
-    env["LEAN_NUM_THREADS"] = "4"
+    env["LEAN_NUM_THREADS"] = "2"
+    env["SANDBOXED_ALLOW_RAW_LAKE"] = "1"
+    env["TURBO_LEAN_REMOTE_CACHE"] = ""
+    env["LAKE_ARTIFACT_CACHE"] = "false"
     env["PYTHONNOUSERSITE"] = "1"
     env["PYTHONUNBUFFERED"] = "1"
     env["CARGO_TERM_COLOR"] = "never"
@@ -291,19 +284,16 @@ def c5_flag_check(root: Path, env: dict[str, str]) -> dict:
 
 
 def seed_worktree(worktree: Path) -> None:
-    src_lake = ROOT / "lean/.lake"
-    if src_lake.is_dir():
-        shutil.copytree(src_lake, worktree / "lean/.lake", symlinks=True)
-    src_target = ROOT / "target"
-    dest_target = worktree / "target"
-    if src_target.is_dir() and not dest_target.exists():
+    src_lake = ROOT / ".lake"
+    dest_lake = worktree / ".lake"
+    if src_lake.is_dir() and not dest_lake.exists():
         cp_res = subprocess.run(
-            ["cp", "-al", str(src_target), str(dest_target)],
+            ["cp", "-al", str(src_lake), str(dest_lake)],
             check=False,
             capture_output=True,
         )
         if cp_res.returncode != 0:
-            shutil.copytree(src_target, dest_target, symlinks=True)
+            shutil.copytree(src_lake, dest_lake, symlinks=True)
     purge_built_executables(worktree)
 
 
@@ -364,7 +354,7 @@ def apply_patch(root: Path, mutation: dict) -> tuple[int, str]:
 
 def revert_worktree(root: Path) -> None:
     git(["checkout", "--", "."], root)
-    git(["clean", "-fd", "--", "lean"], root, check=False)
+    git(["clean", "-fd", "--", "LeanNative"], root, check=False)
 
 
 def ordered_checks(check_subset: tuple[str, ...]) -> list[str]:

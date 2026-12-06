@@ -6,7 +6,7 @@ option 5); evidence: `mission/specs:specs/P-cert-summary.md` (P-cert v3, finding
 
 This contract describes the semantics that LNIR heap objects **must** have. It does not change the model.
 Clauses are checked by named regressions in
-[`lean/LeanNative/Tests/HeapObjContract.lean`](../lean/LeanNative/Tests/HeapObjContract.lean) (§8). Not every
+[`LeanNative/Tests/HeapObjContract.lean`](../LeanNative/Tests/HeapObjContract.lean) (§8). Not every
 clause is covered: sub-clauses that no behaviour on `main` can exercise are listed explicitly as **UNCOVERED**
 (§8, "UNCOVERED clauses") with the reason, and are not counted as checked. That module
 is built by `lake build` (it is part of the `LeanNative` library glob), and `scripts/ci_verify.sh` checks
@@ -253,7 +253,7 @@ with a dropped increment, a doubled release and a wrong constructor tag as seede
 
 ## 8. Clause → regression table
 
-All names refer to `-- REGRESSION(<name>)` markers in `lean/LeanNative/Tests/HeapObjContract.lean`.
+All names refer to `-- REGRESSION(<name>)` markers in `LeanNative/Tests/HeapObjContract.lean`.
 **pass** means the regression is a positive `#guard` that holds (on `main` 2a8939e, or with #300 where noted). **XFAIL** means it carries
 `-- XFAIL(heapobj-contract): flips in 5b` and asserts `main`'s wrong behaviour: first `#guard !<pred>` (named in the
 last column) on a contract predicate over the evaluator/emitter/validator, then optionally `#guard_msgs` pinning
@@ -385,7 +385,7 @@ None. Track C6 replaced every previously uncovered clause with a named regressio
 
 Kernel-checked theorems (`0 sorryAx`, standard kernel axioms only, enforced at compile time via
 `#verify_heapobj_abi_axioms` and audited under `turbo-lean audit-spec --policy strict-proofs`) in
-`lean/LeanNative/Proofs/HeapObjAbiProofs.lean` (`namespace LeanNative.Proofs.HeapObjAbi`):
+`LeanNative/Proofs/HeapObjAbiProofs.lean` (`namespace LeanNative.Proofs.HeapObjAbi`):
 
 1. **63-bit Tagged Immediate Boxing (`lean_box` / `lean_unbox` / `lean_is_scalar`)**:
    `unbox_box_id`, `unbox_box_ne_of_ge`, `unbox_box_eq_iff`, `is_scalar_box_true`,

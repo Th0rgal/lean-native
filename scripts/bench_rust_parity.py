@@ -18,7 +18,6 @@ import host_arch
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / '.lake/build/bin/lean-native-core'
-TURBO = ROOT / 'target/release/turbo-lean'
 ENV = {**os.environ, 'TURBO_LEAN_TELEMETRY': 'off', 'LEAN_NATIVE_CORE_BIN': str(CORE)}
 
 # `calibrate-cost --target` takes the Lean TargetArch spelling. Note build()'s
@@ -123,9 +122,8 @@ def main():
     args = parser.parse_args()
     if args.trials < 7:
         parser.error('at least seven trials required')
-    if not CORE.is_file() or not TURBO.is_file():
-        parser.error('missing checkout binaries; run (cd lean && lake build lean-native-core) '
-                     'and cargo build --release --bin turbo-lean')
+    if not CORE.is_file():
+        parser.error('missing checkout binary; run `lake build lean-native-core`')
     with tempfile.TemporaryDirectory(prefix='rust-parity-') as directory:
         exe = build(Path(directory))
         lines = run([exe, args.trials]).splitlines()

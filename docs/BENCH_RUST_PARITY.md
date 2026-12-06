@@ -74,7 +74,7 @@ Rust references implement the actual operations, including wrapping u64 math,
 ERC20 storage updates and `ceil(a*b/wad) + clz(floor(a*b/wad))`.
 
 The eight names requested for Wave 3 do **not** match
-[`mkCanonicalBenchmarkModule8`](../lean/LeanNative/IR/Codec.lean):
+[`mkCanonicalBenchmarkModule8`](../LeanNative/IR/Codec.lean):
 
 | Requested name | What exists at this main revision |
 | --- | --- |
@@ -192,7 +192,7 @@ Each operation sample ran 2,000,000 dependency-chain iterations:
 | fma | 42,485,318 |
 | select | 28,903,417 |
 
-[`CostAutotuneCLI.lean`](../lean/LeanNative/Driver/CostAutotuneCLI.lean)
+[`CostAutotuneCLI.lean`](../LeanNative/Driver/CostAutotuneCLI.lean)
 actually calls `ablateSitesLeaveOneOut`, verifies compiled/evaluator parity,
 and selects retained sites. Both modes now share generated dispatch, input setup,
 digest and timing loops (one warmup, 2,000 calls per kernel). Calibration still uses
@@ -220,7 +220,7 @@ ablation remains follow-up work.
 
 ## Formal assurance summary and remaining scope
 
-[`AxiomAudit.lean`](../lean/LeanNative/Proofs/AxiomAudit.lean) built successfully;
+[`AxiomAudit.lean`](../LeanNative/Proofs/AxiomAudit.lean) built successfully;
 native self-test reports **552** unique audited theorems, **547** `LeanNative.*`
 plus **5** `ConLeche`/`TurboLean.ElabAudit`, **0 sorryAx**. Inventory gate:
 **124/124** LeanNative tight specs, **94/94** TurboLean tight specs, **78** C-ABI

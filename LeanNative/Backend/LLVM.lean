@@ -3519,7 +3519,7 @@ def rcAdtLLVMOptIn (args : List String) : Bool := args.contains "--allow-rc-adt-
 
 /-- Fail-closed misuse of the opt-in: only LLVM-emitting commands, never C-ABI/PTX/Metal modes. -/
 def rcAdtLLVMMisuse? (args : List String) : Option String :=
-  let cmds := ["compile", "compile-llvm", "emit-llvm", "build-exe"]
+  let cmds := ["compile", "compile-llvm", "emit-llvm", "build-exe", "backend-plan"]
   let nonLLVM := ["--c-abi", "--emit-c-abi", "--emit-ptx", "--ptx", "--emit-metal", "--metal"]
   let llvmOnly := cmds.contains (args.headD "") && !nonLLVM.any args.contains
   if !rcAdtLLVMOptIn args || llvmOnly then none

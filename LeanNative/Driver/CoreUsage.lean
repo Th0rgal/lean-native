@@ -21,7 +21,7 @@ def moduleSelectorFlags : List String :=
   ["--canonical-benchmark", "--canonical", "--fastcheck-sample", "--slot-regression"]
 
 def rcAdtSupportedCommands : List String :=
-  ["emit-lnir", "eval-lnir", "validate-tv", "verify-certs"]
+  ["emit-lnir", "eval-lnir", "validate-tv", "verify-certs", "backend-plan"]
 
 def printCoreUsage (tag : String) (hasFrontend : Bool) : IO Unit := do
   let fe (xs : List String) : List String := if hasFrontend then xs else []

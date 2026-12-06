@@ -547,10 +547,10 @@ def runPRVerify (tag : String) (args : List String) : IO UInt32 := do
   let baseRef := findFlagValue args "--base" "HEAD"
   let jsonFlag := hasFlag args "--json"
   let outPath := findFlagValue args "-o" ""
-  let root := if ← System.FilePath.pathExists "lean/LeanNative/Spec.lean" then "" else "../"
-  let specPath := root ++ "lean/LeanNative/Spec.lean"
-  let testRunnerPath := root ++ "scripts/ci_verify.sh"
-  let testPath := root ++ "lean/LeanNative/Tests"
+  let root := if ← System.FilePath.pathExists "LeanNative/Spec.lean" then "" else "../"
+  let specPath := root ++ "LeanNative/Spec.lean"
+  let testRunnerPath := root ++ "scripts/lcnf_coverage.py"
+  let testPath := root ++ "LeanNative/Tests"
   let specExists ← System.FilePath.pathExists specPath
   let testFiles ← if ← System.FilePath.pathExists testPath then
     (·.toList.filter (fun e => e.path.extension == some "lean")) <$> System.FilePath.readDir testPath
@@ -569,7 +569,7 @@ def runPRVerify (tag : String) (args : List String) : IO UInt32 := do
     try
       let changedFiles := (← IO.Process.output { cmd := "git", args := #["diff", "--name-only", baseRef, "--", specPath, testPath, testRunnerPath] }).stdout.trimAscii.toString
       if changedFiles.contains "LeanNative/Spec.lean" then specUnchanged := false
-      if changedFiles.contains "scripts/ci_verify.sh" then testUnchanged := false
+      if changedFiles.contains "scripts/lcnf_coverage.py" then testUnchanged := false
       if changedFiles.contains "LeanNative/Tests/" then testUnchanged := false
     catch _ => pure ()
   let baseMod := mkCanonicalBenchmarkModule
@@ -927,7 +927,7 @@ def dispatchSharedCommand (tag : String) (elaborateHook? : Option (String → Ta
   | "backend-plan" :: rest => some <$> do
       let mode ← IO.ofExcept (LeanNative.Driver.parseBackendModeFlag rest .lnir)
       let opts ← parseCoreCLIOptions rest
-      let allowRcAdt := rcAdtLLVMOptIn rest
+      let allowRcAdt := hasFlag rest "--allow-rc-adt" || rcAdtLLVMOptIn rest
       let rawMod ← loadInputModule elaborateHook? rest false true allowRcAdt
       let (optMod, _) := runDefaultPipeline rawMod
       let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod opts.arch allowRcAdt

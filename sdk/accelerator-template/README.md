@@ -3,8 +3,8 @@
 Build, test, and benchmark external tactic accelerators, counterexample synthesizers, and `LNIR_WIRE_V1` superoptimizers in **any language** (Python, Rust, C++, Go, JAX/CUDA) **without building Lean 4**.
 
 Every external plugin runs out-of-process over single-line JSONL `stdin`/`stdout` behind `SpeculativeGate`:
-- **Tactic & Counterexample Accelerators** (`ExternalProcessAccelerator` in [`crates/turbo-lean/src/accelerators.rs`](../../crates/turbo-lean/src/accelerators.rs)): replayed through the Lean 4 kernel (`untrusted_accelerator_kernel_replay_sound`) or concrete witness evaluation; timeouts and invalid outputs fall back cleanly (`untrusted_accelerator_timeout_fallback`).
-- **`LNIR` Optimization Plugins** (`runExternalOptPlugin` / `verifyOptPluginGate` in [`lean/LeanNative/Transform/Plugins.lean`](../../lean/LeanNative/Transform/Plugins.lean)): gated by symbolic translation validation (`validateTranslationDecl`, 64 steps), 64-state concrete `evalCode` equivalence, and non-increasing target cycle cost (`untrusted_opt_plugin_tv_gate_sound`).
+- **Tactic & Counterexample Accelerators** (`ExternalProcessAccelerator` in `Th0rgal/turbo-lean`'s `crates/turbo-lean/src/accelerators.rs`): replayed through the Lean 4 kernel (`untrusted_accelerator_kernel_replay_sound`) or concrete witness evaluation; timeouts and invalid outputs fall back cleanly (`untrusted_accelerator_timeout_fallback`).
+- **`LNIR` Optimization Plugins** (`runExternalOptPlugin` / `verifyOptPluginGate` in [`LeanNative/Transform/Plugins.lean`](../../LeanNative/Transform/Plugins.lean)): gated by symbolic translation validation (`validateTranslationDecl`, 64 steps), 64-state concrete `evalCode` equivalence, and non-increasing target cycle cost (`untrusted_opt_plugin_tv_gate_sound`).
 
 ---
 
@@ -76,7 +76,7 @@ Emit `{}` (or `null` / empty line) to abstain, or one `AcceleratorCertificate` (
 
 ### Request (`stdin`, one UTF-8 JSON object + `\n`)
 
-Matches `runExternalOptPlugin` in `lean/LeanNative/Transform/Plugins.lean` and `LNIRModule.toWire` in `lean/LeanNative/IR/Codec.lean`:
+Matches `runExternalOptPlugin` in `LeanNative/Transform/Plugins.lean` and `LNIRModule.toWire` in `LeanNative/IR/Codec.lean`:
 
 ```json
 {"decl_name":"mul_two_add_zero","target":"x86_64","budget_ms":50,"wire":"LNIR_WIRE_V1|506c7567696e53696e676c65|1|D_decl|..."}

@@ -95,6 +95,7 @@ private def scalarDecl : LNIRDecl := {
   params := [{ id := 0, name := "x", ty := .i64 }]
   retTy := .i64
   body := .letBind 1 .i64 (.scalar (.binOp .add (.var 0) (.constU64 1))) (.ret 1)
+  assurance := .verifiedKernelProof
 }
 
 private def externalFallbackDecl : LNIRDecl := {
@@ -102,6 +103,7 @@ private def externalFallbackDecl : LNIRDecl := {
   params := [{ id := 0, name := "x", ty := .i64 }]
   retTy := .i64
   body := .letBind 1 .i64 (.call "unmodeled_ffi_hook" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
 }
 
 private def sampleHybridMod : LNIRModule := {
@@ -118,5 +120,65 @@ private def modSummaries : List BackendDeclSummary :=
 #guard (planBackendDispatch .hybrid sampleHybridMod.moduleName modSummaries).toOption.map
   (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
   some (["inc_u64"], ["inc_u64"], ["call_ext"], false)
+
+-- 7. Anti-laundering: A_L1 (`unverifiedFallback`) & A_TEST (`tested`) declarations are rejected
+--    fail-closed by `--backend=lnir` and routed to `fallback_decls` (`fully_proved_closure = false`)
+--    by `--backend=hybrid`, even if `optMod` attempts to launder the assurance tag to `.verifiedKernelProof`.
+private def assumedDecl : LNIRDecl := {
+  scalarDecl with
+  name := "assumed_l1"
+  assurance := .unverifiedFallback
+}
+
+private def testedDecl : LNIRDecl := {
+  scalarDecl with
+  name := "tested_decl"
+  assurance := .tested
+}
+
+private def launderedOptDecl : LNIRDecl := {
+  assumedDecl with
+  assurance := .verifiedKernelProof
+}
+
+private def rawAssuranceMod : LNIRModule := {
+  moduleName := "AssuranceFixture"
+  decls := [scalarDecl, assumedDecl, testedDecl]
+}
+
+private def optLaunderedMod : LNIRModule := {
+  moduleName := "AssuranceFixture"
+  decls := [scalarDecl, launderedOptDecl, testedDecl]
+}
+
+private def assuranceSummaries : List BackendDeclSummary :=
+  summarizeModuleForBackend rawAssuranceMod optLaunderedMod .x86_64 false
+
+#guard !(planBackendDispatch .lnir "AssuranceFixture" assuranceSummaries).isOk
+#guard (planBackendDispatch .hybrid "AssuranceFixture" assuranceSummaries).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64"], ["assumed_l1", "tested_decl"], false)
+
+-- 8. Intra-module sibling calls: `[f, g]` where `g` calls `f` passes `--backend=lnir`
+--    with `proved_count = 2`, `fallback_count = 0`, `fully_proved_closure = true`.
+private def siblingCallerDecl : LNIRDecl := {
+  name := "call_inc_u64"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "inc_u64" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def siblingMod : LNIRModule := {
+  moduleName := "SiblingCallFixture"
+  decls := [scalarDecl, siblingCallerDecl]
+}
+
+private def siblingSummaries : List BackendDeclSummary :=
+  summarizeModuleForBackend siblingMod siblingMod .x86_64 false
+
+#guard (planBackendDispatch .lnir "SiblingCallFixture" siblingSummaries).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64", "call_inc_u64"], ["inc_u64", "call_inc_u64"], [], true)
 
 end LeanNative.Tests.BackendModeTests

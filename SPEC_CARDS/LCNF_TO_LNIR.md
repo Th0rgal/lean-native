@@ -1,6 +1,6 @@
 # Spec Card: LCNF → LNIR Lowering & Backend Interoperability
 
-### Spec Card: `LeanNative.Proofs.lowerRealLCNFDecl_sound` & `LeanNative.Driver.planBackendDispatch` (`Th0rgal/lean-native`, `LeanNative/IR/RealLCNFBridge.lean`, `LeanNative/Proofs/RealLCNFBridgeProofs.lean`, `LeanNative/Proofs/H1/SpecLocked.lean`, `LeanNative/Driver/BackendMode.lean`)
+### Spec Card: `LeanNative.Proofs.lowerRealLCNFDecl_sound` & `LeanNative.Driver.planBackendDispatch` (`Th0rgal/lean-native@0141b309fe15`, `LeanNative/IR/RealLCNFBridge.lean`, `LeanNative/Proofs/RealLCNFBridgeProofs.lean`, `LeanNative/Proofs/H1/SpecLocked.lean`, `LeanNative/Driver/BackendMode.lean`)
 
 - **Intent & violation harm (1 sentence):** Any Lean 4 LCNF declaration admitted by the verified lowering subset evaluates to the same observable return value and heap state in LNIR as under `RealLCNFSemantics`, while unsupported declarations fail closed under `--backend=lnir` or route explicitly to stock Lake/LLVM under `--backend=hybrid` without inflating `proved_decls` or `fully_proved_closure`; breaking this causes silent miscompilation or dishonest verification accounting.
 

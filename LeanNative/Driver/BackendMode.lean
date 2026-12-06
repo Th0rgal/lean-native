@@ -172,21 +172,37 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
     }
 
 /-- Classify every declaration in an `LNIRModule` for LLVM native eligibility under
-    `(arch, allowRcAdt)`. Returns a `BackendDeclSummary` per declaration. -/
+    `(arch, allowRcAdt)`. Preserves full-module sibling call signatures (`localScalarSigsOfModule`
+    and `closureBoxedDeclsOfModule` over `optMod`) and refuses assurance laundering by requiring
+    both the raw and optimized declarations to carry `.verifiedKernelProof` (`A_L3`). -/
 def summarizeModuleForBackend (rawMod optMod : LNIRModule)
     (arch : TargetArch := .host) (allowRcAdt : Bool := false) : List BackendDeclSummary :=
+  let localSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule optMod
+  let cDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule optMod
   optMod.decls.map fun d =>
-    let singleRaw : LNIRModule := { rawMod with decls := [d] }
-    let singleOpt : LNIRModule := { optMod with decls := [d] }
+    let rawDecl? := rawMod.decls.find? fun rd => rd.name == d.name
+    let singleRaw : LNIRModule :=
+      { rawMod with decls := match rawDecl? with | some rd => [rd] | none => [d] }
     let rcReject? : Option String :=
       if allowRcAdt then none
       else (singleRaw.findRcAdtDecl?).map fun _ => "rc_adt_requires_opt_in"
     let callReject? : Option String :=
-      (LeanNative.Backend.LLVM.findUnsupportedLLVMCallWith? allowRcAdt singleOpt arch).map
-        fun (_, callee) => s!"unsupported_llvm_call:{callee}"
-    let reason? := rcReject? <|> callReject?
+      if !allowRcAdt then
+        (LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl localSigs d arch).map
+          fun callee => s!"unsupported_llvm_call:{callee}"
+      else
+        (LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl localSigs d arch cDecls).map
+          fun callee => s!"unsupported_llvm_call:{callee}"
+    let rawVerified := (rawDecl?.map (·.assurance == .verifiedKernelProof)).getD false
+    let optVerified := d.assurance == .verifiedKernelProof
+    let assuranceReject? : Option String :=
+      if rawVerified && optVerified then none
+      else
+        let rawTag := (rawDecl?.map (toString ·.assurance)).getD "MissingRawDecl"
+        some s!"unproved_assurance:raw={rawTag},opt={d.assurance}"
+    let reason? := rcReject? <|> callReject? <|> assuranceReject?
     let ok := reason?.isNone
-    let isProved := ok && !singleRaw.findRcAdtDecl?.isSome
+    let isProved := ok && rawVerified && optVerified && !singleRaw.findRcAdtDecl?.isSome
     {
       name := d.name
       proved := isProved

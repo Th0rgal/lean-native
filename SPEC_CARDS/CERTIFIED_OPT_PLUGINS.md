@@ -1,6 +1,6 @@
 # Spec Card: Two-Tier Proof-Carrying Optimization Plugins
 
-### Spec Card: `LeanNative.Proofs.H3.CodeRewriteCertSoundness` & `LeanNative.Proofs.RewriteCert` (`Th0rgal/lean-native`, `LeanNative/Transform/CodeRewriteCert.lean`, `LeanNative/Proofs/H3/CodeRewriteCertSoundness.lean`, `LeanNative/Proofs/RewriteCert.lean`, `LeanNative/Proofs/SymbolicTV.lean`, `LeanNative/Transform/Plugins.lean`)
+### Spec Card: `LeanNative.Proofs.H3.CodeRewriteCertSoundness` & `LeanNative.Proofs.RewriteCert` (`Th0rgal/lean-native@0141b309fe15`, `LeanNative/Transform/CodeRewriteCert.lean`, `LeanNative/Proofs/H3/CodeRewriteCertSoundness.lean`, `LeanNative/Proofs/RewriteCert.lean`, `LeanNative/Proofs/SymbolicTV.lean`, `LeanNative/Transform/Plugins.lean`)
 
 - **Intent & violation harm (1 sentence):** Untrusted optimization proposers and external plugins can only alter compiled LNIR code when their output is either deterministically reproduced by replaying kernel-proved rewrite rules (`CodeRewriteCert` / `RewriteCert`) or accepted by the Law 1 Symbolic Translation Validation and cost gate; breaking this allows an adversarial or buggy optimizer plugin to silently alter program semantics.
 

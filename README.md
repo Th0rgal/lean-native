@@ -28,7 +28,7 @@ Lean 4 Source (.lean)
 Key architectural invariants:
 - **Zero `TurboLean` coupling**: `lean-native` is a standalone Lean 4 package (`leanprover/lean4:v4.36.0`) depending only on `Th0rgal/lean-sys`. `Th0rgal/turbo-lean` is consumed strictly as an external CI audit tool.
 - **Anti-shadowing enforcement**: `scripts/check_shadow_semantics.lean` and `turbo-lean.toml` fail closed if any proof or target module defines shadow/stub namespaces (`ConLeche`, `TurboLean`, `LCNF`, `LeanMLIR`, `LNSym`) or duplicates forbidden semantic evaluators (`LeanNative.Semantics.eval*`).
-- **In-kernel axiom audit**: `LeanNative/Proofs/AxiomAudit.lean` (`#verify_lean_native_axioms`) audits 2,111 transitive soundness theorems via `Lean.collectAxioms`, enforcing `0 sorryAx`, `0 native_decide`, and `0 Lean.trustCompiler`.
+- **In-kernel axiom audit**: `LeanNative/Proofs/AxiomAudit.lean` (`#verify_lean_native_axioms`) audits 2,114 transitive soundness theorems via `Lean.collectAxioms`, enforcing `0 sorryAx`, `0 native_decide`, and `0 Lean.trustCompiler`.
 
 ## Backend Interoperability (`--backend=lnir|lake-llvm|hybrid`)
 
@@ -89,7 +89,7 @@ lake build
 ./.lake/build/bin/lean-native-core self-test
 
 # 3. Inspect backend dispatch plan and structured JSON receipt
-./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=lnir
+./.lake/build/bin/lean-native-core backend-plan --fastcheck-sample --backend=lnir
 ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=lake-llvm
 ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=hybrid
 

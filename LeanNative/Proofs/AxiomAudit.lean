@@ -100,6 +100,7 @@ import LeanNative.Proofs.TargetIRFuzzProofs
 import LeanNative.Proofs.LedgerEmbedded32Proofs
 import LeanNative.Proofs.H3.AccelCertSoundness
 import LeanNative.Proofs.H3.InitCallSoundness
+import LeanNative.Driver.BackendMode
 
 namespace LeanNative.Proofs
 
@@ -2095,9 +2096,12 @@ def auditedTheoremNames : List Name :=
   , ``LeanNative.Proofs.replayCert_eq_none_of_oob
   , ``LeanNative.Proofs.rewriteCertRule_sound
   , ``LeanNative.Proofs.applyRewriteCertCode_sound
+  , ``LeanNative.Driver.lnir_mode_zero_fallback
+  , ``LeanNative.Driver.lakeLlvm_mode_never_fully_proved
+  , ``LeanNative.Driver.hybrid_mode_partition_counts
   ]
 
-#guard auditedTheoremNames.length == 2111
+#guard auditedTheoremNames.length == 2114
 #guard auditedTheoremNames.eraseDups.length == auditedTheoremNames.length
 
 /-- Per-theorem transitive axiom audit result from `Lean.collectAxioms`. -/

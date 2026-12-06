@@ -970,94 +970,110 @@ class TestP0TrustBoundary(unittest.TestCase):
             )
             self.assertEqual(unit.returncode, 0, unit.stderr + unit.stdout)
 
-    def test_15_contextual_instance_and_notation_overrides_never_counterexample_reject(self) -> None:
-        turbo_bin = ROOT / "target" / "release" / "turbo-lean"
-        if not turbo_bin.exists():
-            return
-        with tempfile.TemporaryDirectory(prefix="p0_ctx_elab_") as tmp:
-            root = Path(tmp)
-            lean_file = root / "ContextualValid.lean"
-            lean_file.write_text(
-                "section\n"
-                "local instance : HAdd UInt8 UInt8 UInt8 where\n"
-                "  hAdd a _ := a\n"
-                "theorem local_inst_valid (x : UInt8) : x + 1 = x := by rfl\n"
-                "end\n",
-                encoding="utf-8",
-            )
-            step = subprocess.run(
-                [
-                    str(turbo_bin),
-                    "--json",
-                    "--cache-dir",
-                    str(root / "cache"),
-                    "agent-step",
-                    str(lean_file),
-                    "--decl",
-                    "local_inst_valid",
-                ],
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(step.returncode, 0, step.stderr)
-            payload = json.loads(step.stdout)
-            self.assertNotEqual(payload.get("status"), "counterexample_rejected", payload)
-            self.assertEqual(payload.get("status"), "theorem_verified", payload)
-            self.assertTrue(payload.get("verified"), payload)
-            self.assertFalse(
-                any(
-                    c.get("kind") == "counterexample_found"
-                    for c in payload.get("accelerator_certificates", [])
-                ),
-                payload,
-            )
-            fc = subprocess.run(
-                [
-                    str(turbo_bin),
-                    "--json",
-                    "--cache-dir",
-                    str(root / "cache"),
-                    "fast-check",
-                    str(lean_file),
-                    "--decl",
-                    "local_inst_valid",
-                ],
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(fc.returncode, 0, fc.stderr + fc.stdout)
-            fc_payload = json.loads(fc.stdout)
-            self.assertNotEqual(fc_payload.get("status"), "counterexample_found", fc_payload)
-            self.assertNotEqual(fc_payload.get("status"), "counterexample_rejected", fc_payload)
-            self.assertTrue(fc_payload.get("verified", True), fc_payload)
+    def test_15_pr_verify_and_backend_mode_io_interoperability(self) -> None:
+        pr_ver = subprocess.run(
+            [str(CORE_BIN), "pr-verify", "--json"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(pr_ver.returncode, 0, pr_ver.stderr + pr_ver.stdout)
+        pr_payload = json.loads(pr_ver.stdout)
+        self.assertEqual(pr_payload.get("status"), "pr_verified", pr_payload)
 
-            let_file = root / "SharedLetValid.lean"
-            let_file.write_text(
-                "theorem let_shared_uint8 (x : UInt8) :\n"
-                "  let y := 255;\n"
-                "  (y + 1 = 0) = (x + y = x - 1) := by\n"
-                "  cases x; decide +revert\n",
+        full_bin = ROOT / ".lake" / "build" / "bin" / "lean-native"
+        if not full_bin.is_file():
+            return
+        with tempfile.TemporaryDirectory(prefix="p0_backend_io_") as tmp:
+            tdir = Path(tmp)
+            lean_file = tdir / "HelloBackend.lean"
+            lean_file.write_text(
+                "def addOne (x : UInt64) : UInt64 := x + 1\n"
+                'def main : IO Unit := IO.println "hello"\n',
                 encoding="utf-8",
             )
-            step_let = subprocess.run(
-                [
-                    str(turbo_bin),
-                    "--json",
-                    "--cache-dir",
-                    str(root / "cache"),
-                    "agent-step",
-                    str(let_file),
-                    "--decl",
-                    "let_shared_uint8",
-                ],
+            lnir_res = subprocess.run(
+                [str(full_bin), "build-exe", str(lean_file), "--backend=lnir", "-o", str(tdir / "hello_lnir")],
+                cwd=ROOT,
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(step_let.returncode, 0, step_let.stderr)
-            payload_let = json.loads(step_let.stdout)
-            self.assertNotEqual(payload_let.get("status"), "counterexample_rejected", payload_let)
-            self.assertEqual(payload_let.get("status"), "theorem_verified", payload_let)
-            self.assertTrue(payload_let.get("verified"), payload_let)
+            self.assertNotEqual(lnir_res.returncode, 0, "lnir must fail closed on IO main")
+
+            lake_bin = tdir / "hello_lake"
+            lake_rec_path = tdir / "lake.json"
+            lake_res = subprocess.run(
+                [
+                    str(full_bin), "build-exe", str(lean_file),
+                    "--backend=lake-llvm", "--backend-receipt", str(lake_rec_path),
+                    "-o", str(lake_bin),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(lake_res.returncode, 0, lake_res.stderr + lake_res.stdout)
+            lake_run = subprocess.run([str(lake_bin)], capture_output=True, text=True)
+            self.assertEqual(lake_run.returncode, 0, lake_run.stderr)
+            self.assertEqual(lake_run.stdout, "hello\n")
+            lake_rec = json.loads(lake_rec_path.read_text(encoding="utf-8"))
+            self.assertEqual(lake_rec["backend"], "lake-llvm")
+            self.assertEqual(lake_rec["proved_decls"], [])
+            self.assertEqual(lake_rec["compiled_decls"], [])
+            self.assertFalse(lake_rec["fully_proved_closure"])
+            self.assertIn("main", lake_rec["fallback_decls"])
+
+            hyb_bin = tdir / "hello_hybrid"
+            hyb_rec_path = tdir / "hybrid.json"
+            hyb_res = subprocess.run(
+                [
+                    str(full_bin), "build-exe", str(lean_file),
+                    "--backend=hybrid", "--backend-receipt", str(hyb_rec_path),
+                    "-o", str(hyb_bin),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(hyb_res.returncode, 0, hyb_res.stderr + hyb_res.stdout)
+            hyb_run = subprocess.run([str(hyb_bin)], capture_output=True, text=True)
+            self.assertEqual(hyb_run.returncode, 0, hyb_run.stderr)
+            self.assertEqual(hyb_run.stdout, "hello\n")
+            hyb_rec = json.loads(hyb_rec_path.read_text(encoding="utf-8"))
+            self.assertEqual(hyb_rec["backend"], "hybrid")
+            self.assertIn("main", hyb_rec["fallback_decls"])
+            self.assertFalse(hyb_rec["fully_proved_closure"])
+            # Fully verified closure (`--fastcheck-sample`) succeeds under `--backend=lnir`.
+            fc_plan = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--fastcheck-sample", "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(fc_plan.returncode, 0, fc_plan.stderr + fc_plan.stdout)
+            fc_rec = json.loads(fc_plan.stdout)
+            self.assertEqual(fc_rec["proved_count"], 2)
+            self.assertEqual(fc_rec["fallback_count"], 0)
+            self.assertTrue(fc_rec["fully_proved_closure"])
+            # Mixed A_L3/A_L2 canonical benchmark fails closed under `lnir` and splits honestly under `hybrid`.
+            canon_lnir = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--canonical-benchmark", "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(canon_lnir.returncode, 0)
+            canon_hyb = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--canonical-benchmark", "--backend=hybrid"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(canon_hyb.returncode, 0, canon_hyb.stderr + canon_hyb.stdout)
+            canon_rec = json.loads(canon_hyb.stdout)
+            self.assertEqual(canon_rec["proved_count"], 6)
+            self.assertEqual(canon_rec["fallback_count"], 2)
+            self.assertFalse(canon_rec["fully_proved_closure"])
 
 
 if __name__ == "__main__":

@@ -138,6 +138,80 @@ def buildExeLLVMGate? (rawMod optMod : LNIRModule) (arch : TargetArch := .host)
   ((LeanNative.Backend.LLVM.findUnsupportedLLVMCallWith? allowRcAdt optMod arch).map fun (d, c) =>
     s!"[lean-native] build-exe: unsupported external or non-scalar call '{c}' in '{d}'")
 
+/-- Elaborate `filePath` with `Lean.Elab.runFrontend` and emit ONLY stock Lean C
+    (`Lean.Compiler.LCNF.emitC modName`) plus executable local declaration names, with zero
+    Stage 1B / LNIR ingestion (used by `--backend=lake-llvm` so arbitrary `IO` / meta / non-scalar
+    programs delegate cleanly to Lean 4's stock C/LLVM backend). -/
+def emitStockLeanCFromSourceFile (filePath : String) (modName : Lean.Name := `Main) :
+    IO (String × List String) :=
+  withElaboratedFrontend filePath modName do
+    let cCode ← Lean.Compiler.LCNF.emitC modName
+    let impureNames ← Lean.Compiler.LCNF.getLocalImpureDecls
+    let env ← getEnv
+    let filteredImpure := impureNames.filter fun n => !isCompilerGeneratedAuxDecl env n
+    let mut allNames : Array Lean.Name := filteredImpure
+    for (name, _) in env.constants.map₂.toList do
+      if !allNames.contains name && !isCompilerGeneratedAuxDecl env name then
+        if (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
+          allNames := allNames.push name
+    return (cCode, allNames.toList.map toString)
+
+/-- Elaborate `filePath` with `Lean.Elab.runFrontend`, emit stock Lean C, and ingest every local
+    declaration non-fatally per declaration (used by `--backend=hybrid`). Declarations supported by
+    the verified LNIR subset land in the returned `LNIRModule`; unsupported/IO/RC declarations are
+    returned as `(declName, fallbackReason)` pairs rather than aborting compilation. -/
+def emitLeanCHybridFromSourceFile (filePath : String) (modName : Lean.Name := `Main)
+    (arch : TargetArch := .host) (allowRcAdt : Bool := false) :
+    IO (String × LNIRModule × List (String × String)) :=
+  withElaboratedFrontend filePath modName do
+    let cCode ← Lean.Compiler.LCNF.emitC modName
+    let impureNames ← Lean.Compiler.LCNF.getLocalImpureDecls
+    let env ← getEnv
+    let filteredImpure := impureNames.filter fun n => !isCompilerGeneratedAuxDecl env n
+    let mut rawNames : Array Lean.Name := filteredImpure
+    for (name, _) in env.constants.map₂.toList do
+      if !rawNames.contains name && !isCompilerGeneratedAuxDecl env name then
+        if (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
+          rawNames := rawNames.push name
+    let declNames ← expandCompilerAuxDecls rawNames
+    let mut okDecls : List LNIRDecl := []
+    let mut rawPairs : List (Lean.Name × String) := []
+    let mut fallbacks : List (String × String) := []
+    for name in declNames do
+      if let some impureDecl ← Lean.Compiler.LCNF.getLocalImpureDecl? name then
+        try
+          let d ← ingestLCNFImpureDecl impureDecl declNames arch allowRcAdt
+          okDecls := okDecls ++ [d]
+          rawPairs := rawPairs ++ [(name, d.name)]
+        catch e =>
+          fallbacks := fallbacks ++ [(name.toString, ← e.toMessageData.toString)]
+      else if (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
+        fallbacks := fallbacks ++ [(name.toString, "no_local_impure_lcnf")]
+    if okDecls.isEmpty then
+      return (cCode, { moduleName := modName.toString, decls := [] }, fallbacks)
+    let rawMod : LNIRModule := { moduleName := modName.toString, decls := okDecls }
+    try
+      validateIngestedModule rawMod
+      let filtered ← filterNonInternalHelperDecls env rawPairs arch (normalizeAndInlineLocalDefs rawMod)
+      let keptNames := filtered.decls.map (·.name)
+      for (n, mangled) in rawPairs do
+        if !keptNames.contains mangled then
+          fallbacks := fallbacks ++ [(n.toString, "filtered_non_native_helper")]
+      return (cCode, filtered, fallbacks)
+    catch _ =>
+      -- Fallback per-declaration validation if the combined subset failed validation/filtering.
+      let mut indivDecls : List LNIRDecl := []
+      for (n, mangled) in rawPairs do
+        if let some d := okDecls.find? (·.name == mangled) then
+          let sub : LNIRModule := { moduleName := modName.toString, decls := [d] }
+          try
+            validateIngestedModule sub
+            let flt ← filterNonInternalHelperDecls env [(n, mangled)] arch (normalizeAndInlineLocalDefs sub)
+            indivDecls := indivDecls ++ flt.decls
+          catch e =>
+            fallbacks := fallbacks ++ [(n.toString, ← e.toMessageData.toString)]
+      return (cCode, { moduleName := modName.toString, decls := indivDecls }, fallbacks)
+
 /-- Full LCNF-to-Executable builder with explicit `--backend=lnir|lake-llvm|hybrid` dispatch
     and structured `BackendReceipt` emission. -/
 def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optLevel : String := "-O3")
@@ -146,13 +220,32 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
   let sysroot ← resolveLeanSysroot
   let hostArch : TargetArch := .host
   let allowRcAdt := LeanNative.Backend.LLVM.rcAdtLLVMOptIn cliArgs
-  let (cCode, rawMod) ← emitLeanCFromSourceFile filePath `Main hostArch allowRcAdt
-  let (optMod, _) := LeanNative.Transform.runDefaultPipeline rawMod
-  let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod hostArch allowRcAdt
-  let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch backendMode rawMod.moduleName summaries)
-  if backendMode == .lnir then
-    if let some err := buildExeLLVMGate? rawMod optMod hostArch allowRcAdt then
-      throw <| IO.userError err
+  let (cCode, rawMod, optMod, receipt) ← match backendMode with
+    | .lnir => do
+      let (cCode, rawMod) ← emitLeanCFromSourceFile filePath `Main hostArch allowRcAdt
+      let (optMod, _) := LeanNative.Transform.runDefaultPipeline rawMod
+      let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod hostArch allowRcAdt
+      let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch .lnir rawMod.moduleName summaries)
+      if let some err := buildExeLLVMGate? rawMod optMod hostArch allowRcAdt then
+        throw <| IO.userError err
+      pure (cCode, rawMod, optMod, receipt)
+    | .lakeLlvm => do
+      let (cCode, declNames) ← emitStockLeanCFromSourceFile filePath `Main
+      let summaries : List LeanNative.Driver.BackendDeclSummary :=
+        declNames.map fun n =>
+          { name := n, proved := false, compiledNative := false, fallbackReason? := some "stock_lake_llvm" }
+      let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch .lakeLlvm "Main" summaries)
+      let emptyMod : LNIRModule := { moduleName := "Main", decls := [] }
+      pure (cCode, emptyMod, emptyMod, receipt)
+    | .hybrid => do
+      let (cCode, rawNativeMod, ingestFallbacks) ← emitLeanCHybridFromSourceFile filePath `Main hostArch allowRcAdt
+      let (optMod, _) := LeanNative.Transform.runDefaultPipeline rawNativeMod
+      let nativeSummaries := LeanNative.Driver.summarizeModuleForBackend rawNativeMod optMod hostArch allowRcAdt
+      let fallbackSummaries : List LeanNative.Driver.BackendDeclSummary :=
+        ingestFallbacks.map fun (n, r) =>
+          { name := n, proved := false, compiledNative := false, fallbackReason? := some r }
+      let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch .hybrid rawNativeMod.moduleName (nativeSummaries ++ fallbackSummaries))
+      pure (cCode, rawNativeMod, optMod, receipt)
   let nativeOptMod : LNIRModule :=
     match backendMode with
     | .lnir => optMod
