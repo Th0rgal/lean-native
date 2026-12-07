@@ -1,14 +1,12 @@
 import LeanNative.Tests.AsyncStateMachineTests
 import LeanNative.Tests.BackendModeTests
 import LeanNative.Tests.BridgeHelpersSplitPin
-import LeanNative.Tests.C1xCorpus
 import LeanNative.Tests.C5SymbolicTVSuperoptTests
 import LeanNative.Tests.C8CoverageFusionTests
 import LeanNative.Tests.CostAutotuneTests
+import LeanNative.Tests.EvalCallsTests
 import LeanNative.Tests.EvalLCNFCLITests
-import LeanNative.Tests.EvalLCNFSelfTestCLITests
 import LeanNative.Tests.GpuAstTests
-import LeanNative.Tests.H1RecursionDriverTests
 import LeanNative.Tests.H31RecursiveCorpusTests
 import LeanNative.Tests.H3AccelRewriteTests
 import LeanNative.Tests.H3ArrayShims13aTests
@@ -69,6 +67,9 @@ import LeanNative.Tests.MetalLowerTests
 import LeanNative.Tests.PTXLowerTests
 import LeanNative.Tests.ProofRetentionTests
 import LeanNative.Tests.RealLCNFBridgeTests
+import LeanNative.Tests.RealLCNFCallTests
+import LeanNative.Tests.RealLCNFRecTests
+import LeanNative.Tests.RealLCNFSeparationPin
 import LeanNative.Tests.RuntimeTableTests
 import LeanNative.Tests.SliceStandaloneTests
 import LeanNative.Tests.StableHLOAstTests

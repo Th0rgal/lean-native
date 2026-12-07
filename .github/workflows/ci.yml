@@ -88,11 +88,10 @@ jobs:
           lake env lean --run scripts/check_shadow_semantics.lean --self-test --coverage-out /tmp/shadow-coverage.tsv
           python3 scripts/shadow_inventory_grep.py /tmp/shadow-coverage.tsv
 
-      - name: LCNF coverage ratchet, H1 mutant matrix, and runtime C shim check
+      - name: LCNF coverage ratchet, mutant guard pins, and runtime C shim check
         run: |
           set -euo pipefail
           python3 scripts/lcnf_coverage.py --check
-          python3 scripts/h1_mutant_matrix.py --core-bin ./.lake/build/bin/lean-native-core
           python3 scripts/h3_runtime_sig_check.py
 
       - name: Save Lean toolchain & Lake build cache (main push only)

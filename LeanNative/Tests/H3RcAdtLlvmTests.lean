@@ -288,6 +288,28 @@ def cliSuite : IO Unit := do
 
 #guard rcAdtLLVMOptIn ["compile-llvm", "--allow-rc-adt-llvm"] && !rcAdtLLVMOptIn ["--allow-rc-adt"]
 
+-- Defense-in-depth C4/C6 guard: an `allocCtor` placing a raw scalar `i64` var in an object slot
+-- must fail closed in `findUnsupportedRcAdtLLVMInDecl` instead of emitting `inttoptr` into a ctor.
+private def badScalarInObjSlotDecl : LNIRDecl :=
+  { name := "bad_scalar_obj_slot"
+    params := [{ id := 0, name := "x", ty := .i64 }, { id := 1, name := "y", ty := .objPtr }]
+    retTy := .objPtr
+    body := .letBind 2 .objPtr (.allocCtor 0 [0, 1] []) (.ret 2) }
+
+#guard findUnsupportedRcAdtLLVMInDecl [] badScalarInObjSlotDecl .x86_64 ==
+  some "allocCtor_scalar_in_obj_slot"
+
+private def badScalarInCtorSetDecl : LNIRDecl :=
+  { name := "bad_scalar_ctor_set"
+    params := [{ id := 0, name := "o", ty := .objPtr }, { id := 1, name := "x", ty := .i64 }]
+    retTy := .unit
+    body :=
+      .letBind 2 .i64 (.scalar (.constU64 0))
+        (.letBind 3 .unit (.call "lean_native_ctor_set" [0, 2, 1] .unit false) (.ret 3)) }
+
+#guard findUnsupportedRcAdtLLVMInDecl [] badScalarInCtorSetDecl .x86_64 ==
+  some "allocCtor_scalar_in_obj_slot"
+
 -- The opt-in is refused outside LLVM emission, including the `superopt-evolve` early return.
 #guard ["compile", "compile-llvm", "emit-llvm", "build-exe"].all fun c =>
   (rcAdtLLVMMisuse? [c, "--allow-rc-adt-llvm"]).isNone

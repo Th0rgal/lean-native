@@ -955,7 +955,6 @@ def ingestJpOutlinedDeclViaReal (decl : Decl .impure)
   let closuresOn := allowClosures && isStage1DHeap
   checkEnvConstSignatureM env decl.name arch isExported isStage1DHeap closuresOn (allowBoxed := true)
   let initSt : BridgeState := {
-    mangledSymbol := metaInfo.mangledSymbol, isSimpleGround := metaInfo.isSimpleGround,
     selfDeclName := decl.name, localDeclNames := if libCopy then #[] else localDeclNames,
     papLocalBase := if libCopy then papLocalBase else localDeclNames.size,
     papLibNames? := papLibNames?,
@@ -1049,21 +1048,9 @@ def ingestJpOutlinedDeclViaReal (decl : Decl .impure)
           s with
           varTypes := endVarTypes.foldl (fun m v t => m.insert v t) s.varTypes
           nextVarId := max s.nextVarId (nextAfter + 4) }
-        let compressedCand ← compressScalarCode d.body
-        let candRetTy := match inferReturnedType compressedCand with | some (LNIRType.tuple fs) => LNIRType.tuple fs | _ => d.retTy
-        let baseRetTy := match inferReturnedType d.body with | some (LNIRType.tuple fs) => LNIRType.tuple fs | _ => d.retTy
-        let baseDecl : LNIRDecl := { d with retTy := baseRetTy }
-        let candDecl : LNIRDecl := { d with body := compressedCand, retTy := candRetTy }
-        let useCompressed :=
-          compressedCand != d.body && (LeanNative.Proofs.validateTranslationDecl baseDecl candDecl 64).passed
-        let finalBody := if useCompressed then compressedCand else d.body
-        let effRetTy := if useCompressed then candRetTy else baseRetTy
-        let effAssurance :=
-          if useCompressed then AssuranceLevel.combine d.assurance .translationValidated else d.assurance
+        let effRetTy := match inferReturnedType d.body with | some (LNIRType.tuple fs) => LNIRType.tuple fs | _ => d.retTy
         let dOut : LNIRDecl := { d with
-          body := finalBody
           retTy := effRetTy
-          assurance := effAssurance
           isGpuCand := d.params.all (fun p => p.ty.isGpuCompatible) && effRetTy.isGpuCompatible }
         let dFinal ← attachBaseDeclFactsM mainDecl.name dOut
         return (dFinal, helperLNIRs)

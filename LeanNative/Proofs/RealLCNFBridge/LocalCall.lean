@@ -127,6 +127,7 @@ theorem evalLocalCall_inv (fuel : Nat) (ctx : RealBridgeCtx) (lenv : LEnv) (hst 
     (k : Lean.Compiler.LCNF.Code .impure) (sym : String) (hloc : ctx.findLocalCallee? fn = some sym)
     (h_eval : evalStep (fuel + 1) ctx lenv hst
       (.inl (.let ⟨fvarId, binderName, declTy, .fap fn args himp⟩ k)) = .ok (v, hst')) :
+    localCallRetOk ctx (lowerGroundImpureTypeWith ctx declTy) = true ∧
     ∃ f vs r hst1, lenv.funcs fn = some f ∧ evalJpArgs lenv.vals (localCallArgs ctx fn args.toList) = .ok vs ∧
       f vs hst = .ok (r, hst1) ∧
       evalStep fuel ctx (lenv.bind fvarId r none (some (lowerGroundImpureTypeWith ctx declTy))) hst1
@@ -149,7 +150,26 @@ theorem evalLocalCall_inv (fuel : Nat) (ctx : RealBridgeCtx) (lenv : LEnv) (hst 
       | ok p =>
         rw [hc] at h_eval; dsimp only [Except.map] at h_eval
         simp only [Bool.and_self, ite_true, ite_self] at h_eval
-        exact ⟨f, vs, p.1, p.2, rfl, rfl, hc, h_eval⟩
+        exact ⟨hsc ▸ rfl, f, vs, p.1, p.2, rfl, rfl, hc, h_eval⟩
+
+/-- `localCallBindTy` is the `let` type whenever the spec-side success condition
+    (`localCallRetOk`) holds: an unboxed return is never a heap pointer, a `taggedPtr`
+    return is excluded from the recovery's gate, and a Stage 1D heap return disables it. -/
+theorem localCallBindTy_of_retOk (ctx : RealBridgeCtx) (fn : Lean.Name) (ty : LNIRType)
+    (h : localCallRetOk ctx ty = true) : localCallBindTy ctx fn ty = ty := by
+  dsimp only [localCallRetOk] at h
+  dsimp only [localCallBindTy]
+  cases hH : isHeapPtrType ty
+  · simp
+  · cases hT : lnirTypeEq ty LNIRType.taggedPtr
+    · have hs : ctx.allowStage1DHeap = true := by
+        cases hA : ctx.allowStage1DHeap
+        · exfalso
+          have hu : isUnboxedScalarOrTuple ty = true := by simpa [hA, hT] using h
+          cases ty <;> simp_all [isUnboxedScalarOrTuple, isFlatUnboxedScalar, isHeapPtrType]
+        · rfl
+      simp [hs]
+    · simp
 
 /-- The `.fap` arm of `lowerImpureStepPure` for `let x : declTy := fn args` with `fn ↦ sym` in `ctx.localCallees`. -/
 def lowerLocalCallStep (fuel : Nat) (ctx : RealBridgeCtx) (st : RealBridgeState) (fvarId : Lean.FVarId)
@@ -159,10 +179,11 @@ def lowerLocalCallStep (fuel : Nat) (ctx : RealBridgeCtx) (st : RealBridgeState)
   let (argVars, zeroBinds, st1) ← lowerCallArgsWithErasedPure ctx st (localCallArgs ctx fn args.toList)
   let abi ← resolveCalleeParamAbiPure ctx st1 fn argVars
   let (argVars', boxBinds, borrowDecs, st1b) ← escapeBoxCallArgsPure ctx st1 argVars abi
-  let (dst, st2) := st1b.allocFreshFVar fvarId rawDeclTy
+  let callTy := localCallBindTy ctx fn rawDeclTy
+  let (dst, st2) := st1b.allocFreshFVar fvarId callTy
   let (kCode, st3) ← lowerImpureStepPure fuel ctx st2 (.inl k)
   return (wrapZeroScalarSlotsPure zeroBinds (wrapEscapeBoxPure boxBinds
-    (.letBind dst rawDeclTy (.call sym argVars' rawDeclTy false)
+    (.letBind dst callTy (.call sym argVars' callTy false)
       (wrapBorrowedBoxDecsPure borrowDecs kCode))), st3)
 
 /-- Unconditional soundness of a `let` bound to a local call (including C4 borrowed `ptr`-ABI
@@ -181,9 +202,10 @@ theorem lowerLocalCall_sound {tf : FuncTable} (fuel : Nat) (ctx : RealBridgeCtx)
     (hrel : FuncsRel ctx lenv.funcs tf) :
     evalCode (fuel + 1) venv hst code tf = .ok (v, hst') := by
   rcases evalLocalCall_inv fuel ctx lenv hst hst' v fvarId binderName declTy fn args himp k sym hloc h_eval
-    with ⟨f, vs, r, hst1, hf, hj, hc, hk⟩
+    with ⟨hretOk, f, vs, r, hst1, hf, hj, hc, hk⟩
   rcases hrel fn sym f hloc hf with ⟨hb, g, hg, hfg⟩
   dsimp only [lowerLocalCallStep, Bind.bind, Except.bind, Pure.pure, Except.pure] at h_lower
+  rw [localCallBindTy_of_retOk ctx fn _ hretOk] at h_lower
   cases ha : lowerCallArgsWithErasedPure ctx st (localCallArgs ctx fn args.toList) with
   | error _ => rw [ha] at h_lower; exact nomatch h_lower
   | ok pa =>

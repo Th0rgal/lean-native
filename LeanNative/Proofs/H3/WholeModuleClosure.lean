@@ -1,5 +1,5 @@
 import LeanNative.IR.BridgeHelpers.WholeModuleClosure
-import LeanNative.Proofs.H1.RecursionAndJoinPoints
+import LeanNative.Proofs.RealLCNFBridge.RecModule
 import LeanNative.Proofs.H3.MtStTasksBridge
 
 /-!
@@ -40,8 +40,7 @@ open LeanNative.IR.RealLCNFSemantics
 open LeanNative.IR.WholeModuleClosure
 open LeanNative.Semantics
 open LeanNative.Runtime
-open LeanNative.Proofs (FuncsRel FnRefines funcsRel_empty lowerRealLCNFDecl_sound_with)
-open LeanNative.Proofs.H1 (lowerRealLCNFDecl_name)
+open LeanNative.Proofs (FuncsRel FnRefines funcsRel_empty lowerRealLCNFDecl_sound_with lowerRealLCNFDecl_name)
 open LeanNative.Proofs.H3.NatBridge
 open LeanNative.Proofs.H3.ArrayBridge
 open LeanNative.Proofs.H3.ClosureBridge

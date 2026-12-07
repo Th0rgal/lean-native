@@ -22,13 +22,17 @@
     "LeanNative.Backend.PTXAst.Eval",
     "LeanNative.Backend.PTXAst.Proofs",
     "LeanNative.IR.LCNF",
-    "LeanNative.IR.RealLCNFSemantics"
+    "LeanNative.IR.RealLCNFSemantics",
+    "LeanNative.IR.RealLCNFCallSemantics",
+    "LeanNative.IR.RealLCNFRecSemantics"
   ],
   "namespaces": [
     "LeanMLIR",
     "LNSym",
     "LCNF",
     "LeanNative.IR.RealLCNFSemantics",
+    "LeanNative.IR.RealLCNFCallSemantics",
+    "LeanNative.IR.RealLCNFRecSemantics",
     "LeanNative.Backend.StableHLOAst",
     "LeanNative.Backend.TargetIR",
     "LeanNative.Backend.LLVMAst",
@@ -43,6 +47,8 @@
     "TurboLean": [],
     "LCNF": ["LeanNative.IR.LCNF"],
     "LeanNative.IR.RealLCNFSemantics": ["LeanNative.IR.RealLCNFSemantics"],
+    "LeanNative.IR.RealLCNFCallSemantics": ["LeanNative.IR.RealLCNFCallSemantics"],
+    "LeanNative.IR.RealLCNFRecSemantics": ["LeanNative.IR.RealLCNFRecSemantics"],
     "LeanNative.Backend.StableHLOAst": [
       "LeanNative.Backend.StableHLOAst",
       "LeanNative.Backend.StableHLOAst.Syntax",
@@ -84,6 +90,9 @@
     "private_helper_module": "LeanNative.Semantics.Eval",
     "required": [
       "LeanNative.Semantics.evalCode",
+      "LeanNative.Semantics.evalCodeF",
+      "LeanNative.Semantics.evalCodeR",
+      "LeanNative.Semantics.evalCodeRAux",
       "LeanNative.Semantics.evalExpr",
       "LeanNative.Semantics.evalBinOp",
       "LeanNative.Semantics.evalUnaryOp",

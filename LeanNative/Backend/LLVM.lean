@@ -3530,6 +3530,28 @@ def findUnsupportedRcAdtLLVMInCode (sigs : List (String × List LNIRType × LNIR
     (closureBoxedDecls : List String := []) : Option String :=
   findUnsupportedRcAdtLLVMInCodeAux sigs vars target closureBoxedDecls [] [] code
 
+/-- Defense-in-depth C4/C6 guard: reject any `allocCtor` or `lean_native_ctor_set` that places
+    a non-pointer (scalar/tuple) variable into an object field slot, preventing `loadVarAsPtr`
+    from emitting raw `inttoptr` into a `lean_object*` constructor field. -/
+def codeHasScalarInAllocCtorObjSlot (vars : List (VarId × LNIRType)) : LNIRCode → Bool
+  | .letBind _ _ (.allocCtor _ objFields _) k =>
+    (objFields.any fun v =>
+      match vars.lookup v with
+      | some ty => slotLLVMType ty != "ptr"
+      | none => true) ||
+      codeHasScalarInAllocCtorObjSlot vars k
+  | .letBind _ _ (.call "lean_native_ctor_set" [objVar, _, valVar] _ false) k =>
+    let badPtr (v : VarId) : Bool :=
+      match vars.lookup v with
+      | some ty => slotLLVMType ty != "ptr"
+      | none => true
+    badPtr objVar || badPtr valVar || codeHasScalarInAllocCtorObjSlot vars k
+  | .letBind _ _ _ k | .rawStore _ _ _ _ k | .incRef _ _ k | .decRef _ _ k | .parFor _ _ _ _ _ k =>
+    codeHasScalarInAllocCtorObjSlot vars k
+  | .ite _ t e | .seqFor _ _ _ _ _ _ t e =>
+    codeHasScalarInAllocCtorObjSlot vars t || codeHasScalarInAllocCtorObjSlot vars e
+  | .ret _ | .unreachable => false
+
 /-- H3.1 / H3.4 (Slice 41, C1/C2/C4/C5) opt-in decl gate. A non-RC-ADT decl without runtime shims
     takes the default gate unchanged. An RC-ADT decl must target a 64-bit CPU; its params and
     return may be ctor objects (`objPtr`/`taggedPtr`, passed as `ptr`); boxed closure wrappers with
@@ -3544,6 +3566,8 @@ def findUnsupportedRcAdtLLVMInDecl (localSigs : List (String × List LNIRType ×
     some "closure_wrapper_gt16_nonptr"
   else if !(d.params.all (sigOk ·.ty) && sigOk d.retTy) then
     some "rc_adt_signature"
+  else if codeHasScalarInAllocCtorObjSlot (declSlotVars d) d.body then
+    some "allocCtor_scalar_in_obj_slot"
   else
     findUnsupportedRcAdtLLVMInCode localSigs (declSlotVars d) target d.body closureBoxedDecls <|>
       d.checkElemTypes localSigs

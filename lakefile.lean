@@ -21,6 +21,7 @@ lean_lib «LeanNative» where
     .one `LeanNative,
     .one `LeanNative.Core,
     .one `LeanNative.Spec,
+    .one `LeanNative.SpecLocked,
     .one `LeanNative.Blake3,
     .one `LeanNative.Orchestrator,
     .submodules `LeanNative.IR,

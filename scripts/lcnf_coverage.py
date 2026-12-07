@@ -22,14 +22,16 @@ Methodology & Honesty Rules:
 - As documented in `roadmap/HORIZONS.md` ("What the review found"), `lowerRealLCNFDecl` lowers a call
   to another local user function (`LetValue.fap`) to an `LNIR` `.call`. Rung **L2** gives both
   semantics a call table (`LEnv.funcs`, `evalCode`'s `FuncTable`) and proves the call case
-  (`lowerLocalCall_sound`, module theorem `H1.callRefinement`) for callees with a scalar or tuple
+  (`lowerLocalCall_sound`; the function-environment siblings live in `Proofs/LowerCalls.lean`,
+  `lowerRealLCNFDecl_soundF`) for callees with a scalar or tuple
   result. The empty-table `lowerRealLCNFDecl_sound` is vacuous on such declarations (a local call
   evaluates to `unsupportedCall`). H3.1 adds `lowerRealLCNFDecl_sound_rt`, the same theorem
-  quantified over every related pair of call tables (`FuncsRel`); the driver counts a declaration
-  whose only local calls are self calls as `proved` (`H1.recRefinement` on the one-entry module,
-  lowered under the same context and fuel). Calls to other in-group declarations stay
-  `lowered_vacuous_local_call` under `lowered_unproved`: the driver lowers each declaration under
-  its own context, while `recRefinement` needs one shared module context.
+  quantified over every related pair of call tables (`FuncsRel`); the one audited `FuncsRel`
+  witness (`funcsRel_empty`) carries the empty source table, under which every local call, self
+  calls included, evaluates to `unsupportedCall`. Every lowered declaration with a local call
+  therefore stays `lowered_unproved` (self-call-only rows beside the
+  `lowered_vacuous_local_call` in-group callers) until a non-empty audited witness or the staged
+  whole-module `lowerRealLCNFDecl_soundR` (`Proofs/LowerRec.lean`) lands audited.
 - H1.0b: the external `leanprover-community/batteries` library pinned by
   `verification/c2-lake-packages/batteries` (`PINNED_BATTERIES_REV`) is the `external_batteries`
   corpus. With its `lake build Batteries` tree present it is measured live, with a breakdown of
@@ -64,6 +66,28 @@ RESULTS_FILE = ROOT_DIR / "scripts" / "lcnf_coverage_results.json"
 RESULT_FIELDS = ("total_declarations", "proved", "lowered_unproved", "rejected", "rejected_not_lowered")
 REJECTED_NOT_LOWERED_REASON = "mutual_cycle"
 RATCHET_FILE = ROOT_DIR / "benchmarks" / "h1_coverage_ratchet.json"
+# The H1.F lock file and its sha-256 pin (`spec_locked` in the ratchet summary). Re-pointed
+# with the environment-architecture re-freeze (2026-12-02): the lock is
+# `LeanNative/SpecLocked.lean`, whose in-kernel `Expr`-hash gate runs on every
+# `lake build`; this file-sha pin is the review-time level of the same Contract V1 lock.
+# The retired `scripts/h1_mutant_matrix.py` carried the previous pin on
+# `LeanNative/Proofs/H1/SpecLocked.lean`.
+SPEC_LOCKED_PATH = "LeanNative/SpecLocked.lean"
+SPEC_LOCKED_SHA256 = "641ac8d7acafc25f7ceba10441daaa0164118ecf1a163c2a757799cedef6a335"
+# Floor on `theoremsAudited`, published and enforced in the ratchet summary.
+AXIOM_AUDIT_PATH = "LeanNative/Proofs/AxiomAudit.lean"
+AUDITED_THEOREM_FLOOR = 2100
+# Review 074ffbc0 F4: with `scripts/h1_mutant_matrix.py` retired, the `#guard` pins in
+# MUTANT_PIN_FILE are the only executable mutant-kill checks until the external matrix
+# harness lands, and nothing numeric enforced their count. `--check` publishes the live
+# count (`count_mutant_guard_pins`: elaborated commands only; comments, docstrings and
+# string literals are stripped first) in the ratchet summary and fails when it drops
+# below this floor. The floor is the count measured at the commit that set it (Pins 1-6,
+# 15 `#guard` commands) and only moves toward more coverage: a commit that adds pins
+# raises it in the same change; retiring a pin lowers it with a recorded reason, like
+# the corpus floors below.
+MUTANT_PIN_FILE = "LeanNative/Proofs/LowerRefines.lean"
+MUTANT_GUARD_PIN_FLOOR = 15
 # W2-H1.4 coverage ratchet, enforced by `--check`. The bounds only move toward more proof: a
 # commit that proves more lowers `max_lowered_unproved` or raises a `proved_share_floor`
 # (proved, total) in the same change. `lowered_unproved` was 4 constructs before L1 deleted
@@ -242,15 +266,25 @@ RATCHET_FILE = ROOT_DIR / "benchmarks" / "h1_coverage_ratchet.json"
 # dead-default `sharedDefaultCtor?` narrowing, and `chunkArgs16` staged `lean_apply_16`.
 # Slice 40B (H3.2-MT-ST-TASKS, 0 protected files): 8 hosted 64-bit `ST.Prim.*` & `IO.Promise.*`
 # shims (`MtStTasksRuntime`/`MtStTasksLowering`, C1-C8; `BaseIO.asTask`/`IO.wait` fail closed per C3).
+# Port of Th0rgal/turbo-lean#608 (environment-based RealLCNF proof stack on Lean v4.36.0):
+# - The constructor matrix splits plain `Int` (`Type.signed_int`, lowered_unproved via `intLCNFTable`)
+#   out of fixed-width `Type.signed_scalars` (rejected): matrix `max_lowered_unproved` 1 -> 2,
+#   `min_proved` unchanged at 34.
+# - `c1` re-derived on Lean v4.36.0 after retiring `Tests/C1xCorpus.lean` (`test_c1x_scalar_corpus_to_250`)
+#   and tightening pass 2 to count self-call-only declarations as `lowered_unproved` (the one audited
+#   `FuncsRel` witness is `funcsRel_empty`): live counts (779, 893, max 97; 17 rejected, 2 mutual_cycle).
+# - `std_init_data` (144/1768, max 380) and `c2` (13/32, max 19) are unchanged.
+# - `SPEC_LOCKED_PATH` re-pointed to `LeanNative/SpecLocked.lean` (in-kernel Expr-hash gate) and
+#   `MUTANT_PIN_FILE` (`LeanNative/Proofs/LowerRefines.lean`) enforced with `MUTANT_GUARD_PIN_FLOOR = 15`.
 H1_COVERAGE_RATCHET: dict[str, Any] = {
-    "matrix": {"min_proved": 34, "max_lowered_unproved": 1},
+    "matrix": {"min_proved": 34, "max_lowered_unproved": 2},
     "corpora": {
         "batteries": {
             "source": ("std_init_and_c2", "std_init_data"),
             "proved_share_floor": (144, 1768),
             "max_lowered_unproved": 380,
         },
-        "c1": {"source": ("c1_corpus", None), "proved_share_floor": (1089, 3686), "max_lowered_unproved": 2580},
+        "c1": {"source": ("c1_corpus", None), "proved_share_floor": (779, 893), "max_lowered_unproved": 97},
         "c2": {
             "source": ("std_init_and_c2", "c2_lake_packages"),
             "proved_share_floor": (13, 32),
@@ -317,32 +351,42 @@ RATCHET_TOP_BLOCKERS = 10
 _BATTERIES_CACHE: dict[str, dict[str, Any]] = {}
 
 TRACKED_BRIDGE_FILES: dict[str, str] = {
-    "LeanNative/IR/Bridge.lean": "48c2250e5a0a5bd0fa760e7c04ac86d103872f87a68a40d6d0eaa2d8640a8eb9",
+    "LeanNative/IR/Bridge.lean": "9b1d7077b11c2a6837067a68c9db992ae638368e3b4903e16bcbf7b25ffd19fe",
     "LeanNative/IR/BoxedWrapper.lean": "ffeae84d7ff7ab394cac03523dc16e9d2bbec58656dae37bad86b94bf279acba",
-    "LeanNative/IR/RealLCNFBridge.lean": "1a334fe051adbfd153b68f894454a6ab17eda6a102203bcf5a5890994a44a71a",
-    "LeanNative/IR/RealLCNFSemantics.lean": "ba23aeea056a2a63fa7f1917eac710f9d3a101b765f56213e4f9ee6abff45192",
-    "LeanNative/Proofs/RealLCNFBridgeProofs.lean": "7f858c5900efb10a18f9feebcc44209bc7bb9448b3b33690b35e04ce78026267",
+    "LeanNative/IR/RealLCNFBridge.lean": "1708b4139b5ee87702bcd4a95d63c62ff3ee15dcef6665c661fc49fcd84c6982",
+    "LeanNative/IR/RealLCNFSemantics.lean": "6d452273cd928904c11b5342b23ee1a0c2712d5b57295076eceedcd143a8f6ba",
+    "LeanNative/IR/RealLCNFShared.lean": "3701c5b84581d2685273a42f9cba72c41ca092a6c4a169f01842951ac22a80ac",
+    "LeanNative/IR/RealLCNFCallSemantics.lean": "0538cd2697b6e9675c82077b792a96cdd5eca18a0875bbd004a8e060209df805",
+    "LeanNative/IR/RealLCNFRecSemantics.lean": "7e533f994a32257dc6f06c00cb5769d3e717bdd6fdf274ba60c774bc9c6007a0",
+    "LeanNative/Proofs/RealLCNFBridgeProofs.lean": "e9ca99038dbcafc69d5a20aef3e48fd6c2a580d832e9208f61b24821419028cd",
+    "LeanNative/Proofs/LowerCalls.lean": "b8ee3732f18b8ef11b28f017c0e072bea7114a76a1629a701e89886654124a3e",
+    "LeanNative/Proofs/LowerRec.lean": "5363454ab95e9a8e924e368cb9e1fd8d9826e72a5585c23baf88211358cc2ac7",
+    "LeanNative/Proofs/LowerRefines.lean": "f23e02e76c8d0c4c8b1b5dd024b9338c51ae765ee4a551758fded2c75e94399b",
+    "LeanNative/Proofs/RealLCNFBridge/ArrA2Step.lean": "bd438bcc811555e11971c4a3da909837697e769423923c9533c4d8db20247c06",
     "LeanNative/Proofs/RealLCNFBridge/CallTable.lean": "1742a8dafdae7563288553a11de29fa573085e9d718d806d9a6c9fad34f863d7",
+    "LeanNative/Proofs/RealLCNFBridge/CallsF.lean": "bc6e634e83a337f95dae185df46325f4b2475f4fbc650bfa4cea27d47298f7fa",
+    "LeanNative/Proofs/RealLCNFBridge/CallsR.lean": "bf880caf603ff091577db27a3bb908b9939b936481257282af0b3c8a9d7c224d",
+    "LeanNative/Proofs/RealLCNFBridge/ClosureStep.lean": "82fa3a9d8b45510a7f07e9baa1146129a140baa553881ded33fded771704437a",
     "LeanNative/Proofs/RealLCNFBridge/CtorIntrinsic.lean": "30b19144fef45d27f358976b961616d8747abdadf62cdaaf2810f494f930f3bb",
-    "LeanNative/Proofs/RealLCNFBridge/CtorScalarCall.lean": "b9806069f980eae038ccb53a497b40d5e2061f54485394d3116c641a3e365bab",
-    "LeanNative/Proofs/RealLCNFBridge/JpTag.lean": "754404945b96ed0eea9cf91b71ce27458cbfcce0dfafa8790179d42bdc2c9bc1",
+    "LeanNative/Proofs/RealLCNFBridge/CtorScalarCall.lean": "e1a15557529a57f91f53f04f3705db48b0a77c3f2183135a811c5cc77c229d12",
+    "LeanNative/Proofs/RealLCNFBridge/JpTag.lean": "cdc742663061b6faa82eab09c08f5a2df95bad947e24af180a0b735a019634b0",
     "LeanNative/Proofs/RealLCNFBridge/LetValue.lean": "08abda1efe3ea562ae1c4b8671cebac605526261ba029a90aac3f81f736d0784",
-    "LeanNative/Proofs/RealLCNFBridge/LocalCall.lean": "7093885e412cfb9107b761cb92ea95d2d79bb9b7c5406707191f9cd25902e1be",
+    "LeanNative/Proofs/RealLCNFBridge/LocalCall.lean": "af38fac45dc1921758971c12342757a82442d17dcf41e0df09913f0fb91c956f",
+    "LeanNative/Proofs/RealLCNFBridge/RecModule.lean": "6e7340043eab8ecd44c88fe0bd2c4924b150880af946db0a30f0abc2e5ed4961",
     "LeanNative/Proofs/RealLCNFBridge/Scalar.lean": "78c40393e3c9a97a43d3cc34fe50206a47f3e3a8318555f7d6c2c615fc8d34f7",
     "LeanNative/Proofs/RealLCNFBridge/StateInv.lean": "3f50d7caf73dcbe91359c1356e05acf0f7112b5afa0860eb5835884b5e0aaf20",
     "LeanNative/Proofs/RealLCNFBridge/StepCases.lean": "4f4e41adb45c64168d24aae225a318fe5dcadc5d4348694c863bc9d84e8622b7",
-    "LeanNative/Proofs/RealLCNFBridge/StepMono.lean": "999b569863b0e300aa0baad4fd2eb767a177ba66e8c4dda35f37a0213173bd5c",
+    "LeanNative/Proofs/RealLCNFBridge/StepMono.lean": "137d789c22110e7c7a983c8a14d12558b96673baf664612f6feb5b3ac1e7162a",
     "LeanNative/Proofs/RealLCNFBridge/UnaryCast.lean": "54d7db4cadfd202c0a823ba490a5f77d8de8801769bbc8b510b4e3387a1276c6",
-    "LeanNative/IR/BridgeHelpers.lean": "ce4c56e754e3aa245defbf1092e034f188894a7b9342804a0a7537e6e48e61b7",
-    "LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean": "3af24852bc803357c5dc37194884f85e1c0168f638b3569f9c19da2461e471cb",
-    "LeanNative/IR/BridgeHelpers/HeapAndConstructors.lean": "f746a5dcae58592e19167cf184559a0f730b7982bed0f74e3fa77e1ab0632601",
+    "LeanNative/IR/BridgeHelpers.lean": "687c123e3c79502ea6b61f001b71f29caa12a23a5628888a7b081b242ffcdfb4",
+    "LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean": "44343d4fe88f45caeb50ee0dc8521bc0b7d1e8ecbf27188c09026f961c37a879",
+    "LeanNative/IR/BridgeHelpers/HeapAndConstructors.lean": "c0362630146bcf9f25785ec49d69473bcdebe3c4532c1523b74168495bf54037",
     "LeanNative/IR/BridgeHelpers/LibClosureIngest.lean": "ec256db3c1269bd3b9794fcfa23647aca198558afc90cb494ea1c8158ecae927",
     "LeanNative/IR/BridgeHelpers/PanicNullaryFusion.lean": "06a8b335b1008a265ba7bdb6a12f57096b1743497f3a0667b4e0b14e02307f9c",
     "LeanNative/IR/BridgeHelpers/PtrEqFusion.lean": "ab3ac084063b83a0b668c769719e038ee2cbdb0cdbdce07cb6c6767292428c55",
-    "LeanNative/IR/BridgeHelpers/RealBridgeCtxAndSlices.lean": "ba4649749d089bd6baa346177c0f19817c1d05854a5b23043a93084efd9796cc",
-    "LeanNative/IR/BridgeHelpers/ScalarDagAndJoinPoints.lean": "c126f21a899a002e6b090ccab6dfaf286d0cb704187f8eef618683f9b6077169",
-    "LeanNative/IR/BridgeHelpers/StateAndIntrinsics.lean": "c419d0389c915cae10a426d3a1d0ba4c0454c5e568f2f50fe98e8411e5516c70",
-    "LeanNative/IR/BridgeHelpers/TypesAndSigs.lean": "090a276faecf10c56750d763beac2dfa53dd7b880ca806b0be138b3590d16d05",
+    "LeanNative/IR/BridgeHelpers/RealBridgeCtxAndSlices.lean": "fd79dbdd5645da53fd079e30fadeb8198139125d9b8512d9ceff6516f5c5d171",
+    "LeanNative/IR/BridgeHelpers/StateAndIntrinsics.lean": "655f46f8bbf3f39ab486e9728d327aa1aec8c2d039b4dd5ac4637c06f0ca248c",
+    "LeanNative/IR/BridgeHelpers/TypesAndSigs.lean": "49b038f0b9a3b5aeb8824bde6f1d5d95fcd2d9414c866d235cea058543b85fc1",
 }
 
 LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
@@ -500,7 +544,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "construct": "Lean.Compiler.LCNF.LetValue.proj (.pure phase)",
         "status": "rejected",
         "evidence_file": "LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean",
-        "evidence_symbol": "has no local impure LCNF",
+        "evidence_symbol": "no impure LCNF form",
         "notes": "Pure-phase projections are not lowered: rung L1 removed lowerPureCode; a declaration without local impure LCNF fails closed.",
     },
     {
@@ -509,7 +553,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "construct": "Lean.Compiler.LCNF.LetValue.const (.pure phase)",
         "status": "rejected",
         "evidence_file": "LeanNative/IR/BridgeHelpers/DeclIngestAndValidation.lean",
-        "evidence_symbol": "has no local impure LCNF",
+        "evidence_symbol": "no impure LCNF form",
         "notes": "Pure-phase constant applications are not lowered: rung L1 removed lowerPureCode; a declaration without local impure LCNF fails closed.",
     },
     {
@@ -564,7 +608,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "status": "proved",
         "evidence_file": "LeanNative/Proofs/RealLCNFBridgeProofs.lean",
         "evidence_symbol": "lowerRealLCNFDecl_sound_rt",
-        "notes": "Lowered to LNIRExpr.call; proved under every related pair of call tables (lowerLocalCall_sound, lowerRealLCNFDecl_sound_rt, H1.callRefinement, H1.recRefinement) for callees with scalar, tuple or (H3.1, Stage 1D) heap-pointer results. The per-declaration driver counts a declaration as proved when its only local calls are self calls (one-entry module, same context and fuel); calls to other in-group declarations stay lowered_unproved until the driver lowers whole modules under one shared context.",
+        "notes": "Lowered to LNIRExpr.call; proved under every related pair of call tables (lowerLocalCall_sound, lowerRealLCNFDecl_sound_rt; the function-environment siblings are lowerRealLCNFDecl_soundF in Proofs/LowerCalls.lean and the fuel-indexed R-side in Proofs/LowerRec.lean) for callees with scalar, tuple or (H3.1, Stage 1D) heap-pointer results. The per-declaration driver counts every declaration with a local call, self calls included, as lowered_unproved: the one audited FuncsRel witness (funcsRel_empty) sends local calls to unsupportedCall, so corpus rows move to proved only when a non-empty audited witness lands.",
     },
     {
         "id": "LetValue.fap.gf_simd",
@@ -582,7 +626,7 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
         "status": "rejected",
         "evidence_file": "LeanNative/IR/RealLCNFBridge.lean",
         "evidence_symbol": "Unsupported external or non-scalar call",
-        "notes": "Non-inlined recursive calls and unmodeled external functions fail closed in the driver (mutual_cycle). A module whose recursive callees are ctx.localCallees entries lowers via lowerRealLCNFModule and is proved under depth-indexed call tables (H1.recRefinement, W2-L3); the driver does not yet emit such modules.",
+        "notes": "Non-inlined recursive calls and unmodeled external functions fail closed in the driver (mutual_cycle). Recursion is exercised and value-tested through the fuel-indexed R-side substrate (evalRealLCNFDeclR/evalCodeR, Proofs/LowerRec.lean); whole-module lowering under one shared context is the staged direction recorded there, and the driver does not emit such modules.",
     },
     {
         "id": "LetValue.pap",
@@ -760,11 +804,20 @@ LCNF_CONSTRUCTOR_MATRIX_SPEC: tuple[dict[str, str], ...] = (
     {
         "id": "Type.signed_scalars",
         "category": "Type",
-        "construct": "Int / Int8 / Int16 / Int32 / Int64 / ISize",
+        "construct": "Int8 / Int16 / Int32 / Int64 / ISize",
         "status": "rejected",
         "evidence_file": "LeanNative/IR/BridgeHelpers/TypesAndSigs.lean",
         "evidence_symbol": "declUsesSignedScalarLocally",
-        "notes": "Local scan (own code, kernel type/value, direct callee signatures) rejects signed integer types fail-closed before lowering.",
+        "notes": "Local scan (own code, kernel type/value, direct callee signatures) rejects fixed-width signed integer types fail-closed before lowering.",
+    },
+    {
+        "id": "Type.signed_int",
+        "category": "Type",
+        "construct": "Int",
+        "status": "lowered_unproved",
+        "evidence_file": "LeanNative/Runtime/IntLowering.lean",
+        "evidence_symbol": "intLCNFTable",
+        "notes": "H3.2-INT (Slice 20): plain Int and its six admitted operations lower via the intLCNFTable shims; other Int.* callees stay rejected (intCalleeRejected). Covered by lowerRealLCNFDecl_sound_nat_arr_ba_int, not the base theorem.",
     },
 )
 
@@ -781,8 +834,8 @@ CORPUS_SCOPES: dict[str, str] = {
         "`C2CryptoSipHash`); subcorpora `std_init_data` and `c2_lake_packages` split the totals."
     ),
     "c1_corpus": (
-        "Non-aux compiled LCNF declarations of the 9 blocking Tier C1 3-way run test suites "
-        "(`C1_CORPUS_TESTS` in `scripts/test_scalar_frontend.py`): generated seed declaration "
+        "Non-aux compiled LCNF declarations of the eight blocking Tier C1 3-way run test suites "
+        "(`C1_CORPUS_TESTS` in `scripts/run_conformance_suite.py`): generated seed declaration "
         "batches, preamble helper declarations, Stage-1B declarations, and negative fail-closed "
         "boundary declarations. Compiler-generated auxiliary declarations matching "
         "`isCompilerGeneratedAuxDecl` (e.g. `_boxed`, `ctorIdx`, `recOn`, `casesOn`, `noConfusion`) "
@@ -805,17 +858,6 @@ import LeanNative.IR.Bridge
 import LeanNative.Runtime.NatConvLowering
 
 open Lean Lean.Compiler.LCNF LeanNative.IR
-
-partial def codeHasLocalCall (localSet : Std.HashSet Name) (c : Code .impure) : Bool :=
-  match c with
-  | .let d k =>
-    let hit := match d.value with
-      | .fap fn _ _ => localSet.contains fn
-      | _ => false
-    hit || codeHasLocalCall localSet k
-  | .jp j k => codeHasLocalCall localSet j.value || codeHasLocalCall localSet k
-  | .cases cs => cs.alts.any (fun a => codeHasLocalCall localSet a.getCode)
-  | _ => false
 
 -- One-pass equivalent of `collectCodeLocalCallees localNames c`: the same traversal as
 -- `codeHasSelfTailCall` (a `.fap` / `.pap` / `.const` let value names the callee), returning
@@ -1003,8 +1045,8 @@ unsafe def auditMods (env : Environment) (mods : Array Name) (emitReasons : Bool
       callGraph := callGraph.insert d.name
         ((collectLocalCalleesInto localSet {} c).toList.filter (· != d.name))
   let mut tot := 0; let mut prv := 0; let mut unp := 0; let mut rej := 0; let mut cyc := 0
-  -- Pass 1: lower every declaration; record which lowered and which call in-group functions.
-  let mut lowered : Std.HashSet Name := {}
+  -- Pass 1: lower every declaration; a lowered declaration with no local call is proved by the
+  -- audited empty-table theorem, one with any local call (self calls included) goes to pass 2.
   let mut callers : Array Name := #[]
   for (_, d) in corpusDecls do
     tot := tot + 1
@@ -1022,8 +1064,13 @@ unsafe def auditMods (env : Environment) (mods : Array Name) (emitReasons : Bool
       let r ← runCoreOnEnv env (ingestLCNFImpureDecl d localCallees .x86_64 true)
       match r with
       | .ok _ =>
-        lowered := lowered.insert d.name
-        let hasCall := match d.value with | .code c => codeHasLocalCall localSet c | .extern _ => false
+        -- The call test is the full traversal (`collectLocalCalleesInto`, no self-edge
+        -- filter): it descends `.fun` and every RC/mutation continuation and counts
+        -- `.pap`/`.const` references beside `.fap`, so a declaration whose run can take a
+        -- local call never counts `proved` because of a walk gap (review F1, part 3).
+        let hasCall := match d.value with
+          | .code c => !(collectLocalCalleesInto localSet {} c).isEmpty
+          | .extern _ => false
         let usesNat := match d.value with
           | .code c => callsNatRuntime c || callsArrRuntime c || callsBaRuntime c || callsIntRuntime c || callsClosureRuntime c || callsStrRuntime c
           | .extern _ => false
@@ -1034,20 +1081,17 @@ unsafe def auditMods (env : Environment) (mods : Array Name) (emitReasons : Bool
         if emitReasons then
           let firstLine := (e.splitOn "\n").headD ""
           IO.println s!"AUDIT_REJECT:lowerer:{firstLine}"
-  -- Pass 2 (H3.1, `lowerRealLCNFDecl_sound_rt` + `H1.recRefinement`): a lowered declaration whose
-  -- only local calls are to itself is proved: the one-entry module `[(d, sym)]` is lowered under
-  -- the very context and fuel the bridge used for `d`, so `recRefinement` supplies related tables
-  -- at every depth and the theorem's conclusion is not vacuous. A call to another in-group
-  -- declaration stays `lowered_unproved` (vacuous): this driver lowers each declaration under its
-  -- own context, while `recRefinement` needs the whole module lowered under one shared context.
-  -- (`callGraph` drops self-edges, so "self calls only" is an empty in-group callee list.)
-  for n in callers do
-    let usesNat := match corpusDecls.find? (·.2.name == n) with
-      | some (_, d) => (match d.value with
-          | .code c => callsNatRuntime c || callsArrRuntime c || callsBaRuntime c || callsIntRuntime c || callsClosureRuntime c || callsStrRuntime c
-          | .extern _ => false)
-      | none => false
-    if (callGraph.getD n []).isEmpty && lowered.contains n && !usesNat then prv := prv + 1 else unp := unp + 1
+  -- Pass 2: every lowered declaration with a local call stays `lowered_unproved`, self calls
+  -- included. `lowerRealLCNFDecl_sound_rt` quantifies over related call-table pairs
+  -- (`FuncsRel`), but the one audited witness (`funcsRel_empty`) carries the empty source
+  -- table, which sends every local call to `unsupportedCall`, so no audited theorem covers a
+  -- run that takes the call; the depth-indexed-tables lemma lives in
+  -- `Proofs/RealLCNFBridge/RecModule.lean` for the library-closure proofs, but it is not an
+  -- audited witness for these rows: this driver lowers each declaration under its own context,
+  -- not as one shared-context module. These rows move back to
+  -- `proved` only when a non-empty audited witness (the staged whole-module
+  -- `lowerRealLCNFDecl_soundR` in `Proofs/LowerRec.lean`) lands.
+  unp := unp + callers.size
   return (tot, prv, unp, rej, cyc)
 """
 
@@ -1254,6 +1298,13 @@ def execute_live_lean_audit(root_dir: Path = ROOT_DIR) -> dict[str, Any]:
         tmp_path = Path(tmp)
         c1_dir = tmp_path / "c1_mods"
         c1_dir.mkdir(parents=True, exist_ok=True)
+        # The executed-capture list: seven of the eight C1_CORPUS_TESTS batches
+        # (scripts/run_conformance_suite.py). The eighth,
+        # test_stage1b_narrow_abi_usize_bool_enums_joinpoints_and_divmod_zero, drives the
+        # engines directly and never calls run_three_way_batch, so the capture stubs below
+        # cannot execute it; its module enters the c1 corpus through the C1Batch_stage1b.lean
+        # source slice further down. Seven names here is not a coverage gap: all eight
+        # batches are measured.
         batch_methods = (
             "test_small_width_comparisons",
             "test_narrow_wrapping_arithmetic_shifts_and_div_zero",
@@ -1262,7 +1313,6 @@ def execute_live_lean_audit(root_dir: Path = ROOT_DIR) -> dict[str, Any]:
             "test_unsigned_casts_and_input_dependent_boolean_branches",
             "test_c1_bitwise_rotations_clmul_swar_and_diamond_merges",
             "test_c1_multi_enum_state_machine_and_crc_polynomial_fold",
-            "test_c1x_scalar_corpus_to_250",
         )
         captured_batches: list[list[dict[str, Any]]] = []
         orig_probe = fuzzer.probe_engines
@@ -2638,6 +2688,75 @@ def _ratchet_external_batteries(rep: dict[str, Any], results: Any) -> dict[str, 
     }
 
 
+def _strip_lean_comments_and_strings(text: str) -> str:
+    """Strip `--` line comments, nested `/- ... -/` block comments, and string literal contents."""
+    kept: list[str] = []
+    i, n, block_depth, in_string = 0, len(text), 0, False
+    while i < n:
+        ch = text[i]
+        if block_depth:
+            if text.startswith("/-", i):
+                block_depth, i = block_depth + 1, i + 2
+            elif text.startswith("-/", i):
+                block_depth, i = block_depth - 1, i + 2
+            else:
+                kept.append(ch if ch == "\n" else " ")
+                i += 1
+        elif in_string:
+            if ch == "\\":
+                kept.append(" ")
+                i += 2  # an escape sequence never closes the literal
+            else:
+                if ch == '"':
+                    in_string = False
+                kept.append(ch if ch in ('"', "\n") else " ")
+                i += 1
+        elif text.startswith("/-", i):
+            block_depth, i = 1, i + 2
+        elif text.startswith("--", i):
+            nl = text.find("\n", i)
+            i = n if nl == -1 else nl
+        else:
+            if ch == '"':
+                in_string = True
+            kept.append(ch)
+            i += 1
+    return "".join(kept)
+
+
+def count_mutant_guard_pins(path: Path) -> int:
+    """Count the executable `#guard` commands in a Lean source file.
+
+    `--` line comments, (nested) `/- ... -/` block comments and string literals are
+    stripped first, so a pin quoted in a docstring or commented out does not count:
+    only commands the elaborator runs do. `#guard_msgs` is not `#guard`. A multi-line
+    pin counts once (its continuation lines do not start with `#guard`), and a missing
+    file counts 0 pins, which the ratchet floor then reports.
+    """
+    if not path.is_file():
+        return 0
+    return len(re.findall(r"(?m)^[ \t]*#guard\b", _strip_lean_comments_and_strings(path.read_text(encoding="utf-8"))))
+
+
+def count_audited_theorems(path: Path) -> int:
+    """Count distinct theorem names registered in `auditedTheoremNames` in `AxiomAudit.lean`.
+
+    Comments and string literals are stripped first; a missing file or missing
+    `auditedTheoremNames` list returns 0 so the ratchet floor fails closed.
+    """
+    if not path.is_file():
+        return 0
+    cleaned = _strip_lean_comments_and_strings(path.read_text(encoding="utf-8"))
+    m = re.search(
+        r"(?ms)^[ \t]*def\s+auditedTheoremNames\s*:\s*List\s+(?:Lean\.)?Name\s*:=\s*\[(.*?)\]",
+        cleaned,
+    )
+    if not m:
+        return 0
+    names = re.findall(r"``([^\s,\]]+)", m.group(1))
+    return len(set(names))
+
+
 def ratchet_report(rep: dict[str, Any], root_dir: Path = ROOT_DIR, results: Any = None) -> dict[str, Any]:
     """Machine-readable H1 coverage summary (`benchmarks/h1_coverage_ratchet.json`).
 
@@ -2646,9 +2765,6 @@ def ratchet_report(rep: dict[str, Any], root_dir: Path = ROOT_DIR, results: Any 
     results document (`results`, by default the committed file), which `--check` has
     compared with the live measurement whenever a Batteries tree is present.
     """
-    sys.path.insert(0, str(root_dir / "scripts"))
-    import h1_mutant_matrix as mm
-
     if results is None:
         results = _load_json(root_dir / "scripts" / "lcnf_coverage_results.json")
     corpora: dict[str, Any] = {}
@@ -2672,25 +2788,28 @@ def ratchet_report(rep: dict[str, Any], root_dir: Path = ROOT_DIR, results: Any 
             "max_lowered_unproved": cfg["max_lowered_unproved"],
         }
         corpora[label] = entry
-    spec_path = root_dir / mm.SPEC_LOCKED_PATH
+    spec_path = root_dir / SPEC_LOCKED_PATH
     return {
         "schemaVersion": "turbo-lean-h1-coverage-ratchet-v1",
         "leaf_id": "H1.4",
         "toolchain": PINNED_TOOLCHAIN,
         "spec_locked": {
-            "path": mm.SPEC_LOCKED_PATH,
-            "pinned_sha256": mm.SPEC_LOCKED_SHA256,
+            "path": SPEC_LOCKED_PATH,
+            "pinned_sha256": SPEC_LOCKED_SHA256,
             "actual_sha256": sha256_file(spec_path) if spec_path.is_file() else "",
         },
         "mutant_kill_matrix": {
-            "count": len(mm.H1_KILLED_MUTANTS),
-            "floor": mm.MIN_KILLED_MUTANTS,
-            "theorems": [
-                {"theorem": f"{mm.H1_NAMESPACE}.{name}", "file": rel, "rung": rung, "mutation": what}
-                for name, rel, rung, what in mm.H1_KILLED_MUTANTS
-            ],
+            "record_file": MUTANT_PIN_FILE,
+            "guard_pins": count_mutant_guard_pins(root_dir / MUTANT_PIN_FILE),
+            "mechanism": (
+                "executable #guard pins over the real lowering, elaborated on every"
+                " lake build of the LeanNative library; the external matrix harness"
+                " rides the driver slice"
+            ),
+            "ratchet": {"min_guard_pins": MUTANT_GUARD_PIN_FLOOR},
         },
-        "audited_theorem_floor": mm.AUDITED_THEOREM_FLOOR,
+        "audited_theorems": count_audited_theorems(root_dir / AXIOM_AUDIT_PATH),
+        "audited_theorem_floor": AUDITED_THEOREM_FLOOR,
         "lcnf_constructor_matrix": {
             **rep["lcnf_constructor_matrix"]["summary"],
             "ratchet": dict(H1_COVERAGE_RATCHET["matrix"]),
@@ -2708,9 +2827,6 @@ def check_coverage_ratchet(doc: dict[str, Any], committed: Any) -> list[str]:
         errors.append(
             f"{spec['path']} drifted: pinned sha256={spec['pinned_sha256']} actual={spec['actual_sha256']!r}"
         )
-    mkm = doc["mutant_kill_matrix"]
-    if mkm["count"] < mkm["floor"]:
-        errors.append(f"H1 mutant kill matrix has {mkm['count']} mutants, floor is {mkm['floor']}")
     m = doc["lcnf_constructor_matrix"]
     if m["lowered_unproved"] > m["ratchet"]["max_lowered_unproved"]:
         errors.append(
@@ -2719,6 +2835,32 @@ def check_coverage_ratchet(doc: dict[str, Any], committed: Any) -> list[str]:
         )
     if m["proved"] < m["ratchet"]["min_proved"]:
         errors.append(f"Ratchet: matrix proved={m['proved']} below {m['ratchet']['min_proved']}")
+    mk = doc["mutant_kill_matrix"]
+    pins = mk.get("guard_pins")
+    mk_ratchet = mk.get("ratchet")
+    pin_floor = mk_ratchet.get("min_guard_pins") if isinstance(mk_ratchet, dict) else None
+    if not (type(pins) is int and type(pin_floor) is int and pins >= 0 and pin_floor > 0):
+        errors.append(
+            f"Ratchet: mutant_kill_matrix guard_pins={pins!r} / min_guard_pins={pin_floor!r} "
+            "must be a non-negative count under a positive integer floor"
+        )
+    elif pins < pin_floor:
+        errors.append(
+            f"Ratchet: mutant_kill_matrix guard_pins={pins} in {mk.get('record_file')} "
+            f"dropped below the floor of {pin_floor}"
+        )
+    audited = doc.get("audited_theorems")
+    audited_floor = doc.get("audited_theorem_floor")
+    if not (type(audited) is int and type(audited_floor) is int and audited >= 0 and audited_floor > 0):
+        errors.append(
+            f"Ratchet: audited_theorems={audited!r} / audited_theorem_floor={audited_floor!r} "
+            "must be a non-negative count under a positive integer floor"
+        )
+    elif audited < audited_floor:
+        errors.append(
+            f"Ratchet: audited_theorems={audited} in {AXIOM_AUDIT_PATH} "
+            f"dropped below the floor of {audited_floor}"
+        )
     for label, entry in doc["corpora"].items():
         if entry.get("measurement_source") == "not_measured":
             errors.append(f"Ratchet: corpus `{label}` ({entry['source']}) was not measured live")
@@ -3588,6 +3730,60 @@ class TestLcnfCoverage(unittest.TestCase):
         self.assertEqual(rej, 0, counts)  # a corpus-local call is not an unsupported construct
         self.assertEqual(cyc, 0, counts)
 
+    def test_self_call_only_declaration_is_lowered_unproved(self) -> None:
+        # Review 074ffbc0 F1: pass 2 counted a lowered declaration whose only
+        # local calls are self calls as `proved`, on the strength of the
+        # depth-indexed-tables lemma retired with the Proofs/H1 stack. What is
+        # left audited is `lowerRealLCNFDecl_sound_rt`, quantified over
+        # `FuncsRel` witnesses, and the one audited witness (`funcsRel_empty`)
+        # sends every local call, self calls included, to `unsupportedCall`,
+        # so no audited theorem covers a run that takes the self call. The
+        # non-tail self-call below still lowers per declaration (only the
+        # module ingest fails closed on cycles), and must land
+        # `lowered_unproved` beside the other vacuous local callers.
+        res = measure_fixture_corpus(
+            ROOT_DIR,
+            "partial def self_nontail (x : UInt64) : UInt64 :=\n"
+            "  if x == 0 then 0 else self_nontail (x - 1) + 1\n",
+            mod_name="SelfCallFixture",
+        )
+        self.assertEqual(res["total_declarations"], 1, res)
+        self.assertEqual(res["rejected"], 0, res)
+        self.assertEqual(res["rejected_not_lowered"], 0, res)
+        self.assertEqual(res["proved"], 0, res)
+        self.assertEqual(res["lowered_unproved"], 1, res)
+
+    def test_local_call_on_heap_value_is_lowered_unproved(self) -> None:
+        # Review F1 (walk completeness): the pass-2 call test is the full
+        # `collectLocalCalleesInto` traversal, which descends `.fun` and every
+        # RC/mutation continuation (`.inc`/`.dec`/`.del`/`.oset`/`.uset`/`.sset`/
+        # `.setTag`) and counts `.pap`/`.const` references beside `.fap`, so a
+        # declaration whose run can take a local call never counts `proved`
+        # because an instruction preceded the call. This fixture pins the heap
+        # shape (an owned Stage-1D record projected and dropped before the
+        # call); on today's impure-phase input its call is visible to a
+        # `.let`-only walk too, so the pin guards against the audit's input
+        # phase moving under it rather than reproducing a live miscount.
+        res = measure_fixture_corpus(
+            ROOT_DIR,
+            "structure HPair where\n"
+            "  a : UInt64\n"
+            "  b : UInt64\n"
+            "\n"
+            "def hcallee (x : UInt64) : UInt64 := x + 1\n"
+            "\n"
+            "def hcaller (x : UInt64) : UInt64 :=\n"
+            "  let p := HPair.mk x x\n"
+            "  let n := p.a\n"
+            "  hcallee n\n",
+            mod_name="RcCallFixture",
+        )
+        self.assertEqual(res["total_declarations"], 2, res)
+        self.assertEqual(res["rejected"], 0, res)
+        self.assertEqual(res["rejected_not_lowered"], 0, res)
+        self.assertEqual(res["proved"], 1, res)  # the callee itself
+        self.assertEqual(res["lowered_unproved"], 1, res)  # the caller takes the call
+
     def test_audit_driver_never_silently_drops_a_module(self) -> None:
         # A module whose IR conversion fails must fail the audit loudly (never
         # `return #[]`), and a module missing from the imported environment
@@ -3906,6 +4102,78 @@ unsafe def main (_args : List String) : IO Unit := do
         b = self._v_committed_baseline()
         b[EXTERNAL_BATTERIES]["rejection_blockers"]["mutual_cycle"] = True
         self.assertTrue(validate_external_batteries(b))
+
+    def test_review074ffbc0_mutant_guard_pin_floor_enforced(self) -> None:
+        # F4: retiring `scripts/h1_mutant_matrix.py` left the `#guard` pins as the only
+        # mutant-kill checks with nothing numeric over them, so a commit deleting pins
+        # passed `--check`. The ratchet now publishes the live pin count of
+        # MUTANT_PIN_FILE under a floor that fails closed, like the corpus floors.
+        rep = self._v_fake_live_report()
+        ratchet = ratchet_report(rep, ROOT_DIR, self._v_committed_baseline())
+        low = json.loads(json.dumps(ratchet))
+        low["mutant_kill_matrix"]["guard_pins"] = 0
+        errs = [e for e in check_coverage_ratchet(low, low) if "mutant_kill_matrix" in e]
+        self.assertTrue(
+            any("below the floor" in e for e in errs),
+            f"a sub-floor pin count must fail the ratchet; got {errs}",
+        )
+        # The boundary: one below the floor fails, the exact floor passes.
+        low["mutant_kill_matrix"]["guard_pins"] = MUTANT_GUARD_PIN_FLOOR - 1
+        self.assertTrue(any("below the floor" in e for e in check_coverage_ratchet(low, low)))
+        low["mutant_kill_matrix"]["guard_pins"] = MUTANT_GUARD_PIN_FLOOR
+        self.assertFalse([e for e in check_coverage_ratchet(low, low) if "mutant_kill_matrix" in e])
+        # The live summary carries the counter's answer over the real pin file and
+        # satisfies the committed floor.
+        mk = ratchet["mutant_kill_matrix"]
+        self.assertEqual(mk["guard_pins"], count_mutant_guard_pins(ROOT_DIR / MUTANT_PIN_FILE))
+        self.assertGreaterEqual(mk["guard_pins"], MUTANT_GUARD_PIN_FLOOR)
+        self.assertFalse(
+            [e for e in check_coverage_ratchet(ratchet, ratchet) if "mutant_kill_matrix" in e]
+        )
+        # Count/bound strictness, like the corpus floors: bools, strings, None and a
+        # missing ratchet block are named errors, never a pass.
+        for bad in (True, "15", None):
+            doc = json.loads(json.dumps(ratchet))
+            doc["mutant_kill_matrix"]["guard_pins"] = bad
+            self.assertTrue(
+                any("mutant_kill_matrix" in e for e in check_coverage_ratchet(doc, doc)), bad
+            )
+        doc = json.loads(json.dumps(ratchet))
+        del doc["mutant_kill_matrix"]["ratchet"]
+        self.assertTrue(any("mutant_kill_matrix" in e for e in check_coverage_ratchet(doc, doc)))
+        # AUDITED_THEOREM_FLOOR enforcement: sub-floor or non-integer audited_theorems fails closed.
+        self.assertEqual(ratchet["audited_theorems"], count_audited_theorems(ROOT_DIR / AXIOM_AUDIT_PATH))
+        self.assertGreaterEqual(ratchet["audited_theorems"], AUDITED_THEOREM_FLOOR)
+        low_aud = json.loads(json.dumps(ratchet))
+        low_aud["audited_theorems"] = AUDITED_THEOREM_FLOOR - 1
+        self.assertTrue(any("audited_theorems" in e and "below the floor" in e for e in check_coverage_ratchet(low_aud, low_aud)))
+        low_aud["audited_theorems"] = AUDITED_THEOREM_FLOOR
+        self.assertFalse([e for e in check_coverage_ratchet(low_aud, low_aud) if "audited_theorems" in e])
+        for bad_aud in (True, "2101", None):
+            bad_doc = json.loads(json.dumps(ratchet))
+            bad_doc["audited_theorems"] = bad_aud
+            self.assertTrue(any("audited_theorems" in e for e in check_coverage_ratchet(bad_doc, bad_doc)), bad_aud)
+        # The counter reads elaborated commands only: a pin quoted in a doc block,
+        # commented out, or inside a string literal does not count; `#guard_msgs` is
+        # not `#guard`; an indented pin counts and a multi-line pin counts once.
+        with tempfile.TemporaryDirectory() as td:
+            sample = Path(td) / "Pins.lean"
+            sample.write_text(
+                "/-! every pin is a `#guard`\n"
+                "#guard quoted-in-doc-block\n"
+                "/- nested\n#guard still-commented\n-/ -/\n"
+                "-- #guard commented-out\n"
+                "#guard live1\n"
+                "  #guard live2_indented\n"
+                "#guard live3_spans\n"
+                "  two_lines\n"
+                "#guard_msgs in\n"
+                'def s := "\n#guard inside-a-string"\n'
+                "#guard live4\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(count_mutant_guard_pins(sample), 4)
+            self.assertEqual(count_mutant_guard_pins(Path(td) / "Absent.lean"), 0)
 
     def test_review521_batteries_pin_error_parses_lake_files_structurally(self) -> None:
         # Blocking 3: substring matching on `lakefile.toml` and unvalidated manifest shape.
