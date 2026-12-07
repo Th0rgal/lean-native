@@ -472,4 +472,83 @@ private def parForDecl : LNIRDecl := {
 #guard (classifyIngestedStage1BDecl false [libCopyDecl] libCopyDecl).assurance == .tested
 #guard (classifyIngestedStage1BDecl false [parForDecl] parForDecl).assurance == .tested
 
+-- 15. [P0-1] `WholeModuleClosure.isSafeLocalSym` (Mutant M3) & reserved C/LLVM symbol guards:
+--     `lean_*`, `_lean_*`, `leansys_*`, `llvm.*`, init/closed symbols, and libc/entrypoint names
+--     (`main`, `malloc`, `free`, `abort`, etc.) are rejected fail-closed in `--backend=lnir` and
+--     routed to `fallback_decls` (along with any callers) in `--backend=hybrid`.
+#guard isSafeUserNativeSymbol "l_addOne"
+#guard !isSafeUserNativeSymbol ""
+#guard !isSafeUserNativeSymbol "lean_native_unbox_u64"
+#guard !isSafeUserNativeSymbol "lean_native_rt_uint64_mix_hash"
+#guard !isSafeUserNativeSymbol "_lean_main"
+#guard !isSafeUserNativeSymbol "_lean_native_lib_addOne"
+#guard !isSafeUserNativeSymbol "leansys_select_isa"
+#guard !isSafeUserNativeSymbol "llvm.trap"
+#guard !isSafeUserNativeSymbol "malloc"
+#guard !isSafeUserNativeSymbol "main"
+#guard !isSafeUserNativeSymbol "initialize_Demo"
+
+private def spoofUnboxDecl : LNIRDecl := {
+  scalarDecl with
+  name := "lean_native_unbox_u64"
+}
+
+private def callSpoofDecl : LNIRDecl := {
+  name := "call_spoof"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "lean_native_unbox_u64" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def spoofMod : LNIRModule := {
+  moduleName := "SpoofFixture"
+  decls := [scalarDecl, spoofUnboxDecl, callSpoofDecl]
+}
+
+#guard (checkModuleSymbolsSafeAndDistinct spoofMod).isSome
+#guard !(planBackendDispatch .lnir "SpoofFixture"
+  (summarizeModuleForBackend spoofMod spoofMod .x86_64 false .lnir)).isOk
+#guard (planBackendDispatch .hybrid "SpoofFixture"
+  (summarizeModuleForBackend spoofMod spoofMod .x86_64 false .hybrid)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64"], ["lean_native_unbox_u64", "call_spoof"], false)
+
+-- 16. [P0-2] Pairwise-distinct lowered symbols (`HetModuleCallees` `a.sym != b.sym`):
+--     Duplicate declaration names are rejected fail-closed in `--backend=lnir` and `checkModuleSymbolsSafeAndDistinct`,
+--     never stamped `.verifiedKernelProof`, and routed to `fallback_decls` in `--backend=hybrid`.
+private def dupPureF1 : LNIRDecl := {
+  scalarDecl with
+  name := "dup_f"
+}
+
+private def dupPureF2 : LNIRDecl := {
+  name := "dup_f"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.scalar (.binOp .add (.var 0) (.constU64 2))) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def dupPureMod : LNIRModule := {
+  moduleName := "DupPureFixture"
+  decls := [scalarDecl, dupPureF1, dupPureF2]
+}
+
+#guard duplicateDeclNames dupPureMod.decls == ["dup_f"]
+#guard (checkModuleSymbolsSafeAndDistinct dupPureMod).isSome
+#guard !(planBackendDispatch .lnir "DupPureFixture"
+  (summarizeModuleForBackend dupPureMod dupPureMod .x86_64 false .lnir)).isOk
+#guard (planBackendDispatch .hybrid "DupPureFixture"
+  (summarizeModuleForBackend dupPureMod dupPureMod .x86_64 false .hybrid)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64"], ["dup_f", "dup_f"], false)
+
+private def dupTestedPairMod : LNIRModule := {
+  moduleName := "DupTestedFixture"
+  decls := [{ dupPureF1 with assurance := .tested }, { dupPureF2 with assurance := .tested }]
+}
+
+#guard (classifyIngestedStage1BModule false [dupPureF1] dupTestedPairMod).decls.all (·.assurance == .tested)
+
 end LeanNative.Tests.BackendModeTests

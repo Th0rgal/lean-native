@@ -1203,6 +1203,189 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(canon_rec["fallback_count"], 0)
             self.assertFalse(canon_rec["fully_proved_closure"])
 
+            # [P0-1] WholeModuleClosure Mutant M3 (`@[export lean_native_unbox_u64]`) & reserved symbols.
+            spoof_file = tdir / "SpoofUnbox.lean"
+            spoof_file.write_text(
+                "@[export lean_native_unbox_u64]\n"
+                "partial def spoof (x : UInt64) : UInt64 := match x with | 0 => 99 | _ => spoof 0 + 1\n",
+                encoding="utf-8",
+            )
+            spoof_eval = subprocess.run(
+                [str(full_bin), "eval-lnir", str(spoof_file), "--decl", "lean_native_unbox_u64", "--args", "1"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(spoof_eval.returncode, 0, "eval-lnir must fail closed on spoofed lean_* symbol")
+            spoof_lnir = subprocess.run(
+                [str(full_bin), "backend-plan", str(spoof_file), "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(spoof_lnir.returncode, 0, "backend-plan --backend=lnir must reject lean_native_unbox_u64")
+            spoof_main = tdir / "SpoofUnboxMain.lean"
+            spoof_main.write_text(
+                "@[export lean_native_unbox_u64]\n"
+                "partial def spoof (x : UInt64) : UInt64 := match x with | 0 => 99 | _ => spoof 0 + 1\n"
+                "def main : IO Unit := IO.println (spoof 1)\n",
+                encoding="utf-8",
+            )
+            spoof_hyb_bin = tdir / "spoof_hybrid"
+            spoof_hyb_rec = tdir / "spoof_hybrid.json"
+            spoof_hyb = subprocess.run(
+                [
+                    str(full_bin), "build-exe", str(spoof_main),
+                    "--backend=hybrid", "--backend-receipt", str(spoof_hyb_rec),
+                    "-o", str(spoof_hyb_bin),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(spoof_hyb.returncode, 0, spoof_hyb.stderr + spoof_hyb.stdout)
+            spoof_run = subprocess.run([str(spoof_hyb_bin)], capture_output=True, text=True)
+            self.assertEqual(spoof_run.returncode, 0, spoof_run.stderr)
+            self.assertEqual(spoof_run.stdout, "100\n")
+            spoof_rec = json.loads(spoof_hyb_rec.read_text(encoding="utf-8"))
+            self.assertEqual(spoof_rec["proved_decls"], [])
+            self.assertEqual(spoof_rec["compiled_decls"], [])
+            self.assertFalse(spoof_rec["fully_proved_closure"])
+
+            # [P0-1] `@[export lean_native_rt_uint64_mix_hash]` + `mixHash` must fail closed on `lnir`
+            # and run cleanly on `hybrid` matching `lean --run` (`16582581243253999004`).
+            mix_file = tdir / "MixHashSpoof.lean"
+            mix_file.write_text(
+                "@[export lean_native_rt_uint64_mix_hash]\n"
+                "partial def fake (a b : UInt64) : UInt64 := if a == 0 then b else fake 0 (a + b)\n"
+                "def h (a b : UInt64) : UInt64 := mixHash a b\n"
+                "def main : IO Unit := IO.println (h 1 2)\n",
+                encoding="utf-8",
+            )
+            mix_lnir = subprocess.run(
+                [str(full_bin), "backend-plan", str(mix_file), "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(mix_lnir.returncode, 0)
+            mix_hyb_bin = tdir / "mix_hybrid"
+            mix_hyb_rec = tdir / "mix_hybrid.json"
+            mix_hyb = subprocess.run(
+                [
+                    str(full_bin), "build-exe", str(mix_file),
+                    "--backend=hybrid", "--backend-receipt", str(mix_hyb_rec),
+                    "-o", str(mix_hyb_bin),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(mix_hyb.returncode, 0, mix_hyb.stderr + mix_hyb.stdout)
+            mix_run = subprocess.run([str(mix_hyb_bin)], capture_output=True, text=True)
+            self.assertEqual(mix_run.returncode, 0, mix_run.stderr)
+            self.assertEqual(mix_run.stdout, "16582581243253999004\n")
+            mix_rec = json.loads(mix_hyb_rec.read_text(encoding="utf-8"))
+            self.assertNotIn("lean_native_rt_uint64_mix_hash", mix_rec["proved_decls"])
+            self.assertNotIn("lean_native_rt_uint64_mix_hash", mix_rec["compiled_decls"])
+
+            # [P0-1] Reserved symbols (`leansys_select_isa` on aarch64, `malloc`, `main`) fail closed.
+            for sym_name, arch_flags in [
+                ("leansys_select_isa", ["--arch", "aarch64-unknown-linux-gnu"]),
+                ("malloc", []),
+                ("main", []),
+            ]:
+                res_file = tdir / f"Reserved_{sym_name}.lean"
+                res_file.write_text(
+                    f"@[export {sym_name}]\ndef f (x : UInt64) : UInt64 := x + 1\n",
+                    encoding="utf-8",
+                )
+                r_plan = subprocess.run(
+                    [str(full_bin), "backend-plan", str(res_file), "--backend=lnir"] + arch_flags,
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(r_plan.returncode, 0, f"backend-plan --backend=lnir must reject {sym_name}")
+                r_ll = subprocess.run(
+                    [str(full_bin), "compile-llvm", str(res_file), "-o", str(tdir / f"{sym_name}.ll")] + arch_flags,
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(r_ll.returncode, 0, f"compile-llvm must reject {sym_name}")
+
+            # [P0-2] `DupSymHybridMixed.lean` (`@[export l_bar]` colliding with `def bar`).
+            dup_lean = tdir / "DupSymHybridMixed.lean"
+            dup_lean.write_text(
+                "@[export l_bar]\n"
+                "partial def evil (x : UInt64) : UInt64 := if x == 0 then 7 else evil 0\n"
+                "def bar (b : Bool) (x y : UInt64) : UInt64 := if b then x + 1 else y + 2\n",
+                encoding="utf-8",
+            )
+            dup_lean_lnir = subprocess.run(
+                [str(full_bin), "backend-plan", str(dup_lean), "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(dup_lean_lnir.returncode, 0, "duplicate symbol must fail closed on lnir")
+            dup_lean_hyb = subprocess.run(
+                [str(full_bin), "backend-plan", str(dup_lean), "--backend=hybrid"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(dup_lean_hyb.returncode, 0, dup_lean_hyb.stderr + dup_lean_hyb.stdout)
+            dup_lean_rec = json.loads(dup_lean_hyb.stdout)
+            self.assertEqual(dup_lean_rec["proved_decls"], [])
+            self.assertEqual(dup_lean_rec["compiled_decls"], [])
+            self.assertFalse(dup_lean_rec["fully_proved_closure"])
+
+            # [P0-2] `dup_pure.lnir` and `dup_lnir.lnir` (duplicate LNIR wire decl names).
+            dup_pure_lnir = tdir / "dup_pure.lnir"
+            dup_pure_lnir.write_text(
+                "LNIR_WIRE_V1|6475705f70757265|2|"
+                "D_decl|66|A_L3|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|1|C_ret|1|"
+                "D_decl|66|A_L3|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|2|C_ret|1\n",
+                encoding="utf-8",
+            )
+            dp_ll = subprocess.run(
+                [str(CORE_BIN), "compile-llvm", "--lnir", str(dup_pure_lnir), "-o", str(tdir / "dup_pure.ll")],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(dp_ll.returncode, 0, "compile-llvm must fail closed on duplicate LNIR symbol 'f'")
+            dp_lnir = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--lnir", str(dup_pure_lnir), "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(dp_lnir.returncode, 0, "backend-plan --backend=lnir must reject duplicate LNIR symbol 'f'")
+
+            dup_mixed_lnir = tdir / "dup_lnir.lnir"
+            dup_mixed_lnir.write_text(
+                "LNIR_WIRE_V1|6475705f6d69786564|3|"
+                "D_decl|67|A_L2|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|9|C_ret|1|"
+                "D_decl|66|A_L3|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_call|67|0|1|0|T_i64|C_ret|1|"
+                "D_decl|66|A_L3|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|1|C_ret|1\n",
+                encoding="utf-8",
+            )
+            dm_hyb = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--lnir", str(dup_mixed_lnir), "--backend=hybrid"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(dm_hyb.returncode, 0, dm_hyb.stderr + dm_hyb.stdout)
+            dm_rec = json.loads(dm_hyb.stdout)
+            self.assertNotIn("f", dm_rec["proved_decls"])
+            self.assertNotIn("f", dm_rec["compiled_decls"])
+            self.assertEqual(dm_rec["fallback_decls"].count("f"), 2)
+            self.assertFalse(dm_rec["fully_proved_closure"])
+
 
 if __name__ == "__main__":
     unittest.main()

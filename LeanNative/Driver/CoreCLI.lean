@@ -227,6 +227,8 @@ def runCompileMode (tag : String) (elaborateHook? : Option (String → TargetArc
     let _ ← emitModuleTelemetryEvents telCfg (SuperoptTarget.ofTargetArch opts.arch) false baseMod
   let (optMod, _) ← if opts.isBaseline then pure (baseMod, []) else runOptPipelineWithArgs args false baseMod
   if !opts.emitCABI && !opts.emitPTX && !opts.emitMetal then
+    if let some err := LeanNative.Driver.checkModuleSymbolsSafeAndDistinct optMod rcLLVM then
+      throw <| IO.userError s!"[{tag}] {err}"
     if let some (dName, callee) := findUnsupportedLLVMCallWith? rcLLVM optMod opts.arch then
       throw <| IO.userError s!"[{tag}] Unsupported external or non-scalar call '{callee}' in '{dName}'"
   if ["--emit-header", "--header", "--emit-rust", "--rust", "--emit-swift", "--swift",
@@ -259,6 +261,10 @@ def runCompileLLVM (tag : String) (elaborateHook? : Option (String → TargetArc
     let telCfg ← TelemetryConfig.probe args
     let _ ← emitModuleTelemetryEvents telCfg (SuperoptTarget.ofTargetArch arch) false baseMod
   let (modToEmit, _) ← if isBaseline then pure (baseMod, []) else runOptPipelineWithArgs args false baseMod
+  -- `--slot-regression` is the fixed in-tree slot-typing fixture (its `ptr` slots are the point of the test)
+  if !(hasFlag args "--slot-regression") then
+    if let some err := LeanNative.Driver.checkModuleSymbolsSafeAndDistinct modToEmit (rcAdtLLVMOptIn args) then
+      throw <| IO.userError s!"[{tag}] {err}"
   if freestanding && !(hasFlag args "--slot-regression") then
     match emitLLVMFreestanding? modToEmit arch (!isBaseline) none wasmSimd128 with
     | .error err => throw <| IO.userError s!"[{tag}] {err}"
@@ -269,7 +275,6 @@ def runCompileLLVM (tag : String) (elaborateHook? : Option (String → TargetArc
         writeTextAtomic hdrPath (emitCAbiHeaderFromSigs sigs (width? := some (ArchWidth.ofTargetArch arch)))
       return (← writeOrPrint outPath irText
         (some s!"[{tag}] Wrote freestanding LLVM 18 IR ({arch.triple}, baseline={isBaseline}, decls={modToEmit.decls.length}) to {outPath}"))
-  -- `--slot-regression` is the fixed in-tree slot-typing fixture (its `ptr` slots are the point of the test)
   if let some (dName, callee) := if hasFlag args "--slot-regression" then none
       else findUnsupportedLLVMCallWith? (rcAdtLLVMOptIn args) modToEmit arch then
     throw <| IO.userError s!"[{tag}] Unsupported external or non-scalar call '{callee}' in '{dName}'"
@@ -300,6 +305,8 @@ def runCompileStaticLib (tag : String) (elaborateHook? : Option (String → Targ
   if freestanding then
     if let some (dName, reason) := checkFreestandingModule optMod arch then
       throw <| IO.userError s!"[{tag}] Freestanding verification gate rejected '{dName}': {reason}"
+  if let some err := LeanNative.Driver.checkModuleSymbolsSafeAndDistinct optMod false then
+    throw <| IO.userError s!"[{tag}] {err}"
   if let some (dName, callee) := findUnsupportedLLVMCall? optMod arch then
     throw <| IO.userError s!"[{tag}] Unsupported external or non-scalar call '{callee}' in '{dName}'"
   let (sigs, guards) ← if sel.isLeanSource then
@@ -861,6 +868,8 @@ def runEvalLNIR (elaborateHook? : Option (String → TargetArch → IO LNIRModul
   let arch ← parseTargetArchIO (findFlagValue args "--arch" (findFlagValue args "--target" TargetArch.hostName))
   let (fuel, useOpt, useVerifiedOnly, batchJson) := ((findFlagValue args "--fuel" "4096").toNat?.getD 4096, hasFlag args "--opt" || hasFlag args "--optimized", hasFlag args "--verified-kernel-only", hasFlag args "--batch-json")
   let baseMod ← loadInputModule elaborateHook? args false false true
+  if let some err := LeanNative.Driver.checkModuleSymbolsSafeAndDistinct baseMod true then
+    throw <| IO.userError s!"[lean-native] {err}"
   let (mod, _) ← if !useOpt then pure (baseMod, []) else runOptPipelineWithArgs args useVerifiedOnly baseMod
   if !casesFile.isEmpty then return (← runEvalCasesFile fuel arch mod casesFile)
   let findUniqueDecl (name : String) : IO LNIRDecl := do

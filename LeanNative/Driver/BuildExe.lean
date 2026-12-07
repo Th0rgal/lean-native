@@ -158,6 +158,17 @@ private partial def collectWitnessCodeCtorsAndCallees (ctors callees : List Lean
     collectWitnessCodeCtorsAndCallees ctors callees k
   | .jmp _ _ | .return _ | .unreach _ => (ctors, callees)
 
+/-- Compute the set of mangled C symbol names that collide across `declNames` (`count > 1`). -/
+private def collidingMangledSymbolsM (declNames : Array Lean.Name) : Lean.CoreM (List String) := do
+  let env ← getEnv
+  let mut syms : List String := []
+  for name in declNames do
+    if (← Lean.Compiler.LCNF.getLocalImpureDecl? name).isSome ||
+        (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
+      let metaInfo := getLCNFDeclMetadata env name
+      syms := syms ++ [metaInfo.mangledSymbol]
+  return (syms.filter fun s => (syms.filter (· == s)).length > 1).eraseDups
+
 /-- Compute direct, uncompressed `RealLCNFBridge.lowerRealLCNFDecl` witnesses for original local
     impure LCNF declarations in `declNames` with ZERO trusted prepasses (`PtrEqFusion`,
     `PanicNullaryFusion`, `JpOutline`), ZERO `compressScalarCode` TV compression, and ZERO
@@ -168,6 +179,7 @@ def collectDirectStage1BWitnessesM (declNames : Array Lean.Name) (arch : TargetA
   if arch.isFreestandingEmbedded then
     return []
   let env ← getEnv
+  let collidingSyms ← collidingMangledSymbolsM declNames
   let mut witnesses : List LNIRDecl := []
   for name in declNames do
     if let some impureDecl ← Lean.Compiler.LCNF.getLocalImpureDecl? name then
@@ -176,7 +188,8 @@ def collectDirectStage1BWitnessesM (declNames : Array Lean.Name) (arch : TargetA
           continue
         let metaInfo := getLCNFDeclMetadata env impureDecl.name
         if metaInfo.isExtern || metaInfo.hasForeignImpl || metaInfo.initReason != .leanBody ||
-            metaInfo.mangledSymbol.startsWith "_lean_native_lib_" then
+            collidingSyms.contains metaInfo.mangledSymbol ||
+            !(LeanNative.Driver.isSafeUserNativeSymbol metaInfo.mangledSymbol) then
           continue
         match impureDecl.value with
         | .extern _ => continue
@@ -310,24 +323,43 @@ def emitLeanCHybridFromSourceFileWithWitnesses (filePath : String) (modName : Le
     let cCode ← Lean.Compiler.LCNF.emitC modName
     let declNames ← collectElaboratedLocalDeclNamesM
     let env ← getEnv
+    let collidingSyms ← collidingMangledSymbolsM declNames
     let witnesses ←
       if allowRcAdt then pure []
       else collectDirectStage1BWitnessesM declNames arch
-    let mut okDecls : List LNIRDecl := []
-    let mut rawPairs : List (Lean.Name × String) := []
+    let mut safeEntries : List (Lean.Name × String × LNIRDecl) := []
     let mut fallbacks : List (String × String) := []
     for name in declNames do
       if let some impureDecl ← Lean.Compiler.LCNF.getLocalImpureDecl? name then
-        try
-          let d ← ingestLCNFImpureDecl impureDecl declNames arch allowRcAdt
-          okDecls := okDecls ++ [d]
-          rawPairs := rawPairs ++ [(name, d.name)]
-        catch e =>
-          fallbacks := fallbacks ++ [(name.toString, ← e.toMessageData.toString)]
+        let metaInfo := getLCNFDeclMetadata env impureDecl.name
+        if collidingSyms.contains metaInfo.mangledSymbol then
+          fallbacks := fallbacks ++ [(name.toString, "duplicate_symbol")]
+        else if !(LeanNative.Driver.isSafeUserNativeSymbol metaInfo.mangledSymbol) then
+          fallbacks := fallbacks ++ [(name.toString, "reserved_or_unsafe_symbol")]
+        else
+          try
+            let d ← ingestLCNFImpureDecl impureDecl declNames arch allowRcAdt
+            if collidingSyms.contains d.name then
+              fallbacks := fallbacks ++ [(name.toString, "duplicate_symbol")]
+            else if !(LeanNative.Driver.isSafeUserNativeSymbol d.name) then
+              fallbacks := fallbacks ++ [(name.toString, "reserved_or_unsafe_symbol")]
+            else
+              safeEntries := safeEntries ++ [(name, d.name, d)]
+          catch e =>
+            fallbacks := fallbacks ++ [(name.toString, ← e.toMessageData.toString)]
       else if (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
         fallbacks := fallbacks ++ [(name.toString, "no_local_impure_lcnf")]
-    if okDecls.isEmpty then
+    let dupSafe := LeanNative.Driver.duplicateDeclNames (safeEntries.map (·.2.2))
+    let mut uniqueSafe : List (Lean.Name × String × LNIRDecl) := []
+    for entry@(n, mangled, _) in safeEntries do
+      if dupSafe.contains mangled then
+        fallbacks := fallbacks ++ [(n.toString, "duplicate_symbol")]
+      else
+        uniqueSafe := uniqueSafe ++ [entry]
+    if uniqueSafe.isEmpty then
       return (cCode, { moduleName := modName.toString, decls := [] }, fallbacks, witnesses)
+    let okDecls := uniqueSafe.map (·.2.2)
+    let rawPairs := uniqueSafe.map fun (n, mangled, _) => (n, mangled)
     let rawMod : LNIRModule := { moduleName := modName.toString, decls := okDecls }
     try
       validateIngestedModule rawMod
@@ -338,17 +370,17 @@ def emitLeanCHybridFromSourceFileWithWitnesses (filePath : String) (modName : Le
           fallbacks := fallbacks ++ [(n.toString, "filtered_non_native_helper")]
       return (cCode, filtered, fallbacks, witnesses)
     catch _ =>
-      -- Fallback per-declaration validation if the combined subset failed validation/filtering.
+      -- Fallback per-declaration validation using each declaration's exact own `LNIRDecl`
+      -- (never looking up by colliding `mangled` symbol name).
       let mut indivDecls : List LNIRDecl := []
-      for (n, mangled) in rawPairs do
-        if let some d := okDecls.find? (·.name == mangled) then
-          let sub : LNIRModule := { moduleName := modName.toString, decls := [d] }
-          try
-            validateIngestedModule sub
-            let flt ← filterNonInternalHelperDecls env [(n, mangled)] arch (normalizeAndInlineLocalDefs sub)
-            indivDecls := indivDecls ++ flt.decls
-          catch e =>
-            fallbacks := fallbacks ++ [(n.toString, ← e.toMessageData.toString)]
+      for (n, mangled, d) in uniqueSafe do
+        let sub : LNIRModule := { moduleName := modName.toString, decls := [d] }
+        try
+          validateIngestedModule sub
+          let flt ← filterNonInternalHelperDecls env [(n, mangled)] arch (normalizeAndInlineLocalDefs sub)
+          indivDecls := indivDecls ++ flt.decls
+        catch e =>
+          fallbacks := fallbacks ++ [(n.toString, ← e.toMessageData.toString)]
       return (cCode, { moduleName := modName.toString, decls := indivDecls }, fallbacks, witnesses)
 
 def emitLeanCHybridFromSourceFile (filePath : String) (modName : Lean.Name := `Main)
