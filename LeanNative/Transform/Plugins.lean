@@ -26,6 +26,10 @@ import LeanNative.Transform.KernelFusion
 import LeanNative.Proofs.KernelFusionProofs
 import LeanNative.Transform.Superopt
 import LeanNative.Backend.FastCheck
+import LeanNative.Plugins.CertifiedRewrite
+import LeanNative.Plugins.Loader
+import LeanNative.Plugins.Hot.LevelIsEquiv
+import LeanNative.Plugins.Hot.LevelIsEquivList
 
 namespace LeanNative.Transform
 
@@ -33,7 +37,9 @@ open LeanNative.IR
 open LeanNative.Spec
 open LeanNative.Semantics
 open LeanNative.Proofs
+open LeanNative.Proofs.H3.HeapRcEquiv
 open LeanNative.Backend
+open LeanNative.Plugins
 
 /-! ## 1. Hardware Cycle Cost & Plugin Certificate Types -/
 
@@ -87,6 +93,130 @@ def applyVerifiedOptPlugin (target : SuperoptTarget) (requireStrictCost : Bool)
   match pluginFn src with
   | none => (verifiedDecl, false, none)
   | some (cand, cert) => (verifiedDecl, verifyOptPluginGate target requireStrictCost src cand cert, some cert)
+
+/-! ## 1b. Phase 5 Lane 5: Certified Plugin Admission Gate (`Loader.admit`) -/
+
+/-- Certified admission gate wiring `verifyOptPluginGate` to `Loader.admit`:
+    accepts `(src, cand, cert)` iff `Loader.admit epoch triple c src = some dst` with FULL
+    declaration structural equality `lnirDeclExactEq dst cand` (protecting `name`, `params`
+    types & `borrow`, `retTy`, body `LNIRType` tags, `assurance`, `isGpuCand`, and
+    `retainedFacts`), matching `cert.pluginName == c.name`, and two-sided `symbolicCodeRefines`. -/
+def verifyCertifiedOptPluginGate
+    (epoch triple : String)
+    (c : CertifiedRewrite)
+    (src cand : LNIRDecl)
+    (cert : OptPluginCertificate) : Bool :=
+  match Loader.admit epoch triple c src with
+  | some dst =>
+    lnirDeclExactEq dst cand &&
+    (cert.pluginName == c.name) &&
+    symbolicCodeRefines dst.body cand.body &&
+    symbolicCodeRefines cand.body dst.body
+  | none => false
+
+/-- Propose a certified plugin rewrite via `Loader.admit`, pairing it with an
+    `OptPluginCertificate` carrying its exact `(epoch, triple)` binding and cost metrics. -/
+def runCertifiedOptPlugin
+    (epoch triple : String)
+    (c : CertifiedRewrite)
+    (target : SuperoptTarget)
+    (thmRef : Lean.Name)
+    (src : LNIRDecl) : Option (LNIRDecl × OptPluginCertificate) :=
+  match Loader.admit epoch triple c src with
+  | none => none
+  | some dst =>
+    some (dst, {
+      pluginName := c.name
+      kind := "certified_rewrite_v5"
+      theoremOrRule := thmRef.toString
+      costBefore := declScalarCost target src
+      costAfter := declScalarCost target dst
+      notes := s!"epoch={epoch};triple={triple};origDeclHash={c.binding.origDeclHash}"
+    })
+
+/-- Emit an `OptimizationCert` bound to `(epoch, triple)` for an admitted `CertifiedRewrite`. -/
+def certifiedRewriteToOptCert
+    (epoch triple : String)
+    (c : CertifiedRewrite)
+    (thmRef : Lean.Name)
+    (src dst : LNIRDecl) : OptimizationCert :=
+  { passName := c.name
+    declName := src.name
+    inputHash := src.structuralHash
+    outputHash := dst.structuralHash
+    changed := src.body != dst.body
+    assurance := .verifiedKernelProof
+    theoremRef := thmRef
+    notes := s!"CertifiedRewrite({c.name})"
+    epoch := epoch
+    triple := triple }
+
+/-- Exact declaration-identity soundness theorem for `verifyCertifiedOptPluginGate`:
+    an accepted candidate equals the exact `Loader.admit` output on ALL 7 `LNIRDecl` fields
+    (`name`, `params`, `retTy`, `body`, `assurance`, `isGpuCand`, `retainedFacts`) and carries
+    the exact plugin name `c.name`. -/
+theorem verifyCertifiedOptPluginGate_exact
+    (epoch triple : String)
+    (c : CertifiedRewrite)
+    (src cand : LNIRDecl)
+    (cert : OptPluginCertificate)
+    (h : verifyCertifiedOptPluginGate epoch triple c src cand cert = true) :
+    Loader.admit epoch triple c src = some cand ∧ cert.pluginName = c.name := by
+  unfold verifyCertifiedOptPluginGate at h
+  cases hAdm : Loader.admit epoch triple c src with
+  | none => rw [hAdm] at h; cases h
+  | some dst =>
+    rw [hAdm] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    have hEq : dst = cand := lnirDeclExactEq_eq_of_true dst cand h.1.1.1
+    subst hEq
+    exact ⟨rfl, h.1.1.2⟩
+
+/-- Kernel soundness theorem for `verifyCertifiedOptPluginGate`:
+    whenever the certified gate accepts `(src, cand, cert)`, `cand.body` refines `src.body`
+    under `CodeRefinesRc` (`0 sorryAx`, `0 ofReduceBool`). -/
+theorem verifyCertifiedOptPluginGate_sound
+    (epoch triple : String)
+    (c : CertifiedRewrite)
+    (src cand : LNIRDecl)
+    (cert : OptPluginCertificate)
+    (h : verifyCertifiedOptPluginGate epoch triple c src cand cert = true) :
+    CodeRefinesRc src.body cand.body := by
+  have hExact := (verifyCertifiedOptPluginGate_exact epoch triple c src cand cert h).1
+  exact Loader.admit_sound epoch triple c src cand hExact
+
+/-- End-to-end Law 1 soundness connecting `LeanNative.Spec.evalWithUntrustedOptPlugin` to
+    `verifyCertifiedOptPluginGate`: for ANY untrusted proposer `pluginFn`, the resulting
+    declaration refines `src.body` under `CodeRefinesRc`. -/
+theorem evalWithCertifiedOptPlugin_sound
+    (epoch triple : String)
+    (c : CertifiedRewrite)
+    (pluginFn : LNIRDecl → Option (LNIRDecl × OptPluginCertificate))
+    (src : LNIRDecl) :
+    CodeRefinesRc src.body
+      (evalWithUntrustedOptPlugin pluginFn (verifyCertifiedOptPluginGate epoch triple c) src).body :=
+  LeanNative.Spec.untrusted_opt_plugin_tv_gate_sound
+    (fun d1 d2 => CodeRefinesRc d1.body d2.body)
+    (fun d => CodeRefinesRc.refl d.body)
+    pluginFn
+    (verifyCertifiedOptPluginGate epoch triple c)
+    (fun d cand cert hGate => verifyCertifiedOptPluginGate_sound epoch triple c d cand cert hGate)
+    src
+
+/-- Built-in catalog of Phase 5 Lane 5 certified hot-function plugins (`ConLeche.Level.isEquiv`
+    and `ConLeche.Level.isEquivList`) parameterized by `(epoch, triple)`. -/
+def certifiedHotPluginCatalog
+    (epoch : String := defaultCompilerEpoch)
+    (triple : String := defaultTargetTriple) : List CertifiedRewrite :=
+  [ LeanNative.Plugins.Hot.LevelIsEquiv.levelIsEquivPlugin epoch triple
+  , LeanNative.Plugins.Hot.LevelIsEquivList.levelIsEquivListPlugin epoch triple ]
+
+/-- Soundness of applying the built-in certified hot-function plugin catalog to any declaration. -/
+theorem certifiedHotPluginCatalog_sound
+    (epoch triple : String) (d : LNIRDecl) :
+    CodeRefinesRc d.body
+      (Loader.admitFirst epoch triple (certifiedHotPluginCatalog epoch triple) d).body :=
+  Loader.admitFirst_sound epoch triple (certifiedHotPluginCatalog epoch triple) d
 
 /-! ## 2. Built-In Segregated Optimization Plugins & Adversarial Test Plugin -/
 
