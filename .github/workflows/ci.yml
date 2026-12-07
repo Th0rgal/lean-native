@@ -83,6 +83,12 @@ jobs:
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid" and .proved_count == 1 and .fallback_count == 0'
           ./.lake/build/bin/lean-native emit-llvm -o /tmp/sample_lnir0.ll
           llvm-as-18 /tmp/sample_lnir0.ll -o /tmp/sample_lnir0.bc
+          ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
+          jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
+          grep -q "@\[csimp\] theorem hotCone_csimp" /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
+          grep -q "private theorem hotCone_lnir_veir_cert" /tmp/opt_ci/certs/Certs/HotPolyBenchmarkCert.lean
+          lean /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
+          (cd /tmp/opt_ci/certs && lake build)
 
       - name: Verify C runtime ABI & formal bridge synchronization
         run: |

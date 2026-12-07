@@ -29,9 +29,11 @@ Lean 4 Source (.lean)
               └─► LeanNative.IR.LNIR0 (12-constructor ANF: scalars, HeapObj, alloc/reuse,
                     │                   rcInc/rcDec, call, native cases, scoped jp/jmp,
                     │                   pre-mutation guard cond fast refFallback)
-                    ├─► LeanNativeProofs: OmniEval + lnir_wp + RefinesOn.guard_intro
+                    ├─► 4 Verified Default Passes (InlineCases, UnboxScalarTuple, PerceusReuse, WordPeephole)
+                    ├─► LeanNativeProofs: OmniEval + lnir_wp + CutpointSim + DisposableSpec Phi + RefinesOn.guard_intro
                     ├─► LeanNative.Backend.FastCheck (<1 ms SplitMix64 + polytope filter)
-                    └─► LeanNative.Backend.LLVMLower (verified LLVMAst only; 0 string fallback)
+                    ├─► LeanNative.Driver.Optimize (offline Stage-1 @[csimp] + Stage-2/3 certs/ + 11-run A/B receipts.json)
+                    └─► LeanNative.Backend.LLVMLower + VeIRValidator (verified LLVMAst only; 0 string fallback)
                           ├─► opencompl/lean-mlir bisimulation bridge (verification/lean-mlir-bridge)
                           ├─► leanprover/LNSym Arm64 bridge          (verification/lnsym-bridge)
                           └─► opencompl/sail-riscv-lean RV64 bridge  (verification/sail-riscv-bridge)
@@ -66,13 +68,16 @@ LEAN_NUM_THREADS=2 lake build
 ./.lake/build/bin/lean-native fast-check
 ./.lake/build/bin/lean-native emit-llvm
 
-# 4. Build formal proofs (#verify_lean_native_axioms) & test suite
+# 4. Run offline `lean-native optimize` (Stage-1 @[csimp] + Stage-2/3 certs/ + 11-run A/B receipts.json)
+./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/lean-native-opt --runs 11
+
+# 5. Build formal proofs (#verify_lean_native_axioms) & test suite
 LEAN_NUM_THREADS=2 lake build LeanNativeProofs LeanNativeTests
 
-# 5. Build opt-in accelerator / embedded targets on demand
+# 6. Build opt-in accelerator / embedded targets on demand
 LEAN_NUM_THREADS=2 lake build LeanNativeMetal LeanNativeCUDA LeanNativeTPU LeanNativeEmbedded
 
-# 6. Verify C runtime ABI & formal external ISA/IR bridge synchronization
+# 7. Verify C runtime ABI & formal external ISA/IR bridge synchronization
 python3 scripts/check_runtime_abi_sync.py
 python3 scripts/check_lean_mlir_bridge_sync.py
 python3 scripts/check_lnsym_bridge_sync.py
@@ -84,6 +89,7 @@ python3 scripts/check_sail_riscv_bridge_sync.py
 - [`TRUSTED.md`](TRUSTED.md) — Line-locked manifest of every C file and every Lean file containing `unsafe` or `bv_decide`, checked by `lean-native lint`.
 - [`SPEC_CARDS/README.md`](SPEC_CARDS/README.md) — Human Specification Cards indexing epistemic boundaries (`Proved`, `Mutant-refuted`, `Unchecked / TCB`, `Outside scope`).
 - [`SPEC_CARDS/WAVE1B_LNIR0_OMNIEVAL.md`](SPEC_CARDS/WAVE1B_LNIR0_OMNIEVAL.md) — Spec Card for `LNIR0`, `OmniEval`, `RefinesOn.guard_intro`, 1-to-1 LCNF ingest, verified `LLVMLower`, and `RuntimeAbi`.
+- [`SPEC_CARDS/WAVE2B_PASSES_EQUIV_OPTIMIZE.md`](SPEC_CARDS/WAVE2B_PASSES_EQUIV_OPTIMIZE.md) — Spec Card for the 4 verified default passes, Cutpoint Simulation + Disposable Spec `Phi` (`equiv_of_disposable_spec`), two-sided `aliasedReuseMutant`, `VeIR` leaf LLVM validator, `--backend=hybrid` graduation, and offline `lean-native optimize`.
 - [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Architectural walkthrough of the compiler TCB and external formal bridges.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — Contributor workflow, proof hygiene, and `lean-native lint` rules.
 

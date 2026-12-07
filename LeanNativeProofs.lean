@@ -6,4 +6,8 @@ import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
 import LeanNative.Proofs.LLVMAst.SemanticsProofs
 import LeanNative.Proofs.WP
 import LeanNative.Proofs.IngestAndLoweringProofs
+import LeanNative.Proofs.Equivalence.CutpointSim
+import LeanNative.Proofs.Equivalence.DisposableSpec
+import LeanNative.Proofs.Passes.PassProofsAndMutants
+import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Proofs.AxiomAudit

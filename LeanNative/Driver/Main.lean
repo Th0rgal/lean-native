@@ -8,6 +8,7 @@ open LeanNative.Backend.LLVMLower
 open LeanNative.Backend.FastCheck
 open LeanNative.Lint.Runner
 open LeanNative.Driver.BuildExe
+open LeanNative.Driver.Optimize
 
 def findFlagVal (args : List String) (flag defaultVal : String) : String :=
   match args with
@@ -23,7 +24,8 @@ def positionalInput? (args : List String) : Option String :=
   let rec go : List String → Option String
     | [] => none
     | "-o" :: _ :: rest | "--backend" :: _ :: rest | "--backend-receipt" :: _ :: rest
-    | "--arch" :: _ :: rest | "--lto" :: _ :: rest | "--opt" :: _ :: rest =>
+    | "--arch" :: _ :: rest | "--lto" :: _ :: rest | "--opt" :: _ :: rest
+    | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest =>
       go rest
     | tok :: rest =>
       if tok.startsWith "-" then go rest else some tok
@@ -63,7 +65,11 @@ def runSelfTest : IO UInt32 := do
   let ok ← try
     let srcFile := (workDir / "HelloV2.lean").toString
     IO.FS.writeFile srcFile
-      "@[noinline] def addStep (x : UInt64) : UInt64 := x + 1\ndef main : IO Unit := IO.println s!\"{addStep 41}\"\n"
+      ("def leafPure (x : UInt64) : UInt64 := x * 8 + 0\n" ++
+       "@[noinline] def callerPure (x : UInt64) : UInt64 := leafPure x + 2\n" ++
+       "def leafNat (a b : Nat) : Nat := Nat.add a b\n" ++
+       "@[noinline] def callerNat (a b : Nat) : Nat := Nat.add (leafNat a b) 1\n" ++
+       "def main : IO Unit := IO.println s!\"{callerPure 5} {callerNat 20 21}\"\n")
     let lnirFailed ← try
       let _ ← classifyAndEmitSource srcFile .lnir .x86_64
       pure false
@@ -74,14 +80,29 @@ def runSelfTest : IO UInt32 := do
     else
       unsafe Lean.enableInitializersExecution
       let hybBin := (workDir / "hello_hyb").toString
-      let (_, _, hybRec) ← buildExecutable srcFile hybBin .hybrid TargetArch.hostDefault "-O2" "off"
+      let (hybMod, hybRec, stockC) ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
+      let _ ← buildExecutableFromClassified hybMod hybRec stockC hybBin TargetArch.hostDefault "-O2" "off"
       let runOut ← IO.Process.output { cmd := hybBin, args := #[] }
-      let passed := runOut.exitCode == 0 && runOut.stdout == "42\n" &&
-        hybRec.provedDecls.contains "l_addStep" &&
-        hybRec.compiledDecls.contains "l_addStep" &&
+      -- Adversarial sentinel link test: override `l_callerPure` in `lnir.o` to return `777` and verify
+      -- `_lean_main` in `stock.o` genuinely dispatches into `lnir.o` rather than inlined stock C!
+      let sentinelMod : LNIR0.Module := {
+        hybMod with decls := hybMod.decls.map fun d =>
+          if d.name == "l_callerPure" then
+            { d with body := .letLit 99 (.scalar .i64) (.word .i64 777#64) (.ret 99) }
+          else d
+      }
+      let sentinelBin := (workDir / "hello_sentinel").toString
+      let _ ← buildExecutableFromClassified sentinelMod hybRec stockC sentinelBin TargetArch.hostDefault "-O2" "off"
+      let sentinelOut ← IO.Process.output { cmd := sentinelBin, args := #[] }
+      let passed := runOut.exitCode == 0 && runOut.stdout == "42 42\n" &&
+        sentinelOut.exitCode == 0 && sentinelOut.stdout == "777 42\n" &&
+        hybRec.provedDecls.contains "l_callerPure" &&
+        hybRec.provedDecls.contains "l_callerNat" &&
+        hybRec.compiledDecls.contains "l_callerPure" &&
+        hybRec.compiledDecls.contains "l_callerNat" &&
         !hybRec.fullyProvedClosure
       if !passed then
-        IO.eprintln s!"[self-test] FAIL: hybrid run rc={runOut.exitCode} out={runOut.stdout.quote} rec={hybRec.toJson}"
+        IO.eprintln s!"[self-test] FAIL: hyb={runOut.stdout.quote} sentinel={sentinelOut.stdout.quote} rec={hybRec.toJson}"
       pure passed
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()
@@ -94,6 +115,7 @@ def printUsage : IO Unit := do
   IO.println "Usage: lean-native <command> [options]"
   IO.println "Commands:"
   IO.println "  build-exe <file.lean> -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>] [--lto=off|thin]"
+  IO.println "  optimize <file.lean> [--out-dir <dir>] [--runs <N>] [--json]"
   IO.println "  backend-plan [<file.lean>] [--backend=lnir|lake-llvm|hybrid] [--lto=off|thin]"
   IO.println "  emit-llvm [<file.lean>] [-o <out.ll>] [--arch <target>]"
   IO.println "  lint [--fix] [--json]"
@@ -157,6 +179,15 @@ def runMain (args : List String) : IO UInt32 := do
         IO.FS.writeFile recPath (recp.toJson ++ "\n")
       IO.println recp.toJson
       return 0
+    | "optimize" :: rest =>
+      let some srcPath := positionalInput? rest
+        | IO.eprintln "[lean-native] optimize requires a <file.lean> input"; return 1
+      let outDirStr := findFlagVal rest "--out-dir" ".lean-native-opt"
+      let runsStr := findFlagVal rest "--runs" "11"
+      let runs := max 1 (runsStr.toNat?.getD 11)
+      let recp ← runOptimizePipeline srcPath (System.FilePath.mk outDirStr) runs
+      IO.println (receiptToJson recp)
+      return if recp.errorCount == 0 && recp.workUnitsMatched && recp.digestsMatched && recp.certifiedConeCount > 0 then 0 else 1
     | "--version" :: _ | "-v" :: _ =>
       IO.println s!"lean-native v{LeanNative.version}"
       return 0

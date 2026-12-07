@@ -6,6 +6,7 @@ import LeanNative.Backend.TargetIR
 import LeanNative.Backend.LLVMAst
 import LeanNative.Backend.RuntimeAbi
 import LeanNative.Backend.LLVMLower
+import LeanNative.Backend.VeIRValidator
 import LeanNative.Backend.FastCheck
 import LeanNative.Backend.Semantics
 import LeanNative.Lint.Twins
@@ -13,6 +14,7 @@ import LeanNative.Lint.TrustedGate
 import LeanNative.Lint.Runner
 import LeanNative.Driver.BackendMode
 import LeanNative.Driver.BuildExe
+import LeanNative.Driver.Optimize
 import LeanNative.Spec
 
 /-!

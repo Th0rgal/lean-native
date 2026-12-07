@@ -6,11 +6,16 @@ import LeanNative.Semantics.OmniEval
 import LeanNative.Semantics.Equiv
 import LeanNative.Proofs.WP
 import LeanNative.Proofs.IngestAndLoweringProofs
+import LeanNative.Proofs.Equivalence.CutpointSim
+import LeanNative.Proofs.Equivalence.DisposableSpec
+import LeanNative.Proofs.Passes.PassProofsAndMutants
+import LeanNative.Proofs.VeIRValidatorProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
 
-Runs `Lean.collectAxioms` at compile time across all core soundness and mutant theorems, enforcing:
+Runs `Lean.collectAxioms` at compile time across all Wave 1B & Wave 2B soundness, equivalence,
+and two-sided mutant theorems, enforcing:
 - `0 sorryAx`
 - `0 native_decide` (`Lean.ofReduceBool`, `Lean.ofReduceNat`, `._native.native_decide.*`)
 - `0 Lean.trustCompiler`
@@ -50,6 +55,24 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.lexicalJpShadowCode_returns_outer
   , ``LeanNative.Proofs.sampleImpureAddOneLCNF_lowers_1to1
   , ``LeanNative.Proofs.forcedTrueGuardMutant_not_refines
+  , ``LeanNative.Proofs.Equivalence.refines_of_disposable_spec
+  , ``LeanNative.Proofs.Equivalence.equiv_of_disposable_spec
+  , ``LeanNative.Proofs.Equivalence.cutpoint_extern_call_step
+  , ``LeanNative.Proofs.Equivalence.cutpoint_inline_internal_step
+  , ``LeanNative.Proofs.Passes.inlineAndCasesCtor_refines
+  , ``LeanNative.Proofs.Passes.unbox_box_roundtrip_i64
+  , ``LeanNative.Proofs.Passes.unboxExec_i64_refines
+  , ``LeanNative.Proofs.Passes.unbox_box_roundtrip_i32
+  , ``LeanNative.Proofs.Passes.rcBorrowCancel_refines
+  , ``LeanNative.Proofs.Passes.perceusSafeUpdate_refines
+  , ``LeanNative.Proofs.Passes.perceusInPlaceExec_refines
+  , ``LeanNative.Proofs.Passes.aliasedReuseMutant_not_refines
+  , ``LeanNative.Proofs.veir64_add_agrees_llvmAst
+  , ``LeanNative.Proofs.veir64_xor_agrees_llvmAst
+  , ``LeanNative.Proofs.veir64_shl_inrange_agrees_llvmAst
+  , ``LeanNative.Proofs.veir64_shl_overshift_agrees_llvmAst
+  , ``LeanNative.Proofs.veir64_shl_poison_lhs_agrees_llvmAst
+  , ``LeanNative.Proofs.veir_unmaskedShiftMutant_not_refines
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
@@ -59,6 +82,17 @@ def bvDecideTheorems : List Name :=
   , ``LeanNative.Proofs.safeSRem1_eq_evalPrimOp
   , ``LeanNative.Proofs.loweredInc64_omni_sound
   , ``LeanNative.Proofs.divOneFastGuardCode_refines
+  , ``LeanNative.Proofs.Equivalence.diffSquares_equiv_via_phi
+  , ``LeanNative.Proofs.Equivalence.hashConeOpt_refines_parametric
+  , ``LeanNative.Proofs.Passes.peephole_mul8_eq_shl3
+  , ``LeanNative.Proofs.Passes.peephole_udiv8_eq_lshr3
+  , ``LeanNative.Proofs.Passes.peephole_urem8_eq_band7
+  , ``LeanNative.Proofs.Passes.peephole_xor_cancel_right
+  , ``LeanNative.Proofs.Passes.peephole_not_not_neg_neg
+  , ``LeanNative.Proofs.Passes.callerCtorCasesOpt_to_peephole
+  , ``LeanNative.Proofs.Passes.multiPassPipeline_refines
+  , ``LeanNative.Proofs.Passes.optimizeModule_fourPass_exec_refines
+  , ``LeanNative.Proofs.veir_xorDirect_refines_xorViaArith
   ]
 
 def allowedPureAxioms : List Name :=
