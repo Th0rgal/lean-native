@@ -1,25 +1,31 @@
-import LeanNative.Core
-import LeanNative.SpecLocked
-import LeanNative.IR.Bridge
+import LeanNative.IR.Types
+import LeanNative.IR.LNIR0
+import LeanNative.IR.LCNFIngest
+import LeanNative.Transform.Pipeline
+import LeanNative.Backend.TargetIR
+import LeanNative.Backend.LLVMAst
+import LeanNative.Backend.RuntimeAbi
+import LeanNative.Backend.LLVMLower
+import LeanNative.Backend.FastCheck
+import LeanNative.Backend.Semantics
+import LeanNative.Lint.Twins
+import LeanNative.Lint.TrustedGate
+import LeanNative.Lint.Runner
+import LeanNative.Driver.BackendMode
 import LeanNative.Driver.BuildExe
-import LeanNative.Driver.EvalLCNFCLI
-import LeanNative.Proofs.MutantSuite
-import LeanNative.Proofs.AxiomAudit
-import LeanNative.Tests.RealLCNFBridgeTests
-import LeanNative.Tests.LedgerEmbedded32Tests
-import LeanNative.Tests.EvalLCNFCLITests
-import LeanNative.Tests.TheoremRefResolveTests
-import LeanNative.Tests.BackendModeTests
-import LeanNative.Tests.RealLCNFSeparationPin
-import LeanNative.Plugins.CertifiedRewrite
-import LeanNative.Plugins.Loader
-import LeanNative.Plugins.Hot.LevelIsEquiv
-import LeanNative.Plugins.Hot.LevelIsEquivList
-import LeanNative.Tests.PluginMutants
-import LeanNative.Spec.Lane4
+import LeanNative.Spec
+
+/-!
+# `LeanNative` Clean CPU Core Root (`LeanNative.lean`)
+
+Exports ONLY the clean CPU compiler core (`LNIR0`, 1-to-1 `LCNF -> LNIR0` ingest, pass pipeline,
+verified `LLVMAst` lowering & roundtrip parser/printer, `FastCheck`, `BackendMode`/`BuildExe`,
+and `twins` / line-locked `TRUSTED.md` linter).
+Zero test/mutant imports, zero proof bloat, zero EVM `U256`/`storage*`, and zero GPU stencils.
+-/
 
 namespace LeanNative
 
-def version : String := "0.5.0"
+def version : String := "2.0.0"
 
 end LeanNative

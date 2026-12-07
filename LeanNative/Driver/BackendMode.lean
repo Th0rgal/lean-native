@@ -1,27 +1,18 @@
-import LeanNative.IR.Types
-import LeanNative.IR.AST
-import LeanNative.IR.Codec
-import LeanNative.Backend.LLVM
-import LeanNative.Driver.HybridFallback
-
 /-!
-# Backend Mode Interoperability (`--backend=lnir|lake-llvm|hybrid`)
+# Backend Mode & Structured Dispatch Receipts (`LeanNative.Driver.BackendMode`)
 
-Explicit backend selection and structured receipt generation for `lean-native`:
-- `lnir`: verified `LCNF → LNIR → Target-IR` native pipeline (fail-closed on unsupported declarations).
-- `lake-llvm`: delegates cleanly to Lean 4's stock Lake/LLVM C/LLVM backend.
-- `hybrid`: compiles supported declarations through verified `lnir` and falls back per-decl to
-  stock Lake/LLVM for unsupported ABI constructs, emitting a structured JSON receipt
-  (`proved_decls`, `compiled_decls`, `fallback_decls`, `fully_proved_closure`).
-
-Zero `sorryAx`: usable from both `lean-native-core` and `lean-native`.
+Models `--backend=lnir|lake-llvm|hybrid` and enforces disjoint declaration accounting:
+- `proved_decls` (`ast_roundtrip_verified_decls`): declarations lowered exclusively through the
+  `ppModule_roundtrip`-verified `LCNF → LNIR0 → LLVMAst` path (`0` unverified string emission,
+  `0` `@llvm.trap` stubs, `RuntimeAbi`-checked externs; per-cone `OmniEval`/`VeIR` semantic
+  equivalence certificates are emitted separately by `lean-native optimize` into `certs/`).
+- `compiled_decls`: declarations compiled natively via `LNIR0`.
+- `fallback_decls`: declarations delegated to stock Lake/LLVM (init/closed constants, closures, `IO`/`Float` wrappers, `unsafe`).
+- `fully_proved_closure`: `true` iff `mode != .lakeLlvm`, `!compiledDecls.isEmpty`, `fallbackDecls.isEmpty`, and `provedDecls.length == compiledDecls.length`.
 -/
 
 namespace LeanNative.Driver
 
-open LeanNative.IR
-
-/-- Explicit backend compilation mode selected via `--backend=lnir|lake-llvm|hybrid`. -/
 inductive BackendMode where
   | lnir
   | lakeLlvm
@@ -30,455 +21,132 @@ inductive BackendMode where
 
 namespace BackendMode
 
-def toCliString : BackendMode → String
-  | .lnir => "lnir"
+def asString : BackendMode → String
+  | .lnir     => "lnir"
   | .lakeLlvm => "lake-llvm"
-  | .hybrid => "hybrid"
+  | .hybrid   => "hybrid"
 
-instance : ToString BackendMode := ⟨BackendMode.toCliString⟩
+instance : ToString BackendMode := ⟨asString⟩
 
-def parse? (s : String) : Option BackendMode :=
-  match s.trimAscii.toString with
+def parse? : String → Option BackendMode
   | "lnir" => some .lnir
-  | "lake-llvm" => some .lakeLlvm
+  | "lake-llvm" | "lake_llvm" | "stock" => some .lakeLlvm
   | "hybrid" => some .hybrid
   | _ => none
 
 end BackendMode
 
-/-- Parse `--backend=<mode>` or `--backend <mode>` from CLI arguments.
-    Fails closed on missing values, unknown backend names, or conflicting repeated flags. -/
-def parseBackendModeFlag (args : List String) (defaultMode : BackendMode := .lnir) :
+/-- Parse `--backend=<mode>` or `--backend <mode>` from CLI arguments, failing closed on unknown values. -/
+def parseBackendModeArgs (args : List String) (defaultMode : BackendMode := .lnir) :
     Except String BackendMode :=
   let rec go : List String → Option BackendMode → Except String BackendMode
     | [], acc => .ok (acc.getD defaultMode)
-    | a :: rest, acc =>
-      if a.startsWith "--backend=" then
-        let raw := (a.drop 10).toString
-        match BackendMode.parse? raw with
-        | none =>
-          .error s!"[lean-native] unknown --backend value '{raw}' (expected: lnir | lake-llvm | hybrid)"
-        | some m =>
-          match acc with
-          | some prev =>
-            if prev == m then go rest acc
-            else .error s!"[lean-native] conflicting --backend flags: '{prev}' vs '{m}'"
-          | none => go rest (some m)
-      else if a == "--backend" then
-        match rest with
-        | [] =>
-          .error "[lean-native] --backend requires a value (lnir | lake-llvm | hybrid)"
-        | v :: tail =>
-          if v.startsWith "-" then
-            .error s!"[lean-native] --backend requires a value (lnir | lake-llvm | hybrid), got flag '{v}'"
-          else
-            match BackendMode.parse? v with
-            | none =>
-              .error s!"[lean-native] unknown --backend value '{v}' (expected: lnir | lake-llvm | hybrid)"
-            | some m =>
-              match acc with
-              | some prev =>
-                if prev == m then go tail acc
-                else .error s!"[lean-native] conflicting --backend flags: '{prev}' vs '{m}'"
-              | none => go tail (some m)
+    | "--backend" :: val :: rest, _ =>
+      match BackendMode.parse? val with
+      | some m => go rest (some m)
+      | none => .error s!"[lean-native] invalid --backend value '{val}' (expected lnir, lake-llvm, or hybrid)"
+    | ["--backend"], _ =>
+      .error "[lean-native] --backend requires a mode argument (lnir, lake-llvm, or hybrid)"
+    | tok :: rest, acc =>
+      if tok.startsWith "--backend=" then
+        let val := (tok.drop 10).toString
+        match BackendMode.parse? val with
+        | some m => go rest (some m)
+        | none => .error s!"[lean-native] invalid --backend value '{val}' (expected lnir, lake-llvm, or hybrid)"
       else
         go rest acc
   go args none
 
-/-- Per-declaration backend eligibility record used to compute deterministic dispatch plans
-    and structured receipts across `lnir`, `lake-llvm`, and `hybrid` modes. -/
 structure BackendDeclSummary where
-  name : String
-  proved : Bool
-  compiledNative : Bool
+  name            : String
+  proved          : Bool
+  compiledNative  : Bool
   fallbackReason? : Option String := none
   deriving Repr, DecidableEq, Inhabited, BEq
 
-def BackendDeclSummary.isSupportedNative (d : BackendDeclSummary) : Bool :=
-  d.compiledNative && d.fallbackReason?.isNone
-
-/-- Structured dispatch receipt for `--backend=lnir|lake-llvm|hybrid`.
-    `fullyProvedClosure` is true iff the closure is non-empty, has zero stock fallbacks,
-    every compiled declaration is kernel-proved, and the backend is not stock `lake-llvm`. -/
 structure BackendReceipt where
-  mode : BackendMode
-  moduleName : String
-  provedDecls : List String
-  compiledDecls : List String
-  fallbackDecls : List String
+  mode               : BackendMode
+  moduleName         : String
+  ltoMode            : String := "off"
+  provedDecls        : List String
+  compiledDecls      : List String
+  fallbackDecls      : List String
   fullyProvedClosure : Bool
   deriving Repr, DecidableEq, Inhabited, BEq
 
-private def jsonStrArray (xs : List String) : String :=
-  "[" ++ String.intercalate "," (xs.map fun s => s!"\"{LeanNative.IR.jsonEscape s}\"") ++ "]"
+namespace BackendReceipt
 
-def BackendReceipt.toJson (r : BackendReceipt) : String :=
-  s!"\{\"backend\":\"{r.mode.toCliString}\"," ++
-  s!"\"module\":\"{LeanNative.IR.jsonEscape r.moduleName}\"," ++
-  s!"\"proved_decls\":{jsonStrArray r.provedDecls}," ++
-  s!"\"compiled_decls\":{jsonStrArray r.compiledDecls}," ++
-  s!"\"fallback_decls\":{jsonStrArray r.fallbackDecls}," ++
+private def escJson (s : String) : String :=
+  s.foldl (init := "") fun acc c =>
+    if c == '"' then acc ++ "\\\""
+    else if c == '\\' then acc ++ "\\\\"
+    else if c == '\n' then acc ++ "\\n"
+    else acc.push c
+
+private def strArrJson (xs : List String) : String :=
+  "[" ++ String.intercalate "," (xs.map fun s => s!"\"{escJson s}\"") ++ "]"
+
+def toJson (r : BackendReceipt) : String :=
+  s!"\{\"backend\":\"{r.mode.asString}\"," ++
+  s!"\"module\":\"{escJson r.moduleName}\"," ++
+  s!"\"lto_mode\":\"{escJson r.ltoMode}\"," ++
+  s!"\"proved_decls\":{strArrJson r.provedDecls}," ++
+  s!"\"ast_roundtrip_verified_decls\":{strArrJson r.provedDecls}," ++
+  s!"\"compiled_decls\":{strArrJson r.compiledDecls}," ++
+  s!"\"fallback_decls\":{strArrJson r.fallbackDecls}," ++
   s!"\"proved_count\":{r.provedDecls.length}," ++
   s!"\"compiled_count\":{r.compiledDecls.length}," ++
   s!"\"fallback_count\":{r.fallbackDecls.length}," ++
   s!"\"fully_proved_closure\":{r.fullyProvedClosure}}"
 
-/-- Compute the deterministic dispatch plan and receipt for `mode` over `decls`.
-    - `lnir`: fails closed if any declaration is unsupported natively.
-    - `lakeLlvm`: delegates all declarations cleanly to stock Lake/LLVM (`fully_proved_closure = false`).
-    - `hybrid`: compiles supported declarations through verified `lnir` and routes unsupported
-      declarations to stock Lake/LLVM fallback. -/
+end BackendReceipt
+
+/-- Construct a fail-closed `BackendReceipt` from per-declaration classification summaries. -/
 def planBackendDispatch (mode : BackendMode) (moduleName : String)
-    (decls : List BackendDeclSummary) : Except String BackendReceipt :=
+    (decls : List BackendDeclSummary) (ltoMode : String := "off") : Except String BackendReceipt :=
   match mode with
+  | .lakeLlvm =>
+    let fb := decls.map (·.name)
+    .ok {
+      mode := .lakeLlvm
+      moduleName := moduleName
+      ltoMode := ltoMode
+      provedDecls := []
+      compiledDecls := []
+      fallbackDecls := fb
+      fullyProvedClosure := false
+    }
   | .lnir =>
-    let unsupported := decls.filter fun d => !d.isSupportedNative
-    if !unsupported.isEmpty then
-      let names := String.intercalate ", " (unsupported.map (·.name))
-      .error s!"[lean-native] --backend=lnir rejected unsupported declaration(s): {names}"
+    let fallbacks := decls.filter (!·.compiledNative)
+    if let fb :: _ := fallbacks then
+      let why := fb.fallbackReason?.getD "unsupported_construct"
+      .error s!"[lean-native] --backend=lnir fail-closed: declaration '{fb.name}' cannot lower natively ({why})"
     else
-      let compiled := decls.map (·.name)
       let proved := (decls.filter (·.proved)).map (·.name)
+      let compiled := (decls.filter (·.compiledNative)).map (·.name)
+      let full := !compiled.isEmpty && proved.length == compiled.length
       .ok {
         mode := .lnir
-        moduleName
+        moduleName := moduleName
+        ltoMode := ltoMode
         provedDecls := proved
         compiledDecls := compiled
         fallbackDecls := []
-        fullyProvedClosure := !compiled.isEmpty && proved.length == compiled.length
+        fullyProvedClosure := full
       }
-  | .lakeLlvm =>
-    .ok {
-      mode := .lakeLlvm
-      moduleName
-      provedDecls := []
-      compiledDecls := []
-      fallbackDecls := decls.map (·.name)
-      fullyProvedClosure := false
-    }
   | .hybrid =>
-    let nativeDecls := decls.filter BackendDeclSummary.isSupportedNative
-    let fallback := decls.filter fun d => !d.isSupportedNative
-    let compiled := nativeDecls.map (·.name)
-    let proved := (nativeDecls.filter (·.proved)).map (·.name)
-    let fallbackNames := fallback.map (·.name)
+    let proved := (decls.filter (fun d => d.compiledNative && d.proved)).map (·.name)
+    let compiled := (decls.filter (·.compiledNative)).map (·.name)
+    let fallback := (decls.filter (!·.compiledNative)).map (·.name)
+    let full := !compiled.isEmpty && fallback.isEmpty && proved.length == compiled.length
     .ok {
       mode := .hybrid
-      moduleName
+      moduleName := moduleName
+      ltoMode := ltoMode
       provedDecls := proved
       compiledDecls := compiled
-      fallbackDecls := fallbackNames
-      fullyProvedClosure :=
-        fallbackNames.isEmpty && !compiled.isEmpty && proved.length == compiled.length
+      fallbackDecls := fallback
+      fullyProvedClosure := full
     }
-
-abbrev reservedUserNativeSymbols : List String :=
-  LeanNative.Backend.LLVM.reservedUserNativeSymbols
-
-abbrev isSafeUserNativeSymbol (sym : String) : Bool :=
-  LeanNative.Backend.LLVM.isSafeUserNativeSymbol sym
-
-abbrev duplicateDeclNames (decls : List LNIRDecl) : List String :=
-  LeanNative.Backend.LLVM.duplicateDeclNames decls
-
-abbrev checkModuleSymbolsSafeAndDistinct (m : LNIRModule) (allowClosureWrappers : Bool := false) :
-    Option String :=
-  LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct m allowClosureWrappers
-
-private def isPureStage1BScalarType : LNIRType → Bool
-  | .i1 | .i8 | .i16 | .i32 | .i64 | .usize | .unit => true
-  | .tuple fs => !fs.isEmpty && fs.all fun f =>
-      match f with
-      | .i1 | .i8 | .i16 | .i32 | .i64 | .usize | .unit => true
-      | _ => false
-  | _ => false
-
-/-- Exhaustive positive Stage-1B binary-operator whitelist (no catch-all). -/
-private def binOpIsPureStage1B : BinOp → Bool
-  | .add | .sub | .mul | .div | .mod | .bitAnd | .bitOr | .bitXor
-  | .shl | .shr | .sar | .eq | .lt | .le => true
-  | .addChecked256 | .subChecked256 | .mulChecked256
-  | .clmul64 | .clmul64Hi | .gf2Affine | .eor3 => false
-
-/-- Exhaustive positive Stage-1B unary-operator whitelist (no catch-all). -/
-private def unaryOpIsPureStage1B : UnaryOp → Bool
-  | .not | .neg => true
-  | .clz256 => false
-
-private def scalarIsPureStage1B : ScalarExpr → Bool
-  | .constU64 _ | .constBool _ | .var _ => true
-  | .binOp op lhs rhs => binOpIsPureStage1B op && scalarIsPureStage1B lhs && scalarIsPureStage1B rhs
-  | .unaryOp op arg => unaryOpIsPureStage1B op && scalarIsPureStage1B arg
-  | .select c t e => scalarIsPureStage1B c && scalarIsPureStage1B t && scalarIsPureStage1B e
-  | .fma a b c => scalarIsPureStage1B a && scalarIsPureStage1B b && scalarIsPureStage1B c
-
-/-- Exhaustive positive Stage-1B expression whitelist (no catch-all): explicitly rejects
-    `.constU256`, `.mulDivDown`, `.mulDivUp`, `.storageLoad`, `.storageStore`, heap/RC/ctor,
-    `sarray`/raw-memory, boxing, and `@[extern]` calls. -/
-private def exprIsPureStage1B : LNIRExpr → Bool
-  | .scalar se => scalarIsPureStage1B se
-  | .mkTuple _ | .projTuple _ _ => true
-  | .call callee _ retTy isExt => !isExt && isSafeUserNativeSymbol callee && isPureStage1BScalarType retTy
-  | .constU256 _ | .mulDivDown _ _ _ | .mulDivUp _ _ _
-  | .storageLoad _ _ | .storageStore _ _ _
-  | .allocCtor _ _ _ | .ctorGetObj _ _ | .ctorGetScalar _ _ _
-  | .isExclusive _ | .sarrayLen _ | .sarrayDataPtr _ _ | .sarrayEnsureExclusive _ _
-  | .sarrayGet _ _ _ | .sarraySet _ _ _ _ | .rawLoad _ _ _
-  | .boxScalar _ _ | .unboxScalar _ _ => false
-
-/-- Exhaustive positive Stage-1B code whitelist (no catch-all): explicitly rejects `.rawStore`,
-    `.incRef`, `.decRef`, `.seqFor`, and `.parFor`. -/
-private def codeIsPureStage1B : LNIRCode → Bool
-  | .letBind _ ty rhs k => isPureStage1BScalarType ty && exprIsPureStage1B rhs && codeIsPureStage1B k
-  | .ite _ t e => codeIsPureStage1B t && codeIsPureStage1B e
-  | .ret _ | .unreachable => true
-  | .rawStore _ _ _ _ _ | .incRef _ _ _ | .decRef _ _ _
-  | .seqFor _ _ _ _ _ _ _ _ | .parFor _ _ _ _ _ _ => false
-
-/-- Stamp `.verifiedKernelProof` (`A_L3`) on LCNF-ingested `.lean` declarations ONLY when an exact
-    direct uncompressed `RealLCNFBridge.lowerRealLCNFDecl` witness `w ∈ directWitnesses` matches
-    `(d.params, d.retTy, d.body)` verbatim — excluding TV-compressed (`compressScalarCode`) bodies,
-    `JpOutline` trusted-prepass declarations/synthesized helpers, `normalizeAndInlineLocalDefs`
-    rewrites, unsafe/reserved or colliding symbols, Stage 1D RC-ADT, `@[extern]`/runtime shims,
-    slices, EVM/256-bit/GPU-parallel ops, and GF-SIMD intrinsics. -/
-def classifyIngestedStage1BDecl (allowRcAdt : Bool) (directWitnesses : List LNIRDecl)
-    (d : LNIRDecl) (dupNames : List String := []) : LNIRDecl :=
-  let witnessMatches :=
-    match directWitnesses.filter (fun w => w.name == d.name) with
-    | [w] => d.params == w.params && d.retTy == w.retTy && d.body == w.body
-    | _ => false
-  let eligible :=
-    !allowRcAdt &&
-    isSafeUserNativeSymbol d.name &&
-    !(dupNames.contains d.name) &&
-    witnessMatches &&
-    d.assurance == .tested &&
-    !d.containsRcAdt &&
-    d.params.all (fun p => isPureStage1BScalarType p.ty) &&
-    isPureStage1BScalarType d.retTy &&
-    codeIsPureStage1B d.body
-  if eligible then { d with assurance := .verifiedKernelProof } else d
-
-def classifyIngestedStage1BModule (allowRcAdt : Bool) (directWitnesses : List LNIRDecl) (m : LNIRModule) : LNIRModule :=
-  let dupNames := LeanNative.Backend.LLVM.collidingSymbolNames
-    (m.decls.map (·.name)) ++ LeanNative.Backend.LLVM.collidingSymbolNames (directWitnesses.map (·.name))
-  { m with decls := m.decls.map (classifyIngestedStage1BDecl allowRcAdt directWitnesses · dupNames.eraseDups) }
-
-/-- Collect every call `(callee, isExtern)` appearing anywhere inside an `LNIRCode` block. -/
-private def collectAllCalls : LNIRCode → List (String × Bool)
-  | .letBind _ _ (.call callee _ _ isExt) k => (callee, isExt) :: collectAllCalls k
-  | .letBind _ _ _ k | .rawStore _ _ _ _ k | .incRef _ _ k | .decRef _ _ k | .parFor _ _ _ _ _ k =>
-    collectAllCalls k
-  | .ite _ t e | .seqFor _ _ _ _ _ _ t e => collectAllCalls t ++ collectAllCalls e
-  | .ret _ | .unreachable => []
-
-private def matchesAnySymbolOrSanitized (syms : List String) (target : String) : Bool :=
-  let san := LeanNative.Backend.LLVM.sanitizeSymbol target
-  syms.any fun s => s == target || LeanNative.Backend.LLVM.sanitizeSymbol s == san
-
-/-- Monotone greatest fixed point for `proved_decls`: starting from natively-compilable
-    declarations that are intrinsically kernel-proved (`A_L3`, zero RC-ADT, safe unique symbol),
-    iteratively removes any declaration that calls an `@[extern]` function, an unsafe/reserved
-    symbol, any sanitized-colliding/dropped sibling symbol, or any callee outside the current proved subset. -/
-private def pruneProvedClosure (droppedNames : List String) : Nat → List LNIRDecl → List LNIRDecl
-  | 0, cands => cands
-  | fuel + 1, cands =>
-    let provedNames := cands.map (·.name)
-    let next := cands.filter fun d =>
-      isSafeUserNativeSymbol d.name &&
-      (collectAllCalls d.body).all fun (callee, isExt) =>
-        !isExt &&
-        isSafeUserNativeSymbol callee &&
-        provedNames.contains callee &&
-        !matchesAnySymbolOrSanitized droppedNames callee
-    if next.length == cands.length then cands
-    else pruneProvedClosure droppedNames fuel next
-
-/-- Monotone callee-closure fixed point: repeatedly prunes candidate declarations whose
-    LLVM calls are unsupported relative to `{ optMod with decls := cands }` (or that call any
-    dropped sibling declaration verbatim or via `sanitizeSymbol`, or in hybrid mode contain raw
-    scalar-to-pointer coercions against the candidate signature table) until the set stabilizes. -/
-private def pruneCalleeClosure (optMod : LNIRModule) (arch : TargetArch) (allowRcAdt : Bool)
-    (checkHybridCoercion : Bool) : Nat → List LNIRDecl → List LNIRDecl
-  | 0, cands => cands
-  | fuel + 1, cands =>
-    let allModNames := optMod.decls.map (·.name)
-    let candNames := cands.map (·.name)
-    let droppedNames := allModNames.filter fun nm => !candNames.contains nm
-    let candMod : LNIRModule := { optMod with decls := cands }
-    let localSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule candMod
-    let cDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule candMod
-    let sigMap : Std.HashMap String (List LNIRType × LNIRType) :=
-      if checkHybridCoercion then
-        localSigs.foldl (fun acc (nm, ps, r) => acc.insert nm (ps, r)) {}
-      else {}
-    let next := cands.filter fun d =>
-      let callErr? :=
-        if !allowRcAdt then
-          LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl localSigs d arch
-        else
-          LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl localSigs d arch cDecls
-      let callsDroppedSibling :=
-        (collectAllCalls d.body).any fun (callee, isExt) =>
-          !isExt && matchesAnySymbolOrSanitized droppedNames callee
-      let coercionBad := checkHybridCoercion &&
-        LeanNative.Driver.HybridFallback.declHasScalarToPtrCoercion sigMap d
-      callErr?.isNone && !callsDroppedSibling && !coercionBad
-    if next.length == cands.length then cands
-    else pruneCalleeClosure optMod arch allowRcAdt checkHybridCoercion fuel next
-
-/-- Classify every declaration in an `LNIRModule` for LLVM native eligibility under
-    `(arch, allowRcAdt, mode, checkStockLinkAbi)`.
-    - `proved` (`isProved`): strictly requires `.verifiedKernelProof` (`A_L3`) on BOTH raw and
-      optimized declarations and zero RC-ADT (anti-laundering).
-    - `compiledNative` (`isCompilableNative`): allows `.verifiedKernelProof` (`A_L3`), plus
-      `A_L2` (`translationValidated`) under `.hybrid` and opted-in RC-ADT when `allowRcAdt = true`
-      (with `proved = false` and `fully_proved_closure = false`). Never accepts `A_L1`
-      (`unverifiedFallback`), `.unsupported`, or unopted RC-ADT; under `.lnir` without
-      `allowRcAdt`, rejects any non-`A_L3` declaration fail-closed.
-    - Under `.hybrid`, also applies `HybridFallback` ABI/layout guards (`isInitOrClosedSymbol`,
-      `codeHasCtorScalarLayout`, `declHasScalarToPtrCoercion`, and full `hybridDeclAbiReason?`
-      when `checkStockLinkAbi = true`) before computing the monotone callee-closure fixed point. -/
-def summarizeModuleForBackend (rawMod optMod : LNIRModule)
-    (arch : TargetArch := .host) (allowRcAdt : Bool := false)
-    (mode : BackendMode := .lnir) (checkStockLinkAbi : Bool := false) : List BackendDeclSummary :=
-  let isHybrid := mode == .hybrid
-  let dupNames := (duplicateDeclNames rawMod.decls ++ duplicateDeclNames optMod.decls).eraseDups
-  let intrinsicCheck (d : LNIRDecl) : Bool × Option String × Option String × Option String × Option String :=
-    let symbolReject? : Option String :=
-      if dupNames.contains d.name then some "duplicate_symbol"
-      else if !isSafeUserNativeSymbol d.name &&
-          !(allowRcAdt && LeanNative.Backend.LLVM.isClosureBoxedWrapperName d.name) then
-        some "reserved_or_unsafe_symbol"
-      else none
-    let rawDecl? :=
-      match rawMod.decls.filter fun rd => rd.name == d.name with
-      | [rd] => some rd
-      | _ => none
-    let singleRaw : LNIRModule :=
-      { rawMod with decls := match rawDecl? with | some rd => [rd] | none => [d] }
-    let hasRcAdt := singleRaw.findRcAdtDecl?.isSome
-    let rcReject? : Option String :=
-      if allowRcAdt || !hasRcAdt then none
-      else some "rc_adt_requires_opt_in"
-    let rawAssurance? := rawDecl?.map (·.assurance)
-    let rawVerified := rawAssurance? == some .verifiedKernelProof
-    let optVerified := d.assurance == .verifiedKernelProof
-    let laundered := optVerified && !rawVerified
-    let rawCompilableOptInRc :=
-      rawAssurance? == some .verifiedKernelProof ||
-      rawAssurance? == some .translationValidated ||
-      rawAssurance? == some .tested
-    let optCompilableOptInRc :=
-      d.assurance == .verifiedKernelProof ||
-      d.assurance == .translationValidated ||
-      d.assurance == .tested
-    let hybridL2Ok :=
-      isHybrid &&
-      (rawAssurance? == some .verifiedKernelProof || rawAssurance? == some .translationValidated) &&
-      d.assurance == .translationValidated
-    let optInRcOk :=
-      allowRcAdt && hasRcAdt && !laundered && rawCompilableOptInRc && optCompilableOptInRc
-    let assuranceCompilable :=
-      (rawVerified && optVerified) || hybridL2Ok || optInRcOk
-    let assuranceReject? : Option String :=
-      if assuranceCompilable then none
-      else
-        let rawTag := (rawAssurance?.map toString).getD "MissingRawDecl"
-        some s!"unproved_assurance:raw={rawTag},opt={d.assurance}"
-    let hybridAbiReject? : Option String :=
-      if !isHybrid then none
-      else if LeanNative.Driver.HybridFallback.isInitOrClosedSymbol d.name then
-        some "init_or_closed_const"
-      else if checkStockLinkAbi then
-        LeanNative.Driver.HybridFallback.hybridDeclAbiReason? d
-      else if LeanNative.Driver.HybridFallback.codeHasCtorScalarLayout d.body then
-        some "ctor_scalar_layout_abi"
-      else none
-    let safeProved :=
-      symbolReject?.isNone && isSafeUserNativeSymbol d.name && rawVerified && optVerified && !hasRcAdt
-    (safeProved, symbolReject?, rcReject?, assuranceReject?, hybridAbiReject?)
-  let initialCands := optMod.decls.filter fun d =>
-    let (_, symbolReject?, rcReject?, assuranceReject?, hybridAbiReject?) := intrinsicCheck d
-    symbolReject?.isNone && rcReject?.isNone && assuranceReject?.isNone && hybridAbiReject?.isNone
-  let checkHybridCoercion := isHybrid && (checkStockLinkAbi || allowRcAdt)
-  let closedDecls :=
-    pruneCalleeClosure optMod arch allowRcAdt checkHybridCoercion (optMod.decls.length + 1) initialCands
-  let closedMod : LNIRModule := { optMod with decls := closedDecls }
-  let closedLocalSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule closedMod
-  let closedCDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule closedMod
-  let closedSigMap : Std.HashMap String (List LNIRType × LNIRType) :=
-    if checkHybridCoercion then
-      closedLocalSigs.foldl (fun acc (nm, ps, r) => acc.insert nm (ps, r)) {}
-    else {}
-  let closedNames := closedDecls.map (·.name)
-  let droppedNames := (optMod.decls.map (·.name)).filter fun nm => !closedNames.contains nm
-  let initialProvedCands := closedDecls.filter fun d =>
-    let (intrinsicallyProved, _, _, _, _) := intrinsicCheck d
-    intrinsicallyProved
-  let provedClosedDecls :=
-    pruneProvedClosure droppedNames (closedDecls.length + 1) initialProvedCands
-  let provedClosedNames := provedClosedDecls.map (·.name)
-  optMod.decls.map fun d =>
-    let (intrinsicallyProved, symbolReject?, rcReject?, assuranceReject?, hybridAbiReject?) := intrinsicCheck d
-    let callReject? : Option String :=
-      if !allowRcAdt then
-        (LeanNative.Backend.LLVM.findUnsupportedLLVMCallInDecl closedLocalSigs d arch).map
-          fun callee => s!"unsupported_llvm_call:{callee}"
-      else
-        (LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl closedLocalSigs d arch closedCDecls).map
-          fun callee => s!"unsupported_llvm_call:{callee}"
-    let coercionReject? : Option String :=
-      if checkHybridCoercion && LeanNative.Driver.HybridFallback.declHasScalarToPtrCoercion closedSigMap d then
-        some "scalar_to_ptr_coercion_abi"
-      else none
-    let closureReject? : Option String :=
-      if closedNames.contains d.name then none else some "callee_closure_pruned"
-    let reason? :=
-      symbolReject? <|> rcReject? <|> hybridAbiReject? <|>
-      coercionReject? <|> callReject? <|> assuranceReject? <|> closureReject?
-    let ok := reason?.isNone
-    let isProved := ok && intrinsicallyProved && provedClosedNames.contains d.name
-    {
-      name := d.name
-      proved := isProved
-      compiledNative := ok
-      fallbackReason? := reason?
-    }
-
-/-- Plain-Lean invariant: `.lnir` mode never emits fallback declarations when it succeeds. -/
-theorem lnir_mode_zero_fallback (modName : String) (decls : List BackendDeclSummary)
-    (r : BackendReceipt) (h : planBackendDispatch .lnir modName decls = .ok r) :
-    r.fallbackDecls = [] := by
-  simp only [planBackendDispatch] at h
-  by_cases hne : !(decls.filter fun d => !d.isSupportedNative).isEmpty
-  · simp [hne] at h
-  · simp [hne] at h
-    rw [← h]
-
-/-- Plain-Lean invariant: `.lakeLlvm` delegation never claims `fullyProvedClosure = true`. -/
-theorem lakeLlvm_mode_never_fully_proved (modName : String) (decls : List BackendDeclSummary)
-    (r : BackendReceipt) (h : planBackendDispatch .lakeLlvm modName decls = .ok r) :
-    r.fullyProvedClosure = false := by
-  simp only [planBackendDispatch] at h
-  injection h with hr
-  rw [← hr]
-
-private theorem filter_partition_length {α : Type} (p : α → Bool) :
-    ∀ xs : List α, (xs.filter p).length + (xs.filter fun x => !p x).length = xs.length
-  | [] => rfl
-  | x :: xs => by
-    have ih := filter_partition_length p xs
-    cases hb : p x <;> simp [hb, List.length_cons] <;> omega
-
-/-- Plain-Lean invariant: `.hybrid` mode partitions every declaration into compiled or fallback. -/
-theorem hybrid_mode_partition_counts (modName : String) (decls : List BackendDeclSummary)
-    (r : BackendReceipt) (h : planBackendDispatch .hybrid modName decls = .ok r) :
-    r.compiledDecls.length + r.fallbackDecls.length = decls.length := by
-  simp only [planBackendDispatch] at h
-  injection h with hr
-  rw [← hr]
-  simp only [List.length_map]
-  exact filter_partition_length BackendDeclSummary.isSupportedNative decls
 
 end LeanNative.Driver

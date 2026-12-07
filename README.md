@@ -4,128 +4,100 @@
 
 # `lean-native`
 
-Formally verified optimizing compiler backend for Lean 4 (`v4.36.0`).
+Formally verified optimizing compiler backend and proof-carrying optimizer for Lean 4 (`v4.36.0`).
 
-`lean-native` lowers Lean 4 impure LCNF (`Lean.Compiler.LCNF`) into a typed, explicit-ownership intermediate representation (`LNIR`), applies kernel-checked optimizations and symbolic translation validation, and emits target IR for x86_64, arm64, RISC-V, WebAssembly, freestanding 32-bit MCUs, and GPU/TPU accelerators (`LLVM`, `PTX`, `Metal`, `StableHLO`).
+`lean-native` v2 ingests Lean 4 impure LCNF (`Lean.Compiler.LCNF`) 1-to-1 into a clean-room, explicit-ownership ANF intermediate representation (`LNIR0`), reasons about transformations with Charguéraud big-step omni-semantics (`OmniEval`) and weakest-precondition `lnir_wp` automation, and lowers exclusively through the lossless `LLVMAst` pretty-printer/parser (`ppModule_roundtrip`), linking seamlessly with Lean's stock runtime via `--backend=lnir|lake-llvm|hybrid`.
+
+## Modular Lake Targets
+
+| Target | Default | Purpose |
+| :--- | :---: | :--- |
+| `LeanNative` & `lean-native` | **Yes** (`@[default_target]`) | Clean CPU compiler core (`LNIR0`, `LCNFIngest`, pass pipeline, `RuntimeAbi`, verified `LLVMLower`, `<1 ms` `FastCheck`, `twins`/`TRUSTED.md` linter, `--backend=lnir\|lake-llvm\|hybrid` linker). Zero proof/test/mutant/GPU bloat. |
+| `LeanNativeProofs` | Opt-in | `HeapAndPrim`, ~110-LOC `OmniEval` omni-semantics, `ValTree` observational `RefinesOn` & zero-rollback `RefinesOn.guard_intro`, `lnir_wp`, `LLVMAst` roundtrip & lowering proofs, two-sided mutants, and `#verify_lean_native_axioms`. |
+| `LeanNativeTests` | Opt-in | Executable unit, `FastCheck`, `LLVMLower` roundtrip, 1-to-1 LCNF ingest, `twins`, and line-locked `TRUSTED.md` regression suite. |
+| `LeanNativeMetal` | Opt-in | Apple Metal 3.0 AST, SIMT/memory-model evaluator, and kernel proofs. |
+| `LeanNativeCUDA` | Opt-in | NVIDIA CUDA PTX 8.0 AST, SIMT/CTA-order evaluator, and kernel proofs. |
+| `LeanNativeTPU` | Opt-in | OpenXLA StableHLO tensor IR, evaluator, and algebraic proofs. |
+| `LeanNativeEmbedded` | Opt-in | Freestanding 32-bit MCU target specifications (`thumbv6m`, `thumbv8m.main`, `riscv32imac`). |
 
 ## Architecture
 
 ```text
 Lean 4 Source (.lean)
-  └─► Lean.Compiler.LCNF (impure LCNF)
-        └─► LeanNative.IR.Bridge / RealLCNFBridge
-              └─► LNIR (typed scalar, RC-ADT, slice/region, parFor IR)
-                    ├─► Certified Optimization & Translation Validation
-                    │     • Tier 1: Generic proof-carrying rewrites (`CodeRewriteCert`, `RewriteCert`)
-                    │     • Tier 2: Per-function equivalence & Symbolic TV (`SymbolicTV`, plugin gate)
-                    └─► Target-IR & Formal ISA/IR Bridges
-                          • LLVM IR      ◄── bisimulation bridge to opencompl/lean-mlir
-                          • Arm64 / AArch64 ◄── bisimulation bridge to leanprover/LNSym
-                          • RV64IM / Zbc ◄── bisimulation bridge to opencompl/sail-riscv-lean
-                          • PTX / Metal / StableHLO GPU & TPU emitters
+  └─► Lean.Compiler.LCNF (.impure)
+        └─► LeanNative.IR.LCNFIngest (1-to-1 fuel-bounded lowering, 0 partial)
+              └─► LeanNative.IR.LNIR0 (12-constructor ANF: scalars, HeapObj, alloc/reuse,
+                    │                   rcInc/rcDec, call, native cases, scoped jp/jmp,
+                    │                   pre-mutation guard cond fast refFallback)
+                    ├─► LeanNativeProofs: OmniEval + lnir_wp + RefinesOn.guard_intro
+                    ├─► LeanNative.Backend.FastCheck (<1 ms SplitMix64 + polytope filter)
+                    └─► LeanNative.Backend.LLVMLower (verified LLVMAst only; 0 string fallback)
+                          ├─► opencompl/lean-mlir bisimulation bridge (verification/lean-mlir-bridge)
+                          ├─► leanprover/LNSym Arm64 bridge          (verification/lnsym-bridge)
+                          └─► opencompl/sail-riscv-lean RV64 bridge  (verification/sail-riscv-bridge)
 ```
 
 Key architectural invariants:
-- **Zero `TurboLean` coupling**: `lean-native` is a standalone Lean 4 package (`leanprover/lean4:v4.36.0`) depending only on `Th0rgal/lean-sys`. `Th0rgal/turbo-lean` is consumed strictly as an external CI audit tool.
-- **Anti-shadowing enforcement**: `scripts/check_shadow_semantics.lean` and `turbo-lean.toml` fail closed if any proof or target module defines shadow/stub namespaces (`ConLeche`, `TurboLean`, `LCNF`, `LeanMLIR`, `LNSym`) or duplicates forbidden semantic evaluators (`LeanNative.Semantics.eval*`).
-- **In-kernel axiom audit**: `LeanNative/Proofs/AxiomAudit.lean` (`#verify_lean_native_axioms`) audits 2,114 transitive soundness theorems via `Lean.collectAxioms`, enforcing `0 sorryAx`, `0 native_decide`, and `0 Lean.trustCompiler`.
+- **Strict TCB & line-locked [`TRUSTED.md`](TRUSTED.md)**: `lean-native lint` mechanically enforces `0 sorryAx`, `0 native_decide` (`0 ofReduceBool`), `0 Lean.trustCompiler`, `0` replacement `twins` or retained-code comments, strict Core `layering`, and exact line counts for every file in [`TRUSTED.md`](TRUSTED.md).
+- **In-kernel axiom audit**: [`LeanNative/Proofs/AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) (`#verify_lean_native_axioms`) audits transitive axiom dependencies via `Lean.collectAxioms`, separating pure-kernel theorems (`only [propext, Classical.choice, Quot.sound]`) from `bv_decide` LRAT-certificate theorems (`._native.bv_decide.ax_*`).
+- **Zero external specification-wrapper or `TurboLean` runtime coupling**: All specifications are plain idiomatic Lean 4 (`autoImplicit := false`). `Th0rgal/turbo-lean` is used strictly as an external CI `audit-spec` validator.
 
 ## Backend Interoperability (`--backend=lnir|lake-llvm|hybrid`)
 
-`lean-native` exposes an explicit `--backend` mode across `build-exe` and `backend-plan` (`LeanNative/Driver/BackendMode.lean`):
-
 | Mode | Behavior | Failure & Receipt Semantics |
 | :--- | :--- | :--- |
-| `--backend=lnir` | Verified `LCNF → LNIR → Target-IR` native pipeline (default). | **Fail-closed** if any declaration in the closure is unsupported natively (`fallback_decls = []`). |
-| `--backend=lake-llvm` | Delegates cleanly to Lean 4's stock Lake/LLVM C/LLVM backend. | Compiles via stock `emitC` + clang `-O3`; always records `proved_decls = []`, `compiled_decls = []`, `fully_proved_closure = false`. |
-| `--backend=hybrid` | Compiles supported declarations via verified `lnir` and falls back per-declaration to stock Lake/LLVM for unsupported ABI constructs (clean ELF link via `objcopy --weaken-symbols`, zero `-Wl,--allow-multiple-definition`). | Emits a structured JSON receipt (`proved_decls`, `compiled_decls`, `fallback_decls`, `fully_proved_closure`). |
-
-Example receipt emitted by `lean-native-core backend-plan --canonical-benchmark --backend=hybrid` or `lean-native build-exe <file.lean> --backend=hybrid --backend-receipt receipt.json`:
-
-```json
-{
-  "backend": "hybrid",
-  "module": "ModMixed",
-  "proved_decls": ["addU64"],
-  "compiled_decls": ["addU64", "rcHelper"],
-  "fallback_decls": ["ioMain"],
-  "proved_count": 1,
-  "compiled_count": 2,
-  "fallback_count": 1,
-  "fully_proved_closure": false
-}
-```
-
-## Two-Tier Proof-Carrying Optimization Plugins
-
-Untrusted optimizers (heuristics, superoptimizers, LLM-generated rewrites, external plugins) never enter the trusted computing base. Every optimization passes through one of two kernel-checked gates:
-
-1. **Tier 1 — Generic `CodeRewriteCert` / `RewriteCert` Replay (`LeanNative/Transform/CodeRewriteCert.lean`, `LeanNative/Proofs/H3/CodeRewriteCertSoundness.lean`)**:
-   - Untrusted proposers emit a finite path-addressed rewrite certificate (`CodeRewriteCert`) referencing catalog rules whose soundness is proved once in the Lean kernel (`incMerge_sound`, `immElide_sound`, `ctorProjFwd_sound`, `rcPairCancel_sound`).
-   - `checkCodeProposal` replays the certificate deterministically and accepts `proposed` iff replay reproduces `proposed` exactly (`checkCodeProposal_sound`). Any out-of-bounds rule index, invalid path, or tampered output falls back to `src` unchanged.
-2. **Tier 2 — Per-Function Equivalence Plugins (`LeanNative/Transform/Plugins.lean`, `LeanNative/Proofs/SymbolicTV.lean`)**:
-   - Inspired by per-function proof-carrying compiler plugins (Tacit Research), external plugins may propose arbitrary declaration-level transformations together with a per-function equivalence proof or symbolic translation-validation witness (`SymbolicTV`), gated by Law 1 (semantic refinement + hardware cost non-regression) and audited for `0 sorryAx` / `0 native_decide`.
-
-## `proved` vs `compiled` Metrics
-
-`lean-native` strictly separates what is **kernel-proved** from what is **lowered/compiled** or **stock-linked** (see [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) and [`SPEC_CARDS/`](SPEC_CARDS/README.md)):
-
-- **`proved` (`proved_decls`)**: Declarations lowered through the formally proved LCNF→LNIR subset (`lowerRealLCNFDecl_sound` and H1/H3 bridge theorems) with transitive axiom closure audited by `#verify_lean_native_axioms`.
-- **`compiled` (`compiled_decls`)**: All declarations lowered and emitted natively through LNIR (including `lowered_unproved` declarations covered by differential fuzzing, ASan/UBSan/TSan sanitizers, and Alive2/lli checks, but not yet closed by an end-to-end Lean refinement theorem).
-- **`fallback` (`fallback_decls` / `stock_linked`)**: Declarations delegated to Lean 4's stock Lake/LLVM backend (including init/closed constants and policy-excluded `unsafe` / meta constructs). Never counted in `proved_decls` or `compiled_decls`.
-- **`fully_proved_closure`**: `true` **only** when the compiled closure is non-empty, `fallback_decls = []`, `proved_decls.length == compiled_decls.length`, and the backend is not stock `lake-llvm`.
-
-Coverage ratchets (`scripts/lcnf_coverage.py --check`, `benchmarks/h1_coverage_ratchet.json`) enforce monotonic progress: `proved` counts cannot drop and `lowered_unproved` counts cannot silently rise.
+| `--backend=lnir` | Verified `LCNF → LNIR0 → LLVMAst` native pipeline (default). | **Fail-closed** if any declaration in the closure falls outside native `LNIR0` (`fallback_decls = []`). |
+| `--backend=lake-llvm` | Delegates cleanly to Lean 4's stock C/LLVM backend. | Compiles via stock `emitC` + `clang -O3`; records `proved_decls = []`, `compiled_decls = []`, `fully_proved_closure = false`. |
+| `--backend=hybrid` | Compiles transitively closed supported call-cones via verified `LNIR0 → LLVMAst` and delegates remaining declarations to stock Lake/LLVM via `objcopy --weaken-symbols` (`0` `-Wl,--allow-multiple-definition`), verified by `nm`. | Emits a structured JSON receipt (`proved_decls`, `compiled_decls`, `fallback_decls`, `fully_proved_closure`). |
 
 ## Quickstart
 
-Requires Lean `v4.36.0` (installed automatically by `elan` from `lean-toolchain`), `clang` (>= 16) / LLVM 18 for native emission tests, and Python 3.11+.
+Requires Lean `v4.36.0` (managed automatically by `elan` via `lean-toolchain`), `clang` (>= 16) + `binutils` (`objcopy`, `nm`), and Python 3.11+.
 
 ```bash
-# 1. Build core libraries and CLI executables (`LeanNativeCore`, `LeanNative`, `lean-native`, `lean-native-core`)
-lake build
+# 1. Build clean CPU core & CLI executable
+LEAN_NUM_THREADS=2 lake build
 
-# 2. Run core compiler self-tests (IR, Spec Laws 1-5, SymbolicTV, FastCheck, LLVM/PTX/Metal)
-./.lake/build/bin/lean-native-core self-test
+# 2. Run mechanical TCB, TRUSTED.md line-lock, twins, and layering gates
+./.lake/build/bin/lean-native lint
 
-# 3. Inspect backend dispatch plan and structured JSON receipt
-./.lake/build/bin/lean-native-core backend-plan --fastcheck-sample --backend=lnir
-./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=lake-llvm
-./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=hybrid
+# 3. Run compiler self-tests, FastCheck filter, and verified LLVM emission
+./.lake/build/bin/lean-native self-test
+./.lake/build/bin/lean-native fast-check
+./.lake/build/bin/lean-native emit-llvm
 
-# 4. Run full LeanNative test suite & shadow-semantics gate
-lake build LeanNativeTests ShadowFixtures
-lake env lean --run scripts/check_shadow_semantics.lean
+# 4. Build formal proofs (#verify_lean_native_axioms) & test suite
+LEAN_NUM_THREADS=2 lake build LeanNativeProofs LeanNativeTests
 
-# 5. Verify LCNF coverage ratchet & formal bridge synchronization
-python3 scripts/lcnf_coverage.py --check
+# 5. Build opt-in accelerator / embedded targets on demand
+LEAN_NUM_THREADS=2 lake build LeanNativeMetal LeanNativeCUDA LeanNativeTPU LeanNativeEmbedded
+
+# 6. Verify C runtime ABI & formal external ISA/IR bridge synchronization
+python3 scripts/check_runtime_abi_sync.py
 python3 scripts/check_lean_mlir_bridge_sync.py
 python3 scripts/check_lnsym_bridge_sync.py
 python3 scripts/check_sail_riscv_bridge_sync.py
 ```
 
-## Specification Cards & Documentation
+## Specification Cards & Trust Boundary
 
-- [`SPEC_CARDS/README.md`](SPEC_CARDS/README.md) — Human Spec Cards indexing epistemic boundaries (`Proved`, `Mutant-refuted`, `Unchecked / TCB`, `Outside scope`).
-- [`SPEC_CARDS/LCNF_TO_LNIR.md`](SPEC_CARDS/LCNF_TO_LNIR.md) — Spec Card for LCNF→LNIR lowering & `BackendMode` interoperability.
-- [`SPEC_CARDS/CERTIFIED_OPT_PLUGINS.md`](SPEC_CARDS/CERTIFIED_OPT_PLUGINS.md) — Spec Card for Tier 1 `CodeRewriteCert` and Tier 2 per-function equivalence plugins.
-- [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Explicit TCB boundary across compiler stages and external tools.
-- [`docs/H3_RUNTIME_OBJECTS.md`](docs/H3_RUNTIME_OBJECTS.md) & [`docs/HEAPOBJ_CONTRACT.md`](docs/HEAPOBJ_CONTRACT.md) — Heap object ABI and runtime shim contracts (`runtime/lean_native_rt.c`).
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Guide for adding LCNF/LNIR coverage rules and certified rewrite plugins.
+- [`TRUSTED.md`](TRUSTED.md) — Line-locked manifest of every C file and every Lean file containing `unsafe` or `bv_decide`, checked by `lean-native lint`.
+- [`SPEC_CARDS/README.md`](SPEC_CARDS/README.md) — Human Specification Cards indexing epistemic boundaries (`Proved`, `Mutant-refuted`, `Unchecked / TCB`, `Outside scope`).
+- [`SPEC_CARDS/WAVE1B_LNIR0_OMNIEVAL.md`](SPEC_CARDS/WAVE1B_LNIR0_OMNIEVAL.md) — Spec Card for `LNIR0`, `OmniEval`, `RefinesOn.guard_intro`, 1-to-1 LCNF ingest, verified `LLVMLower`, and `RuntimeAbi`.
+- [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Architectural walkthrough of the compiler TCB and external formal bridges.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Contributor workflow, proof hygiene, and `lean-native lint` rules.
 
 ## Ecosystem & Verified Lean 4 Stack
 
 | Repository | Role in the Verified Lean 4 Stack |
 | :--- | :--- |
-| [`Th0rgal/turbo-lean`](https://github.com/Th0rgal/turbo-lean) | Content-addressed Lean 4 build accelerator, Zygote proof server, and `audit-spec` / kernel gate CLI (used here strictly as a CI audit tool). |
-| [`Th0rgal/lean-native`](https://github.com/Th0rgal/lean-native) | This repository: formally verified LCNF → LNIR → Target-IR optimizing compiler with LLVM, Arm64, RV64, GPU/TPU backends and certified rewrite plugins. |
-| [`Th0rgal/lean-sys`](https://github.com/Th0rgal/lean-sys) | Verified systems primitives for Lean 4 (POSIX, parallel waves, LSM/WAL/CAS storage, zero-copy slices). |
-| [`Th0rgal/lean-ui`](https://github.com/Th0rgal/lean-ui) | Formally specified UI/layout library in Lean 4. |
+| [`Th0rgal/turbo-lean`](https://github.com/Th0rgal/turbo-lean) | Content-addressed Lean 4 build accelerator, Zygote proof server, and external `audit-spec` CI validator. |
+| [`Th0rgal/lean-native`](https://github.com/Th0rgal/lean-native) | This repository: formally verified `LCNF → LNIR0 → LLVMAst` optimizing compiler backend. |
+| [`Th0rgal/lean-sys`](https://github.com/Th0rgal/lean-sys) | Verified systems primitives for Lean 4 (POSIX, parallel topology, LSM/WAL/CAS storage, zero-copy slices). |
+| [`Th0rgal/lean-ui`](https://github.com/Th0rgal/lean-ui) | Formally specified UI and layout engine in Lean 4. |
 | [`Th0rgal/orb`](https://github.com/Th0rgal/orb) | Orchestration and managed compute runtime for multi-agent engineering and formal verification campaigns. |
-| [`lfglabs-dev/verity`](https://github.com/lfglabs-dev/verity) | Formally verified EVM smart-contract compiler and contract specification framework in Lean 4. |
+| [`lfglabs-dev/verity`](https://github.com/lfglabs-dev/verity) | Formally verified EVM smart-contract compiler and specification framework in Lean 4. |
 | [`Th0rgal/lean-ffmpeg`](https://github.com/Th0rgal/lean-ffmpeg) | Lean 4 media/codec bindings and verified container/processing pipelines. |
-| [`Th0rgal/lean-ledger-bitcoin`](https://github.com/Th0rgal/lean-ledger-bitcoin) | Formally verified embedded Bitcoin application targeting freestanding 32-bit Ledger devices (`thumbv6m`, `thumbv8m.main`, `riscv32imac`). |
-| [`Th0rgal/leanvm-xmss-lean4`](https://github.com/Th0rgal/leanvm-xmss-lean4) | Lean 4 specification and verification of XMSS hash-based signatures and LeanVM cryptographic kernels. |
 | [`Th0rgal/folio-photos`](https://github.com/Th0rgal/folio-photos) | Local-first photo library application built on the verified Lean 4 systems and UI stack. |
 
 ## License

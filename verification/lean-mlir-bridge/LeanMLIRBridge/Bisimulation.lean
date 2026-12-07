@@ -352,7 +352,7 @@ theorem stepInstr_add_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
   rcases xa with ⟨none | va⟩ <;> rcases xb with ⟨none | vb⟩ <;> cases flags
   all_goals
     simp only [intW_mk_none, intW_mk_some] at ha hb ⊢
-    simp only [stepInstr, stepInstrWith, binResult, ha, hb, toLLVMVal, toNoWrapFlags,
+    simp only [stepInstr, stepInstrBy, binResult, ha, hb, toLLVMVal, toNoWrapFlags,
       LLVM.add, LLVM.add?, intW_bind_poison, intW_bind_value, flagsOverflow,
       addOverflowNSW_eq_saddOverflow, addOverflowNUW_eq_uaddOverflow, ↓reduceDIte]
     try (by_cases hs : BitVec.saddOverflow va vb = true <;>
@@ -369,7 +369,7 @@ theorem stepInstr_sub_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
   rcases xa with ⟨none | va⟩ <;> rcases xb with ⟨none | vb⟩ <;> cases flags
   all_goals
     simp only [intW_mk_none, intW_mk_some] at ha hb ⊢
-    simp only [stepInstr, stepInstrWith, binResult, ha, hb, toLLVMVal, toNoWrapFlags,
+    simp only [stepInstr, stepInstrBy, binResult, ha, hb, toLLVMVal, toNoWrapFlags,
       LLVM.sub, LLVM.sub?, intW_bind_poison, intW_bind_value, flagsOverflow,
       subOverflowNSW_eq_ssubOverflow, subOverflowNUW_eq_usubOverflow, ↓reduceDIte]
     try (by_cases hs : BitVec.ssubOverflow va vb = true <;>
@@ -386,7 +386,7 @@ theorem stepInstr_mul_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
   rcases xa with ⟨none | va⟩ <;> rcases xb with ⟨none | vb⟩ <;> cases flags
   all_goals
     simp only [intW_mk_none, intW_mk_some] at ha hb ⊢
-    simp only [stepInstr, stepInstrWith, binResult, ha, hb, toLLVMVal, toNoWrapFlags,
+    simp only [stepInstr, stepInstrBy, binResult, ha, hb, toLLVMVal, toNoWrapFlags,
       LLVM.mul, LLVM.mul?, intW_bind_poison, intW_bind_value, flagsOverflow,
       mulOverflowNSW_eq_smulOverflow, mulOverflowNUW_eq_umulOverflow, ↓reduceDIte]
     try (by_cases hs : BitVec.smulOverflow va vb = true <;>
@@ -401,7 +401,7 @@ theorem stepInstr_and_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     stepInstr mod_ fuel st (.and_ dst w aOp bOp) =
       .inr (bindReg st dst (toLLVMVal w (LLVM.and xa xb))) := by
   rcases xa with ⟨none | va⟩ <;> rcases xb with ⟨none | vb⟩ <;>
-    simp [stepInstr, stepInstrWith, binResult, ha, hb, toLLVMVal, LLVM.and, LLVM.and?,
+    simp [stepInstr, stepInstrBy, binResult, ha, hb, toLLVMVal, LLVM.and, LLVM.and?,
       flagsOverflow]
 
 theorem stepInstr_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
@@ -412,7 +412,7 @@ theorem stepInstr_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     stepInstr mod_ fuel st (.or_ dst w aOp bOp) =
       .inr (bindReg st dst (toLLVMVal w (LLVM.or xa xb { disjoint := false }))) := by
   rcases xa with ⟨none | va⟩ <;> rcases xb with ⟨none | vb⟩ <;>
-    simp [stepInstr, stepInstrWith, binResult, ha, hb, toLLVMVal, LLVM.or, LLVM.or?,
+    simp [stepInstr, stepInstrBy, binResult, ha, hb, toLLVMVal, LLVM.or, LLVM.or?,
       flagsOverflow]
 
 theorem stepInstr_xor_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
@@ -423,7 +423,7 @@ theorem stepInstr_xor_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     stepInstr mod_ fuel st (.xor dst w aOp bOp) =
       .inr (bindReg st dst (toLLVMVal w (LLVM.xor xa xb))) := by
   rcases xa with ⟨none | va⟩ <;> rcases xb with ⟨none | vb⟩ <;>
-    simp [stepInstr, stepInstrWith, binResult, ha, hb, toLLVMVal, LLVM.xor, LLVM.xor?,
+    simp [stepInstr, stepInstrBy, binResult, ha, hb, toLLVMVal, LLVM.xor, LLVM.xor?,
       flagsOverflow]
 
 theorem stepInstr_shl_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
@@ -435,9 +435,9 @@ theorem stepInstr_shl_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
       .inr (bindReg st dst (toLLVMVal w (LLVM.shl xa xb (toNoWrapFlags flags)))) := by
   rcases xa with ⟨none | va⟩
   · rcases xb with ⟨none | vb⟩ <;>
-      simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, LLVM.shl]
+      simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, LLVM.shl]
   · rcases xb with ⟨none | vb⟩
-    · simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, LLVM.shl]
+    · simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, LLVM.shl]
     · simp only [intW_mk_some] at ha hb ⊢
       have h_ge_iff : BitVec.ofNat w.bits w.bits ≤ vb ↔ w.bits ≤ vb.toNat := by
         have hw_lt : w.bits < 2 ^ w.bits := by
@@ -456,7 +456,7 @@ theorem stepInstr_shl_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
         have h_mlir : LLVM.shl (.value va) (.value vb) (toNoWrapFlags flags) = .poison := by
           simp only [LLVM.shl, intW_bind_value, h_shl?, ite_self]
         cases flags <;>
-          simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, h_mlir, h_over]
+          simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, h_mlir, h_over]
       · have h_lt : vb.toNat < w.bits := Nat.lt_of_not_ge h_over
         have h_not_ge : ¬(BitVec.ofNat w.bits w.bits ≤ vb) := fun hg => h_over (h_ge_iff.mp hg)
         have h_shl? : LLVM.shl? va vb = .value (va <<< vb) := by
@@ -467,7 +467,7 @@ theorem stepInstr_shl_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
         cases flags <;>
           by_cases h1 : (va <<< vb.toNat).sshiftRight vb.toNat = va <;>
           by_cases h2 : (va <<< vb.toNat) >>> vb.toNat = va <;>
-          simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, toNoWrapFlags,
+          simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, toNoWrapFlags,
             LLVM.shl, h_shl?, h_over, flagsOverflow, h_nsw, shlOverflowNUW, h1, h2]
 
 theorem stepInstr_lshr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
@@ -479,9 +479,9 @@ theorem stepInstr_lshr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
       .inr (bindReg st dst (toLLVMVal w (LLVM.lshr xa xb { exact := exact }))) := by
   rcases xa with ⟨none | va⟩
   · rcases xb with ⟨none | vb⟩ <;>
-      simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, LLVM.lshr]
+      simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, LLVM.lshr]
   · rcases xb with ⟨none | vb⟩
-    · simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, LLVM.lshr]
+    · simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, LLVM.lshr]
     · simp only [intW_mk_some] at ha hb ⊢
       have h_ge_iff : BitVec.ofNat w.bits w.bits ≤ vb ↔ w.bits ≤ vb.toNat := by
         have hw_lt : w.bits < 2 ^ w.bits := by
@@ -500,7 +500,7 @@ theorem stepInstr_lshr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
         have h_mlir : LLVM.lshr (.value va) (.value vb) { exact := exact } = .poison := by
           simp only [LLVM.lshr, intW_bind_value, h_lshr?, ite_self]
         cases exact <;>
-          simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, h_mlir, h_over]
+          simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, h_mlir, h_over]
       · have h_lt : vb.toNat < w.bits := Nat.lt_of_not_ge h_over
         have h_not_ge : ¬(BitVec.ofNat w.bits w.bits ≤ vb) := fun hg => h_over (h_ge_iff.mp hg)
         have h_lshr? : LLVM.lshr? va vb = .value (va >>> vb) := by
@@ -510,7 +510,7 @@ theorem stepInstr_lshr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
         have h_ex := shiftedOut_iff_ushift_roundtrip w va vb h_lt
         cases exact <;>
           by_cases hrt : (va >>> vb.toNat) <<< vb.toNat = va <;>
-          simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal,
+          simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal,
             LLVM.lshr, h_lshr?, h_over, flagsOverflow, h_ex, hrt]
 
 theorem stepInstr_ashr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
@@ -522,9 +522,9 @@ theorem stepInstr_ashr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
       .inr (bindReg st dst (toLLVMVal w (LLVM.ashr xa xb { exact := exact }))) := by
   rcases xa with ⟨none | va⟩
   · rcases xb with ⟨none | vb⟩ <;>
-      simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, LLVM.ashr]
+      simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, LLVM.ashr]
   · rcases xb with ⟨none | vb⟩
-    · simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, LLVM.ashr]
+    · simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, LLVM.ashr]
     · simp only [intW_mk_some] at ha hb ⊢
       have h_ge_iff : BitVec.ofNat w.bits w.bits ≤ vb ↔ w.bits ≤ vb.toNat := by
         have hw_lt : w.bits < 2 ^ w.bits := by
@@ -543,7 +543,7 @@ theorem stepInstr_ashr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
         have h_mlir : LLVM.ashr (.value va) (.value vb) { exact := exact } = .poison := by
           simp only [LLVM.ashr, intW_bind_value, h_ashr?, ite_self]
         cases exact <;>
-          simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal, h_mlir, h_over]
+          simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal, h_mlir, h_over]
       · have h_lt : vb.toNat < w.bits := Nat.lt_of_not_ge h_over
         have h_not_ge : ¬(BitVec.ofNat w.bits w.bits ≤ vb) := fun hg => h_over (h_ge_iff.mp hg)
         have h_ashr? : LLVM.ashr? va vb = .value (va.sshiftRight vb.toNat) := by
@@ -553,7 +553,7 @@ theorem stepInstr_ashr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
         have h_ex := shiftedOut_iff_ushift_roundtrip w va vb h_lt
         cases exact <;>
           by_cases hrt : (va >>> vb.toNat) <<< vb.toNat = va <;>
-          simp [stepInstr, stepInstrWith, shiftResult, ha, hb, toLLVMVal,
+          simp [stepInstr, stepInstrBy, shiftResult, ha, hb, toLLVMVal,
             LLVM.ashr, h_ashr?, h_over, flagsOverflow, h_ex, hrt]
 
 theorem stepInstr_icmp_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
@@ -565,11 +565,11 @@ theorem stepInstr_icmp_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
       .inr (bindReg st dst (toLLVMVal .i1 (LLVM.icmp (toIntPred pred) xa xb))) := by
   rcases xa with ⟨none | va⟩
   · rcases xb with ⟨none | vb⟩ <;>
-      simp [stepInstr, stepInstrWith, ha, hb, toLLVMVal, LLVM.icmp]
+      simp [stepInstr, stepInstrBy, ha, hb, toLLVMVal, LLVM.icmp]
   · rcases xb with ⟨none | vb⟩
-    · simp [stepInstr, stepInstrWith, ha, hb, toLLVMVal, LLVM.icmp]
+    · simp [stepInstr, stepInstrBy, ha, hb, toLLVMVal, LLVM.icmp]
     · simp only [intW_mk_some] at ha hb ⊢
-      simp only [stepInstr, stepInstrWith, ha, hb, toLLVMVal, LLVM.icmp, LLVM.icmp?,
+      simp only [stepInstr, stepInstrBy, ha, hb, toLLVMVal, LLVM.icmp, LLVM.icmp?,
         intW_bind_value, icmpEval_eq_mlir, ↓reduceDIte]
       cases LLVM.icmp' (toIntPred pred) va vb <;> rfl
 
@@ -582,12 +582,12 @@ theorem stepInstr_select_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     stepInstr mod_ fuel st (.select dst condOp (.int w) tOp eOp) =
       .inr (bindReg st dst (toLLVMVal w (LLVM.select xc xt xe))) := by
   rcases xc with ⟨none | c⟩
-  · simp [stepInstr, stepInstrWith, hc, toLLVMVal, LLVM.select]
+  · simp [stepInstr, stepInstrBy, hc, toLLVMVal, LLVM.select]
   · simp only [intW_mk_some] at hc ⊢
     by_cases hc1 : c = 1#1
     · subst hc1
-      simp [stepInstr, stepInstrWith, hc, ht, toLLVMVal, LLVM.select]
-    · simp [stepInstr, stepInstrWith, hc, he, hc1, toLLVMVal, LLVM.select]
+      simp [stepInstr, stepInstrBy, hc, ht, toLLVMVal, LLVM.select]
+    · simp [stepInstr, stepInstrBy, hc, he, hc1, toLLVMVal, LLVM.select]
 
 theorem stepInstr_zext_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     (dst : RegName) (srcW dstW : IntWidth) (op : Operand)
@@ -597,7 +597,7 @@ theorem stepInstr_zext_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     stepInstr mod_ fuel st (.zext dst srcW op dstW) =
       .inr (bindReg st dst (toLLVMVal dstW (LLVM.zext dstW.bits x { nneg := false }))) := by
   rcases x with ⟨none | v⟩ <;>
-    simp [stepInstr, stepInstrWith, hx, h_le, toLLVMVal, LLVM.zext, LLVM.zext?]
+    simp [stepInstr, stepInstrBy, hx, h_le, toLLVMVal, LLVM.zext, LLVM.zext?]
 
 theorem stepInstr_sext_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     (dst : RegName) (srcW dstW : IntWidth) (op : Operand)
@@ -607,7 +607,7 @@ theorem stepInstr_sext_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     stepInstr mod_ fuel st (.sext dst srcW op dstW) =
       .inr (bindReg st dst (toLLVMVal dstW (LLVM.sext dstW.bits x))) := by
   rcases x with ⟨none | v⟩ <;>
-    simp [stepInstr, stepInstrWith, hx, h_le, toLLVMVal, LLVM.sext, LLVM.sext?]
+    simp [stepInstr, stepInstrBy, hx, h_le, toLLVMVal, LLVM.sext, LLVM.sext?]
 
 theorem stepInstr_trunc_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     (dst : RegName) (srcW dstW : IntWidth) (op : Operand)
@@ -617,7 +617,7 @@ theorem stepInstr_trunc_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
     stepInstr mod_ fuel st (.trunc dst srcW op dstW) =
       .inr (bindReg st dst (toLLVMVal dstW (LLVM.trunc dstW.bits x { nsw := false, nuw := false }))) := by
   rcases x with ⟨none | v⟩ <;>
-    simp [stepInstr, stepInstrWith, hx, h_le, toLLVMVal, LLVM.trunc, LLVM.trunc?]
+    simp [stepInstr, stepInstrBy, hx, h_le, toLLVMVal, LLVM.trunc, LLVM.trunc?]
 
 /-! ## Exact UB-vs-Poison Boundary for Division and Remainder -/
 
@@ -638,14 +638,14 @@ theorem stepInstr_udiv_ub_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecSt
         stepInstr mod_ fuel st (.udiv dst exact w aOp bOp) =
           .inr (bindReg st dst (toLLVMVal w (LLVM.udiv xa (.value vb) { exact := exact }))) := by
   rcases xb with ⟨none | vb⟩
-  · simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+  · simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
   · simp only [intW_mk_some] at hb ⊢
     by_cases h0 : vb = 0#w.bits
     · subst h0
-      simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+      simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
     · simp only [h0, ↓reduceIte]
       rcases xa with ⟨none | va⟩
-      · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, toLLVMVal, LLVM.udiv]
+      · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, toLLVMVal, LLVM.udiv]
       · simp only [intW_mk_some] at ha ⊢
         have h_udiv? : LLVM.udiv? va vb = .value (va / vb) := by
           unfold LLVM.udiv?
@@ -653,7 +653,7 @@ theorem stepInstr_udiv_ub_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecSt
           simp [h0]
         cases exact <;>
           by_cases hm : va % vb = 0#w.bits <;>
-          simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, toLLVMVal,
+          simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, toLLVMVal,
             LLVM.udiv, h_udiv?, BitVec.umod_eq, hm]
 
 /-- `urem`: `LLVMAst.stepInstr` raises `.ub` iff divisor is poison or `0`, and otherwise coincides
@@ -673,14 +673,14 @@ theorem stepInstr_urem_ub_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecSt
         stepInstr mod_ fuel st (.urem dst w aOp bOp) =
           .inr (bindReg st dst (toLLVMVal w (LLVM.urem xa (.value vb)))) := by
   rcases xb with ⟨none | vb⟩
-  · simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+  · simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
   · simp only [intW_mk_some] at hb ⊢
     by_cases h0 : vb = 0#w.bits
     · subst h0
-      simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+      simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
     · simp only [h0, ↓reduceIte]
       rcases xa with ⟨none | va⟩ <;>
-        simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, toLLVMVal, LLVM.urem, LLVM.urem?]
+        simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, toLLVMVal, LLVM.urem, LLVM.urem?]
 
 private theorem smod_eq_zero_iff_srem_eq_zero {n : Nat} (a b : BitVec n) :
     (a.smod b = 0#n) ↔ (a.srem b = 0#n) := by
@@ -746,7 +746,7 @@ theorem stepInstr_sdiv_bisim_of_non_ub (mod_ : LLVMModule) (fuel : Nat) (st : Ex
     smod_eq_zero_iff_srem_eq_zero va vb
   cases exact <;>
     by_cases hsr : va.srem vb = 0#w.bits <;>
-    simp [stepInstr, stepInstrWith, divOrRem, ha, hb, hb0, hno_ov, toLLVMVal,
+    simp [stepInstr, stepInstrBy, divOrRem, ha, hb, hb0, hno_ov, toLLVMVal,
       LLVM.sdiv, h_sdiv?, bvSDiv_eq_sdiv, bvSRem_eq_srem, h_smod_iff, hsr]
 
 /-- `srem` on concrete widths `w ≠ .i1` without UB (`vb ≠ 0` and not `INT_MIN / -1`) coincides
@@ -765,7 +765,7 @@ theorem stepInstr_srem_bisim_of_non_ub (mod_ : LLVMModule) (fuel : Nat) (st : Ex
     unfold LLVM.srem?
     rw [sdiv_mlir_guard_false_of_non_ub w va vb hw1 hb0 hno_ov]
     rfl
-  simp [stepInstr, stepInstrWith, divOrRem, ha, hb, hb0, hno_ov, toLLVMVal,
+  simp [stepInstr, stepInstrBy, divOrRem, ha, hb, hb0, hno_ov, toLLVMVal,
     LLVM.srem, h_srem?, bvSRem_eq_srem]
 
 /-- At width `.i1`, `bvSigned .i1 1#1 = -1` and `-((2 : Int) ^ 0) = -1`, so `sdivOverflow .i1 va vb`
@@ -797,8 +797,8 @@ theorem stepInstr_sdiv_srem_i1_allOnes_ub (mod_ : LLVMModule) (fuel : Nat) (st :
   have hov : sdivOverflow .i1 1#1 1#1 = true := by decide
   have hbeq0 : ((1#1 : BitVec (IntWidth.i1.bits)) == 0#(IntWidth.i1.bits)) = false := by decide
   refine ⟨?_, ?_, ?_, ?_⟩
-  · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, hbeq0, hov]
-  · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, hbeq0, hov]
+  · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, hbeq0, hov]
+  · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, hbeq0, hov]
   · cases exact <;> decide
   · decide
 
@@ -832,20 +832,20 @@ theorem stepInstr_sdiv_ub_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecSt
             stepInstr mod_ fuel st (.sdiv dst exact w aOp bOp) =
               .inr (bindReg st dst (toLLVMVal w (LLVM.sdiv (.value va) (.value vb) { exact := exact }))) := by
   rcases xb with ⟨none | vb⟩
-  · simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+  · simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
   · simp only [intW_mk_some] at hb ⊢
     by_cases h0 : vb = 0#w.bits
     · subst h0
-      simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+      simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
     · simp only [h0, ↓reduceIte]
       rcases xa with ⟨none | va⟩
       · simp only [intW_mk_none] at ha ⊢
         by_cases hbm1 : (bvSigned w vb == -1) = true
-        · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, hbm1, toLLVMVal]
-        · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, hbm1, toLLVMVal, LLVM.sdiv]
+        · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, hbm1, toLLVMVal]
+        · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, hbm1, toLLVMVal, LLVM.sdiv]
       · simp only [intW_mk_some] at ha ⊢
         by_cases hov : sdivOverflow w va vb = true
-        · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, hov, toLLVMVal]
+        · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, hov, toLLVMVal]
         · simp only [Bool.not_eq_true] at hov
           simp only [hov, Bool.false_eq_true, ↓reduceIte]
           by_cases hw1 : w.bits = 1
@@ -858,7 +858,7 @@ theorem stepInstr_sdiv_ub_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecSt
                 have hlhs : stepInstr mod_ fuel st (.sdiv dst exact .i1 aOp bOp) =
                     .inr (bindReg st dst (.bits .i1 0#1)) := by
                   cases exact <;>
-                    simp [stepInstr, stepInstrWith, divOrRem, ha, hb, toLLVMVal, hbeq0, hov] <;> rfl
+                    simp [stepInstr, stepInstrBy, divOrRem, ha, hb, toLLVMVal, hbeq0, hov] <;> rfl
                 have hrhs : LLVM.sdiv (.value (0#1 : BitVec (IntWidth.i1.bits))) (.value 1#1)
                     { exact := exact } = .value 0#1 := by
                   cases exact <;> decide
@@ -900,20 +900,20 @@ theorem stepInstr_srem_ub_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecSt
             stepInstr mod_ fuel st (.srem dst w aOp bOp) =
               .inr (bindReg st dst (toLLVMVal w (LLVM.srem (.value va) (.value vb)))) := by
   rcases xb with ⟨none | vb⟩
-  · simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+  · simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
   · simp only [intW_mk_some] at hb ⊢
     by_cases h0 : vb = 0#w.bits
     · subst h0
-      simp [stepInstr, stepInstrWith, divOrRem, hb, toLLVMVal]
+      simp [stepInstr, stepInstrBy, divOrRem, hb, toLLVMVal]
     · simp only [h0, ↓reduceIte]
       rcases xa with ⟨none | va⟩
       · simp only [intW_mk_none] at ha ⊢
         by_cases hbm1 : (bvSigned w vb == -1) = true
-        · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, hbm1, toLLVMVal]
-        · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, hbm1, toLLVMVal, LLVM.srem]
+        · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, hbm1, toLLVMVal]
+        · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, hbm1, toLLVMVal, LLVM.srem]
       · simp only [intW_mk_some] at ha ⊢
         by_cases hov : sdivOverflow w va vb = true
-        · simp [stepInstr, stepInstrWith, divOrRem, ha, hb, h0, hov, toLLVMVal]
+        · simp [stepInstr, stepInstrBy, divOrRem, ha, hb, h0, hov, toLLVMVal]
         · simp only [Bool.not_eq_true] at hov
           simp only [hov, Bool.false_eq_true, ↓reduceIte]
           by_cases hw1 : w.bits = 1
@@ -925,7 +925,7 @@ theorem stepInstr_srem_ub_or_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecSt
               · have hbeq0 : ((1#1 : BitVec (IntWidth.i1.bits)) == 0#(IntWidth.i1.bits)) = false := by decide
                 have hlhs : stepInstr mod_ fuel st (.srem dst .i1 aOp bOp) =
                     .inr (bindReg st dst (.bits .i1 0#1)) := by
-                  simp [stepInstr, stepInstrWith, divOrRem, ha, hb, toLLVMVal, hbeq0, hov]
+                  simp [stepInstr, stepInstrBy, divOrRem, ha, hb, toLLVMVal, hbeq0, hov]
                   rfl
                 have hrhs : LLVM.srem (.value (0#1 : BitVec (IntWidth.i1.bits))) (.value 1#1) =
                     .value 0#1 := by decide
@@ -1192,7 +1192,7 @@ theorem execInstrs_of_straightLineBisim {mod_ : LLVMModule} {fuel : Nat}
   | nil st => rfl
   | cons h_step _ ih =>
     unfold execInstrs at *
-    simp only [execInstrsWith]
+    simp only [execInstrsBy]
     unfold stepInstr at h_step
     rw [h_step]
     exact ih
@@ -1370,7 +1370,7 @@ theorem stepInstr_pure_frame {mod_ : LLVMModule} {fuel : Nat} {st st' : ExecStat
   case ashr dst ex w aOp bOp => exact hshf dst w .none ex _ _ "ashr" hstep
   case icmp dst pred ty aOp bOp =>
     unfold stepInstr at hstep
-    dsimp only [stepInstrWith] at hstep
+    dsimp only [stepInstrBy] at hstep
     cases ty with
     | void | float _ | array _ _ | vec _ _ | structFields _ _ => nomatch hstep
     | int w =>
@@ -1404,7 +1404,7 @@ theorem stepInstr_pure_frame {mod_ : LLVMModule} {fuel : Nat} {st st' : ExecStat
         first | exact hbind _ _ hstep | nomatch hstep
   case zext dst srcW op dstW =>
     unfold stepInstr at hstep
-    dsimp only [stepInstrWith] at hstep
+    dsimp only [stepInstrBy] at hstep
     cases hop : evalOperand st op with
     | poison => rw [hop] at hstep; exact hbind _ _ hstep
     | ptr _ | floatBits _ _ | aggNil | aggCons _ _ => rw [hop] at hstep; nomatch hstep
@@ -1420,7 +1420,7 @@ theorem stepInstr_pure_frame {mod_ : LLVMModule} {fuel : Nat} {st st' : ExecStat
       · simp [hw] at hstep
   case sext dst srcW op dstW =>
     unfold stepInstr at hstep
-    dsimp only [stepInstrWith] at hstep
+    dsimp only [stepInstrBy] at hstep
     cases hop : evalOperand st op with
     | poison => rw [hop] at hstep; exact hbind _ _ hstep
     | ptr _ | floatBits _ _ | aggNil | aggCons _ _ => rw [hop] at hstep; nomatch hstep
@@ -1436,7 +1436,7 @@ theorem stepInstr_pure_frame {mod_ : LLVMModule} {fuel : Nat} {st st' : ExecStat
       · simp [hw] at hstep
   case trunc dst srcW op dstW =>
     unfold stepInstr at hstep
-    dsimp only [stepInstrWith] at hstep
+    dsimp only [stepInstrBy] at hstep
     cases hop : evalOperand st op with
     | poison => rw [hop] at hstep; exact hbind _ _ hstep
     | ptr _ | floatBits _ _ | aggNil | aggCons _ _ => rw [hop] at hstep; nomatch hstep
@@ -1452,7 +1452,7 @@ theorem stepInstr_pure_frame {mod_ : LLVMModule} {fuel : Nat} {st st' : ExecStat
       · simp [hw] at hstep
   case select dst condOp ty tOp eOp =>
     unfold stepInstr at hstep
-    dsimp only [stepInstrWith] at hstep
+    dsimp only [stepInstrBy] at hstep
     cases hc : evalOperand st condOp with
     | poison => rw [hc] at hstep; exact hbind _ _ hstep
     | ptr _ | floatBits _ _ | aggNil | aggCons _ _ => rw [hc] at hstep; nomatch hstep
@@ -1610,7 +1610,7 @@ theorem stepInstr_inttoptr_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecStat
         if h : w = srcW then .inr (bindReg st dst (.ptr ((h ▸ v).zeroExtend 64)))
         else .inl (.ub "inttoptr width mismatch")
       | _ => .inl (.ub "inttoptr on non-integer") := by
-  cases hop : evalOperand st op <;> simp [stepInstr, stepInstrWith, hop]
+  cases hop : evalOperand st op <;> simp [stepInstr, stepInstrBy, hop]
 
 /-- Exact complete case characterization of `LLVMAst.stepInstr` on `.ptrtoint`:
 1. `.poison` propagates to `.poison`;
@@ -1624,7 +1624,7 @@ theorem stepInstr_ptrtoint_bisim (mod_ : LLVMModule) (fuel : Nat) (st : ExecStat
       | .poison => .inr (bindReg st dst .poison)
       | .ptr p => .inr (bindReg st dst (.bits dstW (p.truncate dstW.bits)))
       | _ => .inl (.ub "ptrtoint on non-pointer") := by
-  cases hop : evalOperand st op <;> simp [stepInstr, stepInstrWith, hop]
+  cases hop : evalOperand st op <;> simp [stepInstr, stepInstrBy, hop]
 
 /-- Exact 64-bit pointer-to-integer-to-pointer roundtrip: casting `p : BitVec 64` via
 `ptrtoint ... to i64` followed by `inttoptr i64 ... to ptr` recovers `.ptr p` identically,
@@ -1764,7 +1764,7 @@ theorem stepInstr_getelementptr_inbounds_scalar_bisim
   have h_inb_nat : st.mem.inboundsInAlloc base.toNat
       (Int.ofNat (base.toNat + idx.toNat * elemW.byteSize)) = true := by
     rwa [h_res_eq] at h_inb
-  unfold stepInstr stepInstrWith gepResult
+  unfold stepInstr stepInstrBy gepResult
   simp only [hbase, hidx, List.any_cons, List.any_nil, Bool.or_false, isPoison,
     Bool.false_eq_true, ↓reduceIte, List.mapM_cons, List.mapM_nil, Option.pure_def,
     Option.bind_eq_bind, Option.bind_some, ↓reduceDIte]
@@ -1865,7 +1865,7 @@ theorem stepInstr_atomicrmw_aligned_bisim
       unfold accessCheck
       rw [hnull_beq, hpow_false]
       rfl
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hptr, hacc]
   · intro hpow_true hal_false
     have hacc : accessCheck st.mem addr w.byteSize (if align == 0 then w.byteSize else align) true =
@@ -1873,7 +1873,7 @@ theorem stepInstr_atomicrmw_aligned_bisim
       unfold accessCheck
       rw [hnull_beq, hpow_true, hal_false]
       rfl
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hptr, hacc]
   · intro old val hpow_true hal_true hinb hload hval
     have hacc : accessCheck st.mem addr w.byteSize (if align == 0 then w.byteSize else align) true = none := by
@@ -1882,7 +1882,7 @@ theorem stepInstr_atomicrmw_aligned_bisim
       rfl
     let st' := bindReg { st with mem := st.mem.storeInt addr w (evalRMWOp op w old val) } dst (.bits w old)
     have hstep : stepInstr mod_ fuel st (.atomicrmw dst op ptrOp (.int w) valOp ord align as_) = .inr st' := by
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc, hval, ↓reduceDIte, hload, st']
     refine ⟨hstep, evalOperand_reg_bindReg_same .., ByteMem.loadInt?_storeInt_same .., ?_, rfl, rfl⟩
     intro r hr
@@ -1923,7 +1923,7 @@ theorem stepInstr_atomicrmw_frame
   have h_extract : ∃ (bs : List MemByte) (vDst : LLVMVal),
       bs.length = w.byteSize ∧
       st' = bindReg { st with mem := st.mem.writeBytesAt addr.toNat bs } dst vDst := by
-    unfold stepInstr stepInstrWith at hstep
+    unfold stepInstr stepInstrBy at hstep
     simp only [hptr] at hstep
     cases hacc : accessCheck st.mem addr w.byteSize (if align == 0 then w.byteSize else align) true with
     | some msg =>
@@ -2093,11 +2093,11 @@ theorem stepInstr_load_ub_and_access_char
   dsimp only
   refine ⟨?_, ?_, ?_⟩
   · intro hpoison
-    simp [stepInstr, stepInstrWith, hpoison]
+    simp [stepInstr, stepInstrBy, hpoison]
   · intro hnull
     have hacc : accessCheck st.mem 0#64 ty.byteSize (effectiveAlign ty align) false =
         some "null pointer" := rfl
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hnull, hacc]
   · intro addr hptr hnonnull
     have hnull_beq : (addr == 0#64) = false := beq_eq_false_iff_ne.mpr hnonnull
@@ -2108,7 +2108,7 @@ theorem stepInstr_load_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_false]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
     · intro hpow_true hal_false
       have hacc : accessCheck st.mem addr ty.byteSize (effectiveAlign ty align) false =
@@ -2116,7 +2116,7 @@ theorem stepInstr_load_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_true, hal_false]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
     · intro hpow_true hal_true hinb_false
       have hacc : accessCheck st.mem addr ty.byteSize (effectiveAlign ty align) false =
@@ -2124,7 +2124,7 @@ theorem stepInstr_load_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_true, hal_true, hinb_false]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
       rfl
     · intro hpow_true hal_true hinb_true
@@ -2132,7 +2132,7 @@ theorem stepInstr_load_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_true, hal_true, hinb_true]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
 
 /-- Complete pointer-fault and `accessCheck` UB characterization for `LLVMAst.stepInstr` on `.store`:
@@ -2176,11 +2176,11 @@ theorem stepInstr_store_ub_and_access_char
   dsimp only
   refine ⟨?_, ?_, ?_⟩
   · intro hpoison
-    simp [stepInstr, stepInstrWith, hpoison]
+    simp [stepInstr, stepInstrBy, hpoison]
   · intro hnull
     have hacc : accessCheck st.mem 0#64 ty.byteSize (effectiveAlign ty align) true =
         some "null pointer" := rfl
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hnull, hacc]
   · intro addr hptr hnonnull
     have hnull_beq : (addr == 0#64) = false := beq_eq_false_iff_ne.mpr hnonnull
@@ -2191,7 +2191,7 @@ theorem stepInstr_store_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_false]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
     · intro hpow_true hal_false
       have hacc : accessCheck st.mem addr ty.byteSize (effectiveAlign ty align) true =
@@ -2199,7 +2199,7 @@ theorem stepInstr_store_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_true, hal_false]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
     · intro hpow_true hal_true hinb_false
       have hacc : accessCheck st.mem addr ty.byteSize (effectiveAlign ty align) true =
@@ -2207,7 +2207,7 @@ theorem stepInstr_store_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_true, hal_true, hinb_false]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
       rfl
     · intro hpow_true hal_true hinb_true
@@ -2215,7 +2215,7 @@ theorem stepInstr_store_ub_and_access_char
         unfold accessCheck
         rw [hnull_beq, hpow_true, hal_true, hinb_true]
         rfl
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp only [hptr, hacc]
 
 /-- Operational bisimulation for `LLVMAst.stepInstr` on integer `.load` (`ty = .int w`):
@@ -2251,7 +2251,7 @@ theorem stepInstr_load_int_bisim
   have hstep : stepInstr mod_ fuel st (.load dst vol (.int w) ptrOp align as_) =
       .inr (bindReg st dst (toLLVMVal w (match st.mem.loadInt? addr w with | some v => .value v | none => .poison))) := by
     have hacc' : accessCheck st.mem addr (LLVMType.int w).byteSize (effectiveAlign (.int w) align) false = none := hacc
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hptr, hacc', hload_val]
   refine ⟨hstep, evalOperand_reg_bindReg_same .., ?_, rfl, rfl, rfl⟩
   intro r hr
@@ -2288,7 +2288,7 @@ theorem stepInstr_store_int_bisim
   have hstep : stepInstr mod_ fuel st (.store vol (.int w) valOp ptrOp align as_) =
       .inr { st with mem := storeTypedVal st.mem addr (.int w) (toLLVMVal w x) } := by
     have hacc' : accessCheck st.mem addr (LLVMType.int w).byteSize (effectiveAlign (.int w) align) true = none := hacc
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hptr, hacc', hval]
   have hround := (loadVal_storeTypedVal_int_bisim st.mem addr w 0#w.bits x).2.2.2.2
   refine ⟨hstep, hround, ?_, ?_, rfl, rfl, rfl⟩
@@ -2372,7 +2372,7 @@ theorem execInstrs_store_then_load_int_roundtrip
     (loadVal_storeTypedVal_int_bisim st.mem addr w 0#w.bits x).2.2.2.2
   have hs2 : stepInstr mod_ fuel st1 (.load dst volL (.int w) ptrOp alignL asL) = .inr st2 := by
     have haccL1' : accessCheck st1.mem addr (LLVMType.int w).byteSize (effectiveAlign (.int w) alignL) false = none := haccL1
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hptr1, haccL1', hround, st2]
   have htrace : StraightLineBisim mod_ fuel st
       [ .store volS (.int w) valOp ptrOp alignS asS
@@ -2399,10 +2399,10 @@ theorem stepInstr_load_frame
     st'.prevBlock = st.prevBlock := by
   cases hptr : evalOperand st ptrOp with
   | poison | bits _ _ | floatBits _ _ | aggNil | aggCons _ _ =>
-    simp only [stepInstr, stepInstrWith, hptr] at hstep
+    simp only [stepInstr, stepInstrBy, hptr] at hstep
     exact absurd hstep (by simp)
   | ptr addr =>
-    simp only [stepInstr, stepInstrWith, hptr] at hstep
+    simp only [stepInstr, stepInstrBy, hptr] at hstep
     cases hacc : accessCheck st.mem addr ty.byteSize (effectiveAlign ty align) false with
     | some msg =>
       rw [hacc] at hstep
@@ -2471,7 +2471,7 @@ theorem stepInstr_store_int_frame
       · simp [hw, ByteMem.poisonBytes_length]
     | ptr _ | floatBits _ _ | poison | aggNil | aggCons _ _ =>
       exact ByteMem.poisonBytes_length w.byteSize
-  unfold stepInstr stepInstrWith at hstep
+  unfold stepInstr stepInstrBy at hstep
   simp only [hptr] at hstep
   cases hacc : accessCheck st.mem addr (LLVMType.int w).byteSize (effectiveAlign (.int w) align) true with
   | some msg =>
@@ -2550,15 +2550,15 @@ theorem stepInstr_alloca_ub_and_bisim
   dsimp only
   refine ⟨?_, ?_, ?_⟩
   · intro hpow_false
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp [hpow_false]
   · intro hpow_true hnone
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp [hpow_true, hnone]
   · intro ptr mem' hpow_true halloc
     let st' := bindReg { st with mem := mem' } dst (.ptr ptr)
     have hstep : stepInstr mod_ fuel st (.alloca dst ty align) = .inr st' := by
-      unfold stepInstr stepInstrWith
+      unfold stepInstr stepInstrBy
       simp [hpow_true, halloc, st']
     have hnz : ptr ≠ 0#64 :=
       ByteMem.allocAligned_nonzero st.mem ty.byteSize (effectiveAlign ty align) true ptr mem' halloc
@@ -2625,7 +2625,7 @@ theorem stepInstr_alloca_frame
     st'.globals = st.globals ∧
     st'.prevBlock = st.prevBlock := by
   dsimp only
-  unfold stepInstr stepInstrWith at hstep
+  unfold stepInstr stepInstrBy at hstep
   cases hpow : isPow2 (effectiveAlign ty align) with
   | false =>
     simp [hpow] at hstep
@@ -2783,7 +2783,7 @@ theorem stepInstr_load_ptr_bisim
   have hstep : stepInstr mod_ fuel st (.load dst vol (.ptr asPtr) ptrOp align as_) =
       .inr (bindReg st dst (toLLVMPtrVal (match st.mem.loadPtr? addr with | some p => .value p | none => .poison))) := by
     have hacc' : accessCheck st.mem addr (LLVMType.ptr asPtr).byteSize (effectiveAlign (.ptr asPtr) align) false = none := hacc
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hptr, hacc', hload_val]
   refine ⟨hstep, evalOperand_reg_bindReg_same .., ?_, rfl, rfl, rfl⟩
   intro r hr
@@ -2819,7 +2819,7 @@ theorem stepInstr_store_ptr_bisim
   have hstep : stepInstr mod_ fuel st (.store vol (.ptr asPtr) valOp ptrOp align as_) =
       .inr { st with mem := storeTypedVal st.mem addr (.ptr asPtr) (toLLVMPtrVal x) } := by
     have hacc' : accessCheck st.mem addr (LLVMType.ptr asPtr).byteSize (effectiveAlign (.ptr asPtr) align) true = none := hacc
-    unfold stepInstr stepInstrWith
+    unfold stepInstr stepInstrBy
     simp only [hptr, hacc', hval]
   have hround := (loadVal_storeTypedVal_ptr_bisim st.mem addr asPtr asPtr 0#64 x).2.2.2.2
   refine ⟨hstep, hround, ?_, ?_, rfl, rfl, rfl⟩
@@ -2875,7 +2875,7 @@ theorem stepInstr_store_ptr_frame
       simp [ByteMem.initBytes_length, ByteMem.bvToLEBytes, ByteMem.natToLEBytes_length]
     | bits _ _ | floatBits _ _ | poison | aggNil | aggCons _ _ =>
       exact ByteMem.poisonBytes_length 8
-  unfold stepInstr stepInstrWith at hstep
+  unfold stepInstr stepInstrBy at hstep
   simp only [hptr] at hstep
   cases hacc : accessCheck st.mem addr (LLVMType.ptr asPtr).byteSize (effectiveAlign (.ptr asPtr) align) true with
   | some msg =>
