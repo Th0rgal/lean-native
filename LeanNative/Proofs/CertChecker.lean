@@ -79,6 +79,10 @@ import LeanNative.Transform.AsyncStateMachine
 import LeanNative.Transform.EqSat
 import LeanNative.Transform.LoopSchedule
 import LeanNative.Transform.OwnershipRC
+import LeanNative.Plugins.CertifiedRewrite
+import LeanNative.Plugins.Loader
+import LeanNative.Plugins.Hot.LevelIsEquiv
+import LeanNative.Plugins.Hot.LevelIsEquivList
 
 namespace LeanNative.Proofs
 
@@ -87,7 +91,8 @@ open LeanNative.IR
 open LeanNative.Semantics
 
 /-- Single transformation certificate recording input/output IR structural hashes,
-    the referenced formal theorem or validation rule (`Lean.Name`), and the assurance level. -/
+    the referenced formal theorem or validation rule (`Lean.Name`), assurance level,
+    and optional compiler epoch / target triple binding (Phase 5 Lane 5). -/
 structure OptimizationCert where
   passName   : String
   declName   : String
@@ -97,6 +102,8 @@ structure OptimizationCert where
   assurance  : AssuranceLevel := .verifiedKernelProof
   theoremRef : Name
   notes      : String := ""
+  epoch      : String := ""
+  triple     : String := ""
   deriving Repr, DecidableEq, Inhabited, BEq
 
 /-- Per-declaration certificate chain summary produced by `verifyModuleCerts`. -/
@@ -1553,6 +1560,35 @@ private def verifiedTheoremChunk33 : List Name :=
   , ``LeanNative.Proofs.H3.HybridFallbackBridge.verifyNmNativeResolution_ok_witness
   ]
 
+/-- Phase 5 Lane 5 certified optimization plugin soundness theorems (kept separate from
+    `verifiedTheoremRegistry` so `TheoremRefResolveTests`'s pinned count stays invariant while
+    `isRegisteredTheoremName` / `verifySingleCert` accept all kernel-audited Lane 5 theorems). -/
+def certifiedPluginTheoremRegistry : List Name :=
+  [ ``LeanNative.Plugins.lnirTypeExactEq_eq_of_true
+  , ``LeanNative.Plugins.lnirCodeExactEq_eq_of_true
+  , ``LeanNative.Plugins.lnirCodeExactEq_refl
+  , ``LeanNative.Plugins.lnirDeclExactEq_eq_of_true
+  , ``LeanNative.Plugins.lnirDeclExactEq_refl
+  , ``LeanNative.Plugins.guarded_eq_orig_of_guard_false
+  , ``LeanNative.Plugins.guarded_eq_repl_of_guard_true
+  , ``LeanNative.Plugins.CertifiedRewrite.ofValidator_sound
+  , ``LeanNative.Plugins.guardedValidator_sound
+  , ``LeanNative.Plugins.guardedFastPath_rc_sound
+  , ``LeanNative.Plugins.Loader.admit_sound
+  , ``LeanNative.Plugins.Loader.admit_none_of_binding_ne
+  , ``LeanNative.Plugins.Loader.admit_none_of_body_ne
+  , ``LeanNative.Plugins.Loader.admit_none_of_body_beq_false
+  , ``LeanNative.Plugins.Loader.admit_none_of_body_ne_exact
+  , ``LeanNative.Plugins.Loader.admit_preserves_signature
+  , ``LeanNative.Plugins.Loader.admitFirst_sound
+  , ``LeanNative.Plugins.Hot.LevelIsEquiv.levelIsEquiv_noRc_refines
+  , ``LeanNative.Plugins.Hot.LevelIsEquiv.levelIsEquiv_plugin_sound
+  , ``LeanNative.Plugins.Hot.LevelIsEquiv.levelIsEquiv_admit_accepts
+  , ``LeanNative.Plugins.Hot.LevelIsEquivList.levelIsEquivList_symbolic_valid
+  , ``LeanNative.Plugins.Hot.LevelIsEquivList.levelIsEquivList_plugin_sound
+  , ``LeanNative.Plugins.Hot.LevelIsEquivList.levelIsEquivList_admit_accepts
+  ]
+
 def verifiedTheoremRegistry : List Name :=
   verifiedTheoremChunk00 ++
   verifiedTheoremChunk01 ++
@@ -1596,9 +1632,10 @@ def verifiedValidatorRegistry : List Name :=
   , ``LeanNative.Proofs.runSymbolicValidatedDecl
   ]
 
-/-- Check whether a typed `Name` is a registered kernel-checked theorem in `verifiedTheoremRegistry`. -/
+/-- Check whether a typed `Name` is a registered kernel-checked theorem in `verifiedTheoremRegistry`
+    or `certifiedPluginTheoremRegistry`. -/
 def isRegisteredTheoremName (thmName : Name) : Bool :=
-  verifiedTheoremRegistry.contains thmName
+  certifiedPluginTheoremRegistry.contains thmName || verifiedTheoremRegistry.contains thmName
 
 /-- Check whether a typed `Name` is a registered translation validator in `verifiedValidatorRegistry`. -/
 def isRegisteredValidatorName (valName : Name) : Bool :=
@@ -1632,8 +1669,11 @@ def isRegisteredTheorem (thmName : String) : Bool :=
 def isRegisteredValidator (valName : String) : Bool :=
   (parseVerifiedTVRef valName).isSome
 
-/-- Verify a single `OptimizationCert` against its claimed `AssuranceLevel` and typed theorem reference. -/
-def verifySingleCert (c : OptimizationCert) : Bool × List String :=
+/-- Verify a single `OptimizationCert` against its claimed `AssuranceLevel`, typed theorem reference,
+    and optional expected `(epoch, triple)` binding (fail-closed on epoch or target-triple mismatch). -/
+def verifySingleCert (c : OptimizationCert)
+    (expectedEpoch : Option String := none)
+    (expectedTriple : Option String := none) : Bool × List String :=
   let errs0 : List String :=
     if c.inputHash.isEmpty || c.outputHash.isEmpty then
       [s!"[{c.declName}:{c.passName}] empty structural hash"]
@@ -1642,27 +1682,46 @@ def verifySingleCert (c : OptimizationCert) : Bool × List String :=
     if !c.changed && c.inputHash != c.outputHash then
       errs0 ++ [s!"[{c.declName}:{c.passName}] marked unchanged but inputHash ({c.inputHash}) != outputHash ({c.outputHash})"]
     else errs0
+  let errs1a : List String :=
+    match expectedEpoch with
+    | none => errs1
+    | some ep =>
+      if c.epoch.isEmpty || c.epoch != ep then
+        errs1 ++ [s!"[{c.declName}:{c.passName}] compiler epoch mismatch: expected '{ep}', got '{c.epoch}'"]
+      else errs1
+  let errs1b : List String :=
+    match expectedTriple with
+    | none => errs1a
+    | some tr =>
+      if c.triple.isEmpty || c.triple != tr then
+        errs1a ++ [s!"[{c.declName}:{c.passName}] target triple mismatch: expected '{tr}', got '{c.triple}'"]
+      else errs1a
   let errs2 : List String :=
     match c.assurance with
     | .verifiedKernelProof =>
-      if isRegisteredTheoremName c.theoremRef then errs1
+      if isRegisteredTheoremName c.theoremRef then errs1b
       else
         let msg := s!"[{c.declName}:{c.passName}] claims VerifiedKernelProof " ++
                    s!"but theorem '{c.theoremRef}' is not in verifiedTheoremRegistry"
-        errs1 ++ [msg]
+        errs1b ++ [msg]
     | .translationValidated =>
-      if isRegisteredValidatorName c.theoremRef || isRegisteredTheoremName c.theoremRef then errs1
+      if isRegisteredValidatorName c.theoremRef || isRegisteredTheoremName c.theoremRef then errs1b
       else
         let msg := s!"[{c.declName}:{c.passName}] claims TranslationValidated " ++
                    s!"but reference '{c.theoremRef}' is not in verifiedValidatorRegistry or verifiedTheoremRegistry"
-        errs1 ++ [msg]
+        errs1b ++ [msg]
     | .tested | .unverifiedFallback =>
       if c.theoremRef == .anonymous then
-        errs1 ++ [s!"[{c.declName}:{c.passName}] {c.assurance} certificate missing reference"]
-      else errs1
+        errs1b ++ [s!"[{c.declName}:{c.passName}] {c.assurance} certificate missing reference"]
+      else errs1b
     | .unsupported =>
-      errs1 ++ [s!"[{c.declName}:{c.passName}] certificate has Unsupported assurance level"]
+      errs1b ++ [s!"[{c.declName}:{c.passName}] certificate has Unsupported assurance level"]
   (errs2.isEmpty, errs2)
+
+/-- Verify a single `OptimizationCert` enforcing exact `(epoch, triple)` binding. -/
+def verifySingleCertBound (expectedEpoch expectedTriple : String) (c : OptimizationCert) :
+    Bool × List String :=
+  verifySingleCert c (some expectedEpoch) (some expectedTriple)
 
 /-- Verify hash-chain continuity (`prev.outputHash == next.inputHash`) for a single declaration's pass steps. -/
 def verifyHashChain : List OptimizationCert → Bool × List String
@@ -1687,7 +1746,7 @@ def verifyDeclCerts (declName : String) (steps : List OptimizationCert) : DeclCe
   let finHash  := match steps.getLast? with | some c => c.outputHash | none => ""
   let overallAssurance := steps.foldl (fun acc c => AssuranceLevel.combine acc c.assurance) .verifiedKernelProof
   let (chainOk, chainErrs) := verifyHashChain steps
-  let stepResults := steps.map verifySingleCert
+  let stepResults := steps.map (fun c => verifySingleCert c)
   let thmsOk := stepResults.all Prod.fst
   let stepErrs := stepResults.foldl (fun acc r => acc ++ r.snd) []
   let summary : DeclCertSummary := {
@@ -1700,6 +1759,74 @@ def verifyDeclCerts (declName : String) (steps : List OptimizationCert) : DeclCe
     steps := steps
   }
   (summary, chainErrs ++ stepErrs)
+
+/-- Verify all certificate steps for `declName` enforcing non-emptiness, exact `c.declName == declName`
+    on every step, hash-chain continuity, AND exact `(epoch, triple)` binding (Gate L5-G5).
+    Rejects `steps = []` and mismatched `c.declName` fail-closed. -/
+def verifyDeclCertsBound (expectedEpoch expectedTriple declName : String)
+    (steps : List OptimizationCert) : DeclCertSummary × List String :=
+  if steps.isEmpty then
+    let err := s!"[{declName}] empty certificate chain rejected fail-closed"
+    ({ declName := declName
+       initialHash := ""
+       finalHash := ""
+       overallAssurance := .unsupported
+       chainValid := false
+       theoremsValid := false
+       steps := [] }, [err])
+  else
+    let initHash := match steps.head? with | some c => c.inputHash | none => ""
+    let finHash  := match steps.getLast? with | some c => c.outputHash | none => ""
+    let declNameErrs := steps.foldl (fun acc c =>
+      if c.declName == declName then acc
+      else acc ++ [s!"[{declName}:{c.passName}] certificate declName mismatch: expected '{declName}', got '{c.declName}'"]) []
+    let overallAssurance :=
+      let base := steps.foldl (fun acc c => AssuranceLevel.combine acc c.assurance) .verifiedKernelProof
+      if declNameErrs.isEmpty then base else .unsupported
+    let (chainOk, chainErrs) := verifyHashChain steps
+    let stepResults := steps.map (verifySingleCertBound expectedEpoch expectedTriple)
+    let thmsOk := stepResults.all Prod.fst && declNameErrs.isEmpty
+    let stepErrs := stepResults.foldl (fun acc r => acc ++ r.snd) []
+    let allErrs := declNameErrs ++ chainErrs ++ stepErrs
+    let summary : DeclCertSummary := {
+      declName := declName
+      initialHash := initHash
+      finalHash := finHash
+      overallAssurance := overallAssurance
+      chainValid := chainOk && declNameErrs.isEmpty
+      theoremsValid := thmsOk
+      steps := steps
+    }
+    (summary, allErrs)
+
+/-- Independent module-level certificate verifier enforcing exact `(epoch, triple)` binding,
+    non-empty certificate list, per-declaration `declName` match, and hash-chain continuity. -/
+def verifyModuleCertsBound (expectedEpoch expectedTriple moduleName : String)
+    (certs : List OptimizationCert) : ModuleCertReport :=
+  if certs.isEmpty then
+    { moduleName := moduleName
+      schemaVersion := "lean-native-cert-v1"
+      certs := []
+      declSummaries := []
+      overallAssurance := .unsupported
+      verified := false
+      errors := [s!"[{moduleName}] empty module certificate list rejected fail-closed"] }
+  else
+    let declNames := uniqueDeclNames certs
+    let declChecks := declNames.map (fun dname =>
+      let dsteps := certs.filter (fun c => c.declName == dname)
+      verifyDeclCertsBound expectedEpoch expectedTriple dname dsteps)
+    let summaries := declChecks.map Prod.fst
+    let allErrors := declChecks.foldl (fun acc r => acc ++ r.snd) []
+    let overallAssurance :=
+      summaries.foldl (fun acc s => AssuranceLevel.combine acc s.overallAssurance) .verifiedKernelProof
+    { moduleName := moduleName
+      schemaVersion := "lean-native-cert-v1"
+      certs := certs
+      declSummaries := summaries
+      overallAssurance := overallAssurance
+      verified := allErrors.isEmpty
+      errors := allErrors }
 
 /-- Independent certificate verifier for an entire `LNIRModule`'s optimization pipeline.
     Checks:
@@ -1744,7 +1871,9 @@ def OptimizationCert.toJson (c : OptimizationCert) : String :=
   s!"\"changed\":{if c.changed then "true" else "false"}," ++
   s!"\"assurance\":\"{c.assurance.toString}\"," ++
   s!"\"theoremRef\":\"{escapeJsonString c.theoremRef.toString}\"," ++
-  s!"\"notes\":\"{escapeJsonString c.notes}\"" ++
+  s!"\"notes\":\"{escapeJsonString c.notes}\"," ++
+  s!"\"epoch\":\"{escapeJsonString c.epoch}\"," ++
+  s!"\"triple\":\"{escapeJsonString c.triple}\"" ++
   "}"
 
 /-- Fail-closed JSON deserialization of an `OptimizationCert`.
@@ -1762,6 +1891,8 @@ def OptimizationCert.fromJson? (j : Json) : Except String OptimizationCert := do
   let assurStr   ← j.getObjValAs? String "assurance"
   let rawRef     ← j.getObjValAs? String "theoremRef"
   let notes      ← j.getObjValAs? String "notes"
+  let epoch      := (j.getObjValAs? String "epoch").toOption.getD ""
+  let triple     := (j.getObjValAs? String "triple").toOption.getD ""
   let some assurance := parseAssuranceLevel? assurStr
     | throw s!"unknown assurance level '{assurStr}'"
   let theoremRef ←
@@ -1789,6 +1920,8 @@ def OptimizationCert.fromJson? (j : Json) : Except String OptimizationCert := do
     assurance := assurance
     theoremRef := theoremRef
     notes := notes
+    epoch := epoch
+    triple := triple
   }
 
 /-- Parse a JSON string into an `OptimizationCert` fail-closed against the verified `Name` registry. -/

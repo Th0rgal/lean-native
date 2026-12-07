@@ -100,6 +100,11 @@ import LeanNative.Proofs.LedgerEmbedded32Proofs
 import LeanNative.Proofs.H3.AccelCertSoundness
 import LeanNative.Proofs.H3.InitCallSoundness
 import LeanNative.Driver.BackendMode
+import LeanNative.Plugins.CertifiedRewrite
+import LeanNative.Plugins.Loader
+import LeanNative.Plugins.Hot.LevelIsEquiv
+import LeanNative.Plugins.Hot.LevelIsEquivList
+import LeanNative.Transform.Plugins
 
 namespace LeanNative.Proofs
 
@@ -2101,9 +2106,37 @@ def auditedTheoremNames : List Name :=
   , ``LeanNative.SpecLocked.h1_lowerRealLCNFDecl_sound_frozen
   , ``LeanNative.Proofs.lowerRealLCNFModule_recRel
   , ``LeanNative.Proofs.lowerRealLCNFRecModule_sound
+  -- Phase 5 Lane 5: Certified Optimization Plugins (Cards L5-1..L5-4 + Hot Plugins + Gate)
+  , ``LeanNative.Plugins.lnirTypeExactEq_eq_of_true
+  , ``LeanNative.Plugins.lnirCodeExactEq_eq_of_true
+  , ``LeanNative.Plugins.lnirCodeExactEq_refl
+  , ``LeanNative.Plugins.lnirDeclExactEq_eq_of_true
+  , ``LeanNative.Plugins.lnirDeclExactEq_refl
+  , ``LeanNative.Plugins.guarded_eq_orig_of_guard_false
+  , ``LeanNative.Plugins.guarded_eq_repl_of_guard_true
+  , ``LeanNative.Plugins.CertifiedRewrite.ofValidator_sound
+  , ``LeanNative.Plugins.guardedValidator_sound
+  , ``LeanNative.Plugins.guardedFastPath_rc_sound
+  , ``LeanNative.Plugins.Loader.admit_sound
+  , ``LeanNative.Plugins.Loader.admit_none_of_binding_ne
+  , ``LeanNative.Plugins.Loader.admit_none_of_body_ne
+  , ``LeanNative.Plugins.Loader.admit_none_of_body_beq_false
+  , ``LeanNative.Plugins.Loader.admit_none_of_body_ne_exact
+  , ``LeanNative.Plugins.Loader.admit_preserves_signature
+  , ``LeanNative.Plugins.Loader.admitFirst_sound
+  , ``LeanNative.Plugins.Hot.LevelIsEquiv.levelIsEquiv_noRc_refines
+  , ``LeanNative.Plugins.Hot.LevelIsEquiv.levelIsEquiv_plugin_sound
+  , ``LeanNative.Plugins.Hot.LevelIsEquiv.levelIsEquiv_admit_accepts
+  , ``LeanNative.Plugins.Hot.LevelIsEquivList.levelIsEquivList_symbolic_valid
+  , ``LeanNative.Plugins.Hot.LevelIsEquivList.levelIsEquivList_plugin_sound
+  , ``LeanNative.Plugins.Hot.LevelIsEquivList.levelIsEquivList_admit_accepts
+  , ``LeanNative.Transform.verifyCertifiedOptPluginGate_exact
+  , ``LeanNative.Transform.verifyCertifiedOptPluginGate_sound
+  , ``LeanNative.Transform.evalWithCertifiedOptPlugin_sound
+  , ``LeanNative.Transform.certifiedHotPluginCatalog_sound
   ]
 
-#guard auditedTheoremNames.length == 2101
+#guard auditedTheoremNames.length == 2128
 #guard auditedTheoremNames.eraseDups.length == auditedTheoremNames.length
 
 /-- Per-theorem transitive axiom audit result from `Lean.collectAxioms`. -/

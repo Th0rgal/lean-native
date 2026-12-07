@@ -11,6 +11,11 @@ import LeanNative.Tests.EvalLCNFCLITests
 import LeanNative.Tests.TheoremRefResolveTests
 import LeanNative.Tests.BackendModeTests
 import LeanNative.Tests.RealLCNFSeparationPin
+import LeanNative.Plugins.CertifiedRewrite
+import LeanNative.Plugins.Loader
+import LeanNative.Plugins.Hot.LevelIsEquiv
+import LeanNative.Plugins.Hot.LevelIsEquivList
+import LeanNative.Tests.PluginMutants
 
 namespace LeanNative
 
