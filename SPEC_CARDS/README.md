@@ -12,5 +12,5 @@ Every card follows four review criteria:
 
 | Spec Card | Contract Scope | Primary Proof Modules |
 | :--- | :--- | :--- |
-| [`LCNF_TO_LNIR.md`](LCNF_TO_LNIR.md) | Real LCNF → LNIR lowering soundness (`lowerRealLCNFDecl_sound`), H1 locked spec, and `--backend=lnir\|lake-llvm\|hybrid` dispatch invariants | `LeanNative/Proofs/RealLCNFBridgeProofs.lean`, `LeanNative/Proofs/H1/SpecLocked.lean`, `LeanNative/Driver/BackendMode.lean` |
+| [`LCNF_TO_LNIR.md`](LCNF_TO_LNIR.md) | Real LCNF → LNIR lowering soundness (`lowerRealLCNFDecl_sound`, `lowerRealLCNFDecl_soundF`, `lowerRealLCNFDecl_soundR_base`), H1 locked spec, and `--backend=lnir\|lake-llvm\|hybrid` dispatch invariants | `LeanNative/Proofs/RealLCNFBridgeProofs.lean`, `LeanNative/Proofs/LowerCalls.lean`, `LeanNative/Proofs/LowerRec.lean`, `LeanNative/SpecLocked.lean`, `LeanNative/Driver/BackendMode.lean` |
 | [`CERTIFIED_OPT_PLUGINS.md`](CERTIFIED_OPT_PLUGINS.md) | Two-tier proof-carrying optimization plugin architecture (Tier 1 `CodeRewriteCert` / `RewriteCert` replay + Tier 2 per-function equivalence & SymbolicTV gate) | `LeanNative/Proofs/H3/CodeRewriteCertSoundness.lean`, `LeanNative/Proofs/RewriteCert.lean`, `LeanNative/Proofs/SymbolicTV.lean` |

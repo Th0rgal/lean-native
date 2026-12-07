@@ -506,7 +506,7 @@ theorem lowerSetTag_sound {tf : FuncTable} (fuel : Nat) (ctx : RealBridgeCtx) (i
       | _ => exact nomatch h_eval
     · exact nomatch h_lower
 
-private theorem lowerLitValuePure_not_allocCtor (l : Lean.Compiler.LCNF.LitValue) (ty : LNIRType)
+theorem lowerLitValuePure_not_allocCtor (l : Lean.Compiler.LCNF.LitValue) (ty : LNIRType)
     (arch : TargetArch) (allowTag : Bool) (cidx : Nat) (os ss : List VarId) :
     lowerLitValuePure l ty arch allowTag ≠ .ok (.allocCtor cidx os ss) := by
   intro h

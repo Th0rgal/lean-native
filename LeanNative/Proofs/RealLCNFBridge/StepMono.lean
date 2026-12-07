@@ -420,8 +420,9 @@ theorem lowerImpureStepPure_mono (fuel : Nat) (ctx : RealBridgeCtx) (st st' : Re
                   have hn10 : st.nextVarId ≤ st1b.nextVarId := Nat.le_trans hn1 hn1b
                   have ht10 : ∀ u, u < st.nextVarId → st1b.getVarType u = st.getVarType u :=
                     fun u hu => (ht1b u (Nat.lt_of_lt_of_le hu hn1)).trans (ht1 u hu)
-                  have hst2 := hInternMono st1b rawDeclTy hn10 ht10
-                  cases hk : lowerImpureStepPure fuel ctx (st1b.allocFreshFVar decl.fvarId rawDeclTy).2 (.inl k) with
+                  have hst2 := hInternMono st1b (localCallBindTy ctx fnName rawDeclTy) hn10 ht10
+                  cases hk : lowerImpureStepPure fuel ctx
+                      (st1b.allocFreshFVar decl.fvarId (localCallBindTy ctx fnName rawDeclTy)).2 (.inl k) with
                   | error _ => rw [hk] at h; exact nomatch h
                   | ok pk =>
                     rw [hk] at h; injection h with hp2; rcases Prod.mk.inj hp2 with ⟨_, rfl⟩

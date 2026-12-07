@@ -71,43 +71,6 @@ def collectLetValueFVarsImpure (acc : List Lean.FVarId) (lv : Lean.Compiler.LCNF
   | .oproj _ id _ | .uproj _ id _ | .sproj _ _ id _ | .box _ id _ | .unbox id _
   | .isShared id _ | .reset _ id _ => add acc id
 
-/-- Collect free operand `FVarId`s in `Code .impure` (excluding `.jmp` join-point targets and locally bound vars). -/
-partial def collectFreeCodeFVarsImpure (bound : Std.HashSet Lean.FVarId) (acc : List Lean.FVarId)
-    (code : Lean.Compiler.LCNF.Code .impure) : List Lean.FVarId :=
-  let addIfFree (xs : List Lean.FVarId) (id : Lean.FVarId) :=
-    if bound.contains id || xs.contains id then xs else xs ++ [id]
-  let addArg (xs : List Lean.FVarId) : Lean.Compiler.LCNF.Arg .impure → List Lean.FVarId
-    | .fvar id => addIfFree xs id
-    | _ => xs
-  match code with
-  | .let decl k =>
-    let acc1 := (collectLetValueFVarsImpure [] decl.value).foldl addIfFree acc
-    collectFreeCodeFVarsImpure (bound.insert decl.fvarId) acc1 k
-  | .jp decl k =>
-    let boundJp := decl.params.foldl (fun s p => s.insert p.fvarId) (bound.insert decl.fvarId)
-    let acc1 := collectFreeCodeFVarsImpure boundJp acc decl.value
-    collectFreeCodeFVarsImpure (bound.insert decl.fvarId) acc1 k
-  | .fun decl k _ =>
-    let boundFn := decl.params.foldl (fun s p => s.insert p.fvarId) (bound.insert decl.fvarId)
-    let acc1 := collectFreeCodeFVarsImpure boundFn acc decl.value
-    collectFreeCodeFVarsImpure (bound.insert decl.fvarId) acc1 k
-  | .jmp _ args => args.foldl addArg acc
-  | .inc id _ _ _ k _ | .dec id _ _ _ _ k _ | .del id k _ | .setTag id _ k _ =>
-    collectFreeCodeFVarsImpure bound (addIfFree acc id) k
-  | .oset id _ y k _ =>
-    collectFreeCodeFVarsImpure bound (addArg (addIfFree acc id) y) k
-  | .uset id _ y k _ | .sset id _ _ y _ k _ =>
-    collectFreeCodeFVarsImpure bound (addIfFree (addIfFree acc id) y) k
-  | .cases c =>
-    let acc1 := addIfFree acc c.discr
-    c.alts.foldl (fun a alt =>
-      let bAlt := match alt with
-        | .alt _ ps _ _ => ps.foldl (fun s p => s.insert p.fvarId) bound
-        | _ => bound
-      collectFreeCodeFVarsImpure bAlt a alt.getCode) acc1
-  | .return id => addIfFree acc id
-  | .unreach _ => acc
-
 private partial def collectCodeTypeExprs (acc : List Lean.Expr) (code : Lean.Compiler.LCNF.Code .impure) : List Lean.Expr :=
   let addExpr (xs : List Lean.Expr) (e : Lean.Expr) := if xs.contains e then xs else xs ++ [e]
   match code with
@@ -823,6 +786,7 @@ def buildRealBridgeCtxM (typeExprs : List Lean.Expr) (ctorSeeds calleeSeeds : Li
       if !gfSimdIntrinsics.any (fun (n, _) => n == fn) then
         gfSimdIntrinsics := gfSimdIntrinsics ++ [(fn, op)]
   let mut localCallees : List (Lean.Name × String) := []
+  let mut localCalleeRetTys : List (Lean.Name × LNIRType) := []
   for fn in localNames do
     -- H3.2-X: only a `leanBody` constant is compiled from its Lean body as a local callee.
     if !st.libDeclNames.contains fn && LeanNative.Runtime.initClassOf env fn == .leanBody &&
@@ -830,6 +794,13 @@ def buildRealBridgeCtxM (typeExprs : List Lean.Expr) (ctorSeeds calleeSeeds : Li
        (trustedGfSimdIntrinsicOp env fn).isNone then
       if !localCallees.any (fun (n, _) => n == fn) then
         localCallees := localCallees ++ [(fn, mangleDeclNameInEnv env fn)]
+        -- Call-boundary recovery: record the callee's declared lowered return type when it
+        -- is an unboxed scalar/tuple, so an erased call-site `let` binds the call at the
+        -- declared type instead of a boxed object (`RealBridgeCtx.findLocalCalleeRetTy?`).
+        if let some ci := env.find? fn then
+          let rty := lowerImpureType ci.type.getForallBody (some env)
+          if RealLCNFBridge.isUnboxedScalarOrTuple rty && !RealLCNFBridge.isHeapPtrType rty then
+            localCalleeRetTys := localCalleeRetTys ++ [(fn, rty)]
   -- H3.2-N1/N2: `Nat` operations and conversions call their non-extern runtime shims.
   for fn in calleeSeeds do
     if let some sym := LeanNative.Runtime.natRuntimeCalleeShim? fn then
@@ -1082,6 +1053,7 @@ def buildRealBridgeCtxM (typeExprs : List Lean.Expr) (ctorSeeds calleeSeeds : Li
     typeOverrides := typeOverrides
     paramTypeMap := paramTypeMap
     localCallees := localCallees
+    localCalleeRetTys := localCalleeRetTys
     gfSimdIntrinsics := gfSimdIntrinsics
     knownFVarCtors := knownFVarCtors
     erasedDropCallees := erasedDropCallees
@@ -1262,6 +1234,16 @@ def auxDeclStage1DSigClass (env : Lean.Environment) (arch : TargetArch) (allowCl
       let all := paramClasses ++ [auxDeclSlotClass env arch allowClosures retMonoTy impRetTy (isRet := true)]
       all.foldl (fun acc c => acc.bind fun h => c.map (h || ·)) (some false)
 
+/-- True iff `name` is a compiler-synthesized closed/boxed constant helper
+    (`._boxed_const`, `._boxed_const_*`, `._closed`, `._closed_*`). -/
+def isImpureClosedConstName : Lean.Name → Bool
+  | .str p s =>
+    s == "_boxed_const" || (s.splitOn "_boxed_const_").length > 1 ||
+    s == "_closed" || (s.splitOn "_closed_").length > 1 ||
+    isImpureClosedConstName p
+  | .num p _ => isImpureClosedConstName p
+  | .anonymous => false
+
 /-- H3.1 Slice 5 / H3.2-PAP-CLOSED (Slice 23): the signature class of a compiler-synthesised
     declaration (`_redArg`, `_closed_N`, `_lam_N`, specialisations), which has no kernel constant,
     read from its mono-phase and impure-phase LCNF signatures (`auxDeclStage1DSigClass`):
@@ -1270,17 +1252,32 @@ def auxDeclStage1DSigClass (env : Lean.Environment) (arch : TargetArch) (allowCl
     cannot peel `md.params.size` binders, or if the mono/impure declaration is unavailable. -/
 def auxDeclStage1DSigClassM (declName : Lean.Name) (arch : TargetArch)
     (allowClosures : Bool := false)
-    (impDecl? : Option (Lean.Compiler.LCNF.Decl .impure) := none) :
+    (impDecl? : Option (Lean.Compiler.LCNF.Decl .impure) := none)
+    (allowImpureClosedConst : Bool := false) :
     Lean.CoreM (Option Bool) := do
   let env ← getEnv
-  let some md ← Lean.Compiler.LCNF.getMonoDecl? declName | return none
-  let (impParamTys, impRetTy) ← match impDecl? with
-    | some d => pure (d.params.toList.map (·.type), d.type)
-    | none =>
-      let some sig ← Lean.Compiler.LCNF.getImpureSignature? declName | return none
-      pure (sig.params.toList.map (·.type), sig.type)
-  return auxDeclStage1DSigClass env arch allowClosures
-    (md.params.toList.map (·.type)) impParamTys md.type impRetTy
+  match ← Lean.Compiler.LCNF.getMonoDecl? declName with
+  | some md =>
+    let (impParamTys, impRetTy) ← match impDecl? with
+      | some d => pure (d.params.toList.map (·.type), d.type)
+      | none =>
+        let some sig ← Lean.Compiler.LCNF.getImpureSignature? declName | return none
+        pure (sig.params.toList.map (·.type), sig.type)
+    return auxDeclStage1DSigClass env arch allowClosures
+      (md.params.toList.map (·.type)) impParamTys md.type impRetTy
+  | none =>
+    -- Impure-only closed/boxed constant helpers (`._boxed_const_*`, `._closed_*`) have no mono
+    -- decl and return an erased `lcObj`; when consumed by a Stage-1D declaration under `allowRcAdt`
+    -- they qualify as Stage 1D so `.box` / `.return` escape-boxes scalars into real `lean_object*`
+    -- heap cells instead of raw scalars.
+    if allowImpureClosedConst && isImpureClosedConstName declName then
+      match impDecl? with
+      | some d =>
+        if d.params.isEmpty && RealLCNFBridge.isHeapPtrType (lowerImpureType d.type (some env)) then
+          return some true
+        else return none
+      | none => return none
+    else return none
 
 /-- Pure Stage 1D export/foreign qualification gate (Slice 37 C6):
     `ignoreExport` is passed `true` ONLY at the `libCopy` callsite (where the declaration is emitted
@@ -1474,7 +1471,7 @@ def declQualifiesForStage1DHeapByNameM (declName : Lean.Name) (arch : TargetArch
     ADT op, owned `ByteArray` param, or (non-exported hosted only) `hasHostedBaShimCall`. -/
 def declQualifiesForStage1DHeapM (decl : Lean.Compiler.LCNF.Decl .impure) (arch : TargetArch)
     (allowClosures : Bool := false) (allowBoxed : Bool := false)
-    (ignoreExport : Bool := false) : Lean.CoreM Bool := do
+    (ignoreExport : Bool := false) (allowImpureClosedConst : Bool := false) : Lean.CoreM Bool := do
   let env ← getEnv
   let hasExport := (Lean.getExportNameFor? env decl.name).isSome
   let hasForeign := LeanNative.Runtime.hasForeignImpl env decl.name
@@ -1482,7 +1479,7 @@ def declQualifiesForStage1DHeapM (decl : Lean.Compiler.LCNF.Decl .impure) (arch 
     return false
   let sigCls ← match env.find? decl.name with
     | some cinfo => pure (stage1DSignatureClass env arch cinfo.type allowClosures allowBoxed)
-    | none => auxDeclStage1DSigClassM decl.name arch allowClosures (some decl)
+    | none => auxDeclStage1DSigClassM decl.name arch allowClosures (some decl) allowImpureClosedConst
   match sigCls with
   | none => return false
   | some true => return true
@@ -1816,6 +1813,84 @@ def collectRecordParamCtorsM (decl : Lean.Compiler.LCNF.Decl .impure) (arch : Ta
       out := out ++ [(p.fvarId, ctorName)]
   return out
 
+/-- Ground-constant leaves of a zero-parameter declaration's impure LCNF body. stock Lean
+    compiles a closed tuple literal (`(0, 0) : UInt8 × UInt32`) into persistent constant
+    helpers (`f._closed_0`, `f._closed_0._boxed_const_1`) that box each field and declare
+    erased object types. This walks scalar literals through `box`/`unbox` copies,
+    zero-argument references to other local constants, and one tuple-shaped
+    (single-constructor, index-free) constructor of scalar leaves, skipping RC/`del` steps
+    (value-neutral on persistent constants). The result is the flat `(type, value)` leaf
+    list and whether the value is a tuple. Anything else — parameters, `cases`, join
+    points, calls with arguments, non-scalar or nested fields, multi-constructor data —
+    is `none`, and the declaration keeps the proved path. -/
+def groundConstLeaves? (env : Lean.Environment) (arch : TargetArch) :
+    Nat → List (Lean.FVarId × (List (LNIRType × UInt64) × Bool)) →
+    Lean.Compiler.LCNF.Code .impure → Option (List (LNIRType × UInt64) × Bool)
+  | 0, _, _ => none
+  | fuel + 1, binds, code =>
+    match code with
+    | .let decl k =>
+      let bound? : Option (List (LNIRType × UInt64) × Bool) :=
+        match decl.value with
+        | .lit litVal =>
+          let declTy := lowerImpureType decl.type (some env)
+          -- A typed `UIntN` literal names its own width; an erased (boxed) literal `let`
+          -- keeps the literal's intrinsic type. A bare `Nat` literal stays fail-closed.
+          let ty := if isFlatUnboxedScalar declTy then declTy
+            else match litVal with
+              | .uint8 _ => .i8
+              | .uint16 _ => .i16
+              | .uint32 _ => .i32
+              | .uint64 _ => .i64
+              | .usize _ => .usize
+              | _ => declTy
+          if isFlatUnboxedScalar ty then
+            match RealLCNFBridge.lowerLitValuePure litVal ty arch with
+            | .ok (.scalar (.constU64 v)) => some ([(ty, v)], false)
+            | .ok (.scalar (.constBool b)) => some ([(ty, if b then 1 else 0)], false)
+            | _ => none
+          else none
+        | .fvar fvarId args => if args.isEmpty then binds.lookup fvarId else none
+        | .box _ fvarId _ => binds.lookup fvarId
+        | .unbox fvarId _ => binds.lookup fvarId
+        | .ctor ctorInfo args _ =>
+          match args.toList.mapM (fun | .fvar fvarId => binds.lookup fvarId | _ => none) with
+          | none => none
+          | some fields =>
+            match fields.mapM (fun | ([leaf], false) => some leaf | _ => none) with
+            | none => none
+            | some leaves =>
+              if leaves.isEmpty then none
+              else match env.find? ctorInfo.name with
+                | some (.ctorInfo cv) =>
+                  if ctorInfo.cidx == 0 && cv.numFields == args.size then
+                    match env.find? cv.induct with
+                    | some (.inductInfo iv) =>
+                      if iv.ctors.length == 1 && iv.numIndices == 0 then some (leaves, true)
+                      else none
+                    | _ => none
+                  else none
+                | _ => none
+        | .fap fnName args _ =>
+          if args.isEmpty && !LeanNative.Runtime.hasForeignImpl env fnName then
+            match (Lean.Compiler.LCNF.impureExt.getState env).find? fnName with
+            | some tdecl =>
+              if tdecl.params.isEmpty then
+                match tdecl.value with
+                | .code tc => groundConstLeaves? env arch fuel [] tc
+                | _ => none
+              else none
+            | none => none
+          else none
+        | _ => none
+      match bound? with
+      | some v => groundConstLeaves? env arch fuel ((decl.fvarId, v) :: binds) k
+      | none => none
+    | .inc _ _ _ _ k _ | .dec _ _ _ _ _ k _ | .del _ k _ =>
+      groundConstLeaves? env arch fuel binds k
+    | .return fvarId => binds.lookup fvarId
+    | _ => none
+
 /-- H3.2-SIG-C12 (Slice 34): `some ctorName` iff `ty` (after fuel-bounded unfolding of `defnInfo`
     abbreviations) is a safe, non-builtin, non-trivial single-constructor inductive whose layout
     spec (`getRcCtorLayoutSpecM`) has at least one real heap slot (object, usize, or scalar — never
@@ -1992,8 +2067,58 @@ def collectKnownFVarCtorsM (decl : Lean.Compiler.LCNF.Decl .impure)
 def libCopyMetadata (m : LCNFDeclMetadata) : LCNFDeclMetadata :=
   { m with mangledSymbol := LeanNative.Runtime.libSymbol m.declName, isSimpleGround := false }
 
-/-- Delegate `Decl .impure` lowering to `RealLCNFBridge.lowerRealLCNFDeclWithState`, whose declaration is
-    `lowerRealLCNFDecl`'s (`lowerRealLCNFDeclWithState_fst`, backed by `lowerRealLCNFDecl_sound`). -/
+private partial def collectImpureRefNames (acc : List Lean.Name) :
+    Lean.Compiler.LCNF.Code .impure → List Lean.Name
+  | .let d k =>
+    let acc' := match d.value with
+      | .fap fn _ _ | .pap fn _ _ => if acc.contains fn then acc else acc ++ [fn]
+      | _ => acc
+    collectImpureRefNames acc' k
+  | .jp d k | .fun d k _ => collectImpureRefNames (collectImpureRefNames acc d.value) k
+  | .cases cs => cs.alts.foldl (fun a alt => collectImpureRefNames a alt.getCode) acc
+  | .inc _ _ _ _ k _ | .dec _ _ _ _ _ k _ | .del _ k _
+  | .oset _ _ _ k _ | .uset _ _ _ k _ | .sset _ _ _ _ _ k _ | .setTag _ _ k _ =>
+    collectImpureRefNames acc k
+  | .jmp _ _ | .return _ | .unreach _ => acc
+
+/-- True iff `targetName` is a closed/boxed constant helper reachable (directly or through nested
+    closed-const helpers) from at least one Stage-1D heap declaration in `localDeclNames` under
+    `allowRcAdt`. Pure scalar-only modules (even when compiled with `--allow-rc-adt` or
+    `backend-plan --allow-rc-adt-llvm`) have no Stage-1D roots and therefore return `false`,
+    preserving `groundConstLeaves?` folding for closed scalar tuples. -/
+def closedConstUsedByStage1DM (targetName : Lean.Name) (localDeclNames : Array Lean.Name)
+    (arch : TargetArch) (allowRcAdt allowClosures : Bool) : Lean.CoreM Bool := do
+  if !allowRcAdt || !isImpureClosedConstName targetName then
+    return false
+  let env ← getEnv
+  let mut queue : List Lean.Name := []
+  let mut visited : Lean.NameSet := {}
+  for nm in localDeclNames do
+    if !isImpureClosedConstName nm then
+      if let some impDecl ← Lean.Compiler.LCNF.getLocalImpureDecl? nm then
+        let isExp := (Lean.getExportNameFor? env nm).isSome
+        if !isExp then
+          if ← declQualifiesForStage1DHeapM impDecl arch (allowClosures && allowRcAdt) (allowBoxed := true) then
+            if !visited.contains nm then
+              visited := visited.insert nm
+              queue := nm :: queue
+  let mut fuel := localDeclNames.size + 4
+  while fuel > 0 && !queue.isEmpty do
+    fuel := fuel - 1
+    let mut nextQueue : List Lean.Name := []
+    for cur in queue do
+      if let some impDecl ← Lean.Compiler.LCNF.getLocalImpureDecl? cur then
+        if let .code c := impDecl.value then
+          for ref in collectImpureRefNames [] c do
+            if ref == targetName then
+              return true
+            if isImpureClosedConstName ref && localDeclNames.contains ref && !visited.contains ref then
+              visited := visited.insert ref
+              nextQueue := ref :: nextQueue
+    queue := nextQueue
+  return false
+
+/-- Delegate `Decl .impure` lowering directly to `RealLCNFBridge.lowerRealLCNFDecl` (backed by `lowerRealLCNFDecl_sound`). -/
 def ingestImpureDeclViaReal (decl : Lean.Compiler.LCNF.Decl .impure)
     (localDeclNames : Array Lean.Name := #[]) (arch : TargetArch := .x86_64)
     (allowRcAdt : Bool := false) (allowClosures : Bool := false)
@@ -2013,15 +2138,50 @@ def ingestImpureDeclViaReal (decl : Lean.Compiler.LCNF.Decl .impure)
   if metaInfo.hasForeignImpl then
     Lean.throwError s!"[lean-native] Unsupported declaration `{decl.name}` with a foreign implementation ({metaInfo.initReason.tag}) in Stage 1B"
   let isExported := !libCopy && (Lean.getExportNameFor? env decl.name).isSome
+  let isStage1DClosedConst ← if allowRcAdt && !isExported && !libCopy then
+      closedConstUsedByStage1DM decl.name localDeclNames arch allowRcAdt allowClosures
+    else pure false
   -- H3.2-S1: boxed-pointer signature slots come with Stage 1D heap lowering: they are only
   -- consulted for a non-exported declaration under `allowRcAdt` that qualifies as Stage 1D.
   let isStage1DHeap ← if allowRcAdt && !isExported then
-      declQualifiesForStage1DHeapM decl arch (allowClosures && allowRcAdt) (allowBoxed := true) (ignoreExport := libCopy)
+      declQualifiesForStage1DHeapM decl arch (allowClosures && allowRcAdt) (allowBoxed := true)
+        (ignoreExport := libCopy) (allowImpureClosedConst := isStage1DClosedConst)
     else pure false
   let closuresOn := allowClosures && isStage1DHeap
   checkEnvConstSignatureM env decl.name arch isExported isStage1DHeap closuresOn (allowBoxed := true)
+  -- Ground boxed constants: stock Lean lifts a closed tuple literal into persistent
+  -- constant helpers (`f._closed_0`, `f._closed_0._boxed_const_1`) whose LCNF declares
+  -- erased object types and builds the value from boxed fields under persistent RC.
+  -- Lowering that chain would thread `taggedPtr` fields and RC ops into every inlined
+  -- caller, and the exported-function validation then refuses the module. When such a
+  -- declaration's body evaluates to a ground scalar-or-tuple value, emit that value
+  -- directly as a `tested`-tier constant declaration (the GF-SIMD intrinsic tier below);
+  -- the erased-return gate keeps every properly typed constant on the proved path.
+  -- Only disable when this helper itself is Stage-1D (`isStage1DHeap` / `isStage1DClosedConst`):
+  -- pure scalar-only modules (even under `--allow-rc-adt` / `backend-plan --allow-rc-adt-llvm`)
+  -- still fold closed scalar tuples, while `_boxed_const` / `_closed` helpers consumed by
+  -- Stage-1D callers stay on the proved heap-object (`boxScalar` / `allocCtor`) path.
+  if !isStage1DHeap && !isStage1DClosedConst && !isExported && decl.params.isEmpty &&
+      RealLCNFBridge.isHeapPtrType (lowerImpureType decl.type (some env)) then
+    if let .code groundC := decl.value then
+      if let some (leaves, isTuple) := groundConstLeaves? env arch (codeAstFuel groundC + 64) [] groundC then
+        let scalarConst : LNIRType → UInt64 → LNIRExpr := fun ty v =>
+          .scalar (if RealLCNFBridge.lnirTypeEq ty .i1 then .constBool (v != 0) else .constU64 v)
+        let mkGroundDecl : LNIRType → LNIRCode → LNIRDecl := fun retTy body =>
+          { name := metaInfo.mangledSymbol, params := [], retTy := retTy, body := body,
+            assurance := .tested, isGpuCand := retTy.isGpuCompatible }
+        if isTuple then
+          let retTy : LNIRType := .tuple (leaves.map Prod.fst)
+          let n := leaves.length
+          let tupleCode : LNIRCode := .letBind n retTy (.mkTuple (List.range n)) (.ret n)
+          let (idxLeavesRev, _) := leaves.foldl
+            (fun (acc : List ((LNIRType × UInt64) × Nat) × Nat) tv => ((tv, acc.2) :: acc.1, acc.2 + 1))
+            ([], 0)
+          let body := idxLeavesRev.foldl (fun k ((ty, v), i) => .letBind i ty (scalarConst ty v) k) tupleCode
+          return mkGroundDecl retTy body
+        else if let [(ty, v)] := leaves then
+          return mkGroundDecl ty (.letBind 0 ty (scalarConst ty v) (.ret 0))
   let initSt : BridgeState := {
-    mangledSymbol := metaInfo.mangledSymbol, isSimpleGround := metaInfo.isSimpleGround,
     selfDeclName := decl.name, localDeclNames := if libCopy then #[] else localDeclNames,
     papLocalBase := if libCopy then papLocalBase else localDeclNames.size,
     papLibNames? := papLibNames?,
@@ -2076,9 +2236,16 @@ def ingestImpureDeclViaReal (decl : Lean.Compiler.LCNF.Decl .impure)
           name := metaInfo.mangledSymbol, params := lnirParams, retTy := retTy,
           body := .letBind retVar retTy intrExpr (.ret retVar), assurance := .tested,
           isGpuCand := lnirParams.all (fun p => p.ty.isGpuCompatible) && retTy.isGpuCompatible }
-      -- H3.1: direct self-recursion lowers to an `LNIR` `.call` of the declaration's own symbol
-      -- (`selfDeclName` is a `localCallees` entry); `H1.recRefinement` covers self cycles exactly
-      -- like mutual ones, since `ModuleCallees` only requires the callee be a module symbol.
+      -- H3.1: direct self-recursion still LOWERS to an `LNIR` `.call` of the declaration's own
+      -- symbol (`selfDeclName` is a `localCallees` entry). No audited theorem covers that call
+      -- at run time: `lowerRealLCNFDecl_sound_rt` needs a `FuncsRel` witness, and the one
+      -- audited witness (`funcsRel_empty`) sends every local call to `unsupportedCall`, so the
+      -- coverage driver counts self-call-only declarations `lowered_unproved`
+      -- (`scripts/lcnf_coverage.py`, pass 2). The module ingest accepts call cycles
+      -- (`validateIngestedModule`), so recursive modules lower through this pipeline; at the
+      -- semantics level their runs are exercised through the fuel-indexed R-side
+      -- (`evalRealLCNFDeclR`; value guards in `Tests/RealLCNFRecTests.lean`), which is what
+      -- the pass-2 classification reflects.
       checkImpureLetTypesM c
       checkPanicDefaultsM {} c
       let expanded := jpExpandedSize {} c
@@ -2092,31 +2259,10 @@ def ingestImpureDeclViaReal (decl : Lean.Compiler.LCNF.Decl .impure)
       checkLocalCalleeBaClassificationM env decl.name arch allowRcAdt allowClosures isStage1DHeap
         ctx.localCallees libDeclNames paramTypeMap c
       let fuel := codeAstFuel c + decl.params.size + 64
-      -- One lowering: `lowerRealLCNFDeclWithState_fst` makes `d` exactly `lowerRealLCNFDecl`'s result.
-      match RealLCNFBridge.lowerRealLCNFDeclWithState fuel ctx decl metaInfo.mangledSymbol with
-      | .ok (d, rstEnd) =>
-        let (nextAfter, endVarTypes) := (rstEnd.nextVarId, rstEnd.varTypes)
-        modify fun s => {
-          s with
-          varTypes := endVarTypes.foldl (fun m v t => m.insert v t) s.varTypes
-          nextVarId := max s.nextVarId (nextAfter + 4) }
-        let compressedCand ← compressScalarCode d.body
-        let candRetTy := match inferReturnedType compressedCand with | some (.tuple fs) => .tuple fs | _ => d.retTy
-        let baseRetTy := match inferReturnedType d.body with | some (.tuple fs) => .tuple fs | _ => d.retTy
-        let baseDecl : LNIRDecl := { d with retTy := baseRetTy }
-        let candDecl : LNIRDecl := { d with body := compressedCand, retTy := candRetTy }
-        let useCompressed :=
-          compressedCand != d.body && (LeanNative.Proofs.validateTranslationDecl baseDecl candDecl 64).passed
-        let finalBody := if useCompressed then compressedCand else d.body
-        let effRetTy := if useCompressed then candRetTy else baseRetTy
-        let effAssurance :=
-          if useCompressed then AssuranceLevel.combine d.assurance .translationValidated else d.assurance
-        let dOut : LNIRDecl := { d with
-          body := finalBody
-          retTy := effRetTy
-          assurance := effAssurance
-          isGpuCand := d.params.all (fun p => p.ty.isGpuCompatible) && effRetTy.isGpuCompatible }
-        attachBaseDeclFactsM decl.name dOut
+      match RealLCNFBridge.lowerRealLCNFDecl fuel ctx decl metaInfo.mangledSymbol with
+      -- L1: one lowering callee and no body post-pass (the
+      -- checker-gated compression provably never fired and was removed).
+      | .ok d => attachBaseDeclFactsM decl.name d
       | .error msg => Lean.throwError msg
   Prod.fst <$> action.run initSt
 

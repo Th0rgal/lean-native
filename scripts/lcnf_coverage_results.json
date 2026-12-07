@@ -1,12 +1,12 @@
 {
   "corpora": {
     "c1_corpus": {
-      "lowered_unproved": 2580,
-      "proved": 1089,
+      "lowered_unproved": 97,
+      "proved": 779,
       "rejected": 17,
       "rejected_not_lowered": 2,
       "rejected_not_lowered_reason": "mutual_cycle",
-      "total_declarations": 3686
+      "total_declarations": 893
     },
     "external_batteries": {
       "lowered_unproved": 2779,
@@ -82,7 +82,7 @@
     },
     "repository": "https://github.com/leanprover-community/batteries.git"
   },
-  "measured_source_commit": "559c31150c4912ff0c55beb523497e2424f41d0f",
+  "measured_source_commit": "f32d4f9856bff623b8e9bdeb8a4a484a6de17c8a",
   "measured_source_commit_note": "`measured_source_commit` is the commit of the tree the measurement was taken from (recorded when `--write-results` ran, i.e. the parent of the commit that updates this file).",
   "schemaVersion": "turbo-lean-lcnf-coverage-results-v1",
   "toolchain": "leanprover/lean4:v4.36.0"

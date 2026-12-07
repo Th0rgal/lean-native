@@ -1198,13 +1198,17 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(failed_fuzz["checked"], 0)
             self.assertTrue(failed_fuzz["shrunk_failures"])
 
-        bad_auditor = subprocess.run(
-            ["python3", str(ROOT / "scripts" / "h1_mutant_matrix.py"), "--core-bin", "/nonexistent/lean-native-core"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertNotEqual(bad_auditor.returncode, 0)
-        self.assertIn("/nonexistent/lean-native-core", bad_auditor.stdout + bad_auditor.stderr)
+        import lcnf_coverage as lcov
+        rep = lcov.build_coverage_report(ROOT)
+        ratchet = lcov.ratchet_report(rep, ROOT)
+        drifted_spec = json.loads(json.dumps(ratchet))
+        drifted_spec["spec_locked"]["actual_sha256"] = "0" * 64
+        spec_errs = lcov.check_coverage_ratchet(drifted_spec, drifted_spec)
+        self.assertTrue(any("SpecLocked.lean drifted" in e for e in spec_errs), spec_errs)
+        low_pins = json.loads(json.dumps(ratchet))
+        low_pins["mutant_kill_matrix"]["guard_pins"] = 0
+        pin_errs = lcov.check_coverage_ratchet(low_pins, low_pins)
+        self.assertTrue(any("below the floor" in e for e in pin_errs), pin_errs)
 
         bad_backend = subprocess.run(
             [str(CORE_BIN), "backend-plan", "--canonical-benchmark", "--backend=bogus"],
@@ -1832,6 +1836,152 @@ class TestP0TrustBoundary(unittest.TestCase):
             for resp in w_lines:
                 self.assertFalse(resp["ok"], f"worker unexpectedly accepted unsafe/dup wire: {resp}")
                 self.assertIn("invalid_module_symbols", resp.get("error", ""), resp)
+
+    def test_16_rc_adt_ground_const_pair_does_not_segfault(self) -> None:
+        """[P0/P2] Stage-1D `--allow-rc-adt` must not rewrite `_boxed_const` helpers into unboxed
+        scalars on signature-Stage-1D (`mkPair`) or body-only-Stage-1D (`onlyScalarSig`) modules,
+        while pure scalar-only closed-tuple modules (`sumClosed`) still compile under both default
+        Stage-1B and `--allow-rc-adt` / `backend-plan --allow-rc-adt-llvm`."""
+        full_bin = ROOT / ".lake" / "build" / "bin" / "lean-native"
+        if not full_bin.exists():
+            self.fail(f"missing compiled full binary at {full_bin}")
+        clang_bin = find_clang()
+        with tempfile.TemporaryDirectory(prefix="p0_rcadt_pair_") as tmp:
+            tmpdir = Path(tmp)
+            # (a) Signature-Stage-1D: mkPair / fstPair `(1000000, y) : UInt64 × Except UInt64 UInt64`
+            src_a = tmpdir / "PairConst.lean"
+            src_a.write_text(
+                "@[noinline] def mkOk (x : UInt64) : Except UInt64 UInt64 := .ok x\n\n"
+                "@[noinline] def mkPair (y : Except UInt64 UInt64) : UInt64 × Except UInt64 UInt64 :=\n"
+                "  (1000000, y)\n\n"
+                "@[noinline] def fstPair (y : Except UInt64 UInt64) : UInt64 :=\n"
+                "  (mkPair y).1\n",
+                encoding="utf-8",
+            )
+            lnir_a = tmpdir / "pair.lnir"
+            emit_a = subprocess.run(
+                [str(full_bin), "emit-lnir", str(src_a), "--allow-rc-adt", "-o", str(lnir_a)],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertEqual(emit_a.returncode, 0, f"emit-lnir (a) failed: {emit_a.stderr}\n{emit_a.stdout}")
+            ll_a = tmpdir / "pair.ll"
+            comp_a = subprocess.run(
+                [str(full_bin), "compile-llvm", "--lnir", str(lnir_a), "--allow-rc-adt-llvm", "-o", str(ll_a)],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertEqual(comp_a.returncode, 0, f"compile-llvm (a) failed: {comp_a.stderr}\n{comp_a.stdout}")
+            ir_a = ll_a.read_text(encoding="utf-8")
+            self.assertNotIn("inttoptr i64 1000000 to ptr", ir_a)
+            drv_a = tmpdir / "driver_a.c"
+            drv_a.write_text(
+                "#include <stdint.h>\n#include <stdio.h>\n"
+                "extern void *l_mkOk(uint64_t x);\nextern uint64_t l_fstPair(void *y);\n"
+                "int main(void) {\n"
+                "  uint64_t r = l_fstPair(l_mkOk(42));\n"
+                "  printf(\"%llu\\n\", (unsigned long long)r);\n"
+                "  return r == 1000000ULL ? 0 : 1;\n}\n",
+                encoding="utf-8",
+            )
+            exe_a = tmpdir / "driver_a"
+            cc_a = subprocess.run(
+                [clang_bin, "-O2", "-Wno-override-module", str(ll_a), str(drv_a), "-o", str(exe_a)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(cc_a.returncode, 0, f"clang link (a) failed: {cc_a.stderr}")
+            run_a = subprocess.run([str(exe_a)], capture_output=True, text=True)
+            self.assertEqual(run_a.returncode, 0, f"(a) crashed/mismatched: {run_a.stdout!r} {run_a.stderr!r}")
+            self.assertEqual(run_a.stdout.strip(), "1000000")
+
+            # (b) Body-only Stage-1D: scalar signature `UInt64 → UInt64` building `(1000000, .ok x)` internally
+            src_b = tmpdir / "BodyStage1D.lean"
+            src_b.write_text(
+                "@[noinline] def onlyScalarSig (x : UInt64) : UInt64 :=\n"
+                "  let p : UInt64 × Except UInt64 UInt64 := (1000000, .ok x)\n"
+                "  p.1\n",
+                encoding="utf-8",
+            )
+            lnir_b = tmpdir / "body1d.lnir"
+            emit_b = subprocess.run(
+                [str(full_bin), "emit-lnir", str(src_b), "--allow-rc-adt", "-o", str(lnir_b)],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertEqual(emit_b.returncode, 0, f"emit-lnir (b) failed: {emit_b.stderr}\n{emit_b.stdout}")
+            ll_b = tmpdir / "body1d.ll"
+            comp_b = subprocess.run(
+                [str(full_bin), "compile-llvm", "--lnir", str(lnir_b), "--allow-rc-adt-llvm", "-o", str(ll_b)],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertEqual(comp_b.returncode, 0, f"compile-llvm (b) failed: {comp_b.stderr}\n{comp_b.stdout}")
+            ir_b = ll_b.read_text(encoding="utf-8")
+            self.assertNotIn("inttoptr i64 1000000 to ptr", ir_b)
+            drv_b = tmpdir / "driver_b.c"
+            drv_b.write_text(
+                "#include <stdint.h>\n#include <stdio.h>\n"
+                "extern uint64_t l_onlyScalarSig(uint64_t x);\n"
+                "int main(void) {\n"
+                "  uint64_t r = l_onlyScalarSig(7);\n"
+                "  printf(\"%llu\\n\", (unsigned long long)r);\n"
+                "  return r == 1000000ULL ? 0 : 1;\n}\n",
+                encoding="utf-8",
+            )
+            exe_b = tmpdir / "driver_b"
+            cc_b = subprocess.run(
+                [clang_bin, "-O2", "-Wno-override-module", str(ll_b), str(drv_b), "-o", str(exe_b)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(cc_b.returncode, 0, f"clang link (b) failed: {cc_b.stderr}")
+            run_b = subprocess.run([str(exe_b)], capture_output=True, text=True)
+            self.assertEqual(run_b.returncode, 0, f"(b) crashed/mismatched: {run_b.stdout!r} {run_b.stderr!r}")
+            self.assertEqual(run_b.stdout.strip(), "1000000")
+
+            # (c) Pure scalar-only closed-tuple module: compiles cleanly under default Stage-1B,
+            # `--allow-rc-adt`, AND `backend-plan --allow-rc-adt-llvm`.
+            src_c = tmpdir / "ScalarClosed.lean"
+            src_c.write_text(
+                "@[noinline] def sumClosed (x : UInt64) : UInt64 :=\n"
+                "  let p : UInt8 × UInt32 := (5, 1000)\n"
+                "  x + p.1.toUInt64 + p.2.toUInt64\n",
+                encoding="utf-8",
+            )
+            for tag, extra in (("stage1b", []), ("rcadt", ["--allow-rc-adt"])):
+                lnir_c = tmpdir / f"closed_{tag}.lnir"
+                emit_c = subprocess.run(
+                    [str(full_bin), "emit-lnir", str(src_c), *extra, "-o", str(lnir_c)],
+                    cwd=ROOT, capture_output=True, text=True,
+                )
+                self.assertEqual(emit_c.returncode, 0, f"emit-lnir (c:{tag}) failed: {emit_c.stderr}\n{emit_c.stdout}")
+                ll_c = tmpdir / f"closed_{tag}.ll"
+                comp_c = subprocess.run(
+                    [str(full_bin), "compile-llvm", "--lnir", str(lnir_c), "-o", str(ll_c)],
+                    cwd=ROOT, capture_output=True, text=True,
+                )
+                self.assertEqual(comp_c.returncode, 0, f"compile-llvm (c:{tag}) failed: {comp_c.stderr}\n{comp_c.stdout}")
+                drv_c = tmpdir / f"driver_c_{tag}.c"
+                drv_c.write_text(
+                    "#include <stdint.h>\n#include <stdio.h>\n"
+                    "extern uint64_t l_sumClosed(uint64_t x);\n"
+                    "int main(void) {\n"
+                    "  uint64_t r = l_sumClosed(42);\n"
+                    "  printf(\"%llu\\n\", (unsigned long long)r);\n"
+                    "  return r == 1047ULL ? 0 : 1;\n}\n",
+                    encoding="utf-8",
+                )
+                exe_c = tmpdir / f"driver_c_{tag}"
+                cc_c = subprocess.run(
+                    [clang_bin, "-O2", "-Wno-override-module", str(ll_c), str(drv_c), "-o", str(exe_c)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(cc_c.returncode, 0, f"clang link (c:{tag}) failed: {cc_c.stderr}")
+                run_c = subprocess.run([str(exe_c)], capture_output=True, text=True)
+                self.assertEqual(run_c.returncode, 0, f"(c:{tag}) crashed/mismatched: {run_c.stdout!r} {run_c.stderr!r}")
+                self.assertEqual(run_c.stdout.strip(), "1047")
+            plan_c = subprocess.run(
+                [str(full_bin), "backend-plan", str(src_c), "--backend=hybrid", "--allow-rc-adt-llvm", "--json"],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertEqual(plan_c.returncode, 0, f"backend-plan (c) failed: {plan_c.stderr}\n{plan_c.stdout}")
+            plan_doc = json.loads(plan_c.stdout)
+            self.assertEqual(plan_doc.get("backend"), "hybrid")
 
 
 if __name__ == "__main__":

@@ -200,7 +200,6 @@ def collectDirectStage1BWitnessesM (declNames : Array Lean.Name) (arch : TargetA
           if jpExpandedSize {} rawC0 > jpExpansionBudget then
             continue
           let initSt : BridgeState := {
-            mangledSymbol := metaInfo.mangledSymbol, isSimpleGround := metaInfo.isSimpleGround,
             selfDeclName := impureDecl.name, localDeclNames := declNames,
             papLocalBase := declNames.size, papLibNames? := none,
             libDeclNames := #[], arch := arch,
@@ -378,7 +377,7 @@ def emitLeanCHybridFromSourceFileWithWitnesses (filePath : String) (modName : Le
     let rawMod : LNIRModule := { moduleName := modName.toString, decls := okDecls }
     try
       validateIngestedModule rawMod
-      let filtered ← filterNonInternalHelperDecls env rawPairs arch (normalizeAndInlineLocalDefs rawMod)
+      let filtered ← filterNonInternalHelperDecls env rawPairs arch (normalizeAndInlineLocalDefs rawMod) allowRcAdt
       let keptNames := filtered.decls.map (·.name)
       for (n, mangled) in rawPairs do
         if !keptNames.contains mangled then
@@ -392,7 +391,7 @@ def emitLeanCHybridFromSourceFileWithWitnesses (filePath : String) (modName : Le
         let sub : LNIRModule := { moduleName := modName.toString, decls := [d] }
         try
           validateIngestedModule sub
-          let flt ← filterNonInternalHelperDecls env [(n, mangled)] arch (normalizeAndInlineLocalDefs sub)
+          let flt ← filterNonInternalHelperDecls env [(n, mangled)] arch (normalizeAndInlineLocalDefs sub) allowRcAdt
           indivDecls := indivDecls ++ flt.decls
         catch e =>
           fallbacks := fallbacks ++ [(n.toString, ← e.toMessageData.toString)]

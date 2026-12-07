@@ -491,16 +491,6 @@ theorem lowerRealLCNFCode_sound (fuel : Nat) (ctx : RealBridgeCtx) (tf : FuncTab
     evalCode fuel venv hst lnir tf = .ok (v, hst') :=
   lowerImpureStepPure_sound fuel ctx tf st st' lenv venv hst hst' v (.inl code) lnir hinv h_lower h_eval hrel
 
-theorem bridgeInv_ofFuncs (sf : Lean.Name → Option FnSem) :
-    BridgeStateInv {} (LEnv.ofFuncs sf) VarEnv.empty where
-  fvar_lt _ _ h := nomatch h
-  fvar_val _ _ h := nomatch h
-  fvar_ty _ _ h := nomatch h
-  fvar_ctor _ _ h := nomatch h
-  fvar_inj _ _ _ h _ := nomatch h
-  jp_sync _ _ _ h := nomatch h
-  fvar_excl _ _ h := nomatch h
-
 /-- W2-L2: the declaration theorem under call tables. A declaration whose source run calls callees from
     `sf` lowers to an `LNIR` declaration that, run under any `tf` refining `sf`, returns the same result. -/
 theorem lowerRealLCNFDecl_sound_with (fuel : Nat) (ctx : RealBridgeCtx)
@@ -543,11 +533,33 @@ theorem lowerRealLCNFDecl_sound (fuel : Nat) (ctx : RealBridgeCtx)
   lowerRealLCNFDecl_sound_with fuel ctx decl args hst hst' v d mangled _ _
     (funcsRel_empty ctx _) h_lower h_eval
 
+/-- L1 (`roadmap/HORIZONS.md` rung L1): the L1-contract export name for
+    `lowerRealLCNFDecl_sound` — statement and proof are that theorem, applied. What the
+    name says about the driver is TESTED, not proved: no Lean statement relates
+    `ingestImpureDeclViaReal` (or `lowerRealLCNFDeclWithState`, the function the driver
+    calls) to `lowerRealLCNFDecl`. Like `lowerRealLCNFDecl_sound`, this is the
+    empty-call-table instance (vacuous on local calls); `_sound_with` and `_sound_rt` are
+    the non-vacuous forms. -/
+theorem lowerRealLCNFDecl_driver_sound (fuel : Nat) (ctx : RealBridgeCtx)
+    (decl : Lean.Compiler.LCNF.Decl .impure) (args : List Val) (hst hst' : HeapState)
+    (v : Val) (d : LNIRDecl) (mangled : String)
+    (h_lower : lowerRealLCNFDecl fuel ctx decl mangled = .ok d)
+    (h_eval : evalRealLCNFDecl fuel ctx decl args hst = .ok (v, hst')) :
+    evalCode fuel ((d.params.zip args).foldl
+      (fun acc (p, val) => acc.bind p.id val) VarEnv.empty) hst d.body = .ok (v, hst') :=
+  lowerRealLCNFDecl_sound fuel ctx decl args hst hst' v d mangled h_lower h_eval
+
 /-- H3.1: the declaration theorem quantified over every pair of related call tables. Once a
     declaration lowers, each successful source run under a call table `sf` is reproduced by the
-    lowered declaration under any `LNIR` table `tf` refining it — in particular under the
-    depth-indexed tables of `H1.recRefinement` when its in-group (self, mutual or acyclic) callees
-    lower too. Unlike `lowerRealLCNFDecl_sound` (empty tables), this is not vacuous on local calls. -/
+    lowered declaration under any `LNIR` table `tf` refining it — in particular under
+    depth-indexed tables when its in-group (self, mutual or acyclic) callees lower too.
+    Unlike `lowerRealLCNFDecl_sound` (empty tables), this is not vacuous on local calls.
+    Staged reality of the recursive case: the module ingest accepts call cycles and the
+    driver pipeline lowers them, but no audited witness instantiates this theorem's recursive
+    instances; recursion is value-tested through the fuel-indexed R-side substrate
+    (`evalRealLCNFDeclR`/`evalCodeR`, `Proofs/LowerRec.lean`,
+    guards in `Tests/RealLCNFRecTests.lean`), and this statement remains the table-level fact
+    behind the coverage driver's self-call classification (`scripts/lcnf_coverage.py`, pass 2). -/
 theorem lowerRealLCNFDecl_sound_rt (fuel : Nat) (ctx : RealBridgeCtx)
     (decl : Lean.Compiler.LCNF.Decl .impure) (d : LNIRDecl) (mangled : String)
     (h_lower : lowerRealLCNFDecl fuel ctx decl mangled = .ok d) :

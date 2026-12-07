@@ -73,7 +73,9 @@ def minProofPrefixes : List Name := [`LeanNative.Proofs]
 def forbiddenNs : Name := `LeanNative.Semantics
 def forbiddenPrefix : String := "eval"
 def requiredForbidden : List Name :=
-  [`LeanNative.Semantics.evalCode, `LeanNative.Semantics.evalExpr,
+  [`LeanNative.Semantics.evalCode, `LeanNative.Semantics.evalCodeF,
+   `LeanNative.Semantics.evalCodeR, `LeanNative.Semantics.evalCodeRAux,
+   `LeanNative.Semantics.evalExpr,
    `LeanNative.Semantics.evalBinOp, `LeanNative.Semantics.evalUnaryOp,
    `LeanNative.Semantics.evalScalarExpr]
 
