@@ -45,6 +45,7 @@ def sigLLVMType (target : TargetArch := .x86_64) : LNIRType → String
 
 def sigLLVMAttr (target : TargetArch := .x86_64) : LNIRType → String
   | .i1 | .i8 | .i16 => if target == .arm64 || target == .androidArm64 then "" else "zeroext "
+  | .i32 => if target == .riscv64 then "signext " else ""
   | _ => ""
 
 /-- H3.1 (C4.2): the stock-layout ctor runtime helpers the RC-ADT LLVM leaf calls, with each
@@ -1211,7 +1212,8 @@ def emitLetExpr (dst : VarId) (ty : LNIRType) (expr : LNIRExpr) : EmitM Unit := 
     else
       -- `lean_alloc_ctor(tag, numObjs, scalarBytes)`; object fields at `8 + 8·i`, scalars after them (C1.2)
       let o ← freshTmp "ctor"
-      emitLine s!"  {o} = call ptr @lean_alloc_ctor(i32 {tag}, i32 {objFields.length}, i32 {8 * scalarFields.length})"
+      let i32Attr := sigLLVMAttr st.target .i32
+      emitLine s!"  {o} = call ptr @lean_alloc_ctor(i32 {i32Attr}{tag}, i32 {i32Attr}{objFields.length}, i32 {i32Attr}{8 * scalarFields.length})"
       for (f, i) in (objFields ++ scalarFields).zipIdx do
         let a ← freshTmp "ctor_fld"
         emitLine s!"  {a} = getelementptr inbounds i8, ptr {o}, i64 {8 + 8 * i}"
@@ -1344,7 +1346,8 @@ def emitLetExpr (dst : VarId) (ty : LNIRType) (expr : LNIRExpr) : EmitM Unit := 
       -- slot bits are stored at the scalar offset `8`; a `Float32` occupies the low 4 bytes (little-endian targets)
       let o ← freshTmp "box_heap"
       let a ← freshTmp "box_fld"
-      emitLine s!"  {o} = call ptr @lean_alloc_ctor(i32 0, i32 0, i32 {Nat.max w 8})"
+      let i32Attr := sigLLVMAttr st.target .i32
+      emitLine s!"  {o} = call ptr @lean_alloc_ctor(i32 {i32Attr}0, i32 {i32Attr}0, i32 {i32Attr}{Nat.max w 8})"
       emitLine s!"  {a} = getelementptr inbounds i8, ptr {o}, i64 8"
       -- the whole 8-byte slot is written (the payload is zero-extended), so the area is `max w 8` bytes
       emitLine s!"  store i64 {v}, ptr {a}, align 8"
@@ -1452,7 +1455,8 @@ def emitLetExpr (dst : VarId) (ty : LNIRType) (expr : LNIRExpr) : EmitM Unit := 
             let clObj ← freshTmp "cl_obj"
             emitLine s!"  {ar32} = trunc i64 {ar64} to i32"
             emitLine s!"  {nf32} = trunc i64 {nf64} to i32"
-            emitLine s!"  {clObj} = call ptr @{rtAbi.llvmCallee}(ptr @{fnSym}, i32 {ar32}, i32 {nf32})"
+            let i32Attr := sigLLVMAttr cur.target .i32
+            emitLine s!"  {clObj} = call ptr @{rtAbi.llvmCallee}(ptr @{fnSym}, i32 {i32Attr}{ar32}, i32 {i32Attr}{nf32})"
             storePtrToVar dst clObj
           else
             emitLine "  call void @llvm.trap()"
@@ -1474,14 +1478,16 @@ def emitLetExpr (dst : VarId) (ty : LNIRType) (expr : LNIRExpr) : EmitM Unit := 
               pure s!"ptr {← loadVarAsPtr argVar}"
             else
               let lt := argModeLLVMType mode
+              let pAttr := argModeLLVMAttr st.target mode
               let v64 ← loadVarAsI64 argVar
               if lt == "i64" then pure s!"i64 {v64}"
               else
                 let tr ← freshTmp "rt_tr"
                 emitLine s!"  {tr} = trunc i64 {v64} to {lt}"
-                pure s!"{lt} {tr}"
+                pure s!"{lt} {pAttr}{tr}"
           let argSig := String.intercalate ", " argVals
           let retLLVM := retModeLLVMType rtAbi.sig.ret
+          let retAttr := retModeLLVMAttr st.target rtAbi.sig.ret
           if retLLVM == "void" then
             emitLine s!"  call void @{rtAbi.llvmCallee}({argSig})"
             storeI64ToVar dst "0"
@@ -1496,7 +1502,7 @@ def emitLetExpr (dst : VarId) (ty : LNIRType) (expr : LNIRExpr) : EmitM Unit := 
           else
             let r ← freshTmp "rt_sc"
             let zx ← freshTmp "rt_zx"
-            emitLine s!"  {r} = call {retLLVM} @{rtAbi.llvmCallee}({argSig})"
+            emitLine s!"  {r} = call {retAttr}{retLLVM} @{rtAbi.llvmCallee}({argSig})"
             emitLine s!"  {zx} = zext {retLLVM} {r} to i64"
             storeI64ToVar dst zx
         else
@@ -2036,7 +2042,7 @@ def emitDeclLLVMWithMeta (optimized : Bool) (d : LNIRDecl) (target : TargetArch 
             if optimized && !isCtorObjType p.ty then " noalias noundef" else " noundef"
           else if pTy == "i8" || pTy == "i16" || pTy == "i32" || pTy == "i64" || pTy == "i256" || pTy == "double" then
             " " ++ zAttr ++ "noundef"
-          else if zAttr != "" then " zeroext"
+          else if zAttr != "" then " " ++ zAttr.trimAscii.toString
           else ""
         s!"{pTy}{attrs} %arg_v{p.id}"
       String.intercalate ", " paramSigs
@@ -2437,6 +2443,15 @@ def hostedAllocExternDecls : List String := [
   "declare extern_weak void @lean_free_object(ptr)"
 ]
 
+/-- Target-aware hosted allocator `extern_weak` declarations: LP64D `riscv64` carries `signext`
+    on the three 32-bit `unsigned` parameters of `@lean_native_rt_alloc_ctor`. -/
+def hostedAllocExternDeclsFor (target : TargetArch) : List String :=
+  if target == .riscv64 then [
+    "declare extern_weak ptr @lean_native_rt_alloc_ctor(i32 signext, i32 signext, i32 signext)",
+    "declare extern_weak ptr @lean_alloc_object(i64)",
+    "declare extern_weak void @lean_free_object(ptr)"
+  ] else hostedAllocExternDecls
+
 /-- Slice 36 (Batch 2A): LLVM IR lines of `@lean_native_alloc_raw(i64 %sz)` (64-bit targets).
     Enforces strict allocate/free symmetry: dispatches to `@lean_alloc_object` iff BOTH
     `@lean_alloc_object` and `@lean_free_object` are non-null, to `@malloc` iff BOTH are null,
@@ -2580,6 +2595,15 @@ def allocCtorFnLines (attr : String) (isILP32 : Bool := false) : List String :=
     "}"
   ]
 
+/-- Target-aware `@lean_alloc_ctor` lines: LP64D `riscv64` carries `signext` on the three 32-bit
+    `unsigned` parameters in both the `define` header and `@lean_native_rt_alloc_ctor` tail call. -/
+def allocCtorFnLinesFor (attr : String) (target : TargetArch) : List String :=
+  if target == .riscv64 then
+    (allocCtorFnLines attr false).map fun line =>
+      line.replace "(i32 %tag, i32 %nobjs, i32 %ssz)"
+        "(i32 signext %tag, i32 signext %nobjs, i32 signext %ssz)"
+  else allocCtorFnLines attr target.isILP32
+
 /-- Emit self-contained `weak_odr` runtime and C ABI benchmark kernels in LLVM 18 opaque-pointer IR. -/
 def emitRuntimeAndCAbiHelpers (optimized : Bool) (target : TargetArch := .x86_64) : String :=
   let attr := if optimized then "#0" else "#1"
@@ -2587,7 +2611,9 @@ def emitRuntimeAndCAbiHelpers (optimized : Bool) (target : TargetArch := .x86_64
   let clmulDecl :=
     if target.isAArch64 then
       "declare <16 x i8> @llvm.aarch64.neon.pmull64(i64, i64) #2\ndeclare <2 x i64> @llvm.aarch64.crypto.eor3u.v2i64(<2 x i64>, <2 x i64>, <2 x i64>) #2\ndeclare i64 @llvm.vscale.i64() #2"
-    else "declare <2 x i64> @llvm.x86.pclmulqdq(<2 x i64>, <2 x i64>, i8 immarg) #2"
+    else if target == .x86_64 || target == .hybridCpuGpu then
+      "declare <2 x i64> @llvm.x86.pclmulqdq(<2 x i64>, <2 x i64>, i8 immarg) #2"
+    else ""
   -- Both formats share the block grid, reference averaging, and reductions.
   -- Decode before averaging: UInt16 values above 1023 wrap exactly like ByteArray extraction.
   let mkLumaAcceptance16x16Fn (u16 : Bool) : String :=
@@ -2858,7 +2884,7 @@ def emitRuntimeAndCAbiHelpers (optimized : Bool) (target : TargetArch := .x86_64
   String.intercalate "\n\n" ([
     String.intercalate "\n" [
       "; --- LeanNative Runtime Intrinsics & C ABI Entrypoints ---",
-      "declare i1 @llvm.expect.i1(i1, i1) #2\n" ++ clmulDecl,
+      "declare i1 @llvm.expect.i1(i1, i1) #2" ++ (if clmulDecl.isEmpty then "" else "\n" ++ clmulDecl),
       "declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64) #2\ndeclare { i64, i1 } @llvm.usub.with.overflow.i64(i64, i64) #2",
       "declare { i256, i1 } @llvm.uadd.with.overflow.i256(i256, i256) #2\ndeclare { i256, i1 } @llvm.usub.with.overflow.i256(i256, i256) #2\ndeclare { i256, i1 } @llvm.umul.with.overflow.i256(i256, i256) #2",
       "declare i256 @llvm.ctlz.i256(i256, i1 immarg) #2\ndeclare void @llvm.trap()",
@@ -2866,7 +2892,7 @@ def emitRuntimeAndCAbiHelpers (optimized : Bool) (target : TargetArch := .x86_64
       (if target.isILP32 then "declare noalias ptr @malloc(i32 noundef)" else "declare noalias ptr @malloc(i64 noundef)") ++
         "\ndeclare void @free(ptr noundef)\ndeclare void @abort() noreturn nounwind\n" ++ decRefColdDecl ++
         (if target.isILP32 then "" else "\n" ++ incRefHugeNDecl ++ "\n" ++
-          String.intercalate "\n" hostedAllocExternDecls ++ "\n" ++
+          String.intercalate "\n" (hostedAllocExternDeclsFor target) ++ "\n" ++
           String.intercalate "\n" hostedLiteralExternDecls) ++
         "\ndeclare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)"
     ],
@@ -2876,7 +2902,7 @@ def emitRuntimeAndCAbiHelpers (optimized : Bool) (target : TargetArch := .x86_64
     String.intercalate "\n" (decFnLines attr target.isILP32)] ++
     (if target.isILP32 then [] else [String.intercalate "\n" (allocRawFnLines attr)]) ++ [
     -- H3.2 Batch 2A (Slice 36): unified 3-priority `lean_alloc_ctor` & symmetric `lean_native_free_obj`.
-    String.intercalate "\n" (allocCtorFnLines attr target.isILP32),
+    String.intercalate "\n" (allocCtorFnLinesFor attr target),
     String.intercalate "\n" (freeObjFnLines attr target.isILP32),
     String.intercalate "\n" (decObjFnLines attr target.isILP32),
     s!"define weak_odr dso_local void @lean_native_ctor_set(ptr %o, i64 %i, ptr %v) {attr} \{\nentry:\n" ++
@@ -3215,11 +3241,19 @@ def emitMetadataFooter (target : TargetArch) (isaOverride? : Option IsaLevel := 
   let cpuAttr :=
     if target.isWasm then
       if wasmSimd128 then "\"target-features\"=\"+simd128\"" else ""
-    else if target == .thumbv6m || target == .thumbv8mMain then
+    else if target == .thumbv6m || target == .thumbv7em || target == .thumbv8mMain then
       ""
     else if target == .riscv32imac then
       "\"target-features\"=\"+m,+a,+c\""
-    else if target == .x86_64 || target == .hybridCpuGpu then
+    else if target == .riscv64 then
+      "\"target-features\"=\"+m,+a,+f,+d,+c\""
+    else if target == .armv7a then
+      -- The pinned toolchain clang's own positive `target-features` set for
+      -- `--target=armv7-unknown-linux-gnueabihf -march=armv7-a -mfloat-abi=hard`
+      -- on an empty TU, minus the TLS thread-pointer convention feature (renamed
+      -- across LLVM majors; irrelevant to emitted kernels, which have no TLS).
+      "\"target-features\"=\"+armv7-a,+d32,+dsp,+fp64,+neon,+vfp2,+vfp2sp,+vfp3,+vfp3d16,+vfp3d16sp,+vfp3sp\""
+    else if target == .x86_64 || target == .hybridCpuGpu || target == .macosX86_64 then
       "\"target-cpu\"=\"x86-64-v2\""
     else if !target.isAArch64 then
       ""
@@ -3610,7 +3644,7 @@ def emitLLVMModule (optimized : Bool) (m : LNIRModule) (target : TargetArch := .
   let extraSections :=
     if freestanding then []
     else
-      (if shimDecls.isEmpty then [] else [String.intercalate "\n" (shimDecls.map runtimeShimLLVMDecl)]) ++
+      (if shimDecls.isEmpty then [] else [String.intercalate "\n" (shimDecls.map (runtimeShimLLVMDecl target))]) ++
       (if globalLines.isEmpty then [] else [String.intercalate "\n" globalLines])
   let abiWrapperStrs :=
     if optimized && !freestanding then (m.decls.map (emitLLVMABIWrapperDecl · target)).filter (!·.isEmpty)

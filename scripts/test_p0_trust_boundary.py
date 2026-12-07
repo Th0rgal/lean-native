@@ -13,8 +13,12 @@ Full export, loop/alias/RC, host-wrapper and target qualification remains open:
      fails closed with non-zero exit / `ok: false`.
   4. Proper `macos-arm64` target is distinct from `ios-arm64` and `ios-sim-arm64`:
      - `macos-arm64`: `arm64-apple-macosx14.0.0`, `"target-cpu"="apple-m2"`, Mach-O `LC_BUILD_VERSION` `platform = 1`.
+     - `macos-x86_64`: `x86_64-apple-macosx14.0.0`, `"target-cpu"="x86-64-v2"`, Mach-O `LC_BUILD_VERSION`
+       `platform = 1` with `CPU_TYPE_X86_64`.
      - `ios-arm64`: `arm64-apple-ios16.0.0`, `"target-cpu"="apple-a15"`, Mach-O `LC_BUILD_VERSION` `platform = 2`.
      - `ios-sim-arm64`: `arm64-apple-ios16.0.0-simulator`, Mach-O `LC_BUILD_VERSION` `platform = 7`.
+     The no-flag default resolves to the host's own TargetArch spelling and parses back
+     through the strict parser (`TargetArch.hostName` round-trip, test_04c).
   5. `wasm32` defaults to portable scalar WebAssembly (no unconditional `+simd128`), and enables
      `+simd128` only when `--wasm-simd128` (or `"wasmSimd128": true` in worker) is explicitly passed.
   6. `compile-static-lib` fails closed when `clang` or `ar` fails, rejects thin/empty archives,
@@ -26,6 +30,15 @@ Full export, loop/alias/RC, host-wrapper and target qualification remains open:
   8. `fuzz_lcnf_conformance.run_fuzzer` executes all 3 engines (stock `lean -c`, frontend-lowered
      `lean-native emit-lnir` + `eval-lnir --batch-json`, and `compile-llvm` + `clang`) across ALL seeds
      without requiring custom `PATH`, fails closed when any engine is missing, and catches mutations.
+  9. `riscv64` is a hosted Linux-ELF CPU target (the `arm64` Linux member's sibling, distinct from the
+     freestanding `riscv32imac`): `riscv64-unknown-linux-gnu` triple, the pinned-clang-derived
+     dataLayout, `+m,+a,+f,+d,+c` target-features, and ELF64 `ET_REL` `EM_RISCV` object verification,
+     with the object leg gated on the resolved clang actually compiling the emitted riscv64 IR.
+  10. `armv7a` is a hosted 32-bit Arm Linux hard-float CPU target (the `arm64` Linux member's 32-bit
+     sibling, distinct from the freestanding `thumbv6m`/`thumbv8m.main` members): the
+     `armv7-unknown-linux-gnueabihf` triple, the pinned-clang-derived dataLayout, the armv7-a/NEON/VFP3
+     target-features, and ELF32 `ET_REL` `EM_ARM` object verification, with the object leg gated on the
+     resolved clang actually compiling the emitted armv7a IR.
 """
 
 from __future__ import annotations
@@ -164,17 +177,25 @@ class TestP0TrustBoundary(unittest.TestCase):
         ios_ir = subprocess.check_output(
             [str(CORE_BIN), "compile-llvm", "canonical", "--arch", "ios-arm64"], text=True
         )
+        mac_x86_ir = subprocess.check_output(
+            [str(CORE_BIN), "compile-llvm", "canonical", "--arch", "macos-x86_64"], text=True
+        )
         self.assertIn('target triple = "arm64-apple-macosx14.0.0"', mac_ir)
         self.assertIn('"target-cpu"="apple-m2"', mac_ir)
         self.assertIn('target triple = "arm64-apple-ios16.0.0"', ios_ir)
         self.assertIn('"target-cpu"="apple-a15"', ios_ir)
+        self.assertIn('target triple = "x86_64-apple-macosx14.0.0"', mac_x86_ir)
+        self.assertIn('"target-cpu"="x86-64-v2"', mac_x86_ir)
+        self.assertIn('target datalayout = "e-m:o-', mac_x86_ir)
         self.assertNotEqual(mac_ir, ios_ir)
+        self.assertNotEqual(mac_x86_ir, mac_ir)
 
         clang_bin = find_clang()
         with tempfile.TemporaryDirectory(prefix="p0_macho_") as tmp:
             tmpdir = Path(tmp)
             for arch_flag, expected_fmt in (
                 ("macos-arm64", "Mach-O ARM64 platform=1"),
+                ("macos-x86_64", "Mach-O X86_64 platform=1"),
                 ("ios-arm64", "Mach-O ARM64 platform=2"),
                 ("ios-sim-arm64", "Mach-O ARM64 platform=7"),
             ):
@@ -203,6 +224,279 @@ class TestP0TrustBoundary(unittest.TestCase):
         )
         self.assertIn(f'target triple = "{CPU_ARCH_TRIPLES[HOST_ARCH]}"', host_ir)
         self.assertIn(f'target triple = "{CPU_ARCH_TRIPLES[CROSS_ARCH]}"', cross_ir)
+
+    def test_04c_default_arch_is_the_host_spelling_and_parses(self) -> None:
+        # No --arch/--target: the CLI defaults to TargetArch.hostName, which must
+        # parse back through the strict parser and emit the host's own triple
+        # (the hostName -> parseTargetArch? round-trip, exercised end to end).
+        default_ir = subprocess.check_output(
+            [str(CORE_BIN), "compile-llvm", "canonical"], text=True
+        )
+        os_key = "darwin" if sys.platform == "darwin" else "linux"
+        expected_triple = {
+            ("linux", "x86_64"): "x86_64-unknown-linux-gnu",
+            ("linux", "arm64"): "aarch64-unknown-linux-gnu",
+            ("darwin", "x86_64"): "x86_64-apple-macosx14.0.0",
+            ("darwin", "arm64"): "arm64-apple-macosx14.0.0",
+        }[(os_key, HOST_ARCH)]
+        self.assertIn(f'target triple = "{expected_triple}"', default_ir)
+
+    def test_04d_riscv64_linux_elf_target_emission_and_object_format(self) -> None:
+        # riscv64 is a hosted Linux-ELF CPU target (the `arm64` Linux member's
+        # sibling shape, distinct from the freestanding riscv32imac member):
+        # cross-emit from any host and pin triple, dataLayout, and features.
+        rv_ir = subprocess.check_output(
+            [str(CORE_BIN), "compile-llvm", "canonical", "--arch", "riscv64"], text=True
+        )
+        self.assertIn('target triple = "riscv64-unknown-linux-gnu"', rv_ir)
+        self.assertIn(
+            'target datalayout = "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128"', rv_ir
+        )
+        self.assertIn('"target-features"="+m,+a,+f,+d,+c"', rv_ir)
+        # No foreign x86 carryless-multiply intrinsic declaration on non-x86 targets.
+        self.assertNotIn("@llvm.x86.pclmulqdq", rv_ir)
+        # LP64D psABI: 32-bit unsigned/uint32_t ABI args/returns carry `signext` on riscv64.
+        self.assertIn(
+            "declare extern_weak ptr @lean_native_rt_alloc_ctor(i32 signext, i32 signext, i32 signext)",
+            rv_ir,
+        )
+        self.assertIn(
+            "define weak_odr dso_local ptr @lean_alloc_ctor(i32 signext %tag, i32 signext %nobjs, i32 signext %ssz)",
+            rv_ir,
+        )
+        self.assertIn(
+            "tail call ptr @lean_native_rt_alloc_ctor(i32 signext %tag, i32 signext %nobjs, i32 signext %ssz)",
+            rv_ir,
+        )
+        host_ir = subprocess.check_output(
+            [str(CORE_BIN), "compile-llvm", "canonical", "--arch", HOST_ARCH], text=True
+        )
+        self.assertNotEqual(rv_ir, host_ir)
+        # Executable LP64D narrow-scalar & runtime-shim ABI regression:
+        # emit riscv64 IR for UInt32/UInt8 decls + local call + runtime shims and
+        # verify `signext i32` / `i32 signext` / `zeroext i8` prototypes & call sites.
+        with tempfile.TemporaryDirectory(prefix="p0_riscv64_") as tmp:
+            tmpdir = Path(tmp)
+            u32_lnir = tmpdir / "rv64_abi.lnir"
+            u32_lnir.write_text(
+                "LNIR_WIRE_V1|"
+                + "Rv64Abi".encode().hex()
+                + "|3|"
+                + "D_decl|" + "add32".encode().hex()
+                + "|A_L3|0|2|0|" + "a".encode().hex() + "|0|T_i32|1|" + "b".encode().hex()
+                + "|0|T_i32|T_i32|C_let|2|T_i32|E_scalar|S_bin|B_add|S_var|0|S_var|1|C_ret|2|"
+                + "D_decl|" + "call32".encode().hex()
+                + "|A_L3|0|2|0|" + "x".encode().hex() + "|0|T_i32|1|" + "y".encode().hex()
+                + "|0|T_i32|T_i32|C_let|2|T_i32|E_call|" + "add32".encode().hex()
+                + "|0|2|0|1|T_i32|C_ret|2|"
+                + "D_decl|" + "id8".encode().hex()
+                + "|A_L3|0|1|0|" + "c".encode().hex() + "|0|T_i8|T_i8|C_ret|0\n",
+                encoding="utf-8",
+            )
+            u32_ir = subprocess.check_output(
+                [str(CORE_BIN), "compile-llvm", "--lnir", str(u32_lnir), "--arch", "riscv64"],
+                text=True,
+            )
+            self.assertNotIn("@llvm.x86.pclmulqdq", u32_ir)
+            self.assertIn(
+                "define dso_local signext i32 @add32(i32 signext noundef %arg_v0, i32 signext noundef %arg_v1)",
+                u32_ir,
+            )
+            self.assertIn(
+                "define dso_local signext i32 @call32(i32 signext noundef %arg_v0, i32 signext noundef %arg_v1)",
+                u32_ir,
+            )
+            self.assertIn("= call signext i32 @add32(i32 signext ", u32_ir)
+            self.assertIn(
+                "define dso_local zeroext i8 @id8(i8 zeroext noundef %arg_v0)",
+                u32_ir,
+            )
+            # Runtime-shim ABI boundary on riscv64 (`uint32_t` return & `unsigned` param + `uint8_t` return).
+            shim_lnir = tmpdir / "rv64_shim.lnir"
+            shim_lnir.write_text(
+                "LNIR_WIRE_V1|"
+                + "Rv64Shim".encode().hex()
+                + "|3|"
+                + "D_decl|" + "utf8_get".encode().hex()
+                + "|A_L3|0|2|0|" + "s".encode().hex() + "|1|T_objPtr|1|" + "p".encode().hex()
+                + "|1|T_objPtr|T_i32|C_let|2|T_i32|E_call|"
+                + "lean_native_rt_string_utf8_get_fast".encode().hex()
+                + "|0|2|0|1|T_i32|C_ret|2|"
+                + "D_decl|" + "cl_set".encode().hex()
+                + "|A_L3|0|3|0|" + "cl".encode().hex() + "|0|T_objPtr|1|" + "idx".encode().hex()
+                + "|0|T_i32|2|" + "val".encode().hex() + "|0|T_objPtr|T_unit|C_let|3|T_unit|E_call|"
+                + "lean_native_rt_closure_set".encode().hex()
+                + "|0|3|0|1|2|T_unit|C_ret|3|"
+                + "D_decl|" + "ptreq".encode().hex()
+                + "|A_L3|0|2|0|" + "a".encode().hex() + "|1|T_objPtr|1|" + "b".encode().hex()
+                + "|1|T_objPtr|T_i8|C_let|2|T_i8|E_call|"
+                + "lean_native_rt_ptr_eq".encode().hex()
+                + "|0|2|0|1|T_i8|C_ret|2\n",
+                encoding="utf-8",
+            )
+            shim_ir = subprocess.check_output(
+                [
+                    str(CORE_BIN),
+                    "compile-llvm",
+                    "--lnir",
+                    str(shim_lnir),
+                    "--arch",
+                    "riscv64",
+                    "--allow-rc-adt-llvm",
+                ],
+                text=True,
+            )
+            self.assertIn(
+                "declare signext i32 @lean_native_rt_string_utf8_get_fast(ptr, ptr)",
+                shim_ir,
+            )
+            self.assertIn("= call signext i32 @lean_native_rt_string_utf8_get_fast(ptr ", shim_ir)
+            self.assertIn(
+                "declare void @lean_native_rt_closure_set(ptr, i32 signext, ptr)",
+                shim_ir,
+            )
+            self.assertIn("call void @lean_native_rt_closure_set(ptr ", shim_ir)
+            self.assertIn(", i32 signext ", shim_ir)
+            self.assertIn(
+                "declare zeroext i8 @lean_native_rt_ptr_eq(ptr, ptr)",
+                shim_ir,
+            )
+            self.assertIn("= call zeroext i8 @lean_native_rt_ptr_eq(ptr ", shim_ir)
+            # Object-format leg (ELF64 ET_REL EM_RISCV via compile-static-lib): runs
+            # when the resolved clang can compile the emitted riscv64 IR (that takes
+            # the RISC-V backend plus LLVM-18-era attribute syntax; the pinned Lean
+            # toolchain clang ships no RISC-V backend). Skips loudly otherwise.
+            clang_bin = find_clang()
+            probe_ll = tmpdir / "probe.ll"
+            probe_ll.write_text(rv_ir)
+            probe = subprocess.run(
+                [
+                    clang_bin,
+                    "--target=riscv64-unknown-linux-gnu",
+                    "-march=rv64gc",
+                    "-mabi=lp64d",
+                    "-c",
+                    str(probe_ll),
+                    "-o",
+                    str(tmpdir / "probe.o"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if probe.returncode != 0:
+                first_err = (probe.stderr.strip().splitlines() or ["<no stderr>"])[0]
+                self.skipTest(
+                    f"clang at {clang_bin} cannot compile emitted riscv64 IR: {first_err}"
+                )
+            for label, ir_text in (("rv64_abi", u32_ir), ("rv64_shim", shim_ir)):
+                ll_path = tmpdir / f"{label}.ll"
+                ll_path.write_text(ir_text)
+                cp = subprocess.run(
+                    [
+                        clang_bin,
+                        "--target=riscv64-unknown-linux-gnu",
+                        "-march=rv64gc",
+                        "-mabi=lp64d",
+                        "-c",
+                        str(ll_path),
+                        "-o",
+                        str(tmpdir / f"{label}.o"),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    cp.returncode, 0, f"clang failed to compile riscv64 {label} IR: {cp.stderr}"
+                )
+            out_a = tmpdir / "libriscv64.a"
+            out = subprocess.check_output(
+                [
+                    str(CORE_BIN),
+                    "compile-static-lib",
+                    "canonical",
+                    "--arch",
+                    "riscv64",
+                    "--clang-bin",
+                    clang_bin,
+                    "-o",
+                    str(out_a),
+                ],
+                text=True,
+            )
+            self.assertIn("ELF64 ET_REL EM_RISCV", out)
+            self.assertTrue(out_a.exists())
+            self.assertEqual(out_a.read_bytes()[:8], b"!<arch>\n")
+
+    def test_04e_armv7a_linux_elf_target_emission_and_object_format(self) -> None:
+        # armv7a is a hosted 32-bit Arm Linux hard-float CPU target (the `arm64`
+        # Linux member's 32-bit sibling shape, distinct from the freestanding
+        # thumbv6m/thumbv8m.main members): cross-emit from any host and pin
+        # triple, dataLayout, and features.
+        arm_ir = subprocess.check_output(
+            [str(CORE_BIN), "compile-llvm", "canonical", "--arch", "armv7a"], text=True
+        )
+        self.assertIn('target triple = "armv7-unknown-linux-gnueabihf"', arm_ir)
+        self.assertIn(
+            'target datalayout = "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64"', arm_ir
+        )
+        self.assertIn(
+            '"target-features"="+armv7-a,+d32,+dsp,+fp64,+neon,+vfp2,+vfp2sp,+vfp3,+vfp3d16,+vfp3d16sp,+vfp3sp"',
+            arm_ir,
+        )
+        self.assertNotIn("@llvm.x86.pclmulqdq", arm_ir)
+        host_ir = subprocess.check_output(
+            [str(CORE_BIN), "compile-llvm", "canonical", "--arch", HOST_ARCH], text=True
+        )
+        self.assertNotEqual(arm_ir, host_ir)
+        # Object-format leg (ELF32 ET_REL EM_ARM via compile-static-lib): runs
+        # when the resolved clang can compile the emitted armv7a IR (that takes
+        # the 32-bit Arm backend plus LLVM-18-era attribute syntax; the pinned
+        # Lean toolchain clang ships no 32-bit Arm backend). Skips loudly otherwise.
+        clang_bin = find_clang()
+        with tempfile.TemporaryDirectory(prefix="p0_armv7a_") as tmp:
+            tmpdir = Path(tmp)
+            probe_ll = tmpdir / "probe.ll"
+            probe_ll.write_text(arm_ir)
+            probe = subprocess.run(
+                [
+                    clang_bin,
+                    "--target=armv7-unknown-linux-gnueabihf",
+                    "-march=armv7-a",
+                    "-mfloat-abi=hard",
+                    "-c",
+                    str(probe_ll),
+                    "-o",
+                    str(tmpdir / "probe.o"),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if probe.returncode != 0:
+                first_err = (probe.stderr.strip().splitlines() or ["<no stderr>"])[0]
+                self.skipTest(
+                    f"clang at {clang_bin} cannot compile emitted armv7a IR: {first_err}"
+                )
+            out_a = tmpdir / "libarmv7a.a"
+            out = subprocess.check_output(
+                [
+                    str(CORE_BIN),
+                    "compile-static-lib",
+                    "canonical",
+                    "--arch",
+                    "armv7a",
+                    "--clang-bin",
+                    clang_bin,
+                    "-o",
+                    str(out_a),
+                ],
+                text=True,
+            )
+            self.assertIn("ELF32 ET_REL EM_ARM", out)
+            self.assertTrue(out_a.exists())
+            self.assertEqual(out_a.read_bytes()[:8], b"!<arch>\n")
 
     def test_05_wasm32_scalar_default_and_explicit_simd128(self) -> None:
         wasm_scalar = subprocess.check_output(

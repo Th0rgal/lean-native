@@ -116,10 +116,31 @@ def runtimeShimRetSlotOk (ty : LNIRType) (ret : RetMode) : Bool :=
     | .unit | .i1 | .i8 | .i16 | .i32 | .i64 | .usize | .f32 | .f64 => true
     | _ => false
 
-/-- Format the LLVM `declare` line for one verified `RuntimeShimAbi` entry. -/
-def runtimeShimLLVMDecl (e : RuntimeShimAbi) : String :=
-  let retStr := retModeLLVMType e.sig.ret
-  let argStr := String.intercalate ", " (e.sig.args.map argModeLLVMType)
+/-- Target-specific LLVM parameter extension attribute for a `RuntimeTable` `ArgMode`.
+    Matches C psABI rules: `zeroext` on sub-32-bit unsigned scalars except Linux/Android AArch64,
+    and `signext` on 32-bit `unsigned`/`uint32_t` scalars on RISC-V 64 (LP64D psABI). -/
+def argModeLLVMAttr (target : TargetArch) : ArgMode → String
+  | .scalar .bool | .scalar .u8 | .scalar .u16 =>
+    if target == .arm64 || target == .androidArm64 then "" else "zeroext "
+  | .scalar .u32 | .scalar .uint =>
+    if target == .riscv64 then "signext " else ""
+  | _ => ""
+
+/-- Target-specific LLVM return extension attribute for a `RuntimeTable` `RetMode`. -/
+def retModeLLVMAttr (target : TargetArch) : RetMode → String
+  | .scalar .bool | .scalar .u8 | .scalar .u16 =>
+    if target == .arm64 || target == .androidArm64 then "" else "zeroext "
+  | .scalar .u32 | .scalar .uint =>
+    if target == .riscv64 then "signext " else ""
+  | _ => ""
+
+/-- Format the LLVM `declare` line for one verified `RuntimeShimAbi` entry on `target`. -/
+def runtimeShimLLVMDecl (target : TargetArch := .x86_64) (e : RuntimeShimAbi) : String :=
+  let retStr := retModeLLVMAttr target e.sig.ret ++ retModeLLVMType e.sig.ret
+  let argStr := String.intercalate ", " (e.sig.args.map fun m =>
+    let ty := argModeLLVMType m
+    let attr := argModeLLVMAttr target m
+    if attr.isEmpty then ty else s!"{ty} {attr.trimAscii.toString}")
   s!"declare {retStr} @{e.llvmCallee}({argStr})"
 
 /-- True iff `e.llvmCallee` is already declared by `hostedAllocExternDecls` in `LLVM.lean`. -/

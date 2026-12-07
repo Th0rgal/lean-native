@@ -726,6 +726,37 @@ def runCoreSelfTest (tag : String) : IO UInt32 := do
     TargetArch.macosArm64.isAArch64 && TargetArch.macosArm64.isMacOS && !TargetArch.macosArm64.isIOS &&
     parseTargetArch? "macos-arm64" == some .macosArm64 && parseTargetArch? "ios-arm64" == some .iosArm64 &&
     parseTargetArch? "bogus-unknown-arch" == none &&
+    defaultRequestTarget == TargetArch.hostName &&
+    parseTargetArch? defaultRequestTarget == some TargetArch.host &&
+    (parseSuperoptTarget? defaultRequestTarget).isSome &&
+    TargetArch.macosX86_64.triple == "x86_64-apple-macosx" && TargetArch.macosX86_64.llvmTriple == "x86_64-apple-macosx14.0.0" &&
+    !TargetArch.macosX86_64.isAArch64 && TargetArch.macosX86_64.isMacOS && TargetArch.macosX86_64.isApple &&
+    !TargetArch.macosX86_64.isIOS && TargetArch.macosX86_64.symbolPrefix == "_" &&
+    (TargetArch.macosX86_64.dataLayout.splitOn "m:o").length > 1 &&
+    parseTargetArch? "macos-x86_64" == some .macosX86_64 && parseTargetArch? "x86_64-apple-darwin" == some .macosX86_64 &&
+    TargetArch.hostFor "aarch64-apple-darwin23.6.0" == .macosArm64 && TargetArch.hostFor "x86_64-apple-darwin22.3.0" == .macosX86_64 &&
+    TargetArch.hostFor "aarch64-unknown-linux-gnu" == .arm64 && TargetArch.hostFor "x86_64-unknown-linux-gnu" == .x86_64 &&
+    parseTargetArch? TargetArch.hostName == some TargetArch.host &&
+    LeanNative.Transform.SuperoptTarget.ofTargetArch .macosX86_64 == .x86_64 &&
+    LeanNative.Transform.SuperoptTarget.ofTargetArch .macosArm64 == .arm64 &&
+    TargetArch.riscv64.triple == "riscv64-unknown-linux-gnu" && TargetArch.riscv64.llvmTriple == "riscv64-unknown-linux-gnu" &&
+    TargetArch.riscv64.dataLayout == "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128" &&
+    !TargetArch.riscv64.isAArch64 && !TargetArch.riscv64.isApple && !TargetArch.riscv64.isILP32 &&
+    !TargetArch.riscv64.isFreestandingEmbedded && TargetArch.riscv64.symbolPrefix == "" &&
+    parseTargetArch? "riscv64" == some .riscv64 && parseTargetArch? "riscv64-unknown-linux-gnu" == some .riscv64 &&
+    parseTargetArch? "rv64gc" == some .riscv64 &&
+    SuperoptTarget.ofTargetArch .riscv64 == .x86_64 &&
+    ((emitLLVMOptimized optMod .riscv64).splitOn "+m,+a,+f,+d,+c").length > 1 &&
+    ((emitLLVMOptimized optMod .riscv64).splitOn "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128").length > 1 &&
+    TargetArch.armv7a.triple == "armv7-unknown-linux-gnueabihf" && TargetArch.armv7a.llvmTriple == "armv7-unknown-linux-gnueabihf" &&
+    TargetArch.armv7a.dataLayout == "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64" &&
+    !TargetArch.armv7a.isAArch64 && !TargetArch.armv7a.isApple && TargetArch.armv7a.isILP32 &&
+    !TargetArch.armv7a.isFreestandingEmbedded && TargetArch.armv7a.symbolPrefix == "" &&
+    parseTargetArch? "armv7a" == some .armv7a && parseTargetArch? "armv7-unknown-linux-gnueabihf" == some .armv7a &&
+    parseTargetArch? "armv7-a" == some .armv7a &&
+    SuperoptTarget.ofTargetArch .armv7a == .x86_64 &&
+    ((emitLLVMOptimized optMod .armv7a).splitOn "+armv7-a,+d32,+dsp,+fp64,+neon,+vfp2,+vfp2sp,+vfp3,+vfp3d16,+vfp3d16sp,+vfp3sp").length > 1 &&
+    ((emitLLVMOptimized optMod .armv7a).splitOn "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64").length > 1 &&
     ((emitLLVMOptimized optMod .wasm32).splitOn "+simd128").length == 1 &&
     ((emitLLVMOptimized optMod .wasm32 none true).splitOn "+simd128").length > 1 &&
     optMod.decls.all (fun d =>

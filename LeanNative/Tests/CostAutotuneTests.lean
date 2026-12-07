@@ -289,4 +289,43 @@ def twoDeclMod : LNIRModule := { moduleName := "LeanNative.Tests.TwoSiteAblation
 #guard isRegisteredTheorem "LeanNative.Proofs.autotuneSuperoptModule_sound" == true
 #guard isRegisteredTheorem "LeanNative.Proofs.costAutotune_amdahl_gate_nonvacuous" == true
 
+-- Parity-harness target coverage: the emitted module set carries the requested target's
+-- triple rather than a hardcoded x86_64 one (`--emit-parity-harness` on arm64 hosts).
+#guard (let m := mkCanonicalBenchmarkModule8
+        let files := LeanNative.Driver.CostAutotuneCLI.parityHarnessFiles m (runDefaultPipeline m).1 false .arm64
+        files.length == 3 &&
+        files.all (fun (_, ir) => (ir.splitOn "aarch64-unknown-linux-gnu").length > 1) &&
+        files.all (fun (_, ir) => (ir.splitOn "x86_64-unknown-linux-gnu").length == 1))
+
+#guard (let m := mkCanonicalBenchmarkModule8
+        let files := LeanNative.Driver.CostAutotuneCLI.parityHarnessFiles m (runDefaultPipeline m).1 false .x86_64
+        files.length == 3 &&
+        files.all (fun (_, ir) => (ir.splitOn "x86_64-unknown-linux-gnu").length > 1) &&
+        files.all (fun (_, ir) => (ir.splitOn "aarch64-unknown-linux-gnu").length == 1))
+
+#guard (let m := mkCanonicalBenchmarkModule8
+        let files := LeanNative.Driver.CostAutotuneCLI.parityHarnessFiles m (runDefaultPipeline m).1 false .macosArm64
+        files.length == 3 &&
+        files.all (fun (_, ir) => (ir.splitOn "arm64-apple-macosx14.0.0").length > 1) &&
+        files.all (fun (_, ir) => (ir.splitOn "x86_64-unknown-linux-gnu").length == 1))
+
+#guard (let m := mkCanonicalBenchmarkModule8
+        let files := LeanNative.Driver.CostAutotuneCLI.parityHarnessFiles m (runDefaultPipeline m).1 false .macosX86_64
+        files.length == 3 &&
+        files.all (fun (_, ir) => (ir.splitOn "x86_64-apple-macosx14.0.0").length > 1) &&
+        files.all (fun (_, ir) => (ir.splitOn "x86_64-unknown-linux-gnu").length == 1))
+
+#guard LeanNative.Driver.CostAutotuneCLI.parityHarnessPreset? .macosArm64 == some ("macos-arm64", .arm64)
+#guard LeanNative.Driver.CostAutotuneCLI.parityHarnessPreset? .macosX86_64 == some ("macos-x86_64", .x86_64)
+#guard LeanNative.Driver.CostAutotuneCLI.parseParityHarnessTarget? "macos-arm64" == some .macosArm64
+#guard LeanNative.Driver.CostAutotuneCLI.parseParityHarnessTarget? "arm64-apple-macosx14.0.0" == some .macosArm64
+#guard LeanNative.Driver.CostAutotuneCLI.parseParityHarnessTarget? "macos-x86_64" == some .macosX86_64
+#guard LeanNative.Driver.CostAutotuneCLI.parseParityHarnessTarget? "x86_64-apple-macosx14.0.0" == some .macosX86_64
+
+-- Worker RPC default: requests that omit arch/target get the build host's spelling,
+-- and that spelling parses in both request domains and maps to the host arch.
+#guard LeanNative.Driver.CoreCLI.defaultRequestTarget == TargetArch.hostName
+#guard LeanNative.Driver.CoreCLI.parseTargetArch? LeanNative.Driver.CoreCLI.defaultRequestTarget == some TargetArch.host
+#guard (LeanNative.Driver.CoreCLI.parseSuperoptTarget? LeanNative.Driver.CoreCLI.defaultRequestTarget).isSome
+
 end LeanNative.Tests.CostAutotuneTests

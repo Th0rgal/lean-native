@@ -431,7 +431,7 @@ def emitHybridLLVMModule (moduleName : String) (nativeDecls : List LNIRDecl)
   let stockDeclLines := referencedStock.map fun (nm, ps, r) =>
     formatStockCalleeLLVMDecl target nm ps r
   let extraSections :=
-    (if shimDecls.isEmpty then [] else [String.intercalate "\n" (shimDecls.map runtimeShimLLVMDecl)]) ++
+    (if shimDecls.isEmpty then [] else [String.intercalate "\n" (shimDecls.map (runtimeShimLLVMDecl target))]) ++
     (if stockDeclLines.isEmpty then [] else [String.intercalate "\n" stockDeclLines]) ++
     (if globalLines.isEmpty then [] else [String.intercalate "\n" globalLines])
   let runtimeStr := emitRuntimeAndCAbiHelpers optimized target

@@ -138,12 +138,16 @@ end AssuranceLevel
 inductive TargetArch where
   | x86_64
   | arm64
+  | armv7a
+  | riscv64
   | macosArm64
+  | macosX86_64
   | iosArm64
   | iosSimArm64
   | androidArm64
   | wasm32
   | thumbv6m
+  | thumbv7em
   | thumbv8mMain
   | riscv32imac
   | nvptx64
@@ -155,19 +159,23 @@ namespace TargetArch
 def triple : TargetArch → String
   | .x86_64       => "x86_64-unknown-linux-gnu"
   | .arm64        => "aarch64-unknown-linux-gnu"
+  | .armv7a       => "armv7-unknown-linux-gnueabihf"
+  | .riscv64      => "riscv64-unknown-linux-gnu"
   | .macosArm64   => "arm64-apple-macosx"
+  | .macosX86_64  => "x86_64-apple-macosx"
   | .iosArm64     => "arm64-apple-ios"
   | .iosSimArm64  => "arm64-apple-ios-simulator"
   | .androidArm64 => "aarch64-linux-android"
   | .wasm32       => "wasm32-unknown-unknown"
   | .thumbv6m     => "thumbv6m-none-eabi"
+  | .thumbv7em    => "thumbv7em-none-eabi"
   | .thumbv8mMain => "thumbv8m.main-none-eabi"
   | .riscv32imac  => "riscv32imac-unknown-none-elf"
   | .nvptx64      => "nvptx64-nvidia-cuda"
   | .hybridCpuGpu => "hybrid-cpu-nvptx64"
 
 def symbolPrefix : TargetArch → String
-  | .macosArm64 | .iosArm64 | .iosSimArm64 => "_"
+  | .macosArm64 | .macosX86_64 | .iosArm64 | .iosSimArm64 => "_"
   | _ => ""
 
 def isAArch64 : TargetArch → Bool
@@ -175,7 +183,7 @@ def isAArch64 : TargetArch → Bool
   | _ => false
 
 def isMacOS : TargetArch → Bool
-  | .macosArm64 => true
+  | .macosArm64 | .macosX86_64 => true
   | _ => false
 
 def isIOS : TargetArch → Bool
@@ -183,7 +191,7 @@ def isIOS : TargetArch → Bool
   | _ => false
 
 def isApple : TargetArch → Bool
-  | .macosArm64 | .iosArm64 | .iosSimArm64 => true
+  | .macosArm64 | .macosX86_64 | .iosArm64 | .iosSimArm64 => true
   | _ => false
 
 def isWasm : TargetArch → Bool
@@ -192,16 +200,18 @@ def isWasm : TargetArch → Bool
 
 /-- True for 32-bit ILP32 data-model targets (4-byte pointers and `size_t`/`usize`). -/
 def isILP32 : TargetArch → Bool
-  | .wasm32 | .thumbv6m | .thumbv8mMain | .riscv32imac => true
+  | .armv7a | .wasm32 | .thumbv6m | .thumbv7em | .thumbv8mMain | .riscv32imac => true
   | _ => false
 
-/-- True for bare-metal freestanding embedded Ledger targets (BOLOS ARM Thumb & Vanadium RV32IMAC). -/
+/-- True for bare-metal freestanding embedded targets
+    (BOLOS ARM Thumb, Cortex-M4/M7-class ARMv7E-M & Vanadium RV32IMAC). -/
 def isFreestandingEmbedded : TargetArch → Bool
-  | .thumbv6m | .thumbv8mMain | .riscv32imac => true
+  | .thumbv6m | .thumbv7em | .thumbv8mMain | .riscv32imac => true
   | _ => false
 
 def llvmTriple : TargetArch → String
   | .macosArm64  => "arm64-apple-macosx14.0.0"
+  | .macosX86_64 => "x86_64-apple-macosx14.0.0"
   | .iosArm64    => "arm64-apple-ios16.0.0"
   | .iosSimArm64 => "arm64-apple-ios16.0.0-simulator"
   | .riscv32imac => "riscv32-unknown-none-elf"
@@ -210,9 +220,12 @@ def llvmTriple : TargetArch → String
 def dataLayout : TargetArch → String
   | .x86_64 | .hybridCpuGpu => "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   | .arm64 | .androidArm64 => "e-m:e-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128"
+  | .armv7a => "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64"
+  | .riscv64 => "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128"
   | .macosArm64 | .iosArm64 | .iosSimArm64 => "e-m:o-i64:64-i128:128-n32:64-S128"
+  | .macosX86_64 => "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
   | .wasm32 => "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-n32:64-S128-ni:1:10:20"
-  | .thumbv6m | .thumbv8mMain => "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64"
+  | .thumbv6m | .thumbv7em | .thumbv8mMain => "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64"
   | .riscv32imac => "e-m:e-p:32:32-i64:64-n32-S128"
   | .nvptx64 => "e-i64:64-i128:128-v16:16-v32:32-n16:32:64"
 
@@ -228,10 +241,13 @@ def clangFlags (t : TargetArch) (isaOverride? : Option IsaLevel := none) (wasmSi
   match t with
   | .x86_64       => #["--target=x86_64-unknown-linux-gnu", "-O3", "-fPIC", "-mpclmul", "-mavx2", "-Wno-override-module"]
   | .arm64        => #["--target=aarch64-unknown-linux-gnu", "-O3", "-fPIC", isa.clangArchFlag, "-Wno-override-module"]
+  | .armv7a       => #["--target=armv7-unknown-linux-gnueabihf", "-march=armv7-a", "-mfloat-abi=hard", "-O3", "-fPIC", "-Wno-override-module"]
+  | .riscv64      => #["--target=riscv64-unknown-linux-gnu", "-march=rv64gc", "-mabi=lp64d", "-O3", "-fPIC", "-Wno-override-module"]
   | .androidArm64 => #["--target=aarch64-linux-android29", "-O3", "-fPIC", isa.clangArchFlag, "-Wno-override-module"]
   | .macosArm64   =>
     let cpu := if isa == IsaLevel.appleA15 then "apple-m2" else isa.appleCpuName
     #["--target=arm64-apple-macosx14.0.0", "-O3", "-fPIC", s!"-mcpu={cpu}", "-Wno-override-module"]
+  | .macosX86_64  => #["--target=x86_64-apple-macosx14.0.0", "-O3", "-fPIC", "-mpclmul", "-mavx2", "-Wno-override-module"]
   | .iosArm64     => #["--target=arm64-apple-ios16.0.0", "-O3", "-fPIC", s!"-mcpu={isa.appleCpuName}", "-Wno-override-module"]
   | .iosSimArm64  => #["--target=arm64-apple-ios16.0.0-simulator", "-O3", "-fPIC", s!"-mcpu={isa.appleCpuName}", "-Wno-override-module"]
   | .wasm32       =>
@@ -239,27 +255,91 @@ def clangFlags (t : TargetArch) (isaOverride? : Option IsaLevel := none) (wasmSi
     #["--target=wasm32-unknown-unknown", "-O3", "-Wno-override-module"] ++ simdFlags
   | .thumbv6m     =>
     #["--target=thumbv6m-none-eabi", "-Oz", "-ffreestanding", "-fno-builtin", "-nostdlib", "-ffunction-sections", "-fdata-sections", "-fstack-usage", "-Wno-override-module"]
+  | .thumbv7em    =>
+    #["--target=thumbv7em-none-eabi", "-mcpu=cortex-m4", "-Oz", "-ffreestanding", "-fno-builtin", "-nostdlib", "-ffunction-sections", "-fdata-sections", "-fstack-usage", "-Wno-override-module"]
   | .thumbv8mMain =>
     #["--target=thumbv8m.main-none-eabi", "-Oz", "-ffreestanding", "-fno-builtin", "-nostdlib", "-ffunction-sections", "-fdata-sections", "-fstack-usage", "-Wno-override-module"]
   | .riscv32imac  =>
     #["--target=riscv32-unknown-none-elf", "-march=rv32imac", "-mabi=ilp32", "-Oz", "-ffreestanding", "-fno-builtin", "-nostdlib", "-ffunction-sections", "-fdata-sections", "-fstack-usage", "-Wno-override-module"]
   | _             => #[s!"--target={t.triple}", "-O3", "-fPIC", "-Wno-override-module"]
 
-/-- The build host's `TargetArch`: aarch64 hosts map to `.arm64`, everything else
-    to `.x86_64` (the same detection `BuildExe` has always used, Apple arm64
-    included). Used as the host-default arch for CLI flags and builtin emission
-    so arm64 hosts stop silently defaulting to x86_64. -/
-def host : TargetArch :=
-  if System.Platform.target.startsWith "aarch64" || System.Platform.target.startsWith "arm64" then
+/-- Pure host-detection seam behind `host`: maps an LLVM-style platform string
+    (`System.Platform.target`) to the build host's `TargetArch`. Apple hosts
+    (an `apple`/`darwin` component, the same detection `BuildExe` uses for its
+    link paths) map to the macOS members — `.macosArm64` on `aarch64`/`arm64`,
+    `.macosX86_64` otherwise; non-Apple `aarch64`/`arm64` hosts map to the
+    Linux-ELF `.arm64`; everything else keeps the legacy `.x86_64` default.
+    Pure so the mapping is testable from any host. -/
+def hostFor (platformTarget : String) : TargetArch :=
+  let isAppleHost := (platformTarget.splitOn "apple").length > 1 || (platformTarget.splitOn "darwin").length > 1
+  let isAArch64Host := platformTarget.startsWith "aarch64" || platformTarget.startsWith "arm64"
+  if isAppleHost then
+    if isAArch64Host then .macosArm64 else .macosX86_64
+  else if isAArch64Host then
     .arm64
   else
     .x86_64
 
-/-- CLI spelling of `host` (`"arm64"` / `"x86_64"`), for `--arch`/`--target` flag defaults. -/
+/-- The build host's `TargetArch` (`hostFor System.Platform.target`): Apple
+    arm64 hosts map to `.macosArm64`, Intel darwin hosts to `.macosX86_64`,
+    other aarch64 hosts to the Linux-ELF `.arm64`, everything else to
+    `.x86_64`. Used as the host-default arch for CLI flags and builtin
+    emission so Apple and arm64 hosts stop silently defaulting to foreign
+    object formats. -/
+def host : TargetArch := hostFor System.Platform.target
+
+/-- CLI spelling of `host` (`"macos-arm64"` / `"macos-x86_64"` / `"arm64"` /
+    `"x86_64"`), for `--arch`/`--target` flag defaults. Every spelling parses
+    back through the worker's `parseTargetArch?`, so flag defaults round-trip. -/
 def hostName : String :=
   match host with
   | .arm64 => "arm64"
+  | .macosArm64 => "macos-arm64"
+  | .macosX86_64 => "macos-x86_64"
   | _ => "x86_64"
+
+-- Host-mapping pins: `hostFor` is the pure, testable seam behind `host`.
+#guard hostFor "aarch64-apple-darwin23.6.0" == .macosArm64
+#guard hostFor "arm64-apple-macosx" == .macosArm64
+#guard hostFor "x86_64-apple-darwin22.3.0" == .macosX86_64
+#guard hostFor "aarch64-unknown-linux-gnu" == .arm64
+#guard hostFor "arm64-unknown-linux-gnu" == .arm64
+#guard hostFor "x86_64-unknown-linux-gnu" == .x86_64
+#guard hostFor "riscv64-unknown-linux-gnu" == .x86_64
+-- `.macosX86_64` member pins (mirrors `.macosArm64`'s constant set on the Intel side).
+#guard macosX86_64.triple == "x86_64-apple-macosx"
+#guard macosX86_64.llvmTriple == "x86_64-apple-macosx14.0.0"
+#guard macosX86_64.symbolPrefix == "_"
+#guard macosX86_64.isMacOS && macosX86_64.isApple && !macosX86_64.isAArch64 && !macosX86_64.isILP32
+
+-- `.riscv64` member pins: the hosted Linux-ELF RISC-V target (the `.arm64`
+-- Linux member's sibling shape; not a freestanding/embedded member like
+-- `.riscv32imac`). The dataLayout string is the pinned toolchain clang's own
+-- emitted `target datalayout` line for `--target=riscv64-unknown-linux-gnu`
+-- on an empty TU (not hand-written); the flags carry the rv64gc/lp64d knobs
+-- the way `.riscv32imac` carries rv32imac/ilp32, with the hosted `-O3 -fPIC`
+-- shape of the other Linux members.
+#guard riscv64.triple == "riscv64-unknown-linux-gnu"
+#guard riscv64.llvmTriple == "riscv64-unknown-linux-gnu"
+#guard riscv64.dataLayout == "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128"
+#guard riscv64.symbolPrefix == ""
+#guard !riscv64.isAArch64 && !riscv64.isApple && !riscv64.isMacOS && !riscv64.isILP32 && !riscv64.isFreestandingEmbedded
+#guard riscv64.clangFlags.contains "-march=rv64gc" && riscv64.clangFlags.contains "-mabi=lp64d" && riscv64.clangFlags.contains "-fPIC"
+
+-- `.armv7a` member pins: the hosted 32-bit Arm Linux hard-float target (ARMv7-A;
+-- the `.arm64` Linux member's 32-bit sibling shape, not a freestanding/embedded
+-- member like `.thumbv6m`/`.thumbv8mMain`). The dataLayout string is the pinned
+-- toolchain clang's own emitted `target datalayout` line for
+-- `--target=armv7-unknown-linux-gnueabihf` on an empty TU (not hand-written; it
+-- coincides with the 32-bit Arm ELF layout the Thumb members pin); the flags
+-- carry the armv7-a/hard-float knobs the way `.riscv32imac` carries
+-- rv32imac/ilp32, with the hosted `-O3 -fPIC` shape of the other Linux members.
+#guard armv7a.triple == "armv7-unknown-linux-gnueabihf"
+#guard armv7a.llvmTriple == "armv7-unknown-linux-gnueabihf"
+#guard armv7a.dataLayout == "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64"
+#guard armv7a.symbolPrefix == ""
+#guard !armv7a.isAArch64 && !armv7a.isApple && !armv7a.isMacOS && armv7a.isILP32 && !armv7a.isFreestandingEmbedded
+#guard armv7a.clangFlags.contains "-march=armv7-a" && armv7a.clangFlags.contains "-mfloat-abi=hard" && armv7a.clangFlags.contains "-fPIC"
 
 end TargetArch
 

@@ -44,20 +44,25 @@ def toOptimizationCert (c : PassStepCert) : OptimizationCert where
 
 /-- Strict target architecture parser (`P0` Fail-Closed Trust Boundary):
     - Maps `"macos"`, `"macos-arm64"`, `"darwin-arm64"`, `"arm64-apple-macosx"`, `"m2"`, `"m3"`, `"m4"`
-      to `.macosArm64` (distinct from `.iosArm64`).
+      to `.macosArm64` (distinct from `.iosArm64`), and `"macos-x86_64"`, `"darwin-x86_64"`,
+      `"x86_64-apple-macosx"`, `"x86_64-apple-darwin"` to `.macosX86_64` (Intel darwin).
     - Returns `none` on unknown target strings instead of silently defaulting to `.x86_64`. -/
 def parseTargetArch? : String → Option TargetArch
   | "x86_64" | "amd64" | "x86_64-unknown-linux-gnu" => some .x86_64
   | "arm64" | "aarch64" | "aarch64-unknown-linux-gnu" => some .arm64
+  | "armv7a" | "armv7-a" | "armv7-unknown-linux-gnueabihf" => some .armv7a
   | "macos" | "macos-arm64" | "darwin-arm64" | "arm64-apple-macosx" | "arm64-apple-darwin"
   | "air-m2" | "m2" | "m3" | "m4" => some .macosArm64
+  | "macos-x86_64" | "darwin-x86_64" | "x86_64-apple-macosx" | "x86_64-apple-darwin" => some .macosX86_64
   | "ios" | "ios-arm64" | "arm64-apple-ios" | "iphone13mini" | "apple-a15" => some .iosArm64
   | "ios-sim" | "ios-sim-arm64" | "arm64-apple-ios-simulator" => some .iosSimArm64
   | "android" | "android-arm64" | "aarch64-linux-android" | "pixel8" => some .androidArm64
   | "wasm" | "wasm32" | "wasm32-unknown-unknown" => some .wasm32
   | "thumbv6m" | "thumbv6m-none-eabi" | "bolos-v6m" => some .thumbv6m
+  | "thumbv7em" | "thumbv7em-none-eabi" => some .thumbv7em
   | "thumbv8m.main" | "thumbv8m-main" | "thumbv8mMain" | "thumbv8m.main-none-eabi" | "bolos-v8m" => some .thumbv8mMain
   | "riscv32imac" | "riscv32imac-unknown-none-elf" | "riscv32-unknown-none-elf" | "rv32imac" | "vanadium" => some .riscv32imac
+  | "riscv64" | "riscv64-unknown-linux-gnu" | "rv64gc" => some .riscv64
   | "nvptx" | "nvptx64" | "ptx" | "cuda" => some .nvptx64
   | "hybrid" | "hybrid-cpu-nvptx64" => some .hybridCpuGpu
   | _ => none
@@ -65,13 +70,13 @@ def parseTargetArch? : String → Option TargetArch
 def parseTargetArchIO (raw : String) : IO TargetArch := do
   match parseTargetArch? raw with
   | some t => return t
-  | none => throw <| IO.userError s!"[lean-native] Unsupported target architecture '{raw}' (expected x86_64, arm64, macos-arm64, ios-arm64, ios-sim-arm64, android-arm64, wasm32, thumbv6m, thumbv8m.main, riscv32imac, nvptx64, or hybrid)"
+  | none => throw <| IO.userError s!"[lean-native] Unsupported target architecture '{raw}' (expected x86_64, arm64, armv7a, macos-arm64, macos-x86_64, ios-arm64, ios-sim-arm64, android-arm64, wasm32, thumbv6m, thumbv7em, thumbv8m.main, riscv32imac, riscv64, nvptx64, or hybrid)"
 
 def parseTargetArch (raw : String) : TargetArch :=
   (parseTargetArch? raw).getD .x86_64
 
 def parseSuperoptTarget? : String → Option SuperoptTarget
-  | "x86_64" | "amd64" => some .x86_64
+  | "x86_64" | "amd64" | "macos-x86_64" => some .x86_64
   | "arm64" | "aarch64" | "macos-arm64" | "ios-arm64" | "android-arm64" => some .arm64
   | "cuda" | "cuda_ptx" | "ptx" | "nvptx" | "nvptx64" => some .cuda_ptx
   | "metal" | "apple_metal" | "msl" => some .apple_metal
@@ -84,6 +89,13 @@ def parseSuperoptTargetIO (raw : String) : IO SuperoptTarget := do
 
 def parseSuperoptTarget (raw : String) : SuperoptTarget :=
   (parseSuperoptTarget? raw).getD .x86_64
+
+/-- Default `arch`/`target` spelling for RPC requests that omit the field: the build host's
+own architecture (`TargetArch.hostName`, so `"arm64"` on aarch64 hosts) instead of a
+hardcoded `"x86_64"`, so arm64 workers stop silently emitting x86_64 output. The spelling
+parses in both request domains (`parseTargetArch?` and `parseSuperoptTarget?`); self-test
+rows and `Tests/CostAutotuneTests.lean` #guards pin that closure. -/
+def defaultRequestTarget : String := TargetArch.hostName
 
 private abbrev escapeJsonWorker := LeanNative.IR.jsonEscape
 
@@ -390,7 +402,7 @@ def handleWorkerRequest (engineName : String) (cache : WorkerCache) (line : Stri
       | none => cache.optMod.decls.length
     match method with
     | "compile-llvm" =>
-      let archStr := (extractRpcStringField line "arch").getD "x86_64"
+      let archStr := (extractRpcStringField line "arch").getD defaultRequestTarget
       match parseTargetArch? archStr with
       | none =>
         s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_target_arch:{escapeJsonWorker archStr}\"}"
@@ -464,7 +476,7 @@ def handleWorkerRequest (engineName : String) (cache : WorkerCache) (line : Stri
           else if noProp then cache.fcReportVacJson else cache.fcReportPropJson
       s!"\{\"id\":{reqId},\"ok\":true,\"result\":{repJson}}"
     | "superopt" =>
-      let tgtStr := (extractRpcStringField line "target").getD "x86_64"
+      let tgtStr := (extractRpcStringField line "target").getD defaultRequestTarget
       match parseSuperoptTarget? tgtStr with
       | none =>
         s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_superopt_target:{escapeJsonWorker tgtStr}\"}"
@@ -474,7 +486,7 @@ def handleWorkerRequest (engineName : String) (cache : WorkerCache) (line : Stri
           | none => if tgt == SuperoptTarget.x86_64 then cache.superoptX86Json else (superoptModule tgt cache.baseMod).2.toJson
         s!"\{\"id\":{reqId},\"ok\":true,\"result\":{soJson}}"
     | "plugins" =>
-      let tgtStr := (extractRpcStringField line "target").getD "x86_64"
+      let tgtStr := (extractRpcStringField line "target").getD defaultRequestTarget
       match parseSuperoptTarget? tgtStr with
       | none =>
         s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_plugin_target:{escapeJsonWorker tgtStr}\"}"

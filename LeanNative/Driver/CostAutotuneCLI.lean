@@ -539,22 +539,59 @@ private def namespaceLLVM (pfx ir : String) : String :=
       pure ((after.splitOn "(").headD "")
   names.foldl (fun text name => text.replace ("@" ++ name ++ "(") ("@" ++ pfx ++ name ++ "(")) ir
 
+/-- Pure emission half of the parity harness: `(relative filename, contents)` pairs for the
+two namespaced benchmark modules and the feature module, emitted for `target`. Split from
+`emitParityHarnessFor` so target coverage is testable without the host gate or filesystem. -/
+def parityHarnessFiles (base opt : LNIRModule) (baseOptimized : Bool) (target : TargetArch) :
+    List (String × String) :=
+  let baseIr := if baseOptimized then emitLLVMOptimized base target else emitLLVMBaseline base target
+  [ ("b_module.ll", namespaceLLVM "b_" (baseIr ++ evmAbiWrappersLLVM))
+  , ("o_module.ll", namespaceLLVM "o_" (emitLLVMOptimized opt target ++ evmAbiWrappersLLVM))
+  , ("features.ll", emitLLVMOptimized featureModule target) ]
+
+/-- Hosted CPU targets accepted by the parity/accel harnesses and their calibration preset /
+    `SuperoptTarget` pairing (Linux and macOS hosts). -/
+def parityHarnessPreset? : TargetArch → Option (String × SuperoptTarget)
+  | .x86_64 => some ("x86_64", .x86_64)
+  | .arm64 => some ("arm64", .arm64)
+  | .macosX86_64 => some ("macos-x86_64", .x86_64)
+  | .macosArm64 => some ("macos-arm64", .arm64)
+  | _ => none
+
 /-- Paired harness for two variants of the canonical module: `b_` emits `base` (with the baseline
-emitter when `baseOptimized = false`), `o_` emits `opt` with the optimized emitter. -/
+emitter when `baseOptimized = false`), `o_` emits `opt` with the optimized emitter. The modules
+are emitted for `target` (default: the build host), which must match the machine this runs on:
+the harness is compiled and executed natively, so hosted Linux/macOS x86_64 and arm64 targets
+are accepted and anything else is an error naming the target rather than a silent x86_64 guess. -/
 def emitParityHarnessFor (dir : System.FilePath) (base opt : LNIRModule)
-    (baseOptimized : Bool := false) : IO Unit := do
-  let _ ← checkHost "x86_64" (HardwareCostProfile.forTarget .x86_64)
+    (baseOptimized : Bool := false) (target : TargetArch := .host) : IO Unit := do
+  let some (presetName, superoptTarget) := parityHarnessPreset? target
+    | throw <| IO.userError s!"parity harness target '{target.triple}' is not a hosted CPU target (expected x86_64, arm64, macos-x86_64, or macos-arm64)"
+  let _ ← checkHost presetName (HardwareCostProfile.forTarget superoptTarget)
   IO.FS.createDirAll dir
-  let baseIr := if baseOptimized then emitLLVMOptimized base .x86_64 else emitLLVMBaseline base .x86_64
-  for (pfx, ir) in [("b_", baseIr), ("o_", emitLLVMOptimized opt .x86_64)] do
-    IO.FS.writeFile (dir / s!"{pfx}module.ll") (namespaceLLVM pfx (ir ++ evmAbiWrappersLLVM))
-  IO.FS.writeFile (dir / "features.ll") (emitLLVMOptimized featureModule .x86_64)
+  for (name, contents) in parityHarnessFiles base opt baseOptimized target do
+    IO.FS.writeFile (dir / name) contents
   IO.FS.writeFile (dir / "harness.c") (renderCanonicalHarnessC true)
   IO.FS.writeFile (dir / "names.json") (toJson (canonicalCorpusDeclNames ++
     ["d5_async_three_await", "d1_local_exclusivity", "d2_thread_local_rc"])).compress
 
-private def emitParityHarness (dir : System.FilePath) : IO Unit :=
+/-- `--target` spellings the parity harness accepts: hosted Linux and macOS CPU targets. -/
+def parseParityHarnessTarget? (raw : String) : Option TargetArch :=
+  match raw with
+  | "x86_64" | "amd64" | "x86_64-unknown-linux-gnu" => some .x86_64
+  | "arm64" | "aarch64" | "aarch64-unknown-linux-gnu" => some .arm64
+  | "macos-arm64" | "darwin-arm64" | "arm64-apple-macosx14.0.0" => some .macosArm64
+  | "macos-x86_64" | "darwin-x86_64" | "x86_64-apple-macosx14.0.0" => some .macosX86_64
+  | _ => none
+
+private def parseParityHarnessTarget (raw : String) : IO TargetArch := do
+  match parseParityHarnessTarget? raw with
+  | some t => return t
+  | none => throw <| IO.userError s!"[lean-native] Unsupported parity-harness target '{raw}' (expected x86_64, arm64, macos-x86_64, or macos-arm64)"
+
+private def emitParityHarness (dir : System.FilePath) (target : TargetArch := .host) : IO Unit :=
   emitParityHarnessFor dir mkCanonicalBenchmarkModule8 (runDefaultPipeline mkCanonicalBenchmarkModule8).1
+    (target := target)
 
 /-- H3.5 measurement: `b_` is the default pipeline, `o_` is the default pipeline followed by the
 certified accelerator pass with `ruleProposer i` (`aa` = no pass: an A/A control). Both use the
@@ -630,9 +667,9 @@ private def compileAndRunModuleHarness (mod : LNIRModule) (hostArch : TargetArch
 private def countDeclHits (recs : List SuperoptRewriteRecord) (declName : String) : Nat :=
   (recs.filter (fun r => r.declName == declName)).length
 
-private def measureCompiledNativeCorpus (profile : HardwareCostProfile) (hostArchStr : String) :
+private def measureCompiledNativeCorpus (profile : HardwareCostProfile) :
     IO (List CorpusTimingSample × List CandidateAblationSample) := do
-  let hostArch : TargetArch := if hostArchStr == "aarch64" || hostArchStr == "arm64" then .arm64 else .x86_64
+  let hostArch : TargetArch := TargetArch.host
   let m := mkCanonicalBenchmarkModule8
   let (baseTimings, baseHash) ← compileAndRunModuleHarness m hostArch "base"
   let sites := m.decls.flatMap fun d =>
@@ -683,10 +720,16 @@ def validateFlagValues (flags : List String) : List String → IO Unit
 
 def run (args : List String) : IO UInt32 := do
   try
-    if let ["--emit-parity-harness", dir] := args then
+    if let "--emit-parity-harness" :: dir :: rest := args then
       if dir.isEmpty || dir.startsWith "-" then throw <| IO.userError "--emit-parity-harness requires a directory"
-      emitParityHarness dir
-      return 0
+      match rest with
+      | [] =>
+        emitParityHarness dir
+        return 0
+      | ["--target", tgtStr] =>
+        emitParityHarness dir (← parseParityHarnessTarget tgtStr)
+        return 0
+      | _ => throw <| IO.userError "--emit-parity-harness takes only an optional --target <x86_64|arm64|macos-x86_64|macos-arm64>"
     if let ["--emit-accel-harness", dir, mode] := args then
       emitAccelHarness dir mode
       return 0
@@ -719,7 +762,7 @@ def run (args : List String) : IO UInt32 := do
             ("corpusSource", .str "none"),
             ("reason", .str "cross_target_requires_corpus_json")])
         else
-          let (cEntries, cAblations) ← measureCompiledNativeCorpus profile arch
+          let (cEntries, cAblations) ← measureCompiledNativeCorpus profile
           pure (cEntries, cAblations, [
             ("canonicalCorpusExecuted", .bool true),
             ("tuningMeasured", .bool true),
