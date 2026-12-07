@@ -167,7 +167,7 @@ private def collidingMangledSymbolsM (declNames : Array Lean.Name) : Lean.CoreM 
         (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
       let metaInfo := getLCNFDeclMetadata env name
       syms := syms ++ [metaInfo.mangledSymbol]
-  return (syms.filter fun s => (syms.filter (· == s)).length > 1).eraseDups
+  return LeanNative.Backend.LLVM.collidingSymbolNames syms
 
 /-- Compute direct, uncompressed `RealLCNFBridge.lowerRealLCNFDecl` witnesses for original local
     impure LCNF declarations in `declNames` with ZERO trusted prepasses (`PtrEqFusion`,

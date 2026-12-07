@@ -251,6 +251,8 @@ def handleFastWorkerRequest? (engineName line : String) : Option String :=
           some s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_assurance_level_decl\"}"
         else if let some dName := m.findRcAdtDecl? then
           some s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_rc_adt_decl:{escapeJsonWorker dName}\"}"
+        else if let some symErr := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct m false then
+          some s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"invalid_module_symbols:{escapeJsonWorker symErr}\"}"
         else
           let declNameReq := (extractRpcStrictStringField line "decl").orElse (fun _ => extractRpcStrictStringField line "declName")
           let declOpt := match declNameReq with
@@ -333,6 +335,8 @@ def handleFastWorkerRequest? (engineName line : String) : Option String :=
           some s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_assurance_level_decl\"}"
         else if let some dName := m.findRcAdtDecl? then
           some s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_rc_adt_decl:{escapeJsonWorker dName}\"}"
+        else if let some symErr := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct m false then
+          some s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"invalid_module_symbols:{escapeJsonWorker symErr}\"}"
         else
           let rep := runFastCheckModule m numSamples (!noProp)
           some s!"\{\"id\":{reqId},\"ok\":true,\"recommended_target\":\"{recTarget}\",\"c_abi_ready\":true,\"result\":\{\"recommended_target\":\"{recTarget}\",\"c_abi_ready\":true,\"report\":{rep.toJson}}}"
@@ -369,6 +373,9 @@ def handleWorkerRequest (engineName : String) (cache : WorkerCache) (line : Stri
         (customModOpt.bind LNIRModule.findRcAdtDecl?).isSome then
       let dName := (customModOpt.bind LNIRModule.findRcAdtDecl?).getD ""
       s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_rc_adt_decl:{escapeJsonWorker dName}\"}"
+    else if (customModOpt.bind (LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct · false)).isSome then
+      let symErr := (customModOpt.bind (LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct · false)).getD ""
+      s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"invalid_module_symbols:{escapeJsonWorker symErr}\"}"
     else if ["compile-llvm", "compile-ptx", "compile-metal", "compile-mlir", "compile-tpu",
              "compile-fastcheck", "superopt", "plugins", "verify-certs", "validate-tv"].contains method &&
         customModOpt.isNone && !hasRpcBoolField line "canonical_benchmark" true &&

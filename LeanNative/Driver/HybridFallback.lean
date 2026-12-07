@@ -49,16 +49,28 @@ def lean435CSymName (pkgPrefix : String) (declName : Lean.Name) : String :=
   if declName == `main then "_lean_main"
   else declName.mangle pkgPrefix
 
+private def hasClosedTermSuffix (sym : String) : Bool :=
+  let pat := "_closed_".toList
+  let rec go : List Char → Bool
+    | [] => false
+    | c :: cs =>
+      if pat.isPrefixOf (c :: cs) then
+        let after := (c :: cs).drop pat.length
+        let digits := match after with | '_' :: rest => rest | rest => rest
+        if !digits.isEmpty && digits.all (fun ch => '0' ≤ ch && ch ≤ '9') then true else go cs
+      else go cs
+  go sym.toList
+
 /-- C7 & C8: true iff a C symbol belongs to Lean's module initialization or static closed-constant
     layer (`initialize_*`, `runtime_initialize_*`, `meta_initialize_*`, `_init_l_*`, `_init_lp_*`,
-    `*_closed_*`, `*___init_*`). These MUST always remain `stock_linked`. -/
+    `*_closed_<digits>` / `*_closed__<digits>`, `*___init_*`). These MUST always remain `stock_linked`. -/
 def isInitOrClosedSymbol (sym : String) : Bool :=
   strHasPrefix sym "initialize_" ||
   strHasPrefix sym "runtime_initialize_" ||
   strHasPrefix sym "meta_initialize_" ||
   strHasPrefix sym "_init_l_" ||
   strHasPrefix sym "_init_lp_" ||
-  strHasSubstr sym "_closed_" ||
+  hasClosedTermSuffix sym ||
   strHasSubstr sym "___init_"
 
 /-- C7: exact disjoint classification of every declaration in a multi-module closure. -/

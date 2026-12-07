@@ -3629,16 +3629,95 @@ def emitLLVMOptimized (m : LNIRModule) (target : TargetArch := .x86_64)
     (freestanding : Bool := target.isFreestandingEmbedded) : String :=
   emitLLVMModule true m target isaOverride? wasmSimd128 freestanding
 
+/-- Reserved C / LLVM / Lean runtime entrypoints and helper names that a user declaration
+    must never claim as its lowered native symbol (`WholeModuleClosure.isSafeLocalSym` plus
+    `LLVM.lean` pre-defined runtime helpers, `leansys_select_isa`, LLVM intrinsics, libc,
+    and process entrypoints). -/
+def reservedUserNativeSymbols : List String :=
+  ["main", "run_main", "malloc", "free", "abort", "memcpy", "memset", "memcmp", "exit"]
+
+private def hasClosedTermSuffixLLVM (sym : String) : Bool :=
+  let pat := "_closed_".toList
+  let rec go : List Char → Bool
+    | [] => false
+    | c :: cs =>
+      if pat.isPrefixOf (c :: cs) then
+        let after := (c :: cs).drop pat.length
+        let digits := match after with | '_' :: rest => rest | rest => rest
+        if !digits.isEmpty && digits.all (fun ch => '0' ≤ ch && ch ≤ '9') then true else go cs
+      else go cs
+  go sym.toList
+
+private def isInitOrClosedLLVMName (sym : String) : Bool :=
+  strHasPrefix sym "initialize_" ||
+  strHasPrefix sym "runtime_initialize_" ||
+  strHasPrefix sym "meta_initialize_" ||
+  strHasPrefix sym "_init_l_" ||
+  strHasPrefix sym "_init_lp_" ||
+  hasClosedTermSuffixLLVM sym ||
+  (sym.splitOn "___init_").length > 1
+
+/-- Canonical safety predicate for a lowered user native symbol name:
+    - satisfies `WholeModuleClosure.isSafeLocalSym` (`!sym.isEmpty && !sym.startsWith "lean_"`),
+    - excludes `_lean_*` (`_lean_main`, `_lean_native_lib_*`), `leansys_*`, `llvm.*`,
+    - excludes Lean module init / closed-const symbols (`isInitOrClosedLLVMName`),
+    - excludes reserved libc / process entrypoint symbols (`reservedUserNativeSymbols`). -/
+def isSafeUserNativeSymbol (sym : String) : Bool :=
+  let san := sanitizeSymbol sym
+  !sym.isEmpty &&
+  !sym.startsWith "lean_" && !san.startsWith "lean_" &&
+  !sym.startsWith "_lean_" && !san.startsWith "_lean_" &&
+  !sym.startsWith "leansys_" && !san.startsWith "leansys_" &&
+  !sym.startsWith "llvm." && !san.startsWith "llvm." &&
+  !isInitOrClosedLLVMName sym && !isInitOrClosedLLVMName san &&
+  !(reservedUserNativeSymbols.contains sym) &&
+  !(reservedUserNativeSymbols.contains san)
+
+/-- Return all symbol names in `syms` that collide either verbatim (`s1 == s2`) OR after
+    `sanitizeSymbol` (`sanitizeSymbol s1 == sanitizeSymbol s2`, e.g. `"a.b"` vs `"a_b"`). -/
+def collidingSymbolNames (syms : List String) : List String :=
+  (syms.filter fun nm =>
+    let san := sanitizeSymbol nm
+    (syms.filter fun other => other == nm || sanitizeSymbol other == san).length > 1).eraseDups
+
+/-- Return all declaration names in `decls` that collide either verbatim OR after `sanitizeSymbol`. -/
+def duplicateDeclNames (decls : List LNIRDecl) : List String :=
+  collidingSymbolNames (decls.map (·.name))
+
+/-- Fail-closed symbol list hygiene check (used by C-ABI binding and freestanding emitters). -/
+def checkSymbolNamesSafeAndDistinct (syms : List String) (label : String)
+    (allowClosureWrappers : Bool := false) : Option String :=
+  match collidingSymbolNames syms with
+  | dup :: _ =>
+    some s!"duplicate or sanitized-colliding symbol '{dup}' (sanitized '@{sanitizeSymbol dup}') in '{label}'"
+  | [] =>
+    match syms.find? fun s =>
+      !isSafeUserNativeSymbol s &&
+      !(allowClosureWrappers && isClosureBoxedWrapperName s) with
+    | some bad =>
+      some s!"reserved or unsafe user symbol '{bad}' in '{label}'"
+    | none => none
+
+/-- Fail-closed module symbol hygiene check: rejects verbatim or `sanitizeSymbol`-colliding
+    symbols and reserved/unsafe user native symbols. -/
+def checkModuleSymbolsSafeAndDistinct (m : LNIRModule) (allowClosureWrappers : Bool := false) :
+    Option String :=
+  checkSymbolNamesSafeAndDistinct (m.decls.map (·.name)) m.moduleName allowClosureWrappers
+
 /-- Fail-closed freestanding LLVM IR emitter: rejects any module whose declarations have
-    `codeHasHeapOps d.body == true`, `selectDeclRcMode d != .freestanding`, EVM storage ops,
-    heap runtime calls, or unsupported external/RC-ADT constructs before emitting pure freestanding IR. -/
+    duplicate/unsafe symbols, `codeHasHeapOps d.body == true`, `selectDeclRcMode d != .freestanding`,
+    EVM storage ops, heap runtime calls, or unsupported external/RC-ADT constructs before emitting pure freestanding IR. -/
 def emitLLVMFreestanding? (m : LNIRModule) (target : TargetArch) (optimized : Bool := true)
     (isaOverride? : Option IsaLevel := none) (wasmSimd128 : Bool := false) : Except String String :=
   match checkFreestandingModule m target with
   | some (dName, reason) =>
     .error s!"Freestanding verification gate rejected '{dName}': {reason}"
   | none =>
-    .ok (emitLLVMModule optimized m target isaOverride? wasmSimd128 true)
+    match checkModuleSymbolsSafeAndDistinct m false with
+    | some err =>
+      .error s!"Freestanding verification gate rejected module '{m.moduleName}': {err}"
+    | none =>
+      .ok (emitLLVMModule optimized m target isaOverride? wasmSimd128 true)
 
 /-- C5 decl-level: a heap param that is only `incRef`/`decRef`'d (no heap expr in the body) is still rejected. -/
 private def rcParamOnlyDecl : LNIRDecl where

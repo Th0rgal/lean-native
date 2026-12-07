@@ -172,50 +172,18 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
         fallbackNames.isEmpty && !compiled.isEmpty && proved.length == compiled.length
     }
 
-/-- Reserved C / LLVM / Lean runtime entrypoints and helper names that a user declaration
-    must never claim as its lowered native symbol (`WholeModuleClosure.isSafeLocalSym` plus
-    `LLVM.lean` pre-defined runtime helpers, `leansys_select_isa`, LLVM intrinsics, libc,
-    and process entrypoints). -/
-def reservedUserNativeSymbols : List String :=
-  ["main", "run_main", "malloc", "free", "abort", "memcpy", "memset", "memcmp", "exit"]
+abbrev reservedUserNativeSymbols : List String :=
+  LeanNative.Backend.LLVM.reservedUserNativeSymbols
 
-/-- Canonical safety predicate for a lowered user native symbol name:
-    - satisfies `WholeModuleClosure.isSafeLocalSym` (`!sym.isEmpty && !sym.startsWith "lean_"`),
-    - excludes `_lean_*` (`_lean_main`, `_lean_native_lib_*`), `leansys_*`, `llvm.*`,
-    - excludes Lean module init / closed-const symbols (`HybridFallback.isInitOrClosedSymbol`),
-    - excludes reserved libc / process entrypoint symbols (`reservedUserNativeSymbols`). -/
-def isSafeUserNativeSymbol (sym : String) : Bool :=
-  let san := LeanNative.Backend.LLVM.sanitizeSymbol sym
-  !sym.isEmpty &&
-  !sym.startsWith "lean_" && !san.startsWith "lean_" &&
-  !sym.startsWith "_lean_" && !san.startsWith "_lean_" &&
-  !sym.startsWith "leansys_" && !san.startsWith "leansys_" &&
-  !sym.startsWith "llvm." && !san.startsWith "llvm." &&
-  !LeanNative.Driver.HybridFallback.isInitOrClosedSymbol sym &&
-  !LeanNative.Driver.HybridFallback.isInitOrClosedSymbol san &&
-  !(reservedUserNativeSymbols.contains sym) &&
-  !(reservedUserNativeSymbols.contains san)
+abbrev isSafeUserNativeSymbol (sym : String) : Bool :=
+  LeanNative.Backend.LLVM.isSafeUserNativeSymbol sym
 
-/-- Return all declaration names appearing more than once in `decls`. -/
-def duplicateDeclNames (decls : List LNIRDecl) : List String :=
-  let names := decls.map (·.name)
-  (names.filter fun nm => (names.filter (· == nm)).length > 1).eraseDups
+abbrev duplicateDeclNames (decls : List LNIRDecl) : List String :=
+  LeanNative.Backend.LLVM.duplicateDeclNames decls
 
-/-- Fail-closed module symbol hygiene check: rejects duplicate lowered symbols and reserved/unsafe
-    user native symbols (preventing `WholeModuleClosure` Mutant M3 interception, LLVM redefinition
-    crashes, and `llvm.trap()` miscompiles). -/
-def checkModuleSymbolsSafeAndDistinct (m : LNIRModule) (allowClosureWrappers : Bool := false) :
+abbrev checkModuleSymbolsSafeAndDistinct (m : LNIRModule) (allowClosureWrappers : Bool := false) :
     Option String :=
-  match duplicateDeclNames m.decls with
-  | dup :: _ =>
-    some s!"duplicate lowered symbol '{dup}' in module '{m.moduleName}'"
-  | [] =>
-    match m.decls.find? fun d =>
-      !isSafeUserNativeSymbol d.name &&
-      !(allowClosureWrappers && LeanNative.Backend.LLVM.isClosureBoxedWrapperName d.name) with
-    | some bad =>
-      some s!"reserved or unsafe user symbol '{bad.name}' in module '{m.moduleName}'"
-    | none => none
+  LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct m allowClosureWrappers
 
 private def isPureStage1BScalarType : LNIRType → Bool
   | .i1 | .i8 | .i16 | .i32 | .i64 | .usize | .unit => true
@@ -292,8 +260,9 @@ def classifyIngestedStage1BDecl (allowRcAdt : Bool) (directWitnesses : List LNIR
   if eligible then { d with assurance := .verifiedKernelProof } else d
 
 def classifyIngestedStage1BModule (allowRcAdt : Bool) (directWitnesses : List LNIRDecl) (m : LNIRModule) : LNIRModule :=
-  let dupNames := (duplicateDeclNames m.decls ++ duplicateDeclNames directWitnesses).eraseDups
-  { m with decls := m.decls.map (classifyIngestedStage1BDecl allowRcAdt directWitnesses · dupNames) }
+  let dupNames := LeanNative.Backend.LLVM.collidingSymbolNames
+    (m.decls.map (·.name)) ++ LeanNative.Backend.LLVM.collidingSymbolNames (directWitnesses.map (·.name))
+  { m with decls := m.decls.map (classifyIngestedStage1BDecl allowRcAdt directWitnesses · dupNames.eraseDups) }
 
 /-- Collect every call `(callee, isExtern)` appearing anywhere inside an `LNIRCode` block. -/
 private def collectAllCalls : LNIRCode → List (String × Bool)
@@ -303,33 +272,39 @@ private def collectAllCalls : LNIRCode → List (String × Bool)
   | .ite _ t e | .seqFor _ _ _ _ _ _ t e => collectAllCalls t ++ collectAllCalls e
   | .ret _ | .unreachable => []
 
+private def matchesAnySymbolOrSanitized (syms : List String) (target : String) : Bool :=
+  let san := LeanNative.Backend.LLVM.sanitizeSymbol target
+  syms.any fun s => s == target || LeanNative.Backend.LLVM.sanitizeSymbol s == san
+
 /-- Monotone greatest fixed point for `proved_decls`: starting from natively-compilable
     declarations that are intrinsically kernel-proved (`A_L3`, zero RC-ADT, safe unique symbol),
     iteratively removes any declaration that calls an `@[extern]` function, an unsafe/reserved
-    symbol, or any callee outside the current proved subset. -/
-private def pruneProvedClosure : Nat → List LNIRDecl → List LNIRDecl
+    symbol, any sanitized-colliding/dropped sibling symbol, or any callee outside the current proved subset. -/
+private def pruneProvedClosure (droppedNames : List String) : Nat → List LNIRDecl → List LNIRDecl
   | 0, cands => cands
   | fuel + 1, cands =>
     let provedNames := cands.map (·.name)
     let next := cands.filter fun d =>
       isSafeUserNativeSymbol d.name &&
       (collectAllCalls d.body).all fun (callee, isExt) =>
-        !isExt && isSafeUserNativeSymbol callee && provedNames.contains callee
+        !isExt &&
+        isSafeUserNativeSymbol callee &&
+        provedNames.contains callee &&
+        !matchesAnySymbolOrSanitized droppedNames callee
     if next.length == cands.length then cands
-    else pruneProvedClosure fuel next
+    else pruneProvedClosure droppedNames fuel next
 
 /-- Monotone callee-closure fixed point: repeatedly prunes candidate declarations whose
-    LLVM calls are unsupported relative to `{ optMod with decls := cands }` (or, in hybrid mode,
-    whose bodies contain raw scalar-to-pointer coercions against the candidate signature table)
-    until the candidate set stabilizes. Guarantees that if a sibling callee `f` falls back,
-    every caller `g` of `f` also falls back rather than lowering to `@llvm.trap()` when `f` is
-    omitted from the native LLVM module. -/
+    LLVM calls are unsupported relative to `{ optMod with decls := cands }` (or that call any
+    dropped sibling declaration verbatim or via `sanitizeSymbol`, or in hybrid mode contain raw
+    scalar-to-pointer coercions against the candidate signature table) until the set stabilizes. -/
 private def pruneCalleeClosure (optMod : LNIRModule) (arch : TargetArch) (allowRcAdt : Bool)
     (checkHybridCoercion : Bool) : Nat → List LNIRDecl → List LNIRDecl
   | 0, cands => cands
   | fuel + 1, cands =>
     let allModNames := optMod.decls.map (·.name)
     let candNames := cands.map (·.name)
+    let droppedNames := allModNames.filter fun nm => !candNames.contains nm
     let candMod : LNIRModule := { optMod with decls := cands }
     let localSigs := LeanNative.Backend.LLVM.localScalarSigsOfModule candMod
     let cDecls := LeanNative.Backend.LLVM.closureBoxedDeclsOfModule candMod
@@ -345,7 +320,7 @@ private def pruneCalleeClosure (optMod : LNIRModule) (arch : TargetArch) (allowR
           LeanNative.Backend.LLVM.findUnsupportedRcAdtLLVMInDecl localSigs d arch cDecls
       let callsDroppedSibling :=
         (collectAllCalls d.body).any fun (callee, isExt) =>
-          !isExt && allModNames.contains callee && !candNames.contains callee
+          !isExt && matchesAnySymbolOrSanitized droppedNames callee
       let coercionBad := checkHybridCoercion &&
         LeanNative.Driver.HybridFallback.declHasScalarToPtrCoercion sigMap d
       callErr?.isNone && !callsDroppedSibling && !coercionBad
@@ -437,11 +412,12 @@ def summarizeModuleForBackend (rawMod optMod : LNIRModule)
       closedLocalSigs.foldl (fun acc (nm, ps, r) => acc.insert nm (ps, r)) {}
     else {}
   let closedNames := closedDecls.map (·.name)
+  let droppedNames := (optMod.decls.map (·.name)).filter fun nm => !closedNames.contains nm
   let initialProvedCands := closedDecls.filter fun d =>
     let (intrinsicallyProved, _, _, _, _) := intrinsicCheck d
     intrinsicallyProved
   let provedClosedDecls :=
-    pruneProvedClosure (closedDecls.length + 1) initialProvedCands
+    pruneProvedClosure droppedNames (closedDecls.length + 1) initialProvedCands
   let provedClosedNames := provedClosedDecls.map (·.name)
   optMod.decls.map fun d =>
     let (intrinsicallyProved, symbolReject?, rcReject?, assuranceReject?, hybridAbiReject?) := intrinsicCheck d

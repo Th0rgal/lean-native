@@ -1386,6 +1386,159 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(dm_rec["fallback_decls"].count("f"), 2)
             self.assertFalse(dm_rec["fully_proved_closure"])
 
+            # [P1-1] `san_dup.lnir` (`"a.b"` vs `"a_b"`, both sanitize to `@a_b`) and
+            # `san_launder.lnir` (`"a.b"` A_L3 vs `"a_b"` A_L1).
+            san_dup_lnir = tdir / "san_dup.lnir"
+            san_dup_lnir.write_text(
+                "LNIR_WIRE_V1|73616e5f647570|2|"
+                "D_decl|612e62|A_L3|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|1|C_ret|1|"
+                "D_decl|615f62|A_L3|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|2|C_ret|1\n",
+                encoding="utf-8",
+            )
+            sd_lnir = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--lnir", str(san_dup_lnir), "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(sd_lnir.returncode, 0, "sanitized collision a.b/a_b must fail closed on lnir")
+            sd_ll = subprocess.run(
+                [str(CORE_BIN), "compile-llvm", "--lnir", str(san_dup_lnir), "-o", str(tdir / "san_dup.ll")],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(sd_ll.returncode, 0, "compile-llvm must reject sanitized collision a.b/a_b")
+
+            san_launder_lnir = tdir / "san_launder.lnir"
+            san_launder_lnir.write_text(
+                "LNIR_WIRE_V1|73616e5f6c61756e646572|2|"
+                "D_decl|612e62|A_L3|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|1|C_ret|1|"
+                "D_decl|615f62|A_L1|1|1|0|78|0|T_i64|T_i64|C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|2|C_ret|1\n",
+                encoding="utf-8",
+            )
+            sl_hyb = subprocess.run(
+                [str(CORE_BIN), "backend-plan", "--lnir", str(san_launder_lnir), "--backend=hybrid"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(sl_hyb.returncode, 0, sl_hyb.stderr + sl_hyb.stdout)
+            sl_rec = json.loads(sl_hyb.stdout)
+            self.assertEqual(sl_rec["proved_decls"], [])
+            self.assertEqual(sl_rec["compiled_decls"], [])
+            self.assertEqual(sorted(sl_rec["fallback_decls"]), ["a.b", "a_b"])
+            self.assertFalse(sl_rec["fully_proved_closure"])
+
+            # [P1-2] `emit-freestanding-c-lib` fails closed on `FreeMain.lean` & `dup_pure.lnir`
+            # BEFORE writing or overwriting `.ll` / `.h` output files on disk.
+            free_main_lean = tdir / "FreeMain.lean"
+            free_main_lean.write_text(
+                "@[export main]\ndef f (x : UInt64) : UInt64 := x + 1\n",
+                encoding="utf-8",
+            )
+            free_ll = tdir / "free_main.ll"
+            free_hdr = tdir / "free_main.h"
+            fm_res = subprocess.run(
+                [
+                    str(full_bin), "emit-freestanding-c-lib", str(free_main_lean),
+                    "--target", "thumbv6m", "--no-obj",
+                    "--emit-ll", str(free_ll), "--emit-header", str(free_hdr),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(fm_res.returncode, 0, "emit-freestanding-c-lib must reject @[export main]")
+            self.assertFalse(free_ll.exists(), "failed emit-freestanding-c-lib must not create .ll file")
+            self.assertFalse(free_hdr.exists(), "failed emit-freestanding-c-lib must not create .h file")
+
+            fm_dup_ll = tdir / "free_dup.ll"
+            fm_dup_hdr = tdir / "free_dup.h"
+            fm_dup = subprocess.run(
+                [
+                    str(CORE_BIN), "emit-freestanding-c-lib", "--lnir", str(dup_pure_lnir),
+                    "--target", "thumbv6m", "--no-obj",
+                    "--emit-ll", str(fm_dup_ll), "--emit-header", str(fm_dup_hdr),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(fm_dup.returncode, 0, "emit-freestanding-c-lib must reject dup_pure.lnir")
+            self.assertFalse(fm_dup_ll.exists())
+            self.assertFalse(fm_dup_hdr.exists())
+
+            # [P1-2] `emit-cabi-bindings` (both full and `--signatures-only`) rejects `@[export malloc]` & `dup_pure.lnir`.
+            free_malloc_lean = tdir / "FreeMalloc.lean"
+            free_malloc_lean.write_text(
+                "@[export malloc]\ndef myMalloc (x : UInt64) : UInt64 := x + 1\n",
+                encoding="utf-8",
+            )
+            malloc_hdr = tdir / "malloc.h"
+            cabi_sig = subprocess.run(
+                [
+                    str(CORE_BIN), "emit-cabi-bindings", str(free_malloc_lean),
+                    "--signatures-only", "--emit-header", str(malloc_hdr),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(cabi_sig.returncode, 0, "emit-cabi-bindings --signatures-only must reject @[export malloc]")
+            self.assertFalse(malloc_hdr.exists())
+            cabi_full = subprocess.run(
+                [
+                    str(full_bin), "emit-cabi-bindings", str(free_malloc_lean),
+                    "--emit-header", str(malloc_hdr),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(cabi_full.returncode, 0, "emit-cabi-bindings must reject @[export malloc]")
+            self.assertFalse(malloc_hdr.exists())
+            cabi_dup = subprocess.run(
+                [
+                    str(CORE_BIN), "emit-cabi-bindings", "--lnir", str(dup_pure_lnir),
+                    "--emit-header", str(malloc_hdr),
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(cabi_dup.returncode, 0, "emit-cabi-bindings must reject dup_pure.lnir")
+            self.assertFalse(malloc_hdr.exists())
+
+            # [P1-2] `lean-native-core worker` rejects spoofed `lean_native_unbox_u64` and `dup_pure.lnir`
+            # across `eval-cex`, `batch-fastcheck`, and `compile-llvm`.
+            spoof_wire = (
+                "LNIR_WIRE_V1|73706f6f66|1|"
+                "D_decl|6c65616e5f6e61746976655f756e626f785f753634|A_L3|1|1|0|78|0|T_i64|T_i64|"
+                "C_let|1|T_i64|E_scalar|S_bin|B_add|S_var|0|S_u64|1|C_ret|1"
+            )
+            dup_wire = dup_pure_lnir.read_text(encoding="utf-8").strip()
+            worker_reqs = "\n".join([
+                json.dumps({"id": 1, "method": "eval-cex", "decl_wire": spoof_wire, "x": "1"}),
+                json.dumps({"id": 2, "method": "batch-fastcheck", "wire": spoof_wire, "samples": 4}),
+                json.dumps({"id": 3, "method": "compile-llvm", "wire": spoof_wire}),
+                json.dumps({"id": 4, "method": "compile-llvm", "wire": dup_wire}),
+                json.dumps({"id": 5, "method": "batch-fastcheck", "wire": dup_wire, "samples": 4}),
+            ]) + "\n"
+            w_res = subprocess.run(
+                [str(CORE_BIN), "worker"],
+                input=worker_reqs,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(w_res.returncode, 0, w_res.stderr + w_res.stdout)
+            w_lines = [json.loads(ln) for ln in w_res.stdout.splitlines() if ln.strip()]
+            self.assertEqual(len(w_lines), 5, w_lines)
+            for resp in w_lines:
+                self.assertFalse(resp["ok"], f"worker unexpectedly accepted unsafe/dup wire: {resp}")
+                self.assertIn("invalid_module_symbols", resp.get("error", ""), resp)
+
 
 if __name__ == "__main__":
     unittest.main()

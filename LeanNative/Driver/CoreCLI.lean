@@ -199,10 +199,14 @@ def runEmitCAbiBindings (tag : String) (elaborateHook? : Option (String → Targ
       if !(← System.FilePath.pathExists leanPath) then throw <| IO.userError s!"[lean-native] Input file '{leanPath}' does not exist"
       let (s, g) := extractLeanSourceCAbiAndGuards (← readLeanSourceExpandingUmbrella leanPath)
       let optM := (runDefaultPipeline (← loadMod)).1; enforceFreestanding optM
+      if let some err := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct optM false then throw <| IO.userError s!"[{tag}] {err}"
       pure (if s.isEmpty then moduleToCAbiSigs optM else s, g, leanPath)
     else
       let m ← loadMod; let optM := (runDefaultPipeline m).1; enforceFreestanding optM
+      if let some err := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct optM false then throw <| IO.userError s!"[{tag}] {err}"
       pure (moduleToCAbiSigs optM, [], if leanPath.isEmpty then m.moduleName else leanPath)
+  if let some err := LeanNative.Backend.LLVM.checkSymbolNamesSafeAndDistinct (sigs.map (·.cSymbol)) srcLabel false then
+    throw <| IO.userError s!"[{tag}] {err}"
   let note? := if sigOnly then some signaturesOnlyMarker else none
   let (hdrText, rsText, swiftText, fixText) := (emitCAbiHeaderFromSigs sigs note? width?, emitCAbiRustFromSigs sigs note?, emitCAbiSwiftFromSigs sigs (note? := note?), emitGuardFixturesJson srcLabel sigs guards note?)
   if !hdrPath.isEmpty then writeTextAtomic hdrPath hdrText
@@ -401,12 +405,16 @@ def runEmitFreestandingCLib (tag : String) (elaborateHook? : Option (String → 
   rejectLeanSourceWithoutFrontend tag "emit-freestanding-c-lib" elaborateHook? args
   let baseMod ← loadInputModule elaborateHook? args (sel? := some sel)
   let (optMod, _) ← if isBaseline then pure (baseMod, []) else runOptPipelineWithArgs args false baseMod
+  if let some err := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct optMod false then
+    throw <| IO.userError s!"[{tag}] {err}"
   let irText ← match emitLLVMFreestanding? optMod arch (!isBaseline) none wasmSimd128 with
     | .ok ir => pure ir | .error err => throw <| IO.userError s!"[{tag}] {err}"
   let sigs ← if sel.isLeanSource then
       let (srcSigs, _) := extractLeanSourceCAbiAndGuards (← readLeanSourceExpandingUmbrella sel.path)
       pure (if srcSigs.isEmpty then moduleToCAbiSigs optMod else srcSigs)
     else pure (moduleToCAbiSigs optMod)
+  if let some err := LeanNative.Backend.LLVM.checkSymbolNamesSafeAndDistinct (sigs.map (·.cSymbol)) sel.path false then
+    throw <| IO.userError s!"[{tag}] {err}"
   let hdrText := emitCAbiHeaderFromSigs sigs (width? := some (ArchWidth.ofTargetArch arch))
   if (hdrText.splitOn "<stdlib.h>").length > 1 || (hdrText.splitOn "<stdio.h>").length > 1 then
     throw <| IO.userError s!"[{tag}] Internal invariant violation: hosted header detected in freestanding C99 header"
@@ -868,7 +876,7 @@ def runEvalLNIR (elaborateHook? : Option (String → TargetArch → IO LNIRModul
   let arch ← parseTargetArchIO (findFlagValue args "--arch" (findFlagValue args "--target" TargetArch.hostName))
   let (fuel, useOpt, useVerifiedOnly, batchJson) := ((findFlagValue args "--fuel" "4096").toNat?.getD 4096, hasFlag args "--opt" || hasFlag args "--optimized", hasFlag args "--verified-kernel-only", hasFlag args "--batch-json")
   let baseMod ← loadInputModule elaborateHook? args false false true
-  if let some err := LeanNative.Driver.checkModuleSymbolsSafeAndDistinct baseMod true then
+  if let some err := LeanNative.Driver.checkModuleSymbolsSafeAndDistinct baseMod (rcAdtLLVMOptIn args) then
     throw <| IO.userError s!"[lean-native] {err}"
   let (mod, _) ← if !useOpt then pure (baseMod, []) else runOptPipelineWithArgs args useVerifiedOnly baseMod
   if !casesFile.isEmpty then return (← runEvalCasesFile fuel arch mod casesFile)

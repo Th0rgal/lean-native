@@ -551,4 +551,69 @@ private def dupTestedPairMod : LNIRModule := {
 
 #guard (classifyIngestedStage1BModule false [dupPureF1] dupTestedPairMod).decls.all (·.assurance == .tested)
 
+-- 17. [P1-1] `LLVM.sanitizeSymbol` collision detection (`"a.b"` vs `"a_b"`):
+--     - Both `"a.b"` and `"a_b"` sanitize to `@a_b`, so `duplicateDeclNames` flags both,
+--       `--backend=lnir` and `checkModuleSymbolsSafeAndDistinct` reject fail-closed, and
+--       `--backend=hybrid` routes both (plus any caller) to `fallback_decls` (preventing
+--       an `A_L3` `"a.b"` from emitting `@a_b` and hijacking an `A_L1` `"a_b"`!).
+private def sanDotDecl : LNIRDecl := {
+  scalarDecl with
+  name := "a.b"
+  assurance := .verifiedKernelProof
+}
+
+private def sanUnderDecl : LNIRDecl := {
+  scalarDecl with
+  name := "a_b"
+  assurance := .verifiedKernelProof
+}
+
+private def sanUnderL1Decl : LNIRDecl := {
+  scalarDecl with
+  name := "a_b"
+  assurance := .unverifiedFallback
+}
+
+private def callSanDotDecl : LNIRDecl := {
+  name := "call_san_dot"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "a.b" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def sanDupMod : LNIRModule := {
+  moduleName := "SanDupFixture"
+  decls := [sanDotDecl, sanUnderDecl]
+}
+
+private def sanLaunderMod : LNIRModule := {
+  moduleName := "SanLaunderFixture"
+  decls := [scalarDecl, sanDotDecl, sanUnderL1Decl, callSanDotDecl]
+}
+
+#guard duplicateDeclNames sanDupMod.decls == ["a.b", "a_b"]
+#guard (checkModuleSymbolsSafeAndDistinct sanDupMod).isSome
+#guard !(planBackendDispatch .lnir "SanDupFixture"
+  (summarizeModuleForBackend sanDupMod sanDupMod .x86_64 false .lnir)).isOk
+#guard (planBackendDispatch .hybrid "SanLaunderFixture"
+  (summarizeModuleForBackend sanLaunderMod sanLaunderMod .x86_64 false .hybrid)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64"], ["a.b", "a_b", "call_san_dot"], false)
+
+-- [P1-2] `emitLLVMFreestanding?` fails closed on reserved (`main`) and sanitized-colliding modules.
+private def freeMainMod : LNIRModule := {
+  moduleName := "FreeMainFixture"
+  decls := [{ scalarDecl with name := "main" }]
+}
+#guard !(LeanNative.Backend.LLVM.emitLLVMFreestanding? freeMainMod .thumbv6m true).isOk
+#guard !(LeanNative.Backend.LLVM.emitLLVMFreestanding? sanDupMod .thumbv6m true).isOk
+
+-- User identifiers like `def is_closed_form` (`l_is__closed__form`) stay safe, while Lean's
+-- compiler-generated closed terms (`l_foo___closed_0`, `...___closed__0`) remain rejected.
+#guard isSafeUserNativeSymbol "l_is__closed__form" == true
+#guard isSafeUserNativeSymbol "is_closed_form" == true
+#guard isSafeUserNativeSymbol "l_foo___closed_0" == false
+#guard isSafeUserNativeSymbol "lp_con_x2dleche_ConLeche_Level_rest___closed__0" == false
+
 end LeanNative.Tests.BackendModeTests
