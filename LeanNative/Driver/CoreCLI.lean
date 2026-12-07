@@ -729,6 +729,16 @@ def runCoreSelfTest (tag : String) : IO UInt32 := do
     defaultRequestTarget == TargetArch.hostName &&
     parseTargetArch? defaultRequestTarget == some TargetArch.host &&
     (parseSuperoptTarget? defaultRequestTarget).isSome &&
+    TargetArch.macosX86_64.triple == "x86_64-apple-macosx" && TargetArch.macosX86_64.llvmTriple == "x86_64-apple-macosx14.0.0" &&
+    !TargetArch.macosX86_64.isAArch64 && TargetArch.macosX86_64.isMacOS && TargetArch.macosX86_64.isApple &&
+    !TargetArch.macosX86_64.isIOS && TargetArch.macosX86_64.symbolPrefix == "_" &&
+    (TargetArch.macosX86_64.dataLayout.splitOn "m:o").length > 1 &&
+    parseTargetArch? "macos-x86_64" == some .macosX86_64 && parseTargetArch? "x86_64-apple-darwin" == some .macosX86_64 &&
+    TargetArch.hostFor "aarch64-apple-darwin23.6.0" == .macosArm64 && TargetArch.hostFor "x86_64-apple-darwin22.3.0" == .macosX86_64 &&
+    TargetArch.hostFor "aarch64-unknown-linux-gnu" == .arm64 && TargetArch.hostFor "x86_64-unknown-linux-gnu" == .x86_64 &&
+    parseTargetArch? TargetArch.hostName == some TargetArch.host &&
+    LeanNative.Transform.SuperoptTarget.ofTargetArch .macosX86_64 == .x86_64 &&
+    LeanNative.Transform.SuperoptTarget.ofTargetArch .macosArm64 == .arm64 &&
     ((emitLLVMOptimized optMod .wasm32).splitOn "+simd128").length == 1 &&
     ((emitLLVMOptimized optMod .wasm32 none true).splitOn "+simd128").length > 1 &&
     optMod.decls.all (fun d =>
