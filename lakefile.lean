@@ -32,7 +32,8 @@ lean_lib «LeanNative» where
     .submodules `LeanNative.Frontend,
     .submodules `LeanNative.Runtime,
     .submodules `LeanNative.Proofs,
-    .submodules `LeanNative.Plugins
+    .submodules `LeanNative.Plugins,
+    .submodules `LeanNative.Spec
   ]
 
 -- Full LeanNative test suite (non-default target: `lake build LeanNativeTests`).

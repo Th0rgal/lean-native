@@ -1,4 +1,3 @@
-import Lean.Data.Name
 import LeanNative.Runtime.NatRuntime
 import LeanNative.Semantics.Eval
 

@@ -68,22 +68,59 @@
 
 ## 5. The LLVM & GPU printers
 
-- **LLVM production string emitter (unverified, part of the trusted base)**:
-  `LeanNative/Backend/LLVM.lean` — **3,716 LOC** (`wc -l`), **397 lines containing `s!`**
-  (`grep -c 's!'`), **416 `s!"..."` string-interpolation sites** (417 total `s!` occurrences).
-  All production LLVM codegen entrypoints route through `Backend/LLVM.lean`:
-  `emitLLVMOptimized` / `emitLLVMBaseline` / `emitLLVMFreestanding?`
-  (`Driver/CoreCLI.lean:249-282,315,403`, `Driver/BuildExe.lean:163,207`,
-  `Driver/Worker.lean:182-184,402`, `Driver/CostAutotuneCLI.lean:548-581`) and
-  `emitDeclLLVMWithMeta` (`Driver/HybridFallback.lean:399`, used to emit `con-leche-native`).
-- **LLVM proved typed-AST path (verification & differential gates only, NOT yet wired into
-  production executable emission)**: `LeanNative/Backend/LLVMAst/` +
-  `Backend/LLVMLower.lean` + `Proofs/LLVMLowerProofs.lean` + `Backend/LLVMEmitVerify.lean`
-  (e.g., `theorem ppType_injective` at `LLVMAst/RoundtripProofs.lean:212` and
-  `theorem emitDeclLLVMViaAST_matches_lowering` at `LLVMEmitVerify.lean:24`). Exercised by
-  `Driver/LLVMDiffCLI.lean` (Alive2 & `lli` differential checks), `Driver/TargetIRFuzzCLI.lean`,
-  and `LLVMEmitVerify.verifyLLVMEmitter` (`Driver/CoreCLI.lean:847`); the root `README.md:56`
-  records `LLVM.lean` as separate from `LLVMEmitVerify`.
+- **LLVM verified lowering, roundtrip & verified-first single-declaration path (Phase 5 Lane 4,
+  `SPEC_CARDS/LANE4_LLVM_LOWER.md`)**:
+  `LeanNative/Backend/LLVMAst/` + `Backend/LLVMLower.lean` + `Proofs/LLVMLowerProofs.lean` +
+  `Backend/LLVMAst/Parse.lean` + `Backend/LLVMAst/ModuleRoundtripProofs.lean` +
+  `Spec/Lane4.lean` + `Proofs/MutantSuite.lean`:
+  - **100% structured `LLVMModule` AST with zero raw IR strings** on the verified `LLVMLower` →
+    `LLVMAst.LLVMModule` → `LLVMAst.PP.ppModule` path.
+  - **Spec Card L4-1 (`LeanNative.Spec.Lane4.lowerDecl_sound`)**: forward semantic simulation from
+    `Semantics.evalCode` to `LLVMAst.execFn` on the pure call-free, heap-free scalar/CFG fragment
+    accepted by `LLVMLower.lowerDeclChecked` (zero unused hypotheses, zero new Lean `axiom`s).
+  - **Spec Card L4-2 (`LeanNative.Spec.Lane4.ppModule_roundtrip`)**: total `LLVMAst.parseModule`
+    inverts `LLVMAst.PP.ppModule` identically for every `WellFormed` `LLVMModule` (witnessed
+    non-vacuously on `absDiffDecl` by `lowerDecl_absDiff_roundtrip`).
+  - **Spec Card L4-3 (`emitDeclLLVM_eq_ppModule_of_lowerDeclChecked`,
+    `parseModule_emitDeclLLVM_of_lowerDeclChecked`)**: `Backend.emitDeclLLVM` dispatches
+    verified-first to `LLVMLower.lowerDeclChecked` → `LLVMAst.PP.ppModule` whenever
+    `d.retainedFacts = []` (100% covered by `lowerDecl_sound` and `ppModule_roundtrip` with
+    zero unverified retained-fact flags), falling back to `LLVM.emitDeclLLVMLegacyAst` whenever
+    `d.retainedFacts ≠ []` or `lowerDeclChecked d = none`
+    (`emitDeclLLVM_eq_legacyAst_of_fallback`).
+  - **Whole-Module `FuncsRel` Driver (`scripts/h3_con_leche_lowering.lean`)**: `checkClosureFuncsRel`
+    enforces `checkHetModuleCallees`, `checkHetClosedOver`, `checkHetRtNoClosuresCalleesWF`
+    (exact shim-symbol agreement across all 17 non-closure H3.2 runtime families + zero synthetic
+    closure callees), `lowerHetModule`, and `checkHetLoweredMatchesFuels`, exercised by
+    `--self-test` on concrete multi-decl pure & shimmed cones plus 6 rejected mutants.
+    In `benchmarks/p5_lane4_coverage_and_lto.json`, `3,842` pure / `7,045` non-closure-shim
+    counts are Lean-checked in the hash-pinned `benchmarks/h3_con_leche_lowering.json`, while
+    `1,182` pure / `927` non-closure-shim multi-decl counts are explicitly recorded as
+    metadata-eligible candidate projections pending external `con-leche` regeneration.
+  - **Closed Runtime-ABI Contract (`runtimeAbiSpec_allRuntimeShimAbis`,
+    `validateRuntimeShimCall_sound`)**: pairwise distinctness, non-emptiness, return-slot
+    compatibility, top-7 fallback registration, and fail-closed arity/return-slot rejection wired
+    into `LLVM.findUnsupportedRcAdtLLVMInCodeAux`.
+  - **L4-G3 Mutant Suite (`LeanNative.Proofs.all_lane4_mutants_killed`)**: formal kernel-checked
+    disproofs exercising real compiler/lowerer/validator paths for swapped `ite` branches (M4),
+    `.ult` → `.ule` boundary mutation (M5), dropped `.decRef` (M6), and wrong shim arity (M7).
+  - Exercised additionally by `Driver/LLVMDiffCLI.lean` (Alive2 & `lli` differential checks),
+    `Driver/TargetIRFuzzCLI.lean`, and `LLVMEmitVerify.verifyLLVMEmitter`.
+- **LLVM unverified legacy fallback emitter (part of the trusted base for constructs outside
+  `LLVMLower`)**:
+  `LeanNative/Backend/LLVM.lean` (`emitDeclLLVMLegacyAst`, `emitDeclLLVMWithMeta`,
+  `emitLLVMOptimized`, `emitLLVMBaseline`, `emitLLVMFreestanding?`) +
+  `LeanNative/Backend/LLVMAst/Emit.lean` + `LeanNative/Backend/LLVMAst/RuntimeHelpers.lean`.
+  Refactored onto structured `EmitItem` / `EmitDeclAst` constructors (preserving 0 byte diffs
+  across a 22,037-line golden snapshot
+  `sha256: 7205de9ef646f4be0e801fe051b9e6533e0bdf6db15bea9ceb337da3f0821d47`), with lossless
+  `EmitVal.ofOperand : Operand → Option EmitVal` (failing closed on unsupported operands).
+  *Honest TCB scope*: multi-decl module assembly (`emitLLVMOptimized` / `emitDeclLLVMWithMeta` in
+  `Driver/CoreCLI.lean`, `Driver/BuildExe.lean`, `Driver/Worker.lean`, `Driver/HybridFallback.lean`)
+  and `RuntimeHelpers.lean` boilerplate for constructs outside `LLVMLower` (heap/RC, calls,
+  `seqFor`, `parFor`, ABI wrappers, SIMD) remain **unverified** in the emitter TCB and are
+  checked by `HostedAllocBridge`, `LLVMEmitVerify`, `scripts/emitter_mutants.py`, differential
+  conformance, and sanitizer suites rather than `lowerDecl_sound`.
 - **PTX, Metal & StableHLO GPU paths (mixed proved-AST per-declaration kernels + string-emitted
   boilerplate/reductions)**:
   - **PTX** (`Backend/MLIRGPU.lean`, `emitPTXModule` at `:499`, called by
@@ -105,14 +142,25 @@
     `Driver/GPUDiffCLI.lean` and `Driver/TargetIRFuzzCLI.lean` additionally exercise `PTXAst`,
     `MetalAst`, and `StableHLOAst` directly.
 
-## 6. LLVM — trusted, external
+## 6. LLVM & Bitcode-LTO — trusted, external
 
-- Used as the reference executor for differential checking: `scripts/run_llvm_lli_diff.py` runs the
-  emitted module under `lli --force-interpreter` (docstring, `run_llvm_lli_diff.py:2-5`); CI runs its
-  self-test at `.github/workflows/ci.yml:36`.
-- **Not yet inventoried**: the pinned LLVM version — no version pin was found in the workflows or
-  `crates/turbo-lean/Cargo.toml` (no `llvm-sys` dependency), so the exact LLVM the gate runs against
-  is whatever the CI image provides.
+- **Reference differential executor**: `scripts/run_llvm_lli_diff.py` runs emitted modules under
+  `lli --force-interpreter` (docstring, `run_llvm_lli_diff.py:2-5`); CI runs its self-test at
+  `.github/workflows/ci.yml:36`.
+- **Native compilation & optional ThinLTO (`L4-W5`, `scripts/h3_con_leche_native_build.py --lto={off,thin}`)**:
+  - Uses the bundled LLVM `23.1.1` `clang` and `ld.lld` shipped inside the pinned
+    `leanprover/lean4:v4.36.0` sysroot (`lean --print-prefix`).
+  - **Explicit TCB boundary**: **LLVM `opt` (including ThinLTO cross-module inlining and `-O3`
+    middle-end/backend passes) and `ld.lld` remain in the trusted computing base (TCB). The
+    formally proven boundary ends at emitted `.ll` text** (`Spec.Lane4.lowerDecl_sound` +
+    `Spec.Lane4.ppModule_roundtrip`).
+  - Under `--lto=thin`, LNIR `.ll` units and `runtime/lean_native_rt.c` compile to LLVM bitcode
+    (`clang -c -O3 -flto=thin`) and link via `clang -fuse-ld=ld.lld -flto=thin -O3` alongside
+    `objcopy --weaken-symbols`-weakened stock ELF `.o` objects (**0** `--allow-multiple-definition`).
+    Receipts record `lto_mode`, `bitcode_inputs`, `inlined_cross_module_calls`, and `binary_sha256`
+    (verified with `0` parity mismatches in `benchmarks/p5_lane4_coverage_and_lto.json` and
+    `scripts/h3_con_leche_native_build.py --self-test`). Default stays `--lto=off` until a full
+    `con-leche-native` A/B run is recorded on a host with a pinned `con-leche` checkout.
 
 ## 7. The Lean runtime — trusted, upstream
 

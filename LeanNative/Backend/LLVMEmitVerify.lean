@@ -22,14 +22,14 @@ open LeanNative.Backend.LLVM
 open LeanNative.Backend.LLVMAst
 
 theorem emitDeclLLVMViaAST_matches_lowering (d : LNIRDecl) :
-    emitDeclLLVMViaAST d = LLVMLower.ppLoweredDeclWithFacts d := by
-  unfold emitDeclLLVMViaAST LLVMLower.ppLoweredDeclWithFacts
+    LLVM.emitDeclLLVMViaAST d = LLVMLower.ppLoweredDeclWithFacts d := by
+  unfold LLVM.emitDeclLLVMViaAST LLVMLower.ppLoweredDeclWithFacts
   cases LLVMLower.lowerModuleWithFacts d <;> rfl
 
 theorem emitDeclLLVMViaAST_of_lowered (d : LNIRDecl) (m : LLVMModule)
     (h : LLVMLower.lowerModuleWithFacts d = some m) :
-    emitDeclLLVMViaAST d = some (PP.ppModule m) := by
-  simp [emitDeclLLVMViaAST, h]
+    LLVM.emitDeclLLVMViaAST d = some (PP.ppModule m) := by
+  simp [LLVM.emitDeclLLVMViaAST, h]
 
 def dropStr (s : String) (n : Nat) : String :=
   (s.drop n).toString
@@ -471,7 +471,7 @@ def mkScalarProbe (name : String) (op : BinOp) : LNIRDecl :=
     body := .letBind 2 .i64 (.scalar (.binOp op (.var 0) (.var 1))) (.ret 2) }
 
 def checkScalarDecl (opt : Bool) (d : LNIRDecl) (cases : List (UInt64 × UInt64)) : Bool :=
-  match parseEmittedFn (emitDeclLLVM opt d .x86_64) with
+  match parseEmittedFn (LLVM.emitDeclLLVM opt d .x86_64) with
   | none => false
   | some fn =>
     cases.all fun (a, b) =>
@@ -486,7 +486,7 @@ def parForProbeDecl : LNIRDecl :=
 
 def checkParForDecl (opt : Bool) (elems : List UInt64) : Bool :=
   let d := parForProbeDecl
-  match parseEmittedFn (emitDeclLLVM opt d .x86_64) with
+  match parseEmittedFn (LLVM.emitDeclLLVM opt d .x86_64) with
   | none => false
   | some fn =>
     match fn.blocks, allocSArray {} elems with
@@ -522,7 +522,7 @@ def dotProdProbeDecl : LNIRDecl :=
 
 def checkDotProdDecl (opt : Bool) (xs ys : List UInt64) : Bool :=
   let d := dotProdProbeDecl
-  match parseEmittedFn (emitDeclLLVM opt d .x86_64) with
+  match parseEmittedFn (LLVM.emitDeclLLVM opt d .x86_64) with
   | none => false
   | some fn =>
     match fn.blocks, allocSArray {} xs with
@@ -595,7 +595,7 @@ def narrowByteOverflowProbeDecl : LNIRDecl :=
 
 def checkNarrowByteOverflowDecl (opt : Bool) : Bool :=
   let d := narrowByteOverflowProbeDecl
-  match parseEmittedFn (emitDeclLLVM opt d .x86_64) with
+  match parseEmittedFn (LLVM.emitDeclLLVM opt d .x86_64) with
   | none => false
   | some fn =>
     match fn.blocks, allocByteSArray {} [200, 66] 3#32 with
@@ -629,7 +629,7 @@ def freshByteParForDecl : LNIRDecl :=
 
 def checkFreshByteParForDecl (opt : Bool) : Bool :=
   let d := freshByteParForDecl
-  match parseEmittedFn (emitDeclLLVM opt d .x86_64) with
+  match parseEmittedFn (LLVM.emitDeclLLVM opt d .x86_64) with
   | none => false
   | some fn =>
     match fn.blocks with
@@ -666,7 +666,7 @@ def narrowByteDotProdDecl : LNIRDecl :=
 
 def checkNarrowByteDotProdDecl (opt : Bool) : Bool :=
   let d := narrowByteDotProdDecl
-  match parseEmittedFn (emitDeclLLVM opt d .x86_64) with
+  match parseEmittedFn (LLVM.emitDeclLLVM opt d .x86_64) with
   | none => false
   | some fn =>
     match fn.blocks, allocByteSArray {} [2, 3, 5] 1#32 with
@@ -709,7 +709,7 @@ def checkNarrowByteInputMaskDivDecl (opt : Bool) : Bool :=
       | none => false
     | _ => false
   let llvmOk : Bool :=
-    match parseEmittedFn (emitDeclLLVM opt d .x86_64) with
+    match parseEmittedFn (LLVM.emitDeclLLVM opt d .x86_64) with
     | none => false
     | some fn =>
       match fn.blocks, allocByteSArray {} [0, 2, 255] 1#32 with
@@ -736,7 +736,7 @@ def stencilByteProbeDecl : LNIRDecl :=
 def checkStencilAndExclusiveSublenDecl (opt : Bool) : Bool :=
   let ds := stencilByteProbeDecl
   let stencilOk : Bool :=
-    match parseEmittedFn (emitDeclLLVM opt ds .x86_64) with
+    match parseEmittedFn (LLVM.emitDeclLLVM opt ds .x86_64) with
     | none => false
     | some fn =>
       match fn.blocks, allocByteSArray {} [10, 20, 30, 100] 1#32 with

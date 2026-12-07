@@ -676,6 +676,26 @@ def lowerDeclWithFacts (d : LNIRDecl) : Option LLVMFn :=
 def lowerModuleWithFacts (d : LNIRDecl) : Option LLVMModule :=
   (lowerDeclWithFacts d).map modOfFn
 
+/-- Verified lowering entry point for Spec Card L4-1 (`lowerDecl_sound`):
+accepts declarations in the verified scalar/CFG fragment (`lowerDecl`) with no unchecked
+retained-fact assumptions (`d.retainedFacts.isEmpty`) and wraps the lowered function into
+an `LLVMModule`. -/
+def lowerDeclChecked (d : LNIRDecl) : Option LLVMModule :=
+  if d.retainedFacts.isEmpty then lowerModule d else none
+
+theorem lowerDeclChecked_eq_lowerModuleWithFacts (d : LNIRDecl) (m : LLVMModule)
+    (h : lowerDeclChecked d = some m) :
+    lowerModuleWithFacts d = some m := by
+  unfold lowerDeclChecked at h
+  split at h
+  · rename_i hemp
+    cases hd : lowerDecl d with
+    | none => simp [lowerModule, lowerModuleForTarget, hd] at h
+    | some fn =>
+      simp [lowerModule, lowerModuleForTarget, hd] at h
+      simp [lowerModuleWithFacts, lowerDeclWithFacts, applyRetainedFactsLLVMFn, hd, hemp, modOfFn, h]
+  · cases h
+
 def ppLoweredDeclWithFacts (d : LNIRDecl) : Option String := do
   let m ← lowerModuleWithFacts d
   some (PP.ppModule m)

@@ -631,6 +631,37 @@ int main(void) {
     if (lean_array_size(arr_z) != 0) return 148;
     lean_native_dec_obj(arr_z, 1);
   }
+  /* Phase 5 Lane 4 (L4-W4): live C ABI probes for newly added top-fallback shims. */
+  {
+    lean_object *na = lean_native_rt_nat_add(lean_box(19), lean_box(23));
+    if (!lean_is_scalar(na) || lean_unbox(na) != 42) return 150;
+    if (lean_native_rt_nat_dec_eq(na, lean_box(42)) != 1) return 151;
+    if (lean_native_rt_nat_dec_eq(na, lean_box(41)) != 0) return 152;
+    if (lean_native_rt_nat_dec_le(lean_box(19), na) != 1) return 153;
+    if (lean_native_rt_nat_dec_le(lean_box(43), na) != 0) return 154;
+    lean_object *a = lean_native_rt_mk_empty_array_with_capacity(lean_box(4));
+    a = lean_native_rt_array_push(a, lean_box(10));
+    a = lean_native_rt_array_push(a, lean_box(20));
+    lean_object *asz = lean_native_rt_array_get_size(a);
+    if (!lean_is_scalar(asz) || lean_unbox(asz) != 2) return 155;
+    lean_object *u1 = lean_native_rt_array_uget_borrowed(a, 1);
+    if (!lean_is_scalar(u1) || lean_unbox(u1) != 20) return 156;
+    lean_object *lst = lean_native_rt_array_to_list(a);
+    if (lean_is_scalar(lst) || lean_obj_tag(lst) != 1 || lean_unbox(lean_ctor_get(lst, 0)) != 10) return 157;
+    lean_native_dec_obj(lst, 1);
+    lean_object *ba4 = lean_native_rt_byte_array_push(lean_native_rt_byte_array_empty(), 0x55);
+    lean_object *bsz = lean_native_rt_byte_array_size(ba4);
+    if (!lean_is_scalar(bsz) || lean_unbox(bsz) != 1) return 158;
+    if (lean_native_rt_byte_array_uget(ba4, 0) != 0x55) return 159;
+    lean_native_dec_obj(ba4, 1);
+    lean_object *s1 = lean_mk_string("lane");
+    lean_object *s2 = lean_mk_string("4");
+    lean_object *s12 = lean_native_rt_string_append(s1, s2);
+    if (strcmp(lean_string_cstr(s12), "lane4") != 0 || !lean_is_exclusive(s2)) return 160;
+    lean_native_dec_obj(s12, 1);
+    lean_native_dec_obj(s2, 1);
+    if (lean_native_rt_uint64_mix_hash(0, 0) != 3866779316627607737ULL) return 161;
+  }
   puts("ABI_PROBE_OK");
   return 0;
 }
@@ -918,7 +949,7 @@ def lean_prefix() -> Path:
 
 
 def export(flag: str) -> str:
-    env = {**os.environ, "SANDBOXED_ALLOW_RAW_LAKE": "1"}
+    env = {**os.environ, "SANDBOXED_ALLOW_RAW_LAKE": "1", "LEAN_NUM_THREADS": "2"}
     out = subprocess.run(["lake", "env", "lean", "--run", str(GEN), flag], cwd=LEAN_DIR,
                          check=True, capture_output=True, text=True, env=env)
     return out.stdout

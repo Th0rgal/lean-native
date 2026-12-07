@@ -301,11 +301,12 @@ def sym (r : ArrSym) : String := "lean_" ++ r.stem
 
 def shim (r : ArrSym) : String := "lean_native_rt_" ++ r.stem
 
-/-- `lean.h` prototype (pinned `v4.35.0`).
-Note: `lean_array_fget_borrowed` (`lean.h:1084`) and `lean_array_get_borrowed` (`lean.h:1105`)
-declare `lean_obj_res` / `lean_object *` in `lean.h`, so their C-ABI return mode is `.owned`
-for R4 header parity even though their in-bounds semantics return a borrowed element without
-`lean_inc`. -/
+/-- `lean.h` prototype (pinned `v4.35.0` / `v4.36.0`).
+Note (`Opus L1`): `lean_array_fget_borrowed` (`lean.h:1084`) and `lean_array_get_borrowed`
+(`lean.h:1105`) declare their C return typedef as `lean_obj_res` (`lean_object *`) in `lean.h`
+(not `b_lean_obj_res`), so their C-ABI signature table records `.owned` for exact `lean.h`
+header parity (`scripts/h3_runtime_sig_check.py`), even though Lean's IR/runtime semantics treat
+the returned element as borrowed (`@&`, without incrementing RC). -/
 def sig : ArrSym → AbiSig
   | .mkEmpty => ⟨[], .owned⟩
   | .getSize => ⟨[.borrowed], .owned⟩

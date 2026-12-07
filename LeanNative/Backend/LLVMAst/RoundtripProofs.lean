@@ -1,5 +1,6 @@
 import LeanNative.Backend.LLVMAst.Syntax
 import LeanNative.Backend.LLVMAst.PP
+import LeanNative.Backend.LLVMAst.Parse
 
 namespace LeanNative.Backend.LLVMAst
 
@@ -18,7 +19,16 @@ theorem parseType_ptr (fuel : Nat) (as_ : AddrSpace) (rest : List Char)
   by_cases hz : as_ == 0
   · have ha : as_ = 0 := beq_iff_eq.mp hz
     subst ha
-    cases hsuf <;> rfl
+    cases hsuf with
+    | nil | comma _ | closeBrace _ | closeBracket _ | closeAngle _ | closeParen _ | newline _ => rfl
+    | spaceNeA c cs hc =>
+      simp only [PP.typeChars, beq_self_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
+      unfold PP.parseType
+      split <;> simp_all
+    | spaceANeD c cs hc =>
+      simp only [PP.typeChars, beq_self_eq_true, ↓reduceIte, List.cons_append, List.nil_append]
+      unfold PP.parseType
+      split <;> simp_all
   · simp only [PP.typeChars, hz, Bool.false_eq_true, ↓reduceIte, List.cons_append, List.append_assoc, List.nil_append]
     simp only [PP.parseType]
     rw [readDigits_natDigits_delim as_ ')' rest rfl]
@@ -225,5 +235,6 @@ theorem ppType_injective (t1 t2 : LLVMType) (h : PP.ppType t1 = PP.ppType t2) : 
 theorem ppInstr_nonempty (ins : LLVMInstr) : PP.ppInstr ins ≠ "" := by
   cases ins <;> simp [PP.ppInstr, PP.ppFlags, PP.ppExact, PP.ppVolatile, PP.ppICmp, PP.ppFCmp,
     PP.ppRMW, PP.ppOrdering, PP.ppAlign, PP.ppGEP, PP.ppPtr, PP.ppCC, PP.ppTypedOperand, PP.ppType]
+
 
 end LeanNative.Backend.LLVMAst

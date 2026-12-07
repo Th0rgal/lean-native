@@ -187,6 +187,10 @@ inductive ValidTypeSuffix : List Char → Prop where
   | closeBrace (cs : List Char) : ValidTypeSuffix (' ' :: '}' :: cs)
   | closeBracket (cs : List Char) : ValidTypeSuffix (']' :: cs)
   | closeAngle (cs : List Char) : ValidTypeSuffix ('>' :: cs)
+  | closeParen (cs : List Char) : ValidTypeSuffix (')' :: cs)
+  | newline (cs : List Char) : ValidTypeSuffix ('\n' :: cs)
+  | spaceNeA (c : Char) (cs : List Char) (hc : c ≠ 'a') : ValidTypeSuffix (' ' :: c :: cs)
+  | spaceANeD (c : Char) (cs : List Char) (hc : c ≠ 'd') : ValidTypeSuffix (' ' :: 'a' :: c :: cs)
 
 inductive ValidTailSuffix : List Char → Prop where
   | closeBrace (cs : List Char) : ValidTailSuffix (' ' :: '}' :: cs)

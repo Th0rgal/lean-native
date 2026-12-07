@@ -3,6 +3,7 @@ import Lean.Compiler.LCNF
 import Lean.Compiler.LCNF.Main
 import LeanNative.IR.Bridge
 import LeanNative.IR.BridgeHelpers.MutualScc
+import LeanNative.IR.BridgeHelpers.WholeModuleClosure
 
 /-!
 H3.4 real-lowering driver for the pinned con-leche `exe_closure`
@@ -289,9 +290,377 @@ def toImpureDecls (env : Environment) (decls : Array (Decl .pure)) : IO (Array (
 def clean (s : String) : String :=
   ((s.splitOn "\n").headD "").replace "\t" " "
 
+/-- Namespace-safe deterministic symbol for `WholeModuleClosure.HetEntry` closure checking.
+    Never starts with `"lean_"`, satisfying `WholeModuleClosure.isSafeLocalSym`. -/
+def mkClosureLocalSym (n : Name) : String :=
+  "cl_" ++ String.ofList (n.toString.toList.map fun c => if c.isAlphanum || c == '_' then c else '_')
+
+private def addUniqueExprLocal (xs : List Expr) (e : Expr) : List Expr :=
+  if xs.contains e then xs else xs ++ [e]
+
+private def addUniqueNameLocal (xs : List Name) (n : Name) : List Name :=
+  if xs.contains n then xs else xs ++ [n]
+
+private partial def collectCodeTypeExprsLocal (acc : List Expr) (code : Code .impure) : List Expr :=
+  match code with
+  | .let decl k => collectCodeTypeExprsLocal (addUniqueExprLocal acc decl.type) k
+  | .jp decl k | .fun decl k _ =>
+    let acc1 := decl.params.foldl (fun a p => addUniqueExprLocal a p.type) (addUniqueExprLocal acc decl.type)
+    collectCodeTypeExprsLocal (collectCodeTypeExprsLocal acc1 decl.value) k
+  | .cases c =>
+    c.alts.foldl (fun a alt =>
+      let a1 := match alt with
+        | .alt _ ps _ _ => ps.foldl (fun s p => addUniqueExprLocal s p.type) a
+        | _ => a
+      collectCodeTypeExprsLocal a1 alt.getCode) (addUniqueExprLocal acc c.resultType)
+  | .inc _ _ _ _ k _ | .dec _ _ _ _ _ k _ | .del _ k _
+  | .oset _ _ _ k _ | .uset _ _ _ k _ | .sset _ _ _ _ _ k _ | .setTag _ _ k _ =>
+    collectCodeTypeExprsLocal acc k
+  | .jmp _ _ | .return _ | .unreach _ => acc
+
+private def collectLetValueCtorAndCalleeNamesLocal (ctors callees : List Name)
+    (lv : LetValue .impure) : List Name × List Name :=
+  match lv with
+  | .ctor info _ _ | .reuse _ info _ _ _ => (addUniqueNameLocal ctors info.name, callees)
+  | .fap fn _ _ | .pap fn _ _ => (ctors, addUniqueNameLocal callees fn)
+  | _ => (ctors, callees)
+
+private partial def collectCodeCtorAndCalleeNamesLocal (ctors callees : List Name)
+    (code : Code .impure) : List Name × List Name :=
+  match code with
+  | .let decl k =>
+    let (c1, f1) := collectLetValueCtorAndCalleeNamesLocal ctors callees decl.value
+    collectCodeCtorAndCalleeNamesLocal c1 f1 k
+  | .jp decl k | .fun decl k _ =>
+    let (c1, f1) := collectCodeCtorAndCalleeNamesLocal ctors callees decl.value
+    collectCodeCtorAndCalleeNamesLocal c1 f1 k
+  | .cases c =>
+    c.alts.foldl (fun (cs, fs) alt =>
+      let cs' := match alt with
+        | .ctorAlt info _ _ => addUniqueNameLocal cs info.name
+        | .alt cname _ _ _ => addUniqueNameLocal cs cname
+        | .default _ => cs
+      collectCodeCtorAndCalleeNamesLocal cs' fs alt.getCode) (ctors, callees)
+  | .inc _ _ _ _ k _ | .dec _ _ _ _ _ k _ | .del _ k _
+  | .oset _ _ _ k _ | .uset _ _ _ k _ | .sset _ _ _ _ _ k _ | .setTag _ _ k _ =>
+    collectCodeCtorAndCalleeNamesLocal ctors callees k
+  | .jmp _ _ | .return _ | .unreach _ => (ctors, callees)
+
+/-- True iff `n` is a synthetic closure runtime callee (matching `ClosureBridge.closureSymOfCallee?`). -/
+def isClosureSyntheticCallee (n : Name) : Bool :=
+  if n == RealLCNFBridge.closureAllocCallee then true
+  else if n == RealLCNFBridge.closureSetCallee then true
+  else match n with
+    | .num p k => p == `_lean_native.closure.apply && (LeanNative.Runtime.ClosureRtSym.applyOfArity? k).isSome
+    | _ => false
+
+/-- Exact 17 non-closure H3.2 runtime-shim families admitted by
+    `WholeModuleClosure.RtNoClosuresCalleesWF` (strictly excluding closures and `"lib"`). -/
+def isAdmittedRtNoClosuresCallee (n : Name) : Bool :=
+  !isClosureSyntheticCallee n &&
+  ((LeanNative.Runtime.natRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.arrRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.strRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.mixHashCalleeShim? n).isSome ||
+   (LeanNative.Runtime.ptrEqCalleeShim? n).isSome ||
+   (LeanNative.Runtime.baRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.intRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.reprNameRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.convBaEmptyRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.panicRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.exprDataRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.panicNullaryCalleeShim? n).isSome ||
+   (LeanNative.Runtime.baStrRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.strExtRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.hostedIoFsRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.waveBRuntimeCalleeShim? n).isSome ||
+   (LeanNative.Runtime.mtStTasksRuntimeCalleeShim? n).isSome)
+
+/-- Build a per-declaration `RealBridgeCtx` for `WholeModuleClosure.lowerHetModule` with
+    deterministic local symbols (`mkClosureLocalSym`) and zero trusted pre-passes. -/
+def buildHetBridgeCtxM (d : Decl .impure) (localCallees : List Name) :
+    CoreM (Option RealLCNFBridge.RealBridgeCtx) := do
+  match d.value with
+  | .code c =>
+    try
+      let env ← getEnv
+      let mut paramTypeMap : List (FVarId × LNIRType) := []
+      for p in d.params do
+        paramTypeMap := paramTypeMap ++ [(p.fvarId, LeanNative.IR.lowerImpureType p.type (some env))]
+      let initState : LeanNative.IR.BridgeState := {
+        selfDeclName := d.name
+        localDeclNames := localCallees.toArray
+        arch := .x86_64
+        allowStage1DHeap := true
+        allowClosures := false
+      }
+      let action : LeanNative.IR.BridgeM RealLCNFBridge.RealBridgeCtx := do
+        let knownCtors ← LeanNative.IR.collectKnownFVarCtorsM d c true
+        let typeExprs := d.type :: (d.params.toList.map (·.type) ++ collectCodeTypeExprsLocal [] c)
+        let (ctors, callees) := collectCodeCtorAndCalleeNamesLocal [] [] c
+        LeanNative.IR.buildRealBridgeCtxM typeExprs (ctors ++ knownCtors.toList.map Prod.snd)
+          callees paramTypeMap knownCtors.toList
+      let (ctx0, _) ← action.run initState
+      let localSet : Std.HashSet Name := localCallees.foldl (·.insert ·) {}
+      let mappedLocalCallees := ctx0.localCallees.map fun (fn, sym) =>
+        if localSet.contains fn then (fn, mkClosureLocalSym fn) else (fn, sym)
+      return some { ctx0 with localCallees := mappedLocalCallees }
+    catch _ =>
+      return none
+  | .extern _ => return none
+
+/-- Per-declaration metadata tracked for `WholeModuleClosure` graduation (`L4-W3`). -/
+structure ClosureDeclInfo where
+  decl         : Decl .impure
+  callees      : List Name
+  usesPrepass  : Bool
+  usesLib      : Bool
+  callsSelf    : Bool
+  usesClosure  : Bool
+  ctx?         : Option RealLCNFBridge.RealBridgeCtx
+
+/-- Helper: if an optional expected shim symbol is `some expected`, it must equal `sym`. -/
+private def optShimMatches (o : Option String) (sym : String) : Bool :=
+  match o with
+  | none => true
+  | some expected => expected == sym
+
+/-- Executable boolean mirror of `WholeModuleClosure.RtNoClosuresCalleesWF`
+    (`LeanNative/Proofs/H3/WholeModuleClosure.lean:436-456`):
+    every local callee `(fn, _)` resolved by `e.ctx.findLocalCallee? fn = some sym` must:
+    1. NOT be a synthetic closure callee (`!isClosureSyntheticCallee fn`); and
+    2. Agree with the exact runtime shim symbol required by every one of the 17 non-closure
+       H3.2 runtime-shim families (`nat`, `arr`, `str`, `mixHash`, `ptrEq`, `ba`, `int`, `rn`,
+       `cb`, `panic`, `exprData`, `panicNull`, `baStr`, `strExt`, `hostedIoFs`, `waveB`,
+       `mtStTasks`). -/
+def checkEntryRtNoClosuresCalleesWF (e : LeanNative.IR.WholeModuleClosure.HetEntry) : Bool :=
+  e.ctx.localCallees.all fun (fn, _) =>
+    match e.ctx.findLocalCallee? fn with
+    | none => true
+    | some sym =>
+      !isClosureSyntheticCallee fn &&
+      optShimMatches (LeanNative.Runtime.natRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.arrRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.strRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.mixHashCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.ptrEqCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.baRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.intRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.reprNameRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.convBaEmptyRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.panicRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.exprDataRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.panicNullaryCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.baStrRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.strExtRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.hostedIoFsRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.waveBRuntimeCalleeShim? fn) sym &&
+      optShimMatches (LeanNative.Runtime.mtStTasksRuntimeCalleeShim? fn) sym
+
+/-- Whole-module `RtNoClosuresCalleesWF` shim-symbol agreement check over every entry. -/
+def checkHetRtNoClosuresCalleesWF (entries : List LeanNative.IR.WholeModuleClosure.HetEntry) : Bool :=
+  entries.all checkEntryRtNoClosuresCalleesWF
+
+/-- Phase 5 Lane 4 (`L4-W3`): sound whole-module `FuncsRel` graduation gate matching
+    `WholeModuleClosure.wholeModuleHet_pure_sound` and `wholeModuleHet_rt_no_closures_sound`.
+    Requires every declaration in `Reach*(root)` to:
+    1. Be lowered with `usesPrepass = false`, `usesLib = false`, `callsSelf = false`,
+       `usesClosure = false` (no `"lib"` copies, no self-recursion, no closure-table assumption);
+    2. Have a valid `RealBridgeCtx` on `.x86_64`;
+    3. Satisfy `checkHetModuleCallees entries`, `checkHetClosedOver isAdmittedRtNoClosuresCallee entries`,
+       AND `checkHetRtNoClosuresCalleesWF entries` (exact shim-symbol agreement for all 17
+       non-closure H3.2 runtime-shim families + zero synthetic closure callees);
+    4. Actually succeed under `WholeModuleClosure.lowerHetModule entries` with
+       `checkHetLoweredMatchesFuels entries ds = true`. -/
+partial def checkClosureFuncsRel
+    (lowered : Std.HashMap Name ClosureDeclInfo) (root : Name) : Bool :=
+  let rec collect (visited : Std.HashSet Name) (order : List Name) (frontier : List Name) :
+      Option (List Name) :=
+    match frontier with
+    | [] => some order
+    | cur :: rest =>
+      if visited.contains cur then collect visited order rest
+      else
+        match lowered.get? cur with
+        | none => none
+        | some info =>
+          if info.usesPrepass || info.usesLib || info.callsSelf || info.usesClosure then none
+          else collect (visited.insert cur) (cur :: order) (info.callees ++ rest)
+  match collect {} [] [root] with
+  | none => false
+  | some names =>
+    let entries : List LeanNative.IR.WholeModuleClosure.HetEntry := names.filterMap fun nm =>
+      match lowered.get? nm with
+      | none => none
+      | some info =>
+        match info.ctx? with
+        | none => none
+        | some ctx =>
+          some {
+            fuel := LeanNative.IR.WholeModuleClosure.recordedDeclFuel info.decl
+            ctx := ctx
+            decl := info.decl
+            sym := mkClosureLocalSym info.decl.name
+            usesTrustedPrepass := info.usesPrepass
+          }
+    entries.length == names.length &&
+      entries.all (fun e => e.ctx.arch == .x86_64) &&
+      LeanNative.IR.WholeModuleClosure.checkHetModuleCallees entries &&
+      LeanNative.IR.WholeModuleClosure.checkHetClosedOver isAdmittedRtNoClosuresCallee entries &&
+      checkHetRtNoClosuresCalleesWF entries &&
+      (match LeanNative.IR.WholeModuleClosure.lowerHetModule entries with
+       | .ok ds => LeanNative.IR.WholeModuleClosure.checkHetLoweredMatchesFuels entries ds
+       | .error _ => false)
+
+/-- Executable `--self-test` for `checkClosureFuncsRel` exercising real `Decl .impure` +
+    `WholeModuleClosure.lowerHetModule` + `checkHetModuleCallees` + `checkHetClosedOver` +
+    `checkHetRtNoClosuresCalleesWF` + `checkHetLoweredMatchesFuels` on concrete multi-declaration
+    pure and runtime-shim cones, plus fail-closed rejection of 6 adversarial mutants. -/
+def runClosureFuncsRelSelfTest : IO Unit := do
+  let mkFVar (n : Nat) : FVarId := { name := .num `_st n }
+  let u64Ty : Expr := .const ``UInt64 []
+  let objTy : Expr := .const `lcAny []
+  -- 1. Pure 2-decl cone: callerPure(x : UInt64) -> leafPure(x : UInt64)
+  let leafPureName : Name := `SelfTest.leafPure
+  let callerPureName : Name := `SelfTest.callerPure
+  let leafPureDecl : Decl .impure := {
+    name := leafPureName, levelParams := [], type := u64Ty
+    params := #[⟨mkFVar 1, `x, u64Ty, false⟩]
+    value := .code (.return (mkFVar 1))
+    inlineAttr? := none
+  }
+  let callerPureDecl : Decl .impure := {
+    name := callerPureName, levelParams := [], type := u64Ty
+    params := #[⟨mkFVar 2, `x, u64Ty, false⟩]
+    value := .code (.let ⟨mkFVar 3, `r, u64Ty, .fap leafPureName #[.fvar (mkFVar 2)] rfl⟩ (.return (mkFVar 3)))
+    inlineAttr? := none
+  }
+  let leafPureCtx : RealLCNFBridge.RealBridgeCtx := {
+    arch := .x86_64, allowStage1DHeap := true
+    paramTypeMap := [(mkFVar 1, .i64)]
+    localCallees := []
+    retIsHeapPtr := false
+  }
+  let callerPureCtx : RealLCNFBridge.RealBridgeCtx := {
+    arch := .x86_64, allowStage1DHeap := true
+    paramTypeMap := [(mkFVar 2, .i64)]
+    localCallees := [(leafPureName, mkClosureLocalSym leafPureName)]
+    calleeParamAbi := [(leafPureName, [(false, false)])]
+    retIsHeapPtr := false
+  }
+  let pureMap : Std.HashMap Name ClosureDeclInfo :=
+    ({} : Std.HashMap Name ClosureDeclInfo)
+      |>.insert leafPureName {
+        decl := leafPureDecl, callees := [], usesPrepass := false,
+        usesLib := false, callsSelf := false, usesClosure := false, ctx? := some leafPureCtx
+      }
+      |>.insert callerPureName {
+        decl := callerPureDecl, callees := [leafPureName], usesPrepass := false,
+        usesLib := false, callsSelf := false, usesClosure := false, ctx? := some callerPureCtx
+      }
+  if !checkClosureFuncsRel pureMap callerPureName then
+    throw (IO.userError "[h3.4-lowering-lean] FAIL: pure 2-decl cone unexpectedly rejected")
+
+  -- 2. Runtime-shim (no-closures) 2-decl cone: callerNat(a, b) -> leafNat(a, b) -> Nat.add(a, b)
+  let leafNatName : Name := `SelfTest.leafNat
+  let callerNatName : Name := `SelfTest.callerNat
+  let leafNatDecl : Decl .impure := {
+    name := leafNatName, levelParams := [], type := objTy
+    params := #[⟨mkFVar 10, `a, objTy, true⟩, ⟨mkFVar 11, `b, objTy, true⟩]
+    value := .code (.let ⟨mkFVar 12, `s, objTy, .fap ``Nat.add #[.fvar (mkFVar 10), .fvar (mkFVar 11)] rfl⟩ (.return (mkFVar 12)))
+    inlineAttr? := none
+  }
+  let callerNatDecl : Decl .impure := {
+    name := callerNatName, levelParams := [], type := objTy
+    params := #[⟨mkFVar 20, `a, objTy, true⟩, ⟨mkFVar 21, `b, objTy, true⟩]
+    value := .code (.let ⟨mkFVar 22, `r, objTy, .fap leafNatName #[.fvar (mkFVar 20), .fvar (mkFVar 21)] rfl⟩ (.return (mkFVar 22)))
+    inlineAttr? := none
+  }
+  let leafNatCtx : RealLCNFBridge.RealBridgeCtx := {
+    arch := .x86_64, allowStage1DHeap := true
+    paramTypeMap := [(mkFVar 10, .taggedPtr), (mkFVar 11, .taggedPtr)]
+    localCallees := [(``Nat.add, "lean_native_rt_nat_add")]
+    calleeParamAbi := [(``Nat.add, [(true, true), (true, true)])]
+    retIsHeapPtr := true
+  }
+  let callerNatCtx : RealLCNFBridge.RealBridgeCtx := {
+    arch := .x86_64, allowStage1DHeap := true
+    paramTypeMap := [(mkFVar 20, .taggedPtr), (mkFVar 21, .taggedPtr)]
+    localCallees := [(leafNatName, mkClosureLocalSym leafNatName)]
+    calleeParamAbi := [(leafNatName, [(true, true), (true, true)])]
+    retIsHeapPtr := true
+  }
+  let rtNatMap : Std.HashMap Name ClosureDeclInfo :=
+    ({} : Std.HashMap Name ClosureDeclInfo)
+      |>.insert leafNatName {
+        decl := leafNatDecl, callees := [], usesPrepass := false,
+        usesLib := false, callsSelf := false, usesClosure := false, ctx? := some leafNatCtx
+      }
+      |>.insert callerNatName {
+        decl := callerNatDecl, callees := [leafNatName], usesPrepass := false,
+        usesLib := false, callsSelf := false, usesClosure := false, ctx? := some callerNatCtx
+      }
+  if !checkClosureFuncsRel rtNatMap callerNatName then
+    throw (IO.userError "[h3.4-lowering-lean] FAIL: rt_nat 2-decl cone unexpectedly rejected")
+
+  -- 3. Mutant: wrong shim symbol for Nat.add ("lean_native_rt_nat_sub" instead of "lean_native_rt_nat_add")
+  let badShimCtx : RealLCNFBridge.RealBridgeCtx := {
+    leafNatCtx with localCallees := [(``Nat.add, "lean_native_rt_nat_sub")]
+  }
+  let badShimMap := rtNatMap.insert leafNatName {
+    decl := leafNatDecl, callees := [], usesPrepass := false,
+    usesLib := false, callsSelf := false, usesClosure := false, ctx? := some badShimCtx
+  }
+  if checkClosureFuncsRel badShimMap callerNatName then
+    throw (IO.userError "[h3.4-lowering-lean] FAIL: wrong runtime shim symbol was NOT rejected")
+
+  -- 4. Mutant: "lib" copy dependency in cone
+  let libMap := pureMap.insert leafPureName {
+    decl := leafPureDecl, callees := [], usesPrepass := false,
+    usesLib := true, callsSelf := false, usesClosure := false, ctx? := some leafPureCtx
+  }
+  if checkClosureFuncsRel libMap callerPureName then
+    throw (IO.userError "[h3.4-lowering-lean] FAIL: usesLib=true leaf was NOT rejected")
+
+  -- 5. Mutant: calls_self direct recursion in cone
+  let selfRecMap := pureMap.insert leafPureName {
+    decl := leafPureDecl, callees := [], usesPrepass := false,
+    usesLib := false, callsSelf := true, usesClosure := false, ctx? := some leafPureCtx
+  }
+  if checkClosureFuncsRel selfRecMap callerPureName then
+    throw (IO.userError "[h3.4-lowering-lean] FAIL: callsSelf=true leaf was NOT rejected")
+
+  -- 6. Mutant: closure-table dependency (both flag and synthetic closure callee in ctx.localCallees)
+  let closureFlagMap := pureMap.insert leafPureName {
+    decl := leafPureDecl, callees := [], usesPrepass := false,
+    usesLib := false, callsSelf := false, usesClosure := true, ctx? := some leafPureCtx
+  }
+  let closureCtx : RealLCNFBridge.RealBridgeCtx := {
+    leafPureCtx with localCallees := [(RealLCNFBridge.closureAllocCallee, "lean_native_rt_alloc_closure")]
+  }
+  let closureCalleeMap := pureMap.insert leafPureName {
+    decl := leafPureDecl, callees := [], usesPrepass := false,
+    usesLib := false, callsSelf := false, usesClosure := false, ctx? := some closureCtx
+  }
+  if checkClosureFuncsRel closureFlagMap callerPureName || checkClosureFuncsRel closureCalleeMap callerPureName then
+    throw (IO.userError "[h3.4-lowering-lean] FAIL: closure-table dependency was NOT rejected")
+
+  -- 7. Mutant: trusted pre-pass taint in cone
+  let prepassMap := pureMap.insert leafPureName {
+    decl := leafPureDecl, callees := [], usesPrepass := true,
+    usesLib := false, callsSelf := false, usesClosure := false, ctx? := some leafPureCtx
+  }
+  if checkClosureFuncsRel prepassMap callerPureName then
+    throw (IO.userError "[h3.4-lowering-lean] FAIL: usesPrepass=true leaf was NOT rejected")
+
+  IO.println "[h3.4-lowering-lean] self-test OK: verified_cones=2 (pure_2decl, rt_nat_2decl), mutants_rejected=6 (wrong_shim, lib, self_rec, closure_flag, closure_callee, prepass)"
+
 unsafe def main (args : List String) : IO Unit := do
+  if args == ["--self-test"] then
+    runClosureFuncsRelSelfTest
+    return
   let oleanDir :: skipFile :: modArgs := args
-    | throw (IO.userError "usage: <oleans> <skip file> <module>...")
+    | throw (IO.userError "usage: <oleans> <skip file> <module>... | --self-test")
   enableInitializersExecution
   initSearchPath (← findSysroot) [oleanDir]
   let mods := modArgs.toArray.map String.toName
@@ -317,6 +686,8 @@ unsafe def main (args : List String) : IO Unit := do
         ((collectLocalCalleesInto localSet {} c (boxedAlias := true)).toList.filter (· != d.name))
   err.putStrLn s!"G\t{group.size}"; err.flush
   let mut handledMutual : Std.HashSet Name := {}
+  let mut loweredInfo : Std.HashMap Name ClosureDeclInfo := {}
+  let mut pendingClosure : Array Name := #[]
   for (m, d) in group do
     let n := d.name.toString
     if skip.contains n || handledMutual.contains d.name then continue
@@ -366,6 +737,24 @@ unsafe def main (args : List String) : IO Unit := do
           | .ok _ =>
             for (m2, dm) in scc do
               let (usesJp, fams) := sccMeta.getD dm.name (false, [])
+              let usesPre := usesJp || declUsesTrustedFusion dm
+              let usesLib := fams.contains "lib"
+              let usesClo := fams.contains "closure"
+              let callsSelf := declCallsSelf localSet dm
+              let memCallees := (LeanNative.IR.MutualScc.buildSccMemberCallees sccNames
+                (calleeMap.getD dm.name []).toArray).toList
+              let ctx? ←
+                if !usesPre && !usesLib && !callsSelf && !usesClo then
+                  match ← runCoreOnEnv env (buildHetBridgeCtxM dm memCallees) with
+                  | .ok c? => pure c?
+                  | .error _ => pure none
+                else pure none
+              loweredInfo := loweredInfo.insert dm.name {
+                decl := dm, callees := memCallees, usesPrepass := usesPre,
+                usesLib := usesLib, callsSelf := callsSelf, usesClosure := usesClo, ctx? := ctx?
+              }
+              if st == "lowered_unproved" && !usesPre && !usesLib && !callsSelf && !usesClo then
+                pendingClosure := pendingClosure.push dm.name
               IO.println (formatRow m2 dm st "" localSet usesJp fams)
           | .error rej =>
             let msg := clean rej.describe
@@ -377,16 +766,38 @@ unsafe def main (args : List String) : IO Unit := do
     let callees := (calleeMap.getD d.name []).toArray
     match ← runCoreOnEnv env (ingestImpureDeclWithLibM d callees .x86_64 true true) with
     | .ok (ld, copies) =>
-      let (usesNat, usesArr, usesBa, usesInt, usesClosure, usesStr, _, fams) :=
+      let (usesNat, usesArr, usesBa, usesInt, usesClosure, usesStr, usesLib, fams) :=
         declShimFamilies d (some ld) copies
       let usesJpOutline := copies.any (fun h => LeanNative.IR.JpOutline.isJpHelperSymbol h.name)
-      let st := if !callees.isEmpty || usesJpOutline then "lowered_unproved"
+      let usesPrepass := usesJpOutline || declUsesTrustedFusion d
+      let callsSelf := declCallsSelf localSet d
+      let ctx? ←
+        if !usesPrepass && !usesLib && !callsSelf && !usesClosure then
+          match ← runCoreOnEnv env (buildHetBridgeCtxM d callees.toList) with
+          | .ok c? => pure c?
+          | .error _ => pure none
+        else pure none
+      loweredInfo := loweredInfo.insert d.name {
+        decl := d, callees := callees.toList, usesPrepass := usesPrepass,
+        usesLib := usesLib, callsSelf := callsSelf, usesClosure := usesClosure, ctx? := ctx?
+      }
+      let st :=
+        if !callees.isEmpty && !usesPrepass && !usesLib && !callsSelf && !usesClosure then
+          if checkClosureFuncsRel loweredInfo d.name then "proved_closure_funcsrel"
+          else "lowered_unproved"
+        else if !callees.isEmpty || usesJpOutline then "lowered_unproved"
         else if !copies.isEmpty then "proved_lib"
         else if usesStr || (usesBa && usesClosure) then "proved_str"
         else if usesClosure then "proved_closure"
         else if usesArr || usesBa then "proved_arr"
         else if usesNat || usesInt then "proved_nat" else "proved"
+      if st == "lowered_unproved" && !callees.isEmpty && !usesPrepass && !usesLib && !callsSelf && !usesClosure then
+        pendingClosure := pendingClosure.push d.name
       IO.println (formatRow m d st "" localSet usesJpOutline fams)
     | .error e => IO.println (formatRow m d "rejected" (clean e) localSet false [])
     (← IO.getStdout).flush
+  for nm in pendingClosure do
+    if checkClosureFuncsRel loweredInfo nm then
+      IO.println s!"U\t{nm}\tproved_closure_funcsrel"
+  (← IO.getStdout).flush
   err.putStrLn "DONE"; err.flush

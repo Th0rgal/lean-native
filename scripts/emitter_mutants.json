@@ -114,8 +114,8 @@
       "id": "M4",
       "backend": "llvm",
       "file": "LeanNative/Backend/LLVM.lean",
-      "search": "emitLine s!\"  {cmpVal} = icmp ult i64 {ivVal}, {nVal}\"",
-      "replace": "emitLine s!\"  {cmpVal} = icmp ule i64 {ivVal}, {nVal}\"",
+      "search": "emitItem (.icmpTy (regName cmpVal) .ult \"i64\" (ev ivVal) (ev nVal))",
+      "replace": "emitItem (.icmpTy (regName cmpVal) .ule \"i64\" (ev ivVal) (ev nVal))",
       "expected_match_count": 1
     },
     {
