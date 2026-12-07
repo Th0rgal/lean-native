@@ -50,36 +50,49 @@ host CPU hardware.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 177 lines
+`LeanNative/Driver/Main.lean`, 195 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
-  `build-exe`) and invokes `unsafe Lean.enableInitializersExecution` immediately before
-  `BuildExe.buildExecutable` runs `Lean.Elab.runFrontend` on user `.lean` modules.
+  `build-exe`, `optimize`) and invokes `unsafe Lean.enableInitializersExecution` immediately before
+  running `Lean.Elab.runFrontend` on user `.lean` modules.
 - **Trusted:** `Lean.enableInitializersExecution` is Lean 4's standard driver hook enabling builtin
   parser/elaborator initializers when hosting `Lean.Elab.runFrontend` inside a standalone CLI binary.
-  Pure compilation passes (`LCNFIngest`, `Transform.Pipeline`, `LLVMLower`, `FastCheck`, `Lint`) do
-  not use `unsafe` or `partial`.
+  Pure compilation passes (`LCNFIngest`, `InlineCases`, `UnboxScalarTuple`, `PerceusReuse`,
+  `WordPeephole`, `LLVMLower`, `VeIRValidator`, `FastCheck`, `Lint`) do not use `unsafe` or `partial`.
 - **Not tested:** Elaborating untrusted third-party metaprograms that execute arbitrary `IO` inside
   `initialize` blocks during compilation.
 
 ## Bitvector SAT + LRAT kernel certificates (`bv_decide`)
 
-### `lnir_wp` weakest-precondition automation and lowering bitvector lemmas
+### `lnir_wp`, lowering, Two-Mode Equivalence witnesses, word peepholes, and `VeIR` leaf LLVM proofs
 
 `LeanNative/Proofs/WP.lean`, 97 lines\
-`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 410 lines
+`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 410 lines\
+`LeanNative/Proofs/Equivalence/CutpointSim.lean`, 196 lines\
+`LeanNative/Proofs/Equivalence/DisposableSpec.lean`, 218 lines\
+`LeanNative/Proofs/Passes/PassProofsAndMutants.lean`, 492 lines\
+`LeanNative/Proofs/VeIRValidatorProofs.lean`, 176 lines
 
-- **Does:** `WP.lean` defines the `lnir_wp` weakest-precondition tactic over `OmniEval` and closes
-  fixed-width machine-word goals via `Std.Tactic.BVDecide.bv_decide` (or `omega`).
-  `IngestAndLoweringProofs.lean` proves `LLVMLower` roundtrip soundness, runtime-ABI uniqueness,
-  shift/division lowering equivalence, 1-to-1 `LCNF -> LNIR0` lowering soundness, and two-sided
-  pre-mutation `guard` refinement vs. `forcedTrueGuardMutant` refutation.
+- **Does:**
+  - `WP.lean` defines the `lnir_wp` weakest-precondition tactic over `OmniEval`.
+  - `IngestAndLoweringProofs.lean` proves `LLVMLower` roundtrip soundness, runtime-ABI uniqueness,
+    shift/division/signed-division lowering equivalence, lexical `jp` scoping, 1-to-1 `LCNF -> LNIR0`
+    lowering soundness, and two-sided pre-mutation `guard` refinement vs. `forcedTrueGuardMutant` refutation.
+  - `CutpointSim.lean` & `DisposableSpec.lean` prove the pure-kernel Cutpoint Simulation and
+    Disposable Intermediate Specification `Phi` (`equiv_of_disposable_spec`) harnesses plus concrete
+    64-bit `bv_decide` witnesses (`hashConeOpt_refines_parametric`, `diffSquares_equiv_via_phi`).
+  - `PassProofsAndMutants.lean` proves pass soundness across `InlineCases`, `UnboxScalarTuple`,
+    `PerceusReuse`, `WordPeephole` (`bv_decide` strength-reduction & bitwise identities), composed
+    multi-pass `RefinesOn.trans`, and two-sided `aliasedReuseMutant_not_refines`.
+  - `VeIRValidatorProofs.lean` proves `VeIRValidator ↔ LLVMAst.stepInstr` instruction agreement,
+    symbolic `bv_decide` leaf `LLVMFn` refinement, and `veir_unmaskedShiftMutant_not_refines`.
 - **Trusted:** Lean 4.36's `bv_decide` LRAT certificate checker (`Lean.Elab.Tactic.BVDecide`),
   which checks the SAT solver's unsatisfiability proof in Lean and records a scoped
   `._native.bv_decide.ax_*` kernel axiom (`0 Lean.ofReduceBool`, `0 Lean.trustCompiler`).
   `LeanNative/Proofs/AxiomAudit.lean` (`#verify_lean_native_axioms`) separates `pureKernelTheorems`
-  (`only [propext, Classical.choice, Quot.sound]`) from `bvDecideTheorems` so `bv_decide` usage
-  is explicitly accounted for per theorem.
+  (`only [propext, Classical.choice, Quot.sound]`, including `equiv_of_disposable_spec`,
+  `cutpoint_extern_call_step`, `aliasedReuseMutant_not_refines`, and `veir_unmaskedShiftMutant_not_refines`)
+  from `bvDecideTheorems` so `bv_decide` usage is explicitly accounted for per theorem.
 - **Not tested:** Bitwidths beyond 64 bits (excluded from Core `LNIR0` scalar types by design).
 
 ## Not trusted
@@ -88,6 +101,13 @@ Checked directly in the pure Lean 4 kernel (`only [propext, Classical.choice, Qu
 - `OmniEval` meta-theory (`OmniEval.mono`, `OmniEval.nonempty`, `OmniEval.conj`),
 - Observational value-tree refinement (`RefinesOn.refl`, `RefinesOn.trans`, zero-rollback
   `RefinesOn.guard_intro`, `RefinesOn.guard_intro_general`),
+- Two-Mode Equivalence meta-theorems (`refines_of_disposable_spec`, `equiv_of_disposable_spec`,
+  `cutpoint_extern_call_step`, `cutpoint_inline_internal_step`),
+- Pass & mutant theorems (`inlineAndCasesCtor_refines`, `unbox_box_roundtrip_i64`,
+  `unbox_box_roundtrip_i32`, `rcBorrowCancel_refines`, `perceusSafeUpdate_refines`,
+  `aliasedReuseMutant_not_refines`),
+- `VeIRValidator ↔ LLVMAst` agreement and poison mutant refutation (`veir64_add_agrees_llvmAst`,
+  `veir64_xor_agrees_llvmAst`, `veir_unmaskedShiftMutant_not_refines`),
 - Lossless `LLVMAst` pretty-printer/parser inversion (`ppModule_roundtrip`,
   `lowerModuleChecked_parse_pp`, `lowerDeclChecked_parse_pp`),
 - Closed `RuntimeAbi` registry uniqueness and fail-closed validation (`allRuntimeShimAbis_noDup`,

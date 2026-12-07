@@ -186,6 +186,29 @@ def matchScalarPrimOp? (fn : Lean.Name) : Option (PrimOp × LNIRType) :=
   else if fn == ``UInt32.toUInt8 then some (.trunc .i32 .i8, .scalar .i8)
   else none
 
+/-- Map `Init` runtime functions (`p5_lane4_coverage_and_lto.json` graduated shims) to their exact
+    `RuntimeAbi`-validated `lean_native_rt_*` C shim symbols and `LNIRType` return slots. -/
+def matchRuntimeShimFap? (fn : Lean.Name) (runtimeArity : Nat) : Option (String × LNIRType) :=
+  if fn == ``Nat.add && runtimeArity == 2 then some ("lean_native_rt_nat_add", .obj)
+  else if (fn == ``Nat.beq || fn == ``Nat.decEq) && runtimeArity == 2 then some ("lean_native_rt_nat_dec_eq", .scalar .i8)
+  else if (fn == ``Nat.ble || fn == ``Nat.decLe) && runtimeArity == 2 then some ("lean_native_rt_nat_dec_le", .scalar .i8)
+  else if fn == ``Array.size && runtimeArity == 1 then some ("lean_native_rt_array_get_size", .obj)
+  else if fn == ``Array.uget && runtimeArity == 2 then some ("lean_native_rt_array_uget", .obj)
+  else if fn == ``Array.ugetBorrowed && runtimeArity == 2 then some ("lean_native_rt_array_uget_borrowed", .obj)
+  else if fn == ``Array.toList && runtimeArity == 1 then some ("lean_native_rt_array_to_list", .obj)
+  else if fn == ``Array.mkEmpty && runtimeArity == 1 then some ("lean_native_rt_mk_empty_array_with_capacity", .obj)
+  else none
+
+/-- Resolve only non-erased runtime `.fvar` arguments for C `@[extern]` runtime-shim calls. -/
+def resolveNonErasedFvars (ctx : IngestCtx) : List (Lean.Compiler.LCNF.Arg .impure) → Except String (List VarId)
+  | [] => .ok []
+  | .erased :: rest => resolveNonErasedFvars ctx rest
+  | .fvar fv :: rest => do
+    let some (vid, _) := ctx.lookupVar? fv
+      | .error s!"unbound LCNF runtime-shim argument {repr fv}"
+    let tail ← resolveNonErasedFvars ctx rest
+    .ok (vid :: tail)
+
 /-- Resolve an array of LCNF impure `Arg`s into `LNIR0` `VarId`s, materializing erased args as `lean_box(0)` (`.imm 0`). -/
 def resolveArgs (ctx : IngestCtx) (args : List (Lean.Compiler.LCNF.Arg .impure)) :
     Except String (List VarId × IngestCtx × (Code → Code)) :=
@@ -417,10 +440,17 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
             let (k', ctx3) ← lowerImpureCode fuel ctx2 k
             .ok (wrap (.letOp dst opTy op argIds k'), ctx3)
         | none =>
-          let calleeSym := mangleDeclName ctx.pkgPfx fn
-          let (dst, ctx2) := ctx1.allocVar letDecl.fvarId dstTy
-          let (k', ctx3) ← lowerImpureCode fuel ctx2 k
-          .ok (wrap (.call dst dstTy calleeSym argIds k'), ctx3)
+          let rtArgIds ← resolveNonErasedFvars ctx args.toList
+          match matchRuntimeShimFap? fn rtArgIds.length with
+          | some (shimSym, shimRetTy) =>
+            let (dst, ctx2) := ctx.allocVar letDecl.fvarId shimRetTy
+            let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+            .ok (.call dst shimRetTy shimSym rtArgIds k', ctx3)
+          | none =>
+            let calleeSym := mangleDeclName ctx.pkgPfx fn
+            let (dst, ctx2) := ctx1.allocVar letDecl.fvarId dstTy
+            let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+            .ok (wrap (.call dst dstTy calleeSym argIds k'), ctx3)
       | .pap _ _ _ =>
         .error "partial application closure (pap) delegated to stock backend"
       | .fvar _ _ =>

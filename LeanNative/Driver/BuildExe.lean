@@ -102,46 +102,52 @@ def closeNativeCone : Nat → List LNIR0.Decl → List (String × String) → (L
       let newFbs := fbs ++ dropped.map (fun d => (d.name, "calls_fallback_or_entry"))
       closeNativeCone fuel kept newFbs
 
+/-- Classify an already-ingested `LNIR0.Module` under `mode`, returning `(closedModule, receipt)`. -/
+def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
+    (initFallbacks : List (String × String)) (mode : BackendMode)
+    (arch : TargetArch := .x86_64) (ltoMode : String := "off") :
+    IO (LNIR0.Module × BackendReceipt) := do
+  match mode with
+  | .lakeLlvm =>
+    let allNames := rawMod.decls.map (·.name) ++ initFallbacks.map (·.1)
+    let summaries := allNames.map fun n =>
+      { name := n, proved := false, compiledNative := false, fallbackReason? := some "stock_lake_llvm" : BackendDeclSummary }
+    let recp ← IO.ofExcept (planBackendDispatch .lakeLlvm filePath summaries ltoMode)
+    return ({ moduleName := filePath, decls := [] }, recp)
+  | .lnir =>
+    let (optMod, _) := optimizeModule rawMod
+    let mut summaries : List BackendDeclSummary := []
+    for (fbName, fbWhy) in initFallbacks do
+      summaries := summaries ++ [{ name := fbName, proved := false, compiledNative := false, fallbackReason? := some fbWhy }]
+    for d in optMod.decls do
+      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && (lowerDeclChecked d arch).isSome
+      summaries := summaries ++ [{
+        name := d.name
+        proved := ok
+        compiledNative := ok
+        fallbackReason? := if ok then none else some "lnir_unsupported_entry_or_construct"
+      }]
+    let recp ← IO.ofExcept (planBackendDispatch .lnir filePath summaries ltoMode)
+    return (optMod, recp)
+  | .hybrid =>
+    let (optMod, _) := optimizeModule rawMod
+    let (closedDecls, allFallbacks) := closeNativeCone (optMod.decls.length + 1) optMod.decls initFallbacks
+    let closedMod : LNIR0.Module := { moduleName := filePath, decls := closedDecls }
+    let nativeSummaries := closedDecls.map fun d =>
+      { name := d.name, proved := true, compiledNative := true, fallbackReason? := none : BackendDeclSummary }
+    let fbSummaries := allFallbacks.map fun (n, r) =>
+      { name := n, proved := false, compiledNative := false, fallbackReason? := some r : BackendDeclSummary }
+    let recp ← IO.ofExcept (planBackendDispatch .hybrid filePath (nativeSummaries ++ fbSummaries) ltoMode)
+    return (closedMod, recp)
+
 /-- Inspect and classify a `.lean` source file under `mode`, returning `(closedModule, receipt, emittedC)`. -/
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") : IO (LNIR0.Module × BackendReceipt × String) := do
   withElaboratedFile filePath `Main do
-    let env ← getEnv
     let cOut ← Lean.Compiler.LCNF.emitC `Main
     let (rawMod, initFallbacks) ← ingestLocalImpureModule filePath ""
-    match mode with
-    | .lakeLlvm =>
-      let allNames := rawMod.decls.map (·.name) ++ initFallbacks.map (·.1)
-      let summaries := allNames.map fun n =>
-        { name := n, proved := false, compiledNative := false, fallbackReason? := some "stock_lake_llvm" : BackendDeclSummary }
-      let recp ← IO.ofExcept (planBackendDispatch .lakeLlvm filePath summaries ltoMode)
-      return ({ moduleName := filePath, decls := [] }, recp, cOut)
-    | .lnir =>
-      let (optMod, _) := optimizeModule rawMod
-      let mut summaries : List BackendDeclSummary := []
-      for (fbName, fbWhy) in initFallbacks do
-        summaries := summaries ++ [{ name := fbName, proved := false, compiledNative := false, fallbackReason? := some fbWhy }]
-      for d in optMod.decls do
-        let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && (lowerDeclChecked d arch).isSome
-        summaries := summaries ++ [{
-          name := d.name
-          proved := ok
-          compiledNative := ok
-          fallbackReason? := if ok then none else some "lnir_unsupported_entry_or_construct"
-        }]
-      let _ := env
-      let recp ← IO.ofExcept (planBackendDispatch .lnir filePath summaries ltoMode)
-      return (optMod, recp, cOut)
-    | .hybrid =>
-      let (optMod, _) := optimizeModule rawMod
-      let (closedDecls, allFallbacks) := closeNativeCone (optMod.decls.length + 1) optMod.decls initFallbacks
-      let closedMod : LNIR0.Module := { moduleName := filePath, decls := closedDecls }
-      let nativeSummaries := closedDecls.map fun d =>
-        { name := d.name, proved := true, compiledNative := true, fallbackReason? := none : BackendDeclSummary }
-      let fbSummaries := allFallbacks.map fun (n, r) =>
-        { name := n, proved := false, compiledNative := false, fallbackReason? := some r : BackendDeclSummary }
-      let recp ← IO.ofExcept (planBackendDispatch .hybrid filePath (nativeSummaries ++ fbSummaries) ltoMode)
-      return (closedMod, recp, cOut)
+    let (closedMod, recp) ← classifyFromIngested filePath rawMod initFallbacks mode arch ltoMode
+    return (closedMod, recp, cOut)
 
 /-- Pick an available C/LLVM compiler (`clang` preferred for `.ll` and ThinLTO; bundled toolchain `clang` checked first). -/
 def resolveClangBin (sysroot : System.FilePath) : IO String := do
@@ -159,11 +165,11 @@ def runCheckedCmd (cmd : String) (args : Array String) : IO String := do
     throw <| IO.userError s!"[lean-native] command failed ({cmd} {args.toList}): {out.stderr}"
   return out.stdout
 
-/-- Compile and link a `.lean` source file to a native binary at `outBin` under `mode`. -/
-def buildExecutable (filePath outBin : String) (mode : BackendMode)
-    (arch : TargetArch := TargetArch.hostDefault) (optFlag : String := "-O3")
-    (ltoMode : String := "off") : IO (LNIR0.Module × String × BackendReceipt) := do
-  let (nativeMod, receipt, stockC) ← classifyAndEmitSource filePath mode arch ltoMode
+/-- Compile and link an already-classified `(nativeMod, receipt, stockC)` bundle to a native binary at `outBin`. -/
+def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
+    (stockC outBin : String) (arch : TargetArch := TargetArch.hostDefault)
+    (optFlag : String := "-O3") (ltoMode : String := "off") :
+    IO (LNIR0.Module × String × BackendReceipt) := do
   let sysroot ← resolveLeanSysroot
   let clangBin ← resolveClangBin sysroot
   let includeDir := (sysroot / "include").toString
@@ -259,5 +265,12 @@ def buildExecutable (filePath outBin : String) (mode : BackendMode)
     return (nativeMod, llOutPath, receipt)
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()
+
+/-- Compile and link a `.lean` source file to a native binary at `outBin` under `mode`. -/
+def buildExecutable (filePath outBin : String) (mode : BackendMode)
+    (arch : TargetArch := TargetArch.hostDefault) (optFlag : String := "-O3")
+    (ltoMode : String := "off") : IO (LNIR0.Module × String × BackendReceipt) := do
+  let (nativeMod, receipt, stockC) ← classifyAndEmitSource filePath mode arch ltoMode
+  buildExecutableFromClassified nativeMod receipt stockC outBin arch optFlag ltoMode
 
 end LeanNative.Driver.BuildExe
