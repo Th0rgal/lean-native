@@ -99,8 +99,7 @@ def sumLoopLNIR0 : LNIR0.Decl := {
 #guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "public meta import LeanNative.Proofs.WP").isEmpty
 #guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "import all LeanNative.Proofs.WP").isEmpty
 #guard !(checkCoreLayering "LeanNative.lean" "import LeanNative.Metal.Syntax").isEmpty
-#guard parseTrustedMd "`runtime/lean_native_rt.c`, 109 lines
-" == [("runtime/lean_native_rt.c", 109, 1)]
+#guard parseTrustedMd "`runtime/lean_native_rt.c`, 114 lines\n" == [("runtime/lean_native_rt.c", 114, 1)]
 
 -- 6. BackendMode dispatch checks
 #guard (planBackendDispatch .lnir "Mod" [{ name := "f", proved := true, compiledNative := false }]).isOk == false

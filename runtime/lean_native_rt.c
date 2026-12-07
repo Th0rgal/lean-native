@@ -63,16 +63,21 @@ LEAN_EXPORT unsigned lean_native_rt_obj_tag(b_lean_obj_arg a0) { return lean_obj
 LEAN_EXPORT lean_obj_res lean_native_rt_alloc_ctor(unsigned a0, unsigned a1, unsigned a2) { return lean_alloc_ctor(a0, a1, a2); }
 LEAN_EXPORT lean_obj_res lean_native_rt_reuse_or_alloc_ctor(lean_obj_arg slot, unsigned tag, unsigned num_objs, unsigned scalar_sz) {
     if (!lean_is_scalar(slot) && lean_is_exclusive(slot) && lean_ptr_tag(slot) <= LeanMaxCtorTag &&
-        lean_ctor_num_objs(slot) == num_objs) {
-        size_t needed = sizeof(lean_ctor_object) + sizeof(void *) * (size_t)num_objs + (size_t)scalar_sz;
-        size_t aligned = lean_align(needed, LEAN_OBJECT_SIZE_DELTA);
-        size_t cap = lean_object_byte_size(slot);
-        if (aligned <= cap && cap <= aligned * 2) {
+        lean_ctor_num_objs(slot) == num_objs && tag <= LeanMaxCtorTag) {
+        size_t needed = lean_usize_add_checked(
+            lean_usize_add_checked(sizeof(lean_ctor_object), lean_usize_mul_checked(sizeof(void *), num_objs)),
+            scalar_sz);
+#ifdef LEAN_MIMALLOC
+        size_t target_cap = lean_align(needed, LEAN_OBJECT_SIZE_DELTA);
+#else
+        size_t target_cap = needed;
+#endif
+        if (lean_object_byte_size(slot) == target_cap) {
             for (unsigned i = 0; i < num_objs; i++) {
                 lean_ctor_release(slot, i);
             }
-            if (cap > needed) {
-                ((size_t *)((char *)slot + cap))[-1] = 0;
+            for (size_t off = needed; off < target_cap; off++) {
+                ((unsigned char *)slot)[off] = 0;
             }
             lean_ctor_set_tag(slot, (uint8_t)tag);
             return slot;
