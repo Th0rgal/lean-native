@@ -67,7 +67,7 @@ host CPU hardware.
 ### `lnir_wp` weakest-precondition automation and lowering bitvector lemmas
 
 `LeanNative/Proofs/WP.lean`, 97 lines\
-`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 403 lines
+`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 401 lines
 
 - **Does:** `WP.lean` defines the `lnir_wp` weakest-precondition tactic over `OmniEval` and closes
   fixed-width machine-word goals via `Std.Tactic.BVDecide.bv_decide` (or `omega`).

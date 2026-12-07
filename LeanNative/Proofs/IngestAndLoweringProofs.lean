@@ -115,25 +115,29 @@ theorem validateRuntimeShimCall_rejects_bad_arity_and_ret :
     validateRuntimeShimCall "lean_native_rt_nat_add" [.ptr 0, .ptr 0] (.int .i64) = false := by
   decide
 
+private theorem scalarTy_beq_i64 : (ScalarTy.i64 == ScalarTy.i64) = true := rfl
+private theorem scalarTy_beq_i1 : (ScalarTy.i1 == ScalarTy.i1) = true := rfl
+
+private theorem clamp_i64_id (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
+  unfold ScalarTy.clamp ScalarTy.mask64
+  have hAll : (0xFFFFFFFFFFFFFFFF#64 : BitVec 64) = BitVec.allOnes 64 := by decide
+  rw [hAll, BitVec.and_allOnes]
+
 /-- Direct semantic agreement between `OmniEval`'s `evalPrimOp` and `LLVMLower` shift/division/remainder formulas. -/
 theorem safeShift64_shl_eq_lnir (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.shl .i64) [.word .i64 a, .word .i64 b] h =
       some (.word .i64 (a <<< (b &&& 63#64))) := by
-  simp [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64, ScalarTy.shiftMask64]
-  bv_decide
+  simp only [evalPrimOp, scalarTy_beq_i64, Bool.and_self, ↓reduceIte, clamp_i64_id, ScalarTy.shiftMask64]
 
 theorem safeShift64_lshr_eq_lnir (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.lshr .i64) [.word .i64 a, .word .i64 b] h =
       some (.word .i64 (a >>> (b &&& 63#64))) := by
-  simp [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64, ScalarTy.shiftMask64]
-  bv_decide
+  simp only [evalPrimOp, scalarTy_beq_i64, Bool.and_self, ↓reduceIte, clamp_i64_id, ScalarTy.shiftMask64]
 
 theorem safeDiv64_udiv_eq_lnir (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.udiv .i64) [.word .i64 a, .word .i64 b] h =
       some (.word .i64 (if b == 0#64 then 0#64 else a / (if b == 0#64 then 1#64 else b))) := by
-  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
-    simp [ScalarTy.clamp, ScalarTy.mask64]
-  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp]
+  simp only [evalPrimOp, scalarTy_beq_i64, Bool.and_self, ↓reduceIte, clamp_i64_id]
   by_cases hb : b = 0#64
   · subst hb; rfl
   · have hbeq : (b == 0#64) = false := beq_false_of_ne hb
@@ -142,9 +146,7 @@ theorem safeDiv64_udiv_eq_lnir (a b : BitVec 64) (h : Heap) :
 theorem safeDiv64_urem_eq_lnir (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.urem .i64) [.word .i64 a, .word .i64 b] h =
       some (.word .i64 (if b == 0#64 then a else a % (if b == 0#64 then 1#64 else b))) := by
-  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
-    simp [ScalarTy.clamp, ScalarTy.mask64]
-  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp]
+  simp only [evalPrimOp, scalarTy_beq_i64, Bool.and_self, ↓reduceIte, clamp_i64_id]
   by_cases hb : b = 0#64
   · subst hb; rfl
   · have hbeq : (b == 0#64) = false := beq_false_of_ne hb
@@ -159,13 +161,11 @@ theorem safeSDiv64_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
          let rawRes := BitVec.sdiv a safeDiv
          let afterOv := if isOv then BitVec.intMin 64 else rawRes
          if zBit then 0#64 else afterOv)) := by
-  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
-    simp [ScalarTy.clamp, ScalarTy.mask64]
   have hSext (x : BitVec 64) : ScalarTy.i64.signExtendTo64 x = x := by
-    simp [ScalarTy.signExtendTo64, ScalarTy.bits, hClamp]
+    simp [ScalarTy.signExtendTo64, ScalarTy.bits, clamp_i64_id]
   have hMin : ScalarTy.i64.intMin64 = BitVec.intMin 64 := by decide
   have hMask : ScalarTy.i64.mask64 = BitVec.allOnes 64 := by decide
-  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp, hSext, hMin, hMask]
+  simp only [evalPrimOp, scalarTy_beq_i64, Bool.and_self, ↓reduceIte, clamp_i64_id, hSext, hMin, hMask]
   cases hb : (b == 0#64)
   · cases hov : ((a == BitVec.intMin 64) && (b == BitVec.allOnes 64)) <;> rfl
   · rfl
@@ -179,13 +179,11 @@ theorem safeSRem64_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
          let rawRes := BitVec.srem a safeDiv
          let afterOv := if isOv then 0#64 else rawRes
          if zBit then a else afterOv)) := by
-  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
-    simp [ScalarTy.clamp, ScalarTy.mask64]
   have hSext (x : BitVec 64) : ScalarTy.i64.signExtendTo64 x = x := by
-    simp [ScalarTy.signExtendTo64, ScalarTy.bits, hClamp]
+    simp [ScalarTy.signExtendTo64, ScalarTy.bits, clamp_i64_id]
   have hMin : ScalarTy.i64.intMin64 = BitVec.intMin 64 := by decide
   have hMask : ScalarTy.i64.mask64 = BitVec.allOnes 64 := by decide
-  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp, hSext, hMin, hMask]
+  simp only [evalPrimOp, scalarTy_beq_i64, Bool.and_self, ↓reduceIte, clamp_i64_id, hSext, hMin, hMask]
   cases hb : (b == 0#64)
   · cases hov : ((a == BitVec.intMin 64) && (b == BitVec.allOnes 64)) <;> rfl
   · rfl
@@ -193,7 +191,7 @@ theorem safeSRem64_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
 theorem safeSDiv1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.sdiv .i1) [.word .i1 a, .word .i1 b] h =
       some (.word .i1 ((a &&& 1#64) &&& (b &&& 1#64))) := by
-  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte,
+  simp only [evalPrimOp, scalarTy_beq_i1, Bool.and_self, ↓reduceIte,
     ScalarTy.clamp, ScalarTy.mask64, ScalarTy.intMin64, ScalarTy.signExtendTo64, ScalarTy.bits]
   by_cases hb : (b &&& 1#64) = 0#64
   · simp [hb]
@@ -206,7 +204,7 @@ theorem safeSDiv1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
 theorem safeSRem1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.srem .i1) [.word .i1 a, .word .i1 b] h =
       some (.word .i1 ((a &&& 1#64) &&& ((b &&& 1#64) ^^^ 1#64))) := by
-  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte,
+  simp only [evalPrimOp, scalarTy_beq_i1, Bool.and_self, ↓reduceIte,
     ScalarTy.clamp, ScalarTy.mask64, ScalarTy.intMin64, ScalarTy.signExtendTo64, ScalarTy.bits]
   by_cases hb : (b &&& 1#64) = 0#64
   · simp [hb]

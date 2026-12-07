@@ -40,6 +40,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.allRuntimeShimAbis_noDup
   , ``LeanNative.Proofs.validateRuntimeShimCall_sound
   , ``LeanNative.Proofs.validateRuntimeShimCall_rejects_bad_arity_and_ret
+  , ``LeanNative.Proofs.safeShift64_shl_eq_lnir
+  , ``LeanNative.Proofs.safeShift64_lshr_eq_lnir
   , ``LeanNative.Proofs.safeDiv64_udiv_eq_lnir
   , ``LeanNative.Proofs.safeDiv64_urem_eq_lnir
   , ``LeanNative.Proofs.safeSDiv64_eq_evalPrimOp
@@ -52,8 +54,6 @@ def pureKernelTheorems : List Name :=
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
 def bvDecideTheorems : List Name :=
   [ ``LeanNative.Proofs.xorSwapFirstCode_correct
-  , ``LeanNative.Proofs.safeShift64_shl_eq_lnir
-  , ``LeanNative.Proofs.safeShift64_lshr_eq_lnir
   , ``LeanNative.Proofs.safeSDiv1_eq_evalPrimOp
   , ``LeanNative.Proofs.safeSRem1_eq_evalPrimOp
   , ``LeanNative.Proofs.loweredInc64_omni_sound
