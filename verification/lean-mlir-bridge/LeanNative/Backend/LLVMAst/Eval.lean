@@ -641,7 +641,7 @@ def intrinsicResult (callee : GlobalSym) (args : List LLVMVal) : Option LLVMVal 
     if a == 0#256 && z == 1#1 then some .poison else some (.bits .i256 (ctlzBits .i256 a))
   | _, _ => none
 
-def stepInstrWith
+def stepInstrBy
     (runCall : ExecState → Option RegName → CallingConv → LLVMType → GlobalSym → List LLVMVal →
       ExecOutcome ⊕ ExecState)
     (st : ExecState) : LLVMInstr → ExecOutcome ⊕ ExecState
@@ -905,15 +905,15 @@ where
           | none => none
           | some inner => some (LLVMVal.agg (vs.set i inner))
 
-def execInstrsWith
+def execInstrsBy
     (runCall : ExecState → Option RegName → CallingConv → LLVMType → GlobalSym → List LLVMVal →
       ExecOutcome ⊕ ExecState)
     (st : ExecState) : List LLVMInstr → ExecOutcome ⊕ ExecState
   | [] => .inr st
   | ins :: rest =>
-    match stepInstrWith runCall st ins with
+    match stepInstrBy runCall st ins with
     | .inl out => .inl out
-    | .inr st' => execInstrsWith runCall st' rest
+    | .inr st' => execInstrsBy runCall st' rest
 
 inductive CalleeRes where
   | returned : Option LLVMVal → ByteMem → CalleeRes
@@ -921,7 +921,7 @@ inductive CalleeRes where
   | outOfFuel : CalleeRes
   deriving Repr, DecidableEq
 
-def execBlockWith
+def execBlockBy
     (runCall : ExecState → Option RegName → CallingConv → LLVMType → GlobalSym → List LLVMVal →
       ExecOutcome ⊕ ExecState)
     (fn : LLVMFn) : Nat → ExecState → LLVMBlock → CalleeRes
@@ -929,7 +929,7 @@ def execBlockWith
   | k + 1, st, blk =>
     let binds := evalPhis st st.prevBlock blk.phis
     let stPhi := commitPhis st binds
-    match execInstrsWith runCall stPhi blk.body with
+    match execInstrsBy runCall stPhi blk.body with
     | .inl (.returned rv) => .returned rv stPhi.mem
     | .inl (.ub msg) => .ub msg
     | .inl .outOfFuel => .outOfFuel
@@ -938,7 +938,7 @@ def execBlockWith
       | .br lbl =>
         match findBlock fn lbl with
         | none => .ub "branch to missing block"
-        | some next => execBlockWith runCall fn k { st' with prevBlock := some blk.label } next
+        | some next => execBlockBy runCall fn k { st' with prevBlock := some blk.label } next
       | .condBr condOp tLbl eLbl =>
         match evalOperand st' condOp with
         | .poison => .ub "conditional branch on poison"
@@ -946,7 +946,7 @@ def execBlockWith
           let lbl := if c == 1#1 then tLbl else eLbl
           match findBlock fn lbl with
           | none => .ub "branch to missing block"
-          | some next => execBlockWith runCall fn k { st' with prevBlock := some blk.label } next
+          | some next => execBlockBy runCall fn k { st' with prevBlock := some blk.label } next
         | _ => .ub "conditional branch on non-i1"
       | .switch w scrutOp defLbl cases =>
         match evalOperand st' scrutOp with
@@ -957,7 +957,7 @@ def execBlockWith
             let lbl := (cases.find? (fun pair => pair.fst == key)).map (·.snd) |>.getD defLbl
             match findBlock fn lbl with
             | none => .ub "switch to missing block"
-            | some next => execBlockWith runCall fn k { st' with prevBlock := some blk.label } next
+            | some next => execBlockBy runCall fn k { st' with prevBlock := some blk.label } next
           else .ub "switch width mismatch"
         | _ => .ub "switch on non-integer"
       | .ret none => .returned none st'.mem
@@ -996,7 +996,7 @@ def runCallWith (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
               match bindArgs { mem := st.mem, globals := st.globals } fn.params argVals with
               | none => .inl (.ub "callee arity mismatch")
               | some calleeSt =>
-                match execBlockWith (runCallWith mod_ k) fn (k + 1) calleeSt entry with
+                match execBlockBy (runCallWith mod_ k) fn (k + 1) calleeSt entry with
                 | .returned rv mem' =>
                   let st' := { st with mem := mem' }
                   match dst? with
@@ -1026,13 +1026,13 @@ def calleeResToOutcome : CalleeRes → ExecOutcome
   | .outOfFuel => .outOfFuel
 
 def stepInstr (mod_ : LLVMModule) (fuel : Nat) (st : ExecState) (ins : LLVMInstr) : ExecOutcome ⊕ ExecState :=
-  stepInstrWith (runCallWith mod_ fuel) st ins
+  stepInstrBy (runCallWith mod_ fuel) st ins
 
 def execInstrs (mod_ : LLVMModule) (fuel : Nat) (st : ExecState) (is : List LLVMInstr) : ExecOutcome ⊕ ExecState :=
-  execInstrsWith (runCallWith mod_ fuel) st is
+  execInstrsBy (runCallWith mod_ fuel) st is
 
 def execBlock (mod_ : LLVMModule) (fn : LLVMFn) (fuel : Nat) (st : ExecState) (blk : LLVMBlock) : ExecOutcome :=
-  calleeResToOutcome (execBlockWith (runCallWith mod_ fuel) fn fuel st blk)
+  calleeResToOutcome (execBlockBy (runCallWith mod_ fuel) fn fuel st blk)
 
 def initGlobalsAux : List LLVMGlobal → ByteMem → List (GlobalSym × BitVec 64) → Option (ByteMem × List (GlobalSym × BitVec 64))
   | [], m, acc => some (m, acc.reverse)

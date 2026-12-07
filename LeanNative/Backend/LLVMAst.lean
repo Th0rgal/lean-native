@@ -1,9 +1,5 @@
+import LeanNative.Backend.TargetIR
 import LeanNative.Backend.LLVMAst.Syntax
 import LeanNative.Backend.LLVMAst.Eval
 import LeanNative.Backend.LLVMAst.PP
 import LeanNative.Backend.LLVMAst.Parse
-import LeanNative.Backend.LLVMAst.RoundtripProofs
-import LeanNative.Backend.LLVMAst.ModuleRoundtripProofs
-import LeanNative.Backend.LLVMAst.SemanticsProofs
-import LeanNative.Backend.LLVMAst.Emit
-import LeanNative.Backend.LLVMAst.RuntimeHelpers

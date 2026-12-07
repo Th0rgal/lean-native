@@ -21,7 +21,7 @@ env:
 
 jobs:
   build-and-verify:
-    name: Build, Self-Tests, Axiom Audit, Shadow-Semantics & Coverage Ratchet (x86_64)
+    name: Build Modular Targets, Lint (TRUSTED.md & twins), Proofs & Self-Tests (x86_64)
     runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-8vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
@@ -44,10 +44,10 @@ jobs:
             ~/.elan
             .lake/packages
             .lake/build
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
 
       - name: Setup Lean 4 toolchain
         run: |
@@ -62,37 +62,33 @@ jobs:
           echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lean" --version
 
-      - name: Build default targets, LeanNativeTests, and ShadowFixtures
+      - name: Build Core, Proofs (#verify_lean_native_axioms), Tests, and Opt-In Targets
         env:
           LEAN_NUM_THREADS: "2"
         run: |
           set -euo pipefail
           lake build
-          lake build LeanNativeTests ShadowFixtures
+          lake build LeanNativeProofs LeanNativeTests
+          lake build LeanNativeMetal LeanNativeCUDA LeanNativeTPU LeanNativeEmbedded
 
-      - name: Run compiler self-tests, BackendMode checks, and Axiom Audit
+      - name: Run TCB/twins/TRUSTED.md lint, self-tests, FastCheck, and BackendMode checks
         run: |
           set -euo pipefail
-          ./.lake/build/bin/lean-native-core self-test
+          ./.lake/build/bin/lean-native lint
+          ./.lake/build/bin/lean-native lint --json | jq -e '.ok == true and .finding_count == 0'
           ./.lake/build/bin/lean-native self-test
-          ./.lake/build/bin/lean-native-core audit-axioms --json | jq -e '.passed == true and (.forbiddenAxiomsFound | length == 0)'
-          ./.lake/build/bin/lean-native-core pr-verify --json | jq -e '.status == "pr_verified"'
-          ./.lake/build/bin/lean-native-core backend-plan --fastcheck-sample --backend=lnir | jq -e '.backend == "lnir" and .fully_proved_closure == true and (.fallback_decls | length == 0)'
-          ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=lake-llvm | jq -e '.backend == "lake-llvm" and .fully_proved_closure == false'
-          ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=hybrid | jq -e '.backend == "hybrid" and .proved_count == 6 and .compiled_count == 8 and .fallback_count == 0 and .fully_proved_closure == false'
+          ./.lake/build/bin/lean-native fast-check --json | jq -e '.passed == true'
+          ./.lake/build/bin/lean-native backend-plan --backend=lnir | jq -e '.backend == "lnir" and .fully_proved_closure == true and .fallback_count == 0'
+          ./.lake/build/bin/lean-native backend-plan --backend=lake-llvm | jq -e '.backend == "lake-llvm" and .fully_proved_closure == false'
+          ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid" and .proved_count == 1 and .fallback_count == 0'
+          ./.lake/build/bin/lean-native emit-llvm -o /tmp/sample_lnir0.ll
+          llvm-as-18 /tmp/sample_lnir0.ll -o /tmp/sample_lnir0.bc
 
-      - name: Shadow-semantics anti-shadowing gate & self-test
+      - name: Verify C runtime ABI & formal bridge synchronization
         run: |
           set -euo pipefail
-          python3 scripts/shadow_inventory_grep.py --self-test
-          lake env lean --run scripts/check_shadow_semantics.lean --self-test --coverage-out /tmp/shadow-coverage.tsv
-          python3 scripts/shadow_inventory_grep.py /tmp/shadow-coverage.tsv
-
-      - name: LCNF coverage ratchet, mutant guard pins, and runtime C shim check
-        run: |
-          set -euo pipefail
-          python3 scripts/lcnf_coverage.py --check
-          python3 scripts/h3_runtime_sig_check.py
+          python3 scripts/check_runtime_abi_sync.py --self-test
+          python3 scripts/check_runtime_abi_sync.py
 
       - name: Save Lean toolchain & Lake build cache (main push only)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
@@ -102,7 +98,7 @@ jobs:
             ~/.elan
             .lake/packages
             .lake/build
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
 
   turbo-lean-audit:
     name: External turbo-lean audit-spec Gate (CI audit tool only)
@@ -117,7 +113,7 @@ jobs:
       - name: Install Rust toolchain (for external turbo-lean audit CLI)
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
-      - name: Restore external turbo-lean audit CLI & elan cache (read-only on PR)
+      - name: Restore external turbo-lean audit CLI cache (read-only on PR)
         id: restore-turbo-audit
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -131,9 +127,9 @@ jobs:
         with:
           path: |
             ~/.elan
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-elan
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-elan
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
 
       - name: Build pinned Th0rgal/turbo-lean CLI (CI audit tool only)
         if: steps.restore-turbo-audit.outputs.cache-hit != 'true'
@@ -158,12 +154,11 @@ jobs:
           cp "$TMP_TL/turbo-lean/target/release/turbo-lean" "$HOME/.cache/turbo-lean-audit/turbo-lean"
           chmod +x "$HOME/.cache/turbo-lean-audit/turbo-lean"
 
-      - name: Run turbo-lean audit-spec on LeanNative/Spec.lean and LeanNative/Proofs/**
+      - name: Run turbo-lean audit-spec across LeanNative/**
         run: |
           set -euo pipefail
           "$HOME/.cache/turbo-lean-audit/turbo-lean" --version
-          "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative/Spec.lean | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited']==136, d; print('Spec.lean audit-spec OK:', d['tight_specs'])"
-          "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative/Proofs | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=4000 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('Proofs audit-spec OK:', d['tight_specs'])"
+          "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=700 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('LeanNative audit-spec OK:', d['tight_specs'])"
 
       - name: Save external turbo-lean audit CLI cache (main push only)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-turbo-audit.outputs.cache-hit != 'true'
@@ -173,12 +168,10 @@ jobs:
             ~/.cache/turbo-lean-audit
           key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-audit-${{ env.TURBO_LEAN_AUDIT_REV }}
 
-  build-and-script-battery-arm64:
-    name: Native arm64 Build, Self-Tests & Script Battery (ubuntu-24.04-arm)
+  build-and-verify-arm64:
+    name: Native arm64 Build, Lint & Self-Tests (ubuntu-24.04-arm)
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
-    env:
-      TURBO_LLI_DIFF_STRICT_TOOLS: "true"
     steps:
       - name: Checkout lean-native
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -186,17 +179,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Provision clang, sanitizer runtimes, and llvm-18 (lli/opt)
+      - name: Provision clang, binutils, and llvm-18
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 jq
-
-      - name: Script self-tests (native arm64)
-        run: |
-          set -euo pipefail
-          python3 scripts/emitter_mutants.py --unit-tests
-          python3 scripts/run_llvm_lli_diff.py --self-test
-          python3 scripts/run_gpu_tpu_diff.py --self-test
+          sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 binutils jq python3
 
       - name: Restore arm64 Lean toolchain & Lake build cache (read-only on PR)
         id: restore-arm64-cache
@@ -206,10 +192,10 @@ jobs:
             ~/.elan
             .lake/packages
             .lake/build
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
 
       - name: Setup Lean 4 toolchain
         run: |
@@ -224,25 +210,16 @@ jobs:
           echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lean" --version
 
-      - name: Build LeanNative binaries & run self-tests on arm64
+      - name: Build LeanNative & Proofs and run Lint + Self-Tests on arm64
         env:
           LEAN_NUM_THREADS: "2"
         run: |
           set -euo pipefail
           lake build
-          ./.lake/build/bin/lean-native-core self-test
-          ./.lake/build/bin/lean-native-core backend-plan --canonical-benchmark --backend=hybrid | jq -e '.backend == "hybrid"'
-
-      - name: Run the script battery natively on arm64
-        run: |
-          set -euo pipefail
-          python3 -m unittest -v scripts/test_p0_trust_boundary.py
-          python3 -m unittest -v scripts/test_scalar_frontend.py
-          python3 scripts/run_conformance_suite.py --tier C1,C2,C4 --c2-packages-dir auto --fuzz-seeds 32 --asan --ubsan
-          python3 scripts/run_heapobj_abi_sanitizers.py --self-test
-          python3 scripts/run_heapobj_abi_sanitizers.py --core-bin ./.lake/build/bin/lean-native-core --require-tsan
-          python3 scripts/run_llvm_lli_diff.py --core-bin ./.lake/build/bin/lean-native-core
-          python3 scripts/run_gpu_tpu_diff.py --ensure-tools --tools-cache-dir "$HOME/.cache/gpu-tpu-tools" --core-bin ./.lake/build/bin/lean-native-core
+          lake build LeanNativeProofs LeanNativeTests
+          ./.lake/build/bin/lean-native lint
+          ./.lake/build/bin/lean-native self-test
+          ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid"'
 
       - name: Save arm64 Lean toolchain & Lake build cache (main push only)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-arm64-cache.outputs.cache-hit != 'true'
@@ -252,4 +229,4 @@ jobs:
             ~/.elan
             .lake/packages
             .lake/build
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v436-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}

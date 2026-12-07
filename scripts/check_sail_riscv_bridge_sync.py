@@ -232,7 +232,7 @@ def strip_lean_comments_and_strings(text: str) -> str:
 
 def extract_canonical_policy_slice(text: str) -> str:
     start_marker = "def riscvDivU64Spec"
-    end_marker = "\n\ntheorem evalLoopStepBudget_monotone"
+    end_marker = "\n\n/-- Total LNIR0 unsigned 64-bit division specification"
     s_idx = text.find(start_marker)
     e_idx = text.find(end_marker, s_idx if s_idx >= 0 else 0)
     if s_idx < 0 or e_idx < 0:

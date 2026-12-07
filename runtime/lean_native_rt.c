@@ -336,7 +336,7 @@ LEAN_EXPORT lean_obj_res lean_native_rt_array_propagate_mark(b_lean_obj_arg a0, 
 LEAN_EXPORT lean_obj_res lean_native_rt_array_mark_linear(lean_obj_arg a0) { return lean_array_mark_linear(a0); }
 LEAN_EXPORT lean_obj_res lean_native_rt_array_to_list(lean_obj_arg a0) { return lean_array_to_list(a0); }
 LEAN_EXPORT lean_obj_res lean_native_rt_array_mk(lean_obj_arg a0) { return lean_array_mk(a0); }
-LEAN_EXPORT uint8_t lean_native_rt_is_exclusive_obj(b_lean_obj_arg a0) { return lean_is_exclusive_obj(a0); }
+LEAN_EXPORT uint8_t lean_native_rt_is_exclusive_obj(b_lean_obj_arg a0) { return (!lean_is_scalar(a0) && lean_is_exclusive(a0)) ? 1 : 0; }
 LEAN_EXPORT lean_obj_res lean_native_rt_byte_array_size(b_lean_obj_arg a0) { return lean_byte_array_size(a0); }
 LEAN_EXPORT uint8_t lean_native_rt_byte_array_fget(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_byte_array_fget(a0, a1); }
 LEAN_EXPORT uint8_t lean_native_rt_byte_array_uget(b_lean_obj_arg a0, size_t a1) { return lean_byte_array_uget(a0, a1); }
