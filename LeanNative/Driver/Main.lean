@@ -15,9 +15,7 @@ open LeanNative.Backend.FastCheck
 open LeanNative.Driver.CoreCLI
 
 def frontendHook (allowRcAdt : Bool := false) : Option (String → TargetArch → IO LNIRModule) :=
-  some (fun path arch => do
-    let m ← ingestLeanSourceFile path path arch allowRcAdt
-    pure (classifyIngestedStage1BModule allowRcAdt m))
+  some (fun path arch => ingestLeanSourceFileClassified path path arch allowRcAdt)
 
 def runBuildExe (args : List String) : IO UInt32 := do
   -- one resolved input (conflicting selectors are a hard error); `--lnir` is not a `.lean` source
@@ -182,8 +180,9 @@ def runFrontendBackendPlan (args : List String) : IO (Option UInt32) := do
     IO.println receipt.toJson
     return some 0
   | .hybrid =>
-    let (_, rawNativeMod0, ingestFallbacks) ← emitLeanCHybridFromSourceFile sel.path `Main arch nativeAllowRcAdt
-    let rawNativeMod := classifyIngestedStage1BModule nativeAllowRcAdt rawNativeMod0
+    let (_, rawNativeMod0, ingestFallbacks, witnesses) ←
+      emitLeanCHybridFromSourceFileWithWitnesses sel.path `Main arch nativeAllowRcAdt
+    let rawNativeMod := classifyIngestedStage1BModule nativeAllowRcAdt witnesses rawNativeMod0
     let (optMod, _) := runVerifiedKernelPipeline rawNativeMod
     let nativeSummaries := summarizeModuleForBackend rawNativeMod optMod arch nativeAllowRcAdt .hybrid true
     let fallbackSummaries : List BackendDeclSummary :=

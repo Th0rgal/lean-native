@@ -205,14 +205,19 @@ private def isPureStage1BScalarType : LNIRType → Bool
       | _ => false
   | _ => false
 
-/-- Stamp `.verifiedKernelProof` (`A_L3`) on LCNF-ingested `.lean` declarations that lie strictly
-    inside the kernel-proved Stage 1B/H1 subset (`lowerRealLCNFDecl_sound_with` + `WholeModuleClosure`:
-    non-RC-ADT, no `@[extern]`/runtime shims, no trusted pre-passes/slices/GF-SIMD, and untouched by
-    `compressScalarCode` TV compression). Keeps `.tested` / `.translationValidated` / `.unverifiedFallback`
-    unchanged on everything outside that subset. -/
-def classifyIngestedStage1BDecl (allowRcAdt : Bool) (d : LNIRDecl) : LNIRDecl :=
+/-- Stamp `.verifiedKernelProof` (`A_L3`) on LCNF-ingested `.lean` declarations ONLY when an exact
+    direct uncompressed `RealLCNFBridge.lowerRealLCNFDecl` witness `w ∈ directWitnesses` matches
+    `(d.params, d.retTy, d.body)` verbatim — excluding TV-compressed (`compressScalarCode`) bodies,
+    `JpOutline` trusted-prepass declarations/synthesized helpers, `normalizeAndInlineLocalDefs`
+    rewrites, Stage 1D RC-ADT, `@[extern]`/runtime shims, slices, and GF-SIMD intrinsics. -/
+def classifyIngestedStage1BDecl (allowRcAdt : Bool) (directWitnesses : List LNIRDecl) (d : LNIRDecl) : LNIRDecl :=
+  let witnessMatches :=
+    match directWitnesses.find? (fun w => w.name == d.name) with
+    | some w => d.params == w.params && d.retTy == w.retTy && d.body == w.body
+    | none => false
   let eligible :=
     !allowRcAdt &&
+    witnessMatches &&
     d.assurance == .tested &&
     !d.containsRcAdt &&
     d.params.all (fun p => isPureStage1BScalarType p.ty) &&
@@ -220,8 +225,30 @@ def classifyIngestedStage1BDecl (allowRcAdt : Bool) (d : LNIRDecl) : LNIRDecl :=
     !codeHasNonStage1BOp d.body
   if eligible then { d with assurance := .verifiedKernelProof } else d
 
-def classifyIngestedStage1BModule (allowRcAdt : Bool) (m : LNIRModule) : LNIRModule :=
-  { m with decls := m.decls.map (classifyIngestedStage1BDecl allowRcAdt) }
+def classifyIngestedStage1BModule (allowRcAdt : Bool) (directWitnesses : List LNIRDecl) (m : LNIRModule) : LNIRModule :=
+  { m with decls := m.decls.map (classifyIngestedStage1BDecl allowRcAdt directWitnesses) }
+
+/-- Collect every call `(callee, isExtern)` appearing anywhere inside an `LNIRCode` block. -/
+private def collectAllCalls : LNIRCode → List (String × Bool)
+  | .letBind _ _ (.call callee _ _ isExt) k => (callee, isExt) :: collectAllCalls k
+  | .letBind _ _ _ k | .rawStore _ _ _ _ k | .incRef _ _ k | .decRef _ _ k | .parFor _ _ _ _ _ k =>
+    collectAllCalls k
+  | .ite _ t e | .seqFor _ _ _ _ _ _ t e => collectAllCalls t ++ collectAllCalls e
+  | .ret _ | .unreachable => []
+
+/-- Monotone greatest fixed point for `proved_decls`: starting from natively-compilable
+    declarations that are intrinsically kernel-proved (`A_L3`, zero RC-ADT), iteratively removes
+    any declaration that calls an `@[extern]` function or any callee outside the current proved
+    subset (such as an `A_L2` or opted-in `.tested` RC-ADT native callee or a fallback callee). -/
+private def pruneProvedClosure : Nat → List LNIRDecl → List LNIRDecl
+  | 0, cands => cands
+  | fuel + 1, cands =>
+    let provedNames := cands.map (·.name)
+    let next := cands.filter fun d =>
+      (collectAllCalls d.body).all fun (callee, isExt) =>
+        !isExt && provedNames.contains callee
+    if next.length == cands.length then cands
+    else pruneProvedClosure fuel next
 
 /-- Monotone callee-closure fixed point: repeatedly prunes candidate declarations whose
     LLVM calls are unsupported relative to `{ optMod with decls := cands }` (or, in hybrid mode,
@@ -325,6 +352,12 @@ def summarizeModuleForBackend (rawMod optMod : LNIRModule)
       closedLocalSigs.foldl (fun acc (nm, ps, r) => acc.insert nm (ps, r)) {}
     else {}
   let closedNames := closedDecls.map (·.name)
+  let initialProvedCands := closedDecls.filter fun d =>
+    let (intrinsicallyProved, _, _, _) := intrinsicCheck d
+    intrinsicallyProved
+  let provedClosedDecls :=
+    pruneProvedClosure (closedDecls.length + 1) initialProvedCands
+  let provedClosedNames := provedClosedDecls.map (·.name)
   optMod.decls.map fun d =>
     let (intrinsicallyProved, rcReject?, assuranceReject?, hybridAbiReject?) := intrinsicCheck d
     let callReject? : Option String :=
@@ -342,7 +375,7 @@ def summarizeModuleForBackend (rawMod optMod : LNIRModule)
       if closedNames.contains d.name then none else some "callee_closure_pruned"
     let reason? := rcReject? <|> hybridAbiReject? <|> coercionReject? <|> callReject? <|> assuranceReject? <|> closureReject?
     let ok := reason?.isNone
-    let isProved := ok && intrinsicallyProved
+    let isProved := ok && intrinsicallyProved && provedClosedNames.contains d.name
     {
       name := d.name
       proved := isProved

@@ -112,11 +112,139 @@ def withElaboratedFrontend {α : Type} (filePath : String) (modName : Lean.Name)
   let coreCtx : Lean.Core.Context := { fileName := filePath, fileMap := filePath.toFileMap, options := opts }
   Prod.fst <$> act.toIO coreCtx { env := env }
 
+private partial def collectWitnessCodeTypeExprs (acc : List Lean.Expr)
+    (code : Lean.Compiler.LCNF.Code .impure) : List Lean.Expr :=
+  let addExpr (xs : List Lean.Expr) (e : Lean.Expr) := if xs.contains e then xs else xs ++ [e]
+  match code with
+  | .let decl k => collectWitnessCodeTypeExprs (addExpr acc decl.type) k
+  | .jp decl k | .fun decl k _ =>
+    let acc1 := decl.params.foldl (fun a p => addExpr a p.type) (addExpr acc decl.type)
+    collectWitnessCodeTypeExprs (collectWitnessCodeTypeExprs acc1 decl.value) k
+  | .cases c =>
+    c.alts.foldl (fun a alt =>
+      let a1 := match alt with
+        | .alt _ ps _ _ => ps.foldl (fun s p => addExpr s p.type) a
+        | _ => a
+      collectWitnessCodeTypeExprs a1 alt.getCode) (addExpr acc c.resultType)
+  | .inc _ _ _ _ k _ | .dec _ _ _ _ _ k _ | .del _ k _
+  | .oset _ _ _ k _ | .uset _ _ _ k _ | .sset _ _ _ _ _ k _ | .setTag _ _ k _ =>
+    collectWitnessCodeTypeExprs acc k
+  | .jmp _ _ | .return _ | .unreach _ => acc
+
+private partial def collectWitnessCodeCtorsAndCallees (ctors callees : List Lean.Name)
+    (code : Lean.Compiler.LCNF.Code .impure) : List Lean.Name × List Lean.Name :=
+  let add (xs : List Lean.Name) (n : Lean.Name) := if xs.contains n then xs else xs ++ [n]
+  let onLv (cs fs : List Lean.Name) (lv : Lean.Compiler.LCNF.LetValue .impure) :=
+    match lv with
+    | .ctor info _ _ | .reuse _ info _ _ _ => (add cs info.name, fs)
+    | .fap fn _ _ | .pap fn _ _ => (cs, add fs fn)
+    | _ => (cs, fs)
+  match code with
+  | .let decl k =>
+    let (c1, f1) := onLv ctors callees decl.value
+    collectWitnessCodeCtorsAndCallees c1 f1 k
+  | .jp decl k | .fun decl k _ =>
+    let (c1, f1) := collectWitnessCodeCtorsAndCallees ctors callees decl.value
+    collectWitnessCodeCtorsAndCallees c1 f1 k
+  | .cases c =>
+    c.alts.foldl (fun (cs, fs) alt =>
+      let cs' := match alt with
+        | .ctorAlt info _ _ => add cs info.name
+        | .alt cname _ _ _ => add cs cname
+        | .default _ => cs
+      collectWitnessCodeCtorsAndCallees cs' fs alt.getCode) (ctors, callees)
+  | .inc _ _ _ _ k _ | .dec _ _ _ _ _ k _ | .del _ k _
+  | .oset _ _ _ k _ | .uset _ _ _ k _ | .sset _ _ _ _ _ k _ | .setTag _ _ k _ =>
+    collectWitnessCodeCtorsAndCallees ctors callees k
+  | .jmp _ _ | .return _ | .unreach _ => (ctors, callees)
+
+/-- Compute direct, uncompressed `RealLCNFBridge.lowerRealLCNFDecl` witnesses for original local
+    impure LCNF declarations in `declNames` with ZERO trusted prepasses (`PtrEqFusion`,
+    `PanicNullaryFusion`, `JpOutline`), ZERO `compressScalarCode` TV compression, and ZERO
+    Stage 1D heap/closure lowering. Used by `classifyIngestedStage1BModule` to guarantee only
+    declarations directly covered by `lowerRealLCNFDecl_sound_with` receive `.verifiedKernelProof`. -/
+def collectDirectStage1BWitnessesM (declNames : Array Lean.Name) (arch : TargetArch) :
+    Lean.CoreM (List LNIRDecl) := do
+  let env ← getEnv
+  let mut witnesses : List LNIRDecl := []
+  for name in declNames do
+    if let some impureDecl ← Lean.Compiler.LCNF.getLocalImpureDecl? name then
+      try
+        if ← declUsesSignedScalarLocally impureDecl then
+          continue
+        let metaInfo := getLCNFDeclMetadata env impureDecl.name
+        if metaInfo.isExtern || metaInfo.hasForeignImpl || metaInfo.initReason != .leanBody then
+          continue
+        match impureDecl.value with
+        | .extern _ => continue
+        | .code rawC0 =>
+          let fused := PanicNullaryFusion.fusePanicNullaryCode {} (PtrEqFusion.fusePtrEqCode rawC0)
+          if fused != rawC0 then
+            continue
+          if jpExpandedSize {} rawC0 > jpExpansionBudget then
+            continue
+          let initSt : BridgeState := {
+            mangledSymbol := metaInfo.mangledSymbol, isSimpleGround := metaInfo.isSimpleGround,
+            selfDeclName := impureDecl.name, localDeclNames := declNames,
+            papLocalBase := declNames.size, papLibNames? := none,
+            libDeclNames := #[], arch := arch,
+            allowStage1DHeap := false, allowClosures := false }
+          let action : BridgeM (Option LNIRDecl) := do
+            let envParamTys ← collectDeclExplicitParamTypesM env impureDecl.name
+            let mut paramTypeMap : List (Lean.FVarId × LNIRType) := []
+            let mut pIdx : Nat := 0
+            for p in impureDecl.params do
+              let rawPTy ← lowerBridgeType p.type
+              let pTy := recoverParamType false rawPTy envParamTys[pIdx]? arch.isFreestandingEmbedded
+              if isSupportedSliceType pTy then
+                return none
+              paramTypeMap := paramTypeMap ++ [(p.fvarId, pTy)]
+              pIdx := pIdx + 1
+            let typeExprs := impureDecl.type ::
+              (impureDecl.params.toList.map (·.type) ++ collectWitnessCodeTypeExprs [] rawC0)
+            let (ctors, callees) := collectWitnessCodeCtorsAndCallees [] [] rawC0
+            let ctx ← buildRealBridgeCtxM typeExprs ctors callees paramTypeMap []
+            let fuel := codeAstFuel rawC0 + impureDecl.params.size + 64
+            match RealLCNFBridge.lowerRealLCNFDecl fuel ctx impureDecl metaInfo.mangledSymbol with
+            | .ok rawDecl => return some rawDecl
+            | .error _ => return none
+          if let some rawDecl := (← action.run initSt).1 then
+            witnesses := witnesses ++ [rawDecl]
+      catch _ =>
+        pure ()
+  return witnesses
+
+/-- Collect the elaborated local declaration names matching `ingestAllLocalDecls`. -/
+private def collectElaboratedLocalDeclNamesM : Lean.CoreM (Array Lean.Name) := do
+  let impureNames ← Lean.Compiler.LCNF.getLocalImpureDecls
+  let env ← getEnv
+  let filteredImpure := impureNames.filter fun n => !isCompilerGeneratedAuxDecl env n
+  let mut rawNames : Array Lean.Name := filteredImpure
+  for (name, _) in env.constants.map₂.toList do
+    if !rawNames.contains name && !isCompilerGeneratedAuxDecl env name then
+      if (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
+        rawNames := rawNames.push name
+  expandCompilerAuxDecls rawNames
+
 /-- Elaborate a `.lean` source file and inline local calls while preserving every
     lowered declaration. An ABI symbol's spelling does not establish internal ownership. -/
 def ingestLeanSourceFile (filePath : String) (moduleName : String := "LeanNative.FileInput")
     (arch : TargetArch := .host) (allowRcAdt : Bool := false) : IO LNIRModule :=
   normalizeAndInlineLocalDefs <$> withElaboratedFrontend filePath `LeanNativeInput (ingestAllLocalDecls moduleName arch allowRcAdt)
+
+/-- Elaborate a `.lean` source file and classify proved Stage 1B declarations against exact
+    direct uncompressed `RealLCNFBridge.lowerRealLCNFDecl` witnesses (excluding TV-compressed
+    bodies, `JpOutline` trusted-prepass helpers, and `normalizeAndInlineLocalDefs` rewrites). -/
+def ingestLeanSourceFileClassified (filePath : String) (moduleName : String := "LeanNative.FileInput")
+    (arch : TargetArch := .host) (allowRcAdt : Bool := false) : IO LNIRModule :=
+  withElaboratedFrontend filePath `LeanNativeInput do
+    let declNames ← collectElaboratedLocalDeclNamesM
+    let rawMod ← ingestAllLocalDecls moduleName arch allowRcAdt
+    let mod := normalizeAndInlineLocalDefs rawMod
+    let witnesses ←
+      if allowRcAdt then pure []
+      else collectDirectStage1BWitnessesM declNames arch
+    return LeanNative.Driver.classifyIngestedStage1BModule allowRcAdt witnesses mod
 
 /-- Elaborate `filePath` with `Lean.Elab.runFrontend`, extracting both the Lean 4.31 C module code
     (`Lean.Compiler.LCNF.emitC modName`) and the lowered `LNIRModule` via `ingestAllLocalDecls`. -/
@@ -125,6 +253,18 @@ def emitLeanCFromSourceFile (filePath : String) (modName : Lean.Name := `Main)
   withElaboratedFrontend filePath modName do
     let mod ← ingestAllLocalDecls modName.toString arch allowRcAdt
     return (← Lean.Compiler.LCNF.emitC modName, mod)
+
+/-- Like `emitLeanCFromSourceFile`, plus exact direct uncompressed `lowerRealLCNFDecl` witnesses
+    computed inside the same elaborated environment. -/
+def emitLeanCFromSourceFileWithWitnesses (filePath : String) (modName : Lean.Name := `Main)
+    (arch : TargetArch := .host) (allowRcAdt : Bool := false) : IO (String × LNIRModule × List LNIRDecl) :=
+  withElaboratedFrontend filePath modName do
+    let declNames ← collectElaboratedLocalDeclNamesM
+    let mod ← ingestAllLocalDecls modName.toString arch allowRcAdt
+    let witnesses ←
+      if allowRcAdt then pure []
+      else collectDirectStage1BWitnessesM declNames arch
+    return (← Lean.Compiler.LCNF.emitC modName, mod, witnesses)
 
 /-- P-cert C4/C5 `build-exe` gate (fail closed, checked before any file is written): the Bridge
     already refuses RC-ADT decls without `allowRcAdt`, and by default the LLVM backend accepts no
@@ -158,23 +298,18 @@ def emitStockLeanCFromSourceFile (filePath : String) (modName : Lean.Name := `Ma
     return (cCode, allNames.toList.map toString)
 
 /-- Elaborate `filePath` with `Lean.Elab.runFrontend`, emit stock Lean C, and ingest every local
-    declaration non-fatally per declaration (used by `--backend=hybrid`). Declarations supported by
-    the verified LNIR subset land in the returned `LNIRModule`; unsupported/IO/RC declarations are
-    returned as `(declName, fallbackReason)` pairs rather than aborting compilation. -/
-def emitLeanCHybridFromSourceFile (filePath : String) (modName : Lean.Name := `Main)
+    declaration non-fatally per declaration (used by `--backend=hybrid`), returning direct
+    uncompressed `lowerRealLCNFDecl` witnesses alongside the ingested module and fallback list. -/
+def emitLeanCHybridFromSourceFileWithWitnesses (filePath : String) (modName : Lean.Name := `Main)
     (arch : TargetArch := .host) (allowRcAdt : Bool := false) :
-    IO (String × LNIRModule × List (String × String)) :=
+    IO (String × LNIRModule × List (String × String) × List LNIRDecl) :=
   withElaboratedFrontend filePath modName do
     let cCode ← Lean.Compiler.LCNF.emitC modName
-    let impureNames ← Lean.Compiler.LCNF.getLocalImpureDecls
+    let declNames ← collectElaboratedLocalDeclNamesM
     let env ← getEnv
-    let filteredImpure := impureNames.filter fun n => !isCompilerGeneratedAuxDecl env n
-    let mut rawNames : Array Lean.Name := filteredImpure
-    for (name, _) in env.constants.map₂.toList do
-      if !rawNames.contains name && !isCompilerGeneratedAuxDecl env name then
-        if (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
-          rawNames := rawNames.push name
-    let declNames ← expandCompilerAuxDecls rawNames
+    let witnesses ←
+      if allowRcAdt then pure []
+      else collectDirectStage1BWitnessesM declNames arch
     let mut okDecls : List LNIRDecl := []
     let mut rawPairs : List (Lean.Name × String) := []
     let mut fallbacks : List (String × String) := []
@@ -189,7 +324,7 @@ def emitLeanCHybridFromSourceFile (filePath : String) (modName : Lean.Name := `M
       else if (← Lean.Compiler.LCNF.getMonoDecl? name).isSome then
         fallbacks := fallbacks ++ [(name.toString, "no_local_impure_lcnf")]
     if okDecls.isEmpty then
-      return (cCode, { moduleName := modName.toString, decls := [] }, fallbacks)
+      return (cCode, { moduleName := modName.toString, decls := [] }, fallbacks, witnesses)
     let rawMod : LNIRModule := { moduleName := modName.toString, decls := okDecls }
     try
       validateIngestedModule rawMod
@@ -198,7 +333,7 @@ def emitLeanCHybridFromSourceFile (filePath : String) (modName : Lean.Name := `M
       for (n, mangled) in rawPairs do
         if !keptNames.contains mangled then
           fallbacks := fallbacks ++ [(n.toString, "filtered_non_native_helper")]
-      return (cCode, filtered, fallbacks)
+      return (cCode, filtered, fallbacks, witnesses)
     catch _ =>
       -- Fallback per-declaration validation if the combined subset failed validation/filtering.
       let mut indivDecls : List LNIRDecl := []
@@ -211,7 +346,13 @@ def emitLeanCHybridFromSourceFile (filePath : String) (modName : Lean.Name := `M
             indivDecls := indivDecls ++ flt.decls
           catch e =>
             fallbacks := fallbacks ++ [(n.toString, ← e.toMessageData.toString)]
-      return (cCode, { moduleName := modName.toString, decls := indivDecls }, fallbacks)
+      return (cCode, { moduleName := modName.toString, decls := indivDecls }, fallbacks, witnesses)
+
+def emitLeanCHybridFromSourceFile (filePath : String) (modName : Lean.Name := `Main)
+    (arch : TargetArch := .host) (allowRcAdt : Bool := false) :
+    IO (String × LNIRModule × List (String × String)) := do
+  let (cCode, mod, fallbacks, _) ← emitLeanCHybridFromSourceFileWithWitnesses filePath modName arch allowRcAdt
+  return (cCode, mod, fallbacks)
 
 /-- Full LCNF-to-Executable builder with explicit `--backend=lnir|lake-llvm|hybrid` dispatch
     and structured `BackendReceipt` emission. -/
@@ -223,8 +364,8 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
   let allowRcAdt := LeanNative.Backend.LLVM.rcAdtLLVMOptIn cliArgs
   let (cCode, rawMod, optMod, receipt) ← match backendMode with
     | .lnir => do
-      let (cCode, rawMod0) ← emitLeanCFromSourceFile filePath `Main hostArch allowRcAdt
-      let rawMod := LeanNative.Driver.classifyIngestedStage1BModule allowRcAdt rawMod0
+      let (cCode, rawMod0, witnesses) ← emitLeanCFromSourceFileWithWitnesses filePath `Main hostArch allowRcAdt
+      let rawMod := LeanNative.Driver.classifyIngestedStage1BModule allowRcAdt witnesses rawMod0
       let (optMod, _) := LeanNative.Transform.runVerifiedKernelPipeline rawMod
       let summaries := LeanNative.Driver.summarizeModuleForBackend rawMod optMod hostArch allowRcAdt .lnir false
       let receipt ← IO.ofExcept (LeanNative.Driver.planBackendDispatch .lnir rawMod.moduleName summaries)
@@ -240,8 +381,9 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
       let emptyMod : LNIRModule := { moduleName := "Main", decls := [] }
       pure (cCode, emptyMod, emptyMod, receipt)
     | .hybrid => do
-      let (cCode, rawNativeMod0, ingestFallbacks) ← emitLeanCHybridFromSourceFile filePath `Main hostArch allowRcAdt
-      let rawNativeMod := LeanNative.Driver.classifyIngestedStage1BModule allowRcAdt rawNativeMod0
+      let (cCode, rawNativeMod0, ingestFallbacks, witnesses) ←
+        emitLeanCHybridFromSourceFileWithWitnesses filePath `Main hostArch allowRcAdt
+      let rawNativeMod := LeanNative.Driver.classifyIngestedStage1BModule allowRcAdt witnesses rawNativeMod0
       let (optMod, _) := LeanNative.Transform.runVerifiedKernelPipeline rawNativeMod
       let nativeSummaries := LeanNative.Driver.summarizeModuleForBackend rawNativeMod optMod hostArch allowRcAdt .hybrid true
       let fallbackSummaries : List LeanNative.Driver.BackendDeclSummary :=

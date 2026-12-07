@@ -313,4 +313,136 @@ private def hybridAbiGuardMod : LNIRModule := {
   (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
   some (["inc_u64"], ["inc_u64"], ["initialize_Demo", "ctor_with_scalar"], false)
 
+-- 12. Bug A: `classifyIngestedStage1BModule` requires an EXACT direct uncompressed
+--     `RealLCNFBridge.lowerRealLCNFDecl` witness:
+--     - Untouched pure Stage 1B `addOne` matching its witness IS stamped `.verifiedKernelProof`.
+--     - TV-compressed (`compressScalarCode`) decl whose body diverges from its witness stays `.tested`.
+--     - `JpOutline`-outlined decl (missing witness / modified body) and synthesized `JpOutline` helper
+--       (`addOne__jp_0`, absent from `directWitnesses`) BOTH stay `.tested` (never in `proved_decls`).
+private def rawAddOneWitness : LNIRDecl := {
+  name := "l_addOne"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.scalar (.constU64 1))
+    (.letBind 2 .i64 (.scalar (.binOp .add (.var 0) (.var 1))) (.ret 2))
+  assurance := .tested
+}
+
+private def tvCompressedDecl : LNIRDecl := {
+  name := "l_compressed"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 2 .i64 (.scalar (.binOp .add (.var 0) (.constU64 1))) (.ret 2)
+  assurance := .tested
+}
+
+private def tvCompressedWitness : LNIRDecl := {
+  tvCompressedDecl with
+  body := .letBind 1 .i64 (.scalar (.constU64 1))
+    (.letBind 2 .i64 (.scalar (.binOp .add (.var 0) (.var 1))) (.ret 2))
+}
+
+private def jpOutlinedMainDecl : LNIRDecl := {
+  name := "l_jpMain"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "l_jpMain__jp_0" [0] .i64) (.ret 1)
+  assurance := .tested
+}
+
+private def jpOutlinedHelperDecl : LNIRDecl := {
+  name := "l_jpMain__jp_0"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.scalar (.binOp .add (.var 0) (.constU64 1))) (.ret 1)
+  assurance := .tested
+}
+
+private def stage1BClassifyMod : LNIRModule := {
+  moduleName := "Stage1BWitnessFixture"
+  decls := [rawAddOneWitness, tvCompressedDecl, jpOutlinedMainDecl, jpOutlinedHelperDecl]
+}
+
+private def stage1BClassifiedMod : LNIRModule :=
+  classifyIngestedStage1BModule false [rawAddOneWitness, tvCompressedWitness] stage1BClassifyMod
+
+#guard (stage1BClassifiedMod.decls.find? (·.name == "l_addOne")).map (·.assurance) == some .verifiedKernelProof
+#guard (stage1BClassifiedMod.decls.find? (·.name == "l_compressed")).map (·.assurance) == some .tested
+#guard (stage1BClassifiedMod.decls.find? (·.name == "l_jpMain")).map (·.assurance) == some .tested
+#guard (stage1BClassifiedMod.decls.find? (·.name == "l_jpMain__jp_0")).map (·.assurance) == some .tested
+#guard (planBackendDispatch .hybrid "Stage1BWitnessFixture"
+  (summarizeModuleForBackend stage1BClassifiedMod stage1BClassifiedMod .x86_64 false .hybrid)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["l_addOne"], ["l_addOne"], ["l_compressed", "l_jpMain", "l_jpMain__jp_0"], false)
+
+-- 13. Bug B: `proved_decls` must be closed under proved callees via monotone greatest fixed point:
+--     - Under `--backend=hybrid`, an `A_L3` caller invoking an `A_L2` native callee compiles natively
+--       (`compiled_decls` contains both) while NEITHER appears in `proved_decls`!
+--     - Transitive 2-hop callers of `A_L2` are also dropped from `proved_decls`, while independent
+--       `inc_u64` stays in `proved_decls`.
+--     - Under `--backend=lnir --allow-rc-adt-llvm`, an `A_L3` caller invoking an opted-in `.tested`
+--       RC-ADT callee compiles natively (`compiled_decls` contains both) with `proved_decls = []`.
+private def callTvL2Decl : LNIRDecl := {
+  name := "call_tv_l2"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "tv_l2_decl" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def callTvL2Hop2Decl : LNIRDecl := {
+  name := "call_tv_l2_hop2"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "call_tv_l2" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def l3CallsL2PairMod : LNIRModule := {
+  moduleName := "L3CallsL2Pair"
+  decls := [tvL2Decl, callTvL2Decl]
+}
+
+#guard (planBackendDispatch .hybrid "L3CallsL2Pair"
+  (summarizeModuleForBackend l3CallsL2PairMod l3CallsL2PairMod .x86_64 false .hybrid)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some ([], ["tv_l2_decl", "call_tv_l2"], [], false)
+
+private def l3CallsL2TransitiveMod : LNIRModule := {
+  moduleName := "L3CallsL2Transitive"
+  decls := [scalarDecl, tvL2Decl, callTvL2Decl, callTvL2Hop2Decl]
+}
+
+#guard (planBackendDispatch .hybrid "L3CallsL2Transitive"
+  (summarizeModuleForBackend l3CallsL2TransitiveMod l3CallsL2TransitiveMod .x86_64 false .hybrid)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some (["inc_u64"], ["inc_u64", "tv_l2_decl", "call_tv_l2", "call_tv_l2_hop2"], [], false)
+
+private def rcOptInCalleeDecl : LNIRDecl := {
+  name := "rc_opt_in_callee"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .objPtr (.allocCtor 0 [] [])
+    (.decRef 1 1 (.letBind 2 .i64 (.scalar (.binOp .add (.var 0) (.constU64 1))) (.ret 2)))
+  assurance := .tested
+}
+
+private def callRcOptInDecl : LNIRDecl := {
+  name := "call_rc_opt_in"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .i64 (.call "rc_opt_in_callee" [0] .i64) (.ret 1)
+  assurance := .verifiedKernelProof
+}
+
+private def l3CallsRcOptInMod : LNIRModule := {
+  moduleName := "L3CallsRcOptIn"
+  decls := [rcOptInCalleeDecl, callRcOptInDecl]
+}
+
+#guard (planBackendDispatch .lnir "L3CallsRcOptIn"
+  (summarizeModuleForBackend l3CallsRcOptInMod l3CallsRcOptInMod .x86_64 true .lnir)).toOption.map
+  (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
+  some ([], ["rc_opt_in_callee", "call_rc_opt_in"], [], false)
+
 end LeanNative.Tests.BackendModeTests
