@@ -8,7 +8,7 @@
   - `R1 (Forward simulation of lowered LCNF code & declarations)` -> `LeanNative.Proofs.lowerRealLCNFCode_sound` (`LeanNative/Proofs/RealLCNFBridgeProofs.lean:484`), `LeanNative.Proofs.lowerRealLCNFDecl_sound` (`LeanNative/Proofs/RealLCNFBridgeProofs.lean:536`), `LeanNative.Proofs.lowerRealLCNFDecl_sound_rt` (`LeanNative/Proofs/RealLCNFBridgeProofs.lean:551`).
   - `R2 (Frozen H1 specification lock)` -> `LeanNative.Proofs.H1.specLocked` (`LeanNative/Proofs/H1/SpecLocked.lean:52`), SHA-256 pinned in `scripts/h1_mutant_matrix.py`.
   - `R3 (Fail-closed lnir mode & honest lake-llvm / hybrid receipt partition)` -> `LeanNative.Driver.planBackendDispatch` (`LeanNative/Driver/BackendMode.lean`), `LeanNative.Driver.lnir_mode_zero_fallback`, `LeanNative.Driver.lakeLlvm_mode_never_fully_proved`, `LeanNative.Driver.hybrid_mode_partition_counts`.
-  - `R4 (Disjoint hybrid native/stock classification)` -> `LeanNative.Driver.HybridFallback.classifyHybridDecl` (`LeanNative/Driver/HybridFallback.lean:107`) & `LeanNative.Proofs.H3.HybridFallbackBridge`.
+  - `R4 (Disjoint hybrid native/stock classification)` -> `LeanNative.Driver.HybridFallback.classifyHybridDecl` (`LeanNative/Driver/HybridFallback.lean:123`) & `LeanNative.Proofs.H3.HybridFallbackBridge`.
 
 - **Reachable positive trace:**
   - Lowering: `LeanNative.Proofs.H1.posWitness` (`LeanNative/Proofs/H1/SpecLocked.lean:89`) evaluates a concrete conditional LCNF declaration (`select_src`) and proves exact agreement with `select_lowered_body`.

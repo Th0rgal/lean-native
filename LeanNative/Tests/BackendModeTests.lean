@@ -614,6 +614,9 @@ private def freeMainMod : LNIRModule := {
 #guard isSafeUserNativeSymbol "l_is__closed__form" == true
 #guard isSafeUserNativeSymbol "is_closed_form" == true
 #guard isSafeUserNativeSymbol "l_foo___closed_0" == false
+#guard isSafeUserNativeSymbol "l_foo___closed__0_value" == false
+#guard isSafeUserNativeSymbol "l_foo___closed__0_once" == false
+#guard isSafeUserNativeSymbol "l___private_Foo_0__initFn___closed__0_00___x40_Foo_hyg_2_" == false
 #guard isSafeUserNativeSymbol "lp_con_x2dleche_ConLeche_Level_rest___closed__0" == false
 
 end LeanNative.Tests.BackendModeTests

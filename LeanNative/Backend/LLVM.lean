@@ -3638,13 +3638,17 @@ def reservedUserNativeSymbols : List String :=
 
 private def hasClosedTermSuffixLLVM (sym : String) : Bool :=
   let pat := "_closed_".toList
+  let isDigit (ch : Char) : Bool := '0' ≤ ch && ch ≤ '9'
   let rec go : List Char → Bool
     | [] => false
     | c :: cs =>
       if pat.isPrefixOf (c :: cs) then
         let after := (c :: cs).drop pat.length
-        let digits := match after with | '_' :: rest => rest | rest => rest
-        if !digits.isEmpty && digits.all (fun ch => '0' ≤ ch && ch ≤ '9') then true else go cs
+        let body := match after with | '_' :: rest => rest | rest => rest
+        let digits := body.takeWhile isDigit
+        let rem := body.dropWhile isDigit
+        let remOk := match rem with | [] | '_' :: _ => true | _ => false
+        if !digits.isEmpty && remOk then true else go cs
       else go cs
   go sym.toList
 

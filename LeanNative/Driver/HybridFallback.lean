@@ -51,19 +51,23 @@ def lean435CSymName (pkgPrefix : String) (declName : Lean.Name) : String :=
 
 private def hasClosedTermSuffix (sym : String) : Bool :=
   let pat := "_closed_".toList
+  let isDigit (ch : Char) : Bool := '0' ≤ ch && ch ≤ '9'
   let rec go : List Char → Bool
     | [] => false
     | c :: cs =>
       if pat.isPrefixOf (c :: cs) then
         let after := (c :: cs).drop pat.length
-        let digits := match after with | '_' :: rest => rest | rest => rest
-        if !digits.isEmpty && digits.all (fun ch => '0' ≤ ch && ch ≤ '9') then true else go cs
+        let body := match after with | '_' :: rest => rest | rest => rest
+        let digits := body.takeWhile isDigit
+        let rem := body.dropWhile isDigit
+        let remOk := match rem with | [] | '_' :: _ => true | _ => false
+        if !digits.isEmpty && remOk then true else go cs
       else go cs
   go sym.toList
 
 /-- C7 & C8: true iff a C symbol belongs to Lean's module initialization or static closed-constant
     layer (`initialize_*`, `runtime_initialize_*`, `meta_initialize_*`, `_init_l_*`, `_init_lp_*`,
-    `*_closed_<digits>` / `*_closed__<digits>`, `*___init_*`). These MUST always remain `stock_linked`. -/
+    `*_closed_<digits>(|_*)` / `*_closed__<digits>(|_*)`, `*___init_*`). These MUST always remain `stock_linked`. -/
 def isInitOrClosedSymbol (sym : String) : Bool :=
   strHasPrefix sym "initialize_" ||
   strHasPrefix sym "runtime_initialize_" ||
@@ -286,7 +290,7 @@ def hybridDeclAbiReason? (d : LNIRDecl) : Option String :=
 
 /-- C8: validate a clean-linking native symbol list before weakening stock `.o` symbols:
     1. non-empty,
-    2. zero `initialize_*` / `_init_*` / `*_closed_*` symbols,
+    2. zero `initialize_*` / `_init_*` / `*_closed_<digits>(|_*)` symbols,
     3. no duplicate symbols,
     4. every native symbol is genuinely present in `stockDefinedTextSyms`. -/
 def checkCleanLinkPlan (nativeSyms : List String) (stockDefinedTextSyms : List String) :

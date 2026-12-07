@@ -373,8 +373,8 @@ def handleWorkerRequest (engineName : String) (cache : WorkerCache) (line : Stri
         (customModOpt.bind LNIRModule.findRcAdtDecl?).isSome then
       let dName := (customModOpt.bind LNIRModule.findRcAdtDecl?).getD ""
       s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"unsupported_rc_adt_decl:{escapeJsonWorker dName}\"}"
-    else if (customModOpt.bind (LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct · false)).isSome then
-      let symErr := (customModOpt.bind (LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct · false)).getD ""
+    else if (customModOpt.bind (LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct · (method == "verify-certs" || method == "validate-tv"))).isSome then
+      let symErr := (customModOpt.bind (LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct · (method == "verify-certs" || method == "validate-tv"))).getD ""
       s!"\{\"id\":{reqId},\"ok\":false,\"error\":\"invalid_module_symbols:{escapeJsonWorker symErr}\"}"
     else if ["compile-llvm", "compile-ptx", "compile-metal", "compile-mlir", "compile-tpu",
              "compile-fastcheck", "superopt", "plugins", "verify-certs", "validate-tv"].contains method &&

@@ -199,11 +199,11 @@ def runEmitCAbiBindings (tag : String) (elaborateHook? : Option (String → Targ
       if !(← System.FilePath.pathExists leanPath) then throw <| IO.userError s!"[lean-native] Input file '{leanPath}' does not exist"
       let (s, g) := extractLeanSourceCAbiAndGuards (← readLeanSourceExpandingUmbrella leanPath)
       let optM := (runDefaultPipeline (← loadMod)).1; enforceFreestanding optM
-      if let some err := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct optM false then throw <| IO.userError s!"[{tag}] {err}"
+      if let some err := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct optM (rcAdtLLVMOptIn args) then throw <| IO.userError s!"[{tag}] {err}"
       pure (if s.isEmpty then moduleToCAbiSigs optM else s, g, leanPath)
     else
       let m ← loadMod; let optM := (runDefaultPipeline m).1; enforceFreestanding optM
-      if let some err := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct optM false then throw <| IO.userError s!"[{tag}] {err}"
+      if let some err := LeanNative.Backend.LLVM.checkModuleSymbolsSafeAndDistinct optM (rcAdtLLVMOptIn args) then throw <| IO.userError s!"[{tag}] {err}"
       pure (moduleToCAbiSigs optM, [], if leanPath.isEmpty then m.moduleName else leanPath)
   if let some err := LeanNative.Backend.LLVM.checkSymbolNamesSafeAndDistinct (sigs.map (·.cSymbol)) srcLabel false then
     throw <| IO.userError s!"[{tag}] {err}"
