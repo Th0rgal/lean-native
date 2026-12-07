@@ -748,6 +748,15 @@ def runCoreSelfTest (tag : String) : IO UInt32 := do
     SuperoptTarget.ofTargetArch .riscv64 == .x86_64 &&
     ((emitLLVMOptimized optMod .riscv64).splitOn "+m,+a,+f,+d,+c").length > 1 &&
     ((emitLLVMOptimized optMod .riscv64).splitOn "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128").length > 1 &&
+    TargetArch.armv7a.triple == "armv7-unknown-linux-gnueabihf" && TargetArch.armv7a.llvmTriple == "armv7-unknown-linux-gnueabihf" &&
+    TargetArch.armv7a.dataLayout == "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64" &&
+    !TargetArch.armv7a.isAArch64 && !TargetArch.armv7a.isApple && TargetArch.armv7a.isILP32 &&
+    !TargetArch.armv7a.isFreestandingEmbedded && TargetArch.armv7a.symbolPrefix == "" &&
+    parseTargetArch? "armv7a" == some .armv7a && parseTargetArch? "armv7-unknown-linux-gnueabihf" == some .armv7a &&
+    parseTargetArch? "armv7-a" == some .armv7a &&
+    SuperoptTarget.ofTargetArch .armv7a == .x86_64 &&
+    ((emitLLVMOptimized optMod .armv7a).splitOn "+armv7-a,+d32,+dsp,+fp64,+neon,+vfp2,+vfp2sp,+vfp3,+vfp3d16,+vfp3d16sp,+vfp3sp").length > 1 &&
+    ((emitLLVMOptimized optMod .armv7a).splitOn "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64").length > 1 &&
     ((emitLLVMOptimized optMod .wasm32).splitOn "+simd128").length == 1 &&
     ((emitLLVMOptimized optMod .wasm32 none true).splitOn "+simd128").length > 1 &&
     optMod.decls.all (fun d =>
