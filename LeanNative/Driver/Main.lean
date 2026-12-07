@@ -198,7 +198,7 @@ def runFullSelfTest : IO UInt32 := do
   let ledgerSmokeOk ← LeanNative.Tests.LedgerEmbedded32Tests.runLedgerEmbeddedClangSmokeSuite
   let backendExeOk ← runBackendModeExeSelfTest
   IO.println s!"15. Turbo Lean Receipt & Fast-Check: {if turboOk then "PASSED" else "FAILED"}"
-  IO.println s!"16. Ledger 32-Bit Freestanding ELF : {if ledgerSmokeOk then "PASSED" else "FAILED"} (thumbv6m, thumbv8m.main, riscv32imac)"
+  IO.println s!"16. Ledger 32-Bit Freestanding ELF : {if ledgerSmokeOk then "PASSED" else "FAILED"} (thumbv6m, thumbv7em, thumbv8m.main, riscv32imac)"
   IO.println s!"17. BackendMode IO Exe (lnir/lake/hyb): {if backendExeOk then "PASSED" else "FAILED"}"
   return if coreRc == 0 && turboOk && ledgerSmokeOk && backendExeOk then 0 else 1
 

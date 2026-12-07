@@ -29,10 +29,10 @@ def printCoreUsage (tag : String) (hasFrontend : Bool) : IO Unit := do
     fe ["  build-exe          Compile a .lean source file directly to a native executable (<file.lean> -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>])"] ++ [
     "  backend-plan       Inspect --backend=lnir|lake-llvm|hybrid dispatch plan and emit structured JSON receipt",
     "  compile-llvm       Emit baseline or optimized LLVM 18 IR (--input <file>, --arch <target>, --freestanding, --baseline, -o <path>)",
-    "  emit-llvm          Alias of compile-llvm (--target thumbv6m|thumbv8m.main|riscv32imac, --freestanding, -o <path>)",
+    "  emit-llvm          Alias of compile-llvm (--target thumbv6m|thumbv7em|thumbv8m.main|riscv32imac, --freestanding, -o <path>)",
     "  --allow-rc-adt-llvm  Opt in: non-recursive RC-ADT decls through LLVM (compile*, build-exe)",
     "  compile-static-lib Emit C-ABI static library (.a) + C header (.h) (--input <file>, -o <lib.a>, --header <lib.h>)",
-    "  emit-freestanding-c-lib Emit verified freestanding .ll + C99 .h + .o/.a + .su (--target thumbv6m|thumbv8m.main|riscv32imac, -o <lib.a>)",
+    "  emit-freestanding-c-lib Emit verified freestanding .ll + C99 .h + .o/.a + .su (--target thumbv6m|thumbv7em|thumbv8m.main|riscv32imac, -o <lib.a>)",
     "  emit-cabi-bindings Emit C/Rust/Swift/modulemap/fixture bindings (--emit-header|--emit-rust|--emit-swift|--emit-modulemap|--emit-fixtures <path>)",
     "  emit-c-abi         Alias of emit-cabi-bindings (--target <arch>, --freestanding, --emit-header <lib.h>)"] ++
     (if hasFrontend then [] else [

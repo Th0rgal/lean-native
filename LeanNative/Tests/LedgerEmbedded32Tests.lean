@@ -44,6 +44,7 @@ def ledgerSliceAndScalarModule : LNIRModule :=
     ] }
 
 #guard checkFreestandingModule ledgerSliceAndScalarModule .thumbv6m == none
+#guard checkFreestandingModule ledgerSliceAndScalarModule .thumbv7em == none
 #guard checkFreestandingModule ledgerSliceAndScalarModule .thumbv8mMain == none
 #guard checkFreestandingModule ledgerSliceAndScalarModule .riscv32imac == none
 
@@ -58,6 +59,10 @@ def heapAllocRejectModule : LNIRModule :=
     }] }
 
 #guard match emitLLVMFreestanding? heapAllocRejectModule .thumbv6m with
+  | .error _ => true
+  | .ok _ => false
+
+#guard match emitLLVMFreestanding? heapAllocRejectModule .thumbv7em with
   | .error _ => true
   | .ok _ => false
 
@@ -76,6 +81,24 @@ def heapAllocRejectModule : LNIRModule :=
     TargetArch.thumbv6m.clangFlags.contains "-ffunction-sections" &&
     TargetArch.thumbv6m.clangFlags.contains "-fdata-sections"
   | .error _ => false
+
+#guard match emitLLVMFreestanding? ledgerSliceAndScalarModule .thumbv7em with
+  | .ok ir =>
+    (ir.splitOn "target triple = \"thumbv7em-none-eabi\"").length > 1 &&
+    (ir.splitOn "i32 noundef %arg_v1").length > 1 &&
+    (ir.splitOn "@malloc").length == 1 &&
+    (ir.splitOn "@lean_alloc_ctor").length == 1 &&
+    (ir.splitOn "uwtable").length == 1 &&
+    (ir.splitOn "minsize optsize").length > 1 &&
+    TargetArch.thumbv7em.clangFlags.contains "-mcpu=cortex-m4"
+  | .error _ => false
+
+-- Negative fail-closed test: reserved/unsafe symbol names are rejected on `.thumbv7em` too.
+#guard match emitLLVMFreestanding?
+    { moduleName := "ledger_unsafe_sym_reject"
+      decls := [{ ledgerBip32VarintDecl with name := "lean_native_box_u64" }] } .thumbv7em with
+  | .error _ => true
+  | .ok _ => false
 
 #guard match emitLLVMFreestanding? ledgerSliceAndScalarModule .riscv32imac with
   | .ok ir =>
@@ -119,7 +142,7 @@ private def resolveLlvmNm : IO String := do
     "unterminated attribute group" on every host arch, backends present or not), and
     the three Ledger targets need the ARM Thumb and RISC-V backends compiled in. -/
 def embeddedClangRequirement : String :=
-  "a clang >= 16 (the emitted IR uses `memory(none)`, an LLVM 16+ attribute syntax) built with the thumbv6m/thumbv8m.main/riscv32imac backends"
+  "a clang >= 16 (the emitted IR uses `memory(none)`, an LLVM 16+ attribute syntax) built with the thumbv6m/thumbv7em/thumbv8m.main/riscv32imac backends"
 
 #guard (embeddedClangRequirement.splitOn "clang >= 16").length > 1
 
@@ -140,7 +163,7 @@ private def probeEmbeddedTargets (clangBin : String) : IO (Option String) := do
   let obj := s!"{tmpDir}/ln_ledger_clang_probe_{nonce}.o"
   IO.FS.writeFile ll embeddedClangProbeIr
   let mut verdict : Option String := none
-  for arch in ([.thumbv6m, .thumbv8mMain, .riscv32imac] : List TargetArch) do
+  for arch in ([.thumbv6m, .thumbv7em, .thumbv8mMain, .riscv32imac] : List TargetArch) do
     if verdict.isNone then
       let out? ← try
           pure (some (← IO.Process.output { cmd := clangBin, args := arch.clangFlags ++ #["-c", ll, "-o", obj] }))
@@ -196,7 +219,7 @@ private def resolveEmbeddedClang : IO (Except String String) := do
   return .error (s!"no capable clang found for the Ledger freestanding smoke suite; it needs {embeddedClangRequirement}. Install one (e.g. a distro clang/LLVM >= 16 built with the ARM and RISC-V backends) or point LEAN_NATIVE_CLANG_RAW at one. Probed: " ++ String.intercalate "; " reasons)
 
 /-- Concrete end-to-end `LLVMLower` + `emitLLVMFreestanding?` + `clang -c` + `llvm-nm -u` + `-fstack-usage`
-    smoke suite across `.thumbv6m`, `.thumbv8mMain`, and `.riscv32imac`.
+    smoke suite across `.thumbv6m`, `.thumbv7em`, `.thumbv8mMain`, and `.riscv32imac`.
 
     With no explicit `clangBin?` the suite resolves a capable clang itself via
     `resolveEmbeddedClang`; when none qualifies it refuses with a diagnostic naming
@@ -217,7 +240,7 @@ def runLedgerEmbeddedClangSmokeSuite (clangBin? : Option String := none) : IO Bo
   let some clangBin := resolved? | return false
   let nmBin ← resolveLlvmNm
   let pid ← IO.monoNanosNow
-  let targets : List TargetArch := [.thumbv6m, .thumbv8mMain, .riscv32imac]
+  let targets : List TargetArch := [.thumbv6m, .thumbv7em, .thumbv8mMain, .riscv32imac]
   for arch in targets do
     -- 1) Compile `LLVMLower` pretty-printed IR (`ppLoweredDeclForTarget`) via `clang -c`
     let some loweredIr := ppLoweredDeclForTarget arch ledgerBip32VarintDecl
