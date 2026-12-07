@@ -16,10 +16,12 @@ Implements `--backend=lnir|lake-llvm|hybrid` end-to-end compilation:
    computes the transitively closed native call-cone fixed point (any native declaration calling a
    `fallback` declaration that is not an extern runtime shim cascades cleanly to `fallback`),
    and lowers supported cones via `LLVMLower.lowerModuleChecked` (verified `LLVMAst` emission only).
-3. In `--backend=hybrid`, compiles stock C via `Lean.Compiler.LCNF.emitC` -> `stock.o`, weakens
-   overridden symbols in `stock.o` via `objcopy --weaken-symbols` (`0` `-Wl,--allow-multiple-definition`),
-   compiles `LNIR0` `.ll` + `runtime/lean_native_rt.c` (with optional `--lto=thin` bitcode LTO),
-   verifies symbol resolution via `nm`, and links against Lean's runtime.
+3. In `--backend=hybrid`, strips overridden `LEAN_EXPORT` function definitions in `stock.c` down to
+   `extern` forward declarations (`stripOverriddenCDefs`) before compiling `stock.o` (eliminating
+   both intra-TU C inlining on ELF/Mach-O and duplicate strong definitions on macOS, with `0`
+   `-Wl,--allow-multiple-definition`), compiles `LNIR0` `.ll` + `runtime/lean_native_rt.c` (with
+   validated `--lto=off|thin`), verifies exact symbol sets on both `stock.o` and `lnir.o` via `nm`,
+   and links against Lean's runtime.
 -/
 
 namespace LeanNative.Driver.BuildExe
@@ -54,6 +56,23 @@ def resolveLeanSysroot : IO System.FilePath := do
       if ← p.pathExists then return p
     return System.FilePath.mk s!"{home}/.elan/toolchains/leanprover--lean4---v4.36.0"
 
+/-- Locate `runtime/lean_native_rt.c` relative to CWD or relative to the `lean-native` executable binary. -/
+def resolveRuntimeCPath : IO System.FilePath := do
+  let cwdPath := System.FilePath.mk "runtime/lean_native_rt.c"
+  if ← cwdPath.pathExists then
+    return cwdPath
+  try
+    let app ← IO.appPath
+    if let some binDir := app.parent then
+      for cand in [
+        binDir / ".." / ".." / ".." / "runtime" / "lean_native_rt.c",
+        binDir / ".." / "runtime" / "lean_native_rt.c",
+        binDir / "runtime" / "lean_native_rt.c"
+      ] do
+        if ← cand.pathExists then return cand
+  catch _ => pure ()
+  throw <| IO.userError "[lean-native] runtime/lean_native_rt.c not found relative to CWD or binary path"
+
 /-- Elaborate `filePath` and execute `act` inside `CoreM`. -/
 def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `Main)
     (act : Lean.CoreM α) : IO α := do
@@ -80,9 +99,76 @@ def isInitOrClosedSym (sym : String) : Bool :=
   (sym.splitOn "_closed_").length > 1 ||
   (sym.splitOn "___init_").length > 1
 
+/-- Net `{` (`+1`) minus `}` (`-1`) count on one C source line, ignoring braces inside `"..."` or `'...'`. -/
+def braceDeltaOfCLine (line : String) : Int :=
+  let rec go : List Char → Bool → Bool → Int → Int
+    | [], _, _, acc => acc
+    | '\\' :: _ :: rest, inStr, inChr, acc =>
+      if inStr || inChr then go rest inStr inChr acc else go rest inStr inChr acc
+    | '"' :: rest, inStr, false, acc => go rest (!inStr) false acc
+    | '\'' :: rest, false, inChr, acc => go rest false (!inChr) acc
+    | '{' :: rest, false, false, acc => go rest false false (acc + 1)
+    | '}' :: rest, false, false, acc => go rest false false (acc - 1)
+    | _ :: rest, inStr, inChr, acc => go rest inStr inChr acc
+  go line.toList false false 0
+
+/-- Extract `<sym>` from a top-level `EmitC` function definition header `LEAN_EXPORT <retType> <sym>(...){`. -/
+def extractExportedDefSym? (line : String) : Option String :=
+  let trimmed := line.trimAscii.toString
+  if !trimmed.startsWith "LEAN_EXPORT " || !trimmed.endsWith "{" then none
+  else
+    match trimmed.splitOn "(" with
+    | [] | [_] => none
+    | beforeParen :: _ =>
+      let toks := (beforeParen.split Char.isWhitespace).toList.map (·.toString) |>.filter (· != "")
+      match toks.reverse with
+      | rawSym :: _ =>
+        let sym := String.ofList (rawSym.toList.dropWhile (· == '*'))
+        if sym.isEmpty then none else some sym
+      | [] => none
+
+/-- Strip function bodies of `overridden` declarations from `EmitC`-generated `stock.c`, replacing
+    each `LEAN_EXPORT <ret> <sym>(<params>){ ... }` definition with `LEAN_EXPORT <ret> <sym>(<params>);`.
+    This guarantees `clang -O2/-O3` cannot intra-TU inline stock C bodies into `_lean_main` or callers
+    and works identically on Linux ELF and macOS Mach-O with zero duplicate strong definitions. -/
+def stripOverriddenCDefs (stockC : String) (overridden : List String) : String :=
+  if overridden.isEmpty then stockC
+  else
+    let rec loop : List String → Int → List String → List String
+      | [], _, acc => acc.reverse
+      | line :: rest, depth, acc =>
+        if depth > 0 then
+          let nextDepth := depth + braceDeltaOfCLine line
+          loop rest (if nextDepth ≤ 0 then 0 else nextDepth) acc
+        else
+          match extractExportedDefSym? line with
+          | some sym =>
+            if overridden.contains sym then
+              let trimmed := line.trimAscii.toString
+              let proto := String.ofList trimmed.toList.dropLast ++ ";"
+              let initDepth := braceDeltaOfCLine line
+              loop rest (if initDepth ≤ 0 then 0 else initDepth) (proto :: acc)
+            else
+              loop rest 0 (line :: acc)
+          | none =>
+            loop rest 0 (line :: acc)
+    String.intercalate "\n" (loop (stockC.splitOn "\n") 0 [])
+
+/-- Parse `nm` output lines into exact `(typeChar, normalizedSymbolName)` pairs (stripping Darwin leading `_`). -/
+def parseNmSymbols (nmOut : String) (isDarwin : Bool := false) : List (String × String) :=
+  (nmOut.splitOn "\n").filterMap fun line =>
+    let toks := (line.trimAscii.toString.split Char.isWhitespace).toList.map (·.toString) |>.filter (· != "")
+    let norm (s : String) : String :=
+      if isDarwin && s.startsWith "_" then (s.drop 1).toString else s
+    match toks with
+    | [_, ty, sym] => some (ty, norm sym)
+    | [ty, sym] => some (ty, norm sym)
+    | _ => none
+
 /-- Compute the closed native call-cone fixed point: any declaration that fails `LLVMLower.lowerModuleChecked`
     or calls an unresolved non-runtime symbol cascades cleanly to `fallback` so zero `@llvm.trap` stubs are emitted. -/
-def closeNativeCone : Nat → List LNIR0.Decl → List (String × String) → (List LNIR0.Decl × List (String × String))
+def closeNativeCone (arch : TargetArch) :
+    Nat → List LNIR0.Decl → List (String × String) → (List LNIR0.Decl × List (String × String))
   | 0, decls, fbs => (decls, fbs)
   | fuel + 1, decls, fbs =>
     let nativeNames := decls.map (·.name)
@@ -92,15 +178,16 @@ def closeNativeCone : Nat → List LNIR0.Decl → List (String × String) → (L
       d.body.callees.all (fun c => c.startsWith "lean_native_rt_" || nativeNames.contains c)
     let (kept, dropped) := decls.partition validHere
     if dropped.isEmpty then
-      match lowerModuleChecked { moduleName := "cone", decls := kept } with
+      match lowerModuleChecked { moduleName := "cone", decls := kept } arch with
       | some _ => (kept, fbs)
       | none =>
-        let (indivOk, indivBad) := kept.partition fun d => (lowerDeclChecked d).isSome
+        let allSigs := kept.map fun d => (d.name, d.params.map (·.ty), d.retTy)
+        let (indivOk, indivBad) := kept.partition fun d => (lowerDeclToFn allSigs d).isSome
         if indivBad.isEmpty then ([], fbs ++ kept.map (fun d => (d.name, "llvm_module_lower_rejected")))
-        else closeNativeCone fuel indivOk (fbs ++ indivBad.map (fun d => (d.name, "llvm_decl_lower_rejected")))
+        else closeNativeCone arch fuel indivOk (fbs ++ indivBad.map (fun d => (d.name, "llvm_decl_lower_rejected")))
     else
       let newFbs := fbs ++ dropped.map (fun d => (d.name, "calls_fallback_or_entry"))
-      closeNativeCone fuel kept newFbs
+      closeNativeCone arch fuel kept newFbs
 
 /-- Classify an already-ingested `LNIR0.Module` under `mode`, returning `(closedModule, receipt)`. -/
 def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
@@ -116,11 +203,13 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     return ({ moduleName := filePath, decls := [] }, recp)
   | .lnir =>
     let (optMod, _) := optimizeModule rawMod
+    let allSigs := optMod.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
+    let modOk := (lowerModuleChecked optMod arch).isSome
     let mut summaries : List BackendDeclSummary := []
     for (fbName, fbWhy) in initFallbacks do
       summaries := summaries ++ [{ name := fbName, proved := false, compiledNative := false, fallbackReason? := some fbWhy }]
     for d in optMod.decls do
-      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && (lowerDeclChecked d arch).isSome
+      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && modOk && (lowerDeclToFn allSigs d).isSome
       summaries := summaries ++ [{
         name := d.name
         proved := ok
@@ -131,7 +220,7 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     return (optMod, recp)
   | .hybrid =>
     let (optMod, _) := optimizeModule rawMod
-    let (closedDecls, allFallbacks) := closeNativeCone (optMod.decls.length + 1) optMod.decls initFallbacks
+    let (closedDecls, allFallbacks) := closeNativeCone arch (optMod.decls.length + 1) optMod.decls initFallbacks
     let closedMod : LNIR0.Module := { moduleName := filePath, decls := closedDecls }
     let nativeSummaries := closedDecls.map fun d =>
       { name := d.name, proved := true, compiledNative := true, fallbackReason? := none : BackendDeclSummary }
@@ -170,6 +259,8 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     (stockC outBin : String) (arch : TargetArch := TargetArch.hostDefault)
     (optFlag : String := "-O3") (ltoMode : String := "off") :
     IO (LNIR0.Module × String × BackendReceipt) := do
+  if ltoMode != "off" && ltoMode != "thin" then
+    throw <| IO.userError s!"[lean-native] invalid --lto value '{ltoMode}' (expected 'off' or 'thin')"
   let sysroot ← resolveLeanSysroot
   let clangBin ← resolveClangBin sysroot
   let includeDir := (sysroot / "include").toString
@@ -184,9 +275,11 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
   let workDir := System.FilePath.mk s!"{tmpBase}/lean-native-build-{nonce}"
   IO.FS.createDirAll workDir
   try
+    let overriddenNames := nativeMod.decls.map (·.name)
+    let effectiveStockC := stripOverriddenCDefs stockC overriddenNames
     let stockCPath := (workDir / "stock.c").toString
     let mainWrapperPath := (workDir / "driver_main.c").toString
-    IO.FS.writeFile stockCPath stockC
+    IO.FS.writeFile stockCPath effectiveStockC
     IO.FS.writeFile mainWrapperPath (
       "#include <lean/lean.h>\n" ++
       "extern void lean_initialize_runtime_module(void);\n" ++
@@ -221,7 +314,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     )
     let stockObj := (workDir / "stock.o").toString
     let mainObj := (workDir / "driver_main.o").toString
-    let stockHasMain := (stockC.splitOn "\nint main(").length > 1 || stockC.startsWith "int main("
+    let stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
     let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
     if !stockHasMain then
       let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
@@ -234,29 +327,29 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
       let some llText := emitModuleLLVM? nativeMod arch
         | throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
       IO.FS.writeFile llOutPath llText
-      -- Weaken overridden stock symbols in stock.o (`0` --allow-multiple-definition!)
-      let weakenFile := (workDir / "weaken_syms.txt").toString
-      let symLines := String.intercalate "\n" (nativeMod.decls.map fun d =>
-        if arch.isDarwin then "_" ++ d.name else d.name) ++ "\n"
-      IO.FS.writeFile weakenFile symLines
-      if !arch.isDarwin then
-        let _ ← runCheckedCmd "objcopy" #[s!"--weaken-symbols={weakenFile}", stockObj]
       let lnirObj := (workDir / "lnir.o").toString
       let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath, "-o", lnirObj] ++ ltoFlags)
-      -- Verify with `nm` that every claimed native symbol is defined (`T`) in lnir.o and zero init/closed symbols leaked
-      if !arch.isDarwin then
-        let nmOut ← runCheckedCmd "nm" #["--defined-only", lnirObj]
+      -- Verify exact token-level `nm` symbols on BOTH `stock.o` (0 overridden definitions remain!)
+      -- and `lnir.o` (when not bitcode LTO: every native decl is `T` and 0 init/closed symbols leaked).
+      let nmArgsStock := if arch.isDarwin then #["-g", stockObj] else #["--defined-only", stockObj]
+      let stockSyms := parseNmSymbols (← runCheckedCmd "nm" nmArgsStock) arch.isDarwin
+      for d in nativeMod.decls do
+        if stockSyms.any (fun (ty, s) => ty != "U" && ty != "u" && s == d.name) then
+          throw <| IO.userError s!"[lean-native] stock.o still defines overridden symbol {d.name}"
+      if ltoMode == "off" then
+        let nmArgsLnir := if arch.isDarwin then #["-g", lnirObj] else #["--defined-only", lnirObj]
+        let lnirSyms := parseNmSymbols (← runCheckedCmd "nm" nmArgsLnir) arch.isDarwin
         for d in nativeMod.decls do
-          if (nmOut.splitOn s!" T {d.name}").length <= 1 then
-            throw <| IO.userError s!"[lean-native] nm verification failed: expected strong T symbol {d.name} in lnir.o"
-      let rtSrc := System.FilePath.mk "runtime/lean_native_rt.c"
+          if !lnirSyms.any (fun (ty, s) => ty == "T" && s == d.name) then
+            throw <| IO.userError s!"[lean-native] nm verification failed: expected exact T symbol {d.name} in lnir.o"
+        for (ty, s) in lnirSyms do
+          if ty != "U" && ty != "u" && isInitOrClosedSym s then
+            throw <| IO.userError s!"[lean-native] forbidden init/closed symbol {s} leaked into lnir.o"
+      let rtSrc ← resolveRuntimeCPath
+      let rtObj := (workDir / "lean_native_rt.o").toString
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtObj] ++ ltoFlags)
       let mainPrefix : Array String := if stockHasMain then #[] else #[mainObj]
-      if ← rtSrc.pathExists then
-        let rtObj := (workDir / "lean_native_rt.o").toString
-        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtObj] ++ ltoFlags)
-        linkInputs := mainPrefix ++ #[lnirObj, rtObj, stockObj]
-      else
-        linkInputs := mainPrefix ++ #[lnirObj, stockObj]
+      linkInputs := mainPrefix ++ #[lnirObj, rtObj, stockObj]
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++

@@ -31,6 +31,7 @@ namespace LeanNative.Proofs.Passes
 
 open LeanNative.IR
 open LeanNative.IR.LNIR0
+open LeanNative.Transform
 open LeanNative.Semantics
 
 /-! ## Pass 1: Call-Cone Inlining & `cases`-of-`ctor` Refinement -/
@@ -213,6 +214,23 @@ theorem unbox_box_roundtrip_i64 (prog : ProgEnv) :
           have hQEmpty : Q (.word .i64 x) {} := hObs _ _ _ _ hObsEq hQ2
           exact OmniEval.ret hx rfl hQEmpty
 
+theorem unboxExec_i64_eq :
+    UnboxScalarTuple.unboxCode {} boxUnboxI64Ref =
+    .letOp 2 (.scalar .i64) .copy [0] (.ret 2) := rfl
+
+theorem unboxExec_i64_refines (prog : ProgEnv) :
+    RefinesOn prog prog AdmittedSingleWord64 boxUnboxI64Ref (UnboxScalarTuple.unboxCode {} boxUnboxI64Ref) := by
+  rw [unboxExec_i64_eq]
+  apply RefinesOn.trans (unbox_box_roundtrip_i64 prog)
+  intro roots env h Q ⟨_, x, hx, _⟩ _ hEval
+  cases hEval with
+  | ret h0 hWf hQ =>
+    rw [hx] at h0; injection h0 with e; subst e
+    apply OmniEval.letOp (argVals := [.word .i64 x]) (v := .word .i64 x)
+    · simp [hx]
+    · simp [evalPrimOp, valWellFormed]
+    · exact OmniEval.ret rfl hWf hQ
+
 theorem unbox_box_roundtrip_i32 (x : BitVec 64) (h : Heap) :
     (evalPrimOp (.box .i32) [.word .i32 (ScalarTy.i32.clamp x)] h).bind
       (fun boxed => evalPrimOp (.unbox .i32) [boxed] h) =
@@ -246,8 +264,12 @@ def AdmittedLiveScalarBox (roots : List Addr) (env : VarEnv) (h : Heap) : Prop :
     env.lookup? 0 = some (.ptr 0) ∧
     h = { cells := [(0, { rc := 1, tag := 0, objs := [], scalars := [(.i64, w)] })], nextAddr := 1 }
 
+theorem rcBorrowCancel_exec_eq :
+    PerceusReuse.perceusCode [0] rcBorrowPairRef = rcBorrowPairOpt := rfl
+
 theorem rcBorrowCancel_refines (prog : ProgEnv) :
-    RefinesOn prog prog AdmittedLiveScalarBox rcBorrowPairRef rcBorrowPairOpt := by
+    RefinesOn prog prog AdmittedLiveScalarBox rcBorrowPairRef (PerceusReuse.perceusCode [0] rcBorrowPairRef) := by
+  rw [rcBorrowCancel_exec_eq]
   intro roots env h Q ⟨hRoots, w, hEnv0, hHeap⟩ _ hEval
   subst hRoots hHeap
   unfold rcBorrowPairRef at hEval
@@ -305,10 +327,14 @@ def aliasedReuseMutant : Code :=
     (.reuse 2 0 0 [] [(1, .i64)]
       (.ret 2))
 
-/-- Positive side: `perceusSafeUpdateCode` (with `.reuse`) refines `perceusDecAllocRefCode` on caller-aliased
-    live root `0` (`roots = [0]`), preserving root `0`'s payload `w` untouched! -/
+theorem perceusSafeUpdate_exec_eq :
+    PerceusReuse.perceusCode [0] perceusDecAllocRefCode = perceusSafeUpdateCode := rfl
+
+/-- Positive side (linked directly to `PerceusReuse.perceusCode`): `(PerceusReuse.perceusCode [0] perceusDecAllocRefCode)`
+    refines `perceusDecAllocRefCode` on caller-aliased live root `0` (`roots = [0]`), preserving root `0`'s payload `w`! -/
 theorem perceusSafeUpdate_refines (prog : ProgEnv) :
-    RefinesOn prog prog AdmittedLiveScalarBox perceusDecAllocRefCode perceusSafeUpdateCode := by
+    RefinesOn prog prog AdmittedLiveScalarBox perceusDecAllocRefCode (PerceusReuse.perceusCode [0] perceusDecAllocRefCode) := by
+  rw [perceusSafeUpdate_exec_eq]
   intro roots env h Q ⟨hRoots, w, hEnv0, hHeap⟩ _ hEval
   subst hRoots hHeap
   unfold perceusDecAllocRefCode at hEval
@@ -404,7 +430,67 @@ theorem aliasedReuseMutant_not_refines :
         injection hOptEq with hBad
         exact hTreeNe hBad
 
-/-! ## Pass 4: `bv_decide` Word Peephole & Strength-Reduction Theorems + 4-Pass `RefinesOn.trans` -/
+/-- Unshared (`rc == 1`, `roots = []`) Perceus `rcDec 0 1 + alloc` cone where `PerceusReuse.perceusCode`
+    fuses into `.reuse` and `heapReuse` takes the **actual in-place `o.rc == 1` slot-overwrite fast path**! -/
+def perceusInPlaceRefCode : Code :=
+  .letLit 1 (.scalar .i64) (.word .i64 99#64)
+    (.rcDec 0 1
+      (.alloc 2 0 [] [(1, .i64)]
+        (.ret 2)))
+
+def AdmittedUniqueScalarBox (roots : List Addr) (env : VarEnv) (h : Heap) : Prop :=
+  roots = [] ∧
+  ∃ w : BitVec 64,
+    env.lookup? 0 = some (.ptr 0) ∧
+    h = { cells := [(0, { rc := 1, tag := 0, objs := [], scalars := [(.i64, w)] })], nextAddr := 1 }
+
+theorem perceusInPlaceExec_refines (prog : ProgEnv) :
+    RefinesOn prog prog AdmittedUniqueScalarBox perceusInPlaceRefCode
+      (PerceusReuse.perceusCode [0] perceusInPlaceRefCode) := by
+  change RefinesOn prog prog AdmittedUniqueScalarBox perceusInPlaceRefCode
+    (.letLit 1 (.scalar .i64) (.word .i64 99#64) (.reuse 2 0 0 [] [(1, .i64)] (.ret 2)))
+  intro roots env h Q ⟨hRoots, w, hEnv0, hHeap⟩ hObs hEval
+  subst hRoots hHeap
+  unfold perceusInPlaceRefCode at hEval
+  cases hEval with
+  | letLit hDec =>
+    have h0a : (env.bind 1 (evalLit (.word .i64 99#64))).lookup? 0 = some (.ptr 0) := by
+      rw [lookup_bind_ne _ (by decide)]; exact hEnv0
+    cases hDec with
+    | rcDec hS hD hAl =>
+      rw [h0a] at hS; injection hS with e0; subst e0
+      simp [heapRcDec, heapRcDecAux, Heap.lookup?, Heap.eraseCell, heapRcDecList] at hD
+      subst hD
+      cases hAl with
+      | alloc hOb hSc hAlloc hRet =>
+        change some [] = some _ at hOb; injection hOb with eOb; subst eOb
+        have h1a : (env.bind 1 (evalLit (.word .i64 99#64))).lookup? 1 = some (.word .i64 99#64) := rfl
+        simp [h1a, clamp_i64, scalarTy_beq_self] at hSc; subst hSc
+        simp only [heapAlloc, List.all, Heap.writeCell, List.filter] at hAlloc
+        injection hAlloc with eP; cases eP
+        cases hRet with
+        | ret hR2 _ hQ =>
+          have h2L : ((env.bind 1 (evalLit (.word .i64 99#64))).bind 2 (.ptr 1)).lookup? 2 = some (.ptr 1) := rfl
+          rw [h2L] at hR2; injection hR2 with ev2; subst ev2
+          apply OmniEval.letLit
+          apply OmniEval.reuse (slotVal := .ptr 0) (objVals := []) (scPairs := [(.i64, 99#64)])
+            (v := .ptr 0)
+            (h' := { cells := [(0, { rc := 1, tag := 0, objs := [], scalars := [(.i64, 99#64)] })], nextAddr := 1 })
+          · exact h0a
+          · rfl
+          · simp [h1a, clamp_i64, scalarTy_beq_self]
+          · simp [heapReuse, Heap.lookup?, Heap.eraseCell, heapRcDecList, Heap.writeCell, scalarTy_beq_self]
+          · apply OmniEval.ret rfl
+            · simp [valWellFormed, Heap.isLive, Heap.lookup?]
+            · have hObsEq :
+                  ObsEquiv [] (.ptr 1)
+                    { cells := [(1, { rc := 1, tag := 0, objs := [], scalars := [(.i64, 99#64)] })], nextAddr := 2 }
+                    (.ptr 0)
+                    { cells := [(0, { rc := 1, tag := 0, objs := [], scalars := [(.i64, 99#64)] })], nextAddr := 1 } := by
+                simp [ObsEquiv, observe, denote, denoteAux, denoteListAux, Heap.lookup?]
+              exact hObs _ _ _ _ hObsEq hQ
+
+/-! ## Pass 4: `bv_decide` Word Peephole & Full Executable `Transform.optimizeModule` 4-Pass Pipeline -/
 
 theorem peephole_mul8_eq_shl3 (x : BitVec 64) :
     x * 8#64 = x <<< (3#64 &&& 63#64) := by
@@ -488,5 +574,119 @@ theorem multiPassPipeline_refines :
     let prog : ProgEnv := { decls := [calleeDoubleDecl] }
     RefinesOn prog prog AdmittedSingleWord64 callerCtorCasesRef callerCtorCasesPeepholeOpt :=
   RefinesOn.trans inlineAndCasesCtor_refines callerCtorCasesOpt_to_peephole
+
+/-- Executable 4-pass `Transform.optimizeModule` end-to-end refinement witness:
+    runs ALL FOUR real passes (`InlineCases` -> `UnboxScalarTuple` -> `PerceusReuse` -> `WordPeephole`)
+    on `[calleeMul8Decl, callerMul8Decl]` and proves `RefinesOn` directly on `Transform.optimizeModule`'s output! -/
+def calleeMul8Decl : Decl := {
+  name := "leaf_mul8"
+  params := [{ id := 0, name := "u", ty := .scalar .i64 }]
+  retTy := .scalar .i64
+  body :=
+    .letLit 1 (.scalar .i64) (.word .i64 8#64)
+      (.letOp 2 (.scalar .i64) (.mul .i64) [0, 1] (.ret 2))
+}
+
+def callerMul8Decl : Decl := {
+  name := "caller_mul8"
+  params := [{ id := 0, name := "x", ty := .scalar .i64 }]
+  retTy := .scalar .i64
+  body :=
+    .call 2 (.scalar .i64) "leaf_mul8" [0]
+      (.alloc 3 1 [] [(2, .i64)]
+        (.cases 3
+          [ .ctorAlt 0 [] [(4, .i64)] (.ret 4)
+          , .ctorAlt 1 [] [(5, .i64)] (.rcDec 3 1 (.ret 5)) ]
+          none))
+}
+
+def pipelineMul8Mod : Module := {
+  moduleName := "PipelineMul8Mod"
+  decls := [calleeMul8Decl, callerMul8Decl]
+}
+
+theorem optimizeModule_fourPass_exec_refines :
+    let prog : ProgEnv := { decls := [calleeMul8Decl] }
+    RefinesOn prog prog AdmittedSingleWord64 callerMul8Decl.body
+      (((optimizeModule pipelineMul8Mod).1.decls.drop 1).headD callerMul8Decl).body := by
+  intro prog roots env h Q ⟨hRoots, x, hx, hHeap⟩ hObs hEval
+  subst hRoots hHeap
+  have hOptEq : (((optimizeModule pipelineMul8Mod).1.decls.drop 1).headD callerMul8Decl).body =
+      .letOp 7 (.scalar .i64) .copy [0]
+        (.letLit 8 (.scalar .i64) (.word .i64 8#64)
+          (.letLit 10 (.scalar .i64) (.word .i64 3#64)
+            (.letOp 9 (.scalar .i64) (.shl .i64) [7, 10]
+              (.letOp 2 (.scalar .i64) .copy [9]
+                (.letOp 5 (.scalar .i64) .copy [2] (.ret 5)))))) := rfl
+  rw [hOptEq]
+  unfold callerMul8Decl at hEval
+  dsimp only at hEval
+  cases hEval with
+  | callExtern _ hNoFn =>
+    simp [prog, calleeMul8Decl] at hNoFn
+  | callInternal hArgs hFn hBind hBody hK =>
+    simp [hx] at hArgs; subst hArgs
+    simp [prog, calleeMul8Decl] at hFn; subst hFn
+    simp [bindParamList, VarEnv.bind] at hBind; subst hBind
+    cases hBody with
+    | letLit hMul =>
+      cases hMul with
+      | letOp hMA hMO hMRet =>
+        have h0c : (VarEnv.bind [(0, Val.word .i64 x)] 1 (evalLit (.word .i64 8#64))).lookup? 0 = some (.word .i64 x) := rfl
+        have h1c : (VarEnv.bind [(0, Val.word .i64 x)] 1 (evalLit (.word .i64 8#64))).lookup? 1 = some (.word .i64 8#64) := rfl
+        simp [h0c, h1c] at hMA; subst hMA
+        simp [evalPrimOp, clamp_i64, scalarTy_beq_self] at hMO; subst hMO
+        cases hMRet with
+        | ret hMR _ hQmid =>
+          have h2c : ((VarEnv.bind [(0, Val.word .i64 x)] 1 (evalLit (.word .i64 8#64))).bind 2 (.word .i64 (x * 8#64))).lookup? 2 =
+              some (.word .i64 (x * 8#64)) := rfl
+          rw [h2c] at hMR; injection hMR with eMR; subst eMR
+          have hAfter := hK (.word .i64 (x * 8#64)) {} hQmid
+          cases hAfter with
+          | alloc hObA hScA hAlA hCases =>
+            have h2e : (env.bind 2 (.word .i64 (x * 8#64))).lookup? 2 = some (.word .i64 (x * 8#64)) := rfl
+            simp [h2e, clamp_i64, scalarTy_beq_self] at hObA hScA; subst hObA hScA
+            simp [heapAlloc, Heap.writeCell] at hAlA; rcases hAlA with ⟨rfl, rfl⟩
+            cases hCases with
+            | cases hScrut hMatch hBranch =>
+              have hSc3 : ((env.bind 2 (.word .i64 (x * 8#64))).bind 3 (.ptr 0)).lookup? 3 = some (.ptr 0) := rfl
+              rw [hSc3] at hScrut; injection hScrut with eS; subst eS
+              simp [matchCases, Heap.lookup?, clamp_i64, scalarTy_beq_self] at hMatch
+              rcases hMatch with ⟨rfl, rfl⟩
+              cases hBranch with
+              | rcDec hDecSrc hDecH hFinalRet =>
+                have hDec3 : (((env.bind 2 (.word .i64 (x * 8#64))).bind 3 (.ptr 0)).bind 5 (.word .i64 (x * 8#64))).lookup? 3 = some (.ptr 0) := by
+                  rw [lookup_bind_ne _ (by decide)]; rfl
+                rw [hDec3] at hDecSrc; injection hDecSrc with eDs; subst eDs
+                simp [heapRcDec, heapRcDecAux, Heap.lookup?, Heap.eraseCell, heapRcDecList] at hDecH; subst hDecH
+                cases hFinalRet with
+                | ret hRet5 _ hQ5 =>
+                  have h5L : (((env.bind 2 (.word .i64 (x * 8#64))).bind 3 (.ptr 0)).bind 5 (.word .i64 (x * 8#64))).lookup? 5 =
+                      some (.word .i64 (x * 8#64)) := rfl
+                  rw [h5L] at hRet5; injection hRet5 with eV5; subst eV5
+                  have hObsEq : ObsEquiv [] (.word .i64 (x * 8#64)) { cells := [], nextAddr := 1 } (.word .i64 (x * 8#64)) {} := by
+                    simp [ObsEquiv, observe, denote, denoteAux]
+                  have hQEmpty : Q (.word .i64 (x * 8#64)) {} := hObs _ _ _ _ hObsEq hQ5
+                  rw [peephole_mul8_eq_shl3] at hQEmpty
+                  apply OmniEval.letOp (argVals := [.word .i64 x]) (v := .word .i64 x)
+                  · simp [hx]
+                  · simp [evalPrimOp, valWellFormed]
+                  · apply OmniEval.letLit
+                    apply OmniEval.letLit
+                    apply OmniEval.letOp (argVals := [.word .i64 x, .word .i64 3#64]) (v := .word .i64 (x <<< (3#64 &&& 63#64)))
+                    · have h7L : (((env.bind 7 (.word .i64 x)).bind 8 (evalLit (.word .i64 8#64))).bind 10 (evalLit (.word .i64 3#64))).lookup? 7 =
+                          some (.word .i64 x) := by
+                        rw [lookup_bind_ne _ (by decide), lookup_bind_ne _ (by decide)]; rfl
+                      have h10L : (((env.bind 7 (.word .i64 x)).bind 8 (evalLit (.word .i64 8#64))).bind 10 (evalLit (.word .i64 3#64))).lookup? 10 =
+                          some (.word .i64 3#64) := rfl
+                      simp [h7L, h10L]
+                    · simp [evalPrimOp, clamp_i64, ScalarTy.shiftMask64, scalarTy_beq_self]
+                    · apply OmniEval.letOp (argVals := [.word .i64 (x <<< (3#64 &&& 63#64))]) (v := .word .i64 (x <<< (3#64 &&& 63#64)))
+                      · simp [VarEnv.bind, VarEnv.lookup?]
+                      · simp [evalPrimOp, valWellFormed]
+                      · apply OmniEval.letOp (argVals := [.word .i64 (x <<< (3#64 &&& 63#64))]) (v := .word .i64 (x <<< (3#64 &&& 63#64)))
+                        · simp [VarEnv.bind, VarEnv.lookup?]
+                        · simp [evalPrimOp, valWellFormed]
+                        · exact OmniEval.ret rfl rfl hQEmpty
 
 end LeanNative.Proofs.Passes

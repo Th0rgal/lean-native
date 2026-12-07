@@ -39,32 +39,42 @@ def cancelReadOnlyBorrow? (x : VarId) (n : Nat) : Code → Option Code
     else (cancelReadOnlyBorrow? x n k).map (.letOp dst ty op args)
   | _ => none
 
+def setVarType (objVars : List VarId) (x : VarId) (ty : LNIRType) : List VarId :=
+  let base := objVars.filter (· != x)
+  match ty with
+  | .obj => x :: base
+  | .scalar _ | .unit => base
+
 mutual
 
-def perceusAlt : Alt Code → Alt Code
-  | .ctorAlt tag ob sb body => .ctorAlt tag ob sb (perceusCode body)
-  | .litAlt l body => .litAlt l (perceusCode body)
+def perceusAlt (objVars : List VarId) : Alt Code → Alt Code
+  | .ctorAlt tag ob sb body =>
+    let ov1 := ob.foldl (fun acc v => setVarType acc v .obj) objVars
+    let ov2 := sb.foldl (fun acc (v, s) => setVarType acc v (.scalar s)) ov1
+    .ctorAlt tag ob sb (perceusCode ov2 body)
+  | .litAlt l body => .litAlt l (perceusCode objVars body)
 
-def perceusAltList : List (Alt Code) → List (Alt Code)
+def perceusAltList (objVars : List VarId) : List (Alt Code) → List (Alt Code)
   | [] => []
-  | a :: rest => perceusAlt a :: perceusAltList rest
+  | a :: rest => perceusAlt objVars a :: perceusAltList objVars rest
 
-def perceusOpt : Option Code → Option Code
+def perceusOpt (objVars : List VarId) : Option Code → Option Code
   | none => none
-  | some d => some (perceusCode d)
+  | some d => some (perceusCode objVars d)
 
-/-- Total bottom-up Perceus RC borrow & `rc == 1` reuse pass over `LNIR0.Code`. -/
-def perceusCode : Code → Code
+/-- Total type-aware Perceus RC borrow & `rc == 1` reuse pass over `LNIR0.Code`
+    (fuses `rcDec slot 1 + alloc` into `.reuse` strictly when `slot` is known to have `.obj` type). -/
+def perceusCode (objVars : List VarId) : Code → Code
   | .letLit dst ty lit k =>
-    .letLit dst ty lit (perceusCode k)
+    .letLit dst ty lit (perceusCode (setVarType objVars dst ty) k)
   | .letOp dst ty op args k =>
-    .letOp dst ty op args (perceusCode k)
+    .letOp dst ty op args (perceusCode (setVarType objVars dst ty) k)
   | .alloc dst tag objs scalars k =>
-    .alloc dst tag objs scalars (perceusCode k)
+    .alloc dst tag objs scalars (perceusCode (setVarType objVars dst .obj) k)
   | .reuse dst slot tag objs scalars k =>
-    .reuse dst slot tag objs scalars (perceusCode k)
+    .reuse dst slot tag objs scalars (perceusCode (setVarType objVars dst .obj) k)
   | .rcInc src n k =>
-    let k' := perceusCode k
+    let k' := perceusCode objVars k
     if n == 0 then k'
     else
       match k' with
@@ -82,33 +92,35 @@ def perceusCode : Code → Code
         | some kBorrowed => kBorrowed
         | none => .rcInc src n k'
   | .rcDec slot n k =>
-    let k' := perceusCode k
+    let k' := perceusCode objVars k
     if n == 0 then k'
     else
       match k' with
       | .alloc dst tag objs scalars kRest =>
-        if n == 1 && !objs.contains slot then
+        if n == 1 && objVars.contains slot && !objs.contains slot then
           .reuse dst slot tag objs scalars kRest
         else
           .rcDec slot n k'
       | _ => .rcDec slot n k'
   | .call dst ty fn args k =>
-    .call dst ty fn args (perceusCode k)
+    .call dst ty fn args (perceusCode (setVarType objVars dst ty) k)
   | .cases scrut alts default? =>
-    .cases scrut (perceusAltList alts) (perceusOpt default?)
+    .cases scrut (perceusAltList objVars alts) (perceusOpt objVars default?)
   | .jp id params body k =>
-    .jp id params (perceusCode body) (perceusCode k)
+    let ovBody := params.foldl (fun acc p => setVarType acc p.id p.ty) objVars
+    .jp id params (perceusCode ovBody body) (perceusCode objVars k)
   | .jmp id args =>
     .jmp id args
   | .guard cond fast ref =>
-    .guard cond (perceusCode fast) (perceusCode ref)
+    .guard cond (perceusCode objVars fast) (perceusCode objVars ref)
   | .ret src => .ret src
   | .unreachable => .unreachable
 
 end
 
 def runDecl (d : Decl) : Decl :=
-  { d with body := perceusCode d.body }
+  let initObjs := (d.params.filter (·.ty == .obj)).map (·.id)
+  { d with body := perceusCode initObjs d.body }
 
 def runModule (m : Module) : Module :=
   { m with decls := m.decls.map runDecl }

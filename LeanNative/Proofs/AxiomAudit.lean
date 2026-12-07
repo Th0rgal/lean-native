@@ -61,12 +61,17 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Equivalence.cutpoint_inline_internal_step
   , ``LeanNative.Proofs.Passes.inlineAndCasesCtor_refines
   , ``LeanNative.Proofs.Passes.unbox_box_roundtrip_i64
+  , ``LeanNative.Proofs.Passes.unboxExec_i64_refines
   , ``LeanNative.Proofs.Passes.unbox_box_roundtrip_i32
   , ``LeanNative.Proofs.Passes.rcBorrowCancel_refines
   , ``LeanNative.Proofs.Passes.perceusSafeUpdate_refines
+  , ``LeanNative.Proofs.Passes.perceusInPlaceExec_refines
   , ``LeanNative.Proofs.Passes.aliasedReuseMutant_not_refines
   , ``LeanNative.Proofs.veir64_add_agrees_llvmAst
   , ``LeanNative.Proofs.veir64_xor_agrees_llvmAst
+  , ``LeanNative.Proofs.veir64_shl_inrange_agrees_llvmAst
+  , ``LeanNative.Proofs.veir64_shl_overshift_agrees_llvmAst
+  , ``LeanNative.Proofs.veir64_shl_poison_lhs_agrees_llvmAst
   , ``LeanNative.Proofs.veir_unmaskedShiftMutant_not_refines
   ]
 
@@ -86,6 +91,7 @@ def bvDecideTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.peephole_not_not_neg_neg
   , ``LeanNative.Proofs.Passes.callerCtorCasesOpt_to_peephole
   , ``LeanNative.Proofs.Passes.multiPassPipeline_refines
+  , ``LeanNative.Proofs.Passes.optimizeModule_fourPass_exec_refines
   , ``LeanNative.Proofs.veir_xorDirect_refines_xorViaArith
   ]
 

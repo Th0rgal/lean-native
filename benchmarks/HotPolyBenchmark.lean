@@ -6,7 +6,7 @@ Contains:
   and double-XORing (`(z ^^^ k) ^^^ k -> copy z`).
 - `hotCone`: calls `hotStep` inside an arithmetic cone, exercises all 4 default passes
   (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`), and prints
-  `"<work_units> <error_count>"` over 2,000,000 iterations for the 11-run interleaved A/B harness.
+  `"<work_units> <error_count> <digest>"` over 2,000,000 iterations for differential A/B equivalence.
 -/
 
 def hotStep (x k : UInt64) : UInt64 :=
@@ -29,4 +29,4 @@ def main : IO Unit := do
   let iters : Nat := 2000000
   let digest := runLoop iters 1
   let errCount : Nat := if digest == 0 then 1 else 0
-  IO.println s!"{iters} {errCount}"
+  IO.println s!"{iters} {errCount} {digest}"

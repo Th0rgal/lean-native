@@ -80,16 +80,29 @@ def runSelfTest : IO UInt32 := do
     else
       unsafe Lean.enableInitializersExecution
       let hybBin := (workDir / "hello_hyb").toString
-      let (_, _, hybRec) ← buildExecutable srcFile hybBin .hybrid TargetArch.hostDefault "-O2" "off"
+      let (hybMod, hybRec, stockC) ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
+      let _ ← buildExecutableFromClassified hybMod hybRec stockC hybBin TargetArch.hostDefault "-O2" "off"
       let runOut ← IO.Process.output { cmd := hybBin, args := #[] }
+      -- Adversarial sentinel link test: override `l_callerPure` in `lnir.o` to return `777` and verify
+      -- `_lean_main` in `stock.o` genuinely dispatches into `lnir.o` rather than inlined stock C!
+      let sentinelMod : LNIR0.Module := {
+        hybMod with decls := hybMod.decls.map fun d =>
+          if d.name == "l_callerPure" then
+            { d with body := .letLit 99 (.scalar .i64) (.word .i64 777#64) (.ret 99) }
+          else d
+      }
+      let sentinelBin := (workDir / "hello_sentinel").toString
+      let _ ← buildExecutableFromClassified sentinelMod hybRec stockC sentinelBin TargetArch.hostDefault "-O2" "off"
+      let sentinelOut ← IO.Process.output { cmd := sentinelBin, args := #[] }
       let passed := runOut.exitCode == 0 && runOut.stdout == "42 42\n" &&
+        sentinelOut.exitCode == 0 && sentinelOut.stdout == "777 42\n" &&
         hybRec.provedDecls.contains "l_callerPure" &&
         hybRec.provedDecls.contains "l_callerNat" &&
         hybRec.compiledDecls.contains "l_callerPure" &&
         hybRec.compiledDecls.contains "l_callerNat" &&
         !hybRec.fullyProvedClosure
       if !passed then
-        IO.eprintln s!"[self-test] FAIL: hybrid run rc={runOut.exitCode} out={runOut.stdout.quote} rec={hybRec.toJson}"
+        IO.eprintln s!"[self-test] FAIL: hyb={runOut.stdout.quote} sentinel={sentinelOut.stdout.quote} rec={hybRec.toJson}"
       pure passed
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()
@@ -174,7 +187,7 @@ def runMain (args : List String) : IO UInt32 := do
       let runs := max 1 (runsStr.toNat?.getD 11)
       let recp ← runOptimizePipeline srcPath (System.FilePath.mk outDirStr) runs
       IO.println (receiptToJson recp)
-      return if recp.errorCount == 0 && recp.workUnitsMatched then 0 else 1
+      return if recp.errorCount == 0 && recp.workUnitsMatched && recp.digestsMatched && recp.certifiedConeCount > 0 then 0 else 1
     | "--version" :: _ | "-v" :: _ =>
       IO.println s!"lean-native v{LeanNative.version}"
       return 0

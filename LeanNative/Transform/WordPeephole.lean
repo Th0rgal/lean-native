@@ -45,8 +45,15 @@ def eraseFact (wenv : WordEnv) (x : VarId) : WordEnv :=
     | .bitNot _ s => s != x
     | .arithNeg _ s => s != x
 
+def factSafeForDst (dst : VarId) : WordFact → Bool
+  | .constWord _ _ => true
+  | .xorPair _ a b => dst != a && dst != b
+  | .bitNot _ s => dst != s
+  | .arithNeg _ s => dst != s
+
 def bindFact (wenv : WordEnv) (x : VarId) (f : WordFact) : WordEnv :=
-  (x, f) :: eraseFact wenv x
+  let w1 := eraseFact wenv x
+  if factSafeForDst x f then (x, f) :: w1 else w1
 
 def lookupConst? (wenv : WordEnv) (x : VarId) (s : ScalarTy) : Option (BitVec 64) := do
   let (_, f) ← wenv.find? (·.1 == x)
@@ -266,9 +273,11 @@ def peepholeCode (wenv : WordEnv) (nextVar : Nat) : Code → Code × Nat
       let wenv' :=
         match newOp, newArgs with
         | .copy, [src] =>
-          match lookupFact? wenv src with
-          | some f => bindFact wenv dst f
-          | none => eraseFact wenv dst
+          if dst == src then wenv
+          else
+            match lookupFact? wenv src with
+            | some f => bindFact wenv dst f
+            | none => eraseFact wenv dst
         | .bxor s, [a, b] => bindFact wenv dst (.xorPair s a b)
         | .not s, [a] => bindFact wenv dst (.bitNot s a)
         | .neg s, [a] => bindFact wenv dst (.arithNeg s a)

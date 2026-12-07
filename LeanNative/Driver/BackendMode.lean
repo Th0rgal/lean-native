@@ -104,7 +104,9 @@ end BackendReceipt
 /-- Construct a fail-closed `BackendReceipt` from per-declaration classification summaries. -/
 def planBackendDispatch (mode : BackendMode) (moduleName : String)
     (decls : List BackendDeclSummary) (ltoMode : String := "off") : Except String BackendReceipt :=
-  match mode with
+  if ltoMode != "off" && ltoMode != "thin" then
+    .error s!"[lean-native] invalid --lto value '{ltoMode}' (expected 'off' or 'thin')"
+  else match mode with
   | .lakeLlvm =>
     let fb := decls.map (·.name)
     .ok {

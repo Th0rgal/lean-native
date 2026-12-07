@@ -4,7 +4,7 @@ import LeanNative.Backend.LLVMAst
 /-!
 # `VeIR`-Style `bv_decide`-Reducible Leaf LLVM Validator (`LeanNative.Backend.VeIRValidator`)
 
-Executable poison-aware (`Option (IntWidth × BitVec 64)`, matching `opencompl/veir`
+Executable poison-aware (`VeIRWord`: explicit `.poison` vs. `.bits w bv`, matching `opencompl/veir`
 `Veir.Data.LLVM.Int` and `opencompl/lean-mlir` `InstCombine` SSA poison semantics) leaf LLVM
 function evaluator written purely over `BitVec` operations so `simp` + `bv_decide` reduces
 symbolic leaf `LLVMFn` equivalence goals to bitvector SAT + LRAT kernel certificates!
@@ -18,8 +18,11 @@ namespace LeanNative.Backend.VeIRValidator
 open LeanNative.Backend.TargetIR
 open LeanNative.Backend.LLVMAst
 
-/-- Poison-aware fixed-width word (`some (w, bits)` = defined clamped word, `none` = LLVM `poison`). -/
-abbrev VeIRWord := Option (IntWidth × BitVec 64)
+/-- Explicit poison-aware fixed-width SSA word (`.poison` = LLVM `poison`, `.bits w bv` = defined clamped word). -/
+inductive VeIRWord where
+  | poison
+  | bits (w : IntWidth) (bv : BitVec 64)
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Leaf SSA execution outcome: `.ub` if immediate UB or unsupported non-leaf op occurs, `.ok word` if UB-free. -/
 inductive VeIROutcome where
@@ -66,29 +69,31 @@ def signExtendWidth (w : IntWidth) (bv : BitVec 64) : BitVec 64 :=
   | .i32 => if (c &&& 0x80000000#64) != 0#64 then c ||| 0xFFFFFFFF00000000#64 else c
   | .i64 | .i128 | .i256 | .i512 => c
 
+/-- Evaluate an `Operand` at expected width `w`: returns `none` on UB/ill-typed operand,
+    `some .poison` on LLVM `poison`, and `some (.bits w bv)` on a defined `w`-bit word. -/
 def evalVeIROperand (env : VeIREnv) (w : IntWidth) : Operand → Option VeIRWord
   | .reg r => do
     let vw ← lookupVeIR? env r
     match vw with
-    | none => some none
-    | some (w', bits) => if w == w' then some (some (w, clampWidth w bits)) else none
+    | .poison => some .poison
+    | .bits w' bits => if w == w' then some (.bits w (clampWidth w bits)) else none
   | .constInt cw bits =>
     match cw, bits with
     | .i1, bits =>
-      if w == .i1 then some (some (.i1, if bits == 1#1 then 1#64 else 0#64)) else none
+      if w == .i1 then some (.bits .i1 (if bits == 1#1 then 1#64 else 0#64)) else none
     | .i8, bits =>
-      if w == .i8 then some (some (.i8, bits.zeroExtend 64)) else none
+      if w == .i8 then some (.bits .i8 (bits.zeroExtend 64)) else none
     | .i16, bits =>
-      if w == .i16 then some (some (.i16, bits.zeroExtend 64)) else none
+      if w == .i16 then some (.bits .i16 (bits.zeroExtend 64)) else none
     | .i32, bits =>
-      if w == .i32 then some (some (.i32, bits.zeroExtend 64)) else none
+      if w == .i32 then some (.bits .i32 (bits.zeroExtend 64)) else none
     | .i64, bits =>
-      if w == .i64 then some (some (.i64, bits)) else none
+      if w == .i64 then some (.bits .i64 bits) else none
     | _, _ => none
   | .constZero =>
-    if w.bits ≤ 64 then some (some (w, 0#64)) else none
+    if w.bits ≤ 64 then some (.bits w 0#64) else none
   | .poison | .constUndef =>
-    if w.bits ≤ 64 then some none else none
+    if w.bits ≤ 64 then some .poison else none
   | _ => none
 
 /-- Step one leaf SSA `LLVMInstr` in the `VeIR` poison-aware bitvector domain (`w.bits ≤ 64`). -/
@@ -100,8 +105,8 @@ def stepVeIRInstr (env : VeIREnv) (ins : LLVMInstr) : Option VeIREnv :=
       let va ← evalVeIROperand env w lhs
       let vb ← evalVeIROperand env w rhs
       match va, vb with
-      | some (_, a), some (_, b) => some (bindVeIR env dst (some (w, clampWidth w (f a b))))
-      | _, _ => some (bindVeIR env dst none)
+      | .bits _ a, .bits _ b => some (bindVeIR env dst (.bits w (clampWidth w (f a b))))
+      | _, _ => some (bindVeIR env dst .poison)
   match ins with
   | .add dst fl w lhs rhs => evalBin dst fl w lhs rhs (· + ·)
   | .sub dst fl w lhs rhs => evalBin dst fl w lhs rhs (· - ·)
@@ -115,69 +120,69 @@ def stepVeIRInstr (env : VeIREnv) (ins : LLVMInstr) : Option VeIREnv :=
       let va ← evalVeIROperand env w lhs
       let vb ← evalVeIROperand env w rhs
       match va, vb with
-      | some (_, a), some (_, b) =>
+      | .bits _ a, .bits _ b =>
         if (clampWidth w b).ult (widthBound64 w) then
-          some (bindVeIR env dst (some (w, clampWidth w (a <<< (clampWidth w b)))))
+          some (bindVeIR env dst (.bits w (clampWidth w (a <<< (clampWidth w b)))))
         else
-          some (bindVeIR env dst none)
-      | _, _ => some (bindVeIR env dst none)
+          some (bindVeIR env dst .poison)
+      | _, _ => some (bindVeIR env dst .poison)
   | .lshr dst ex w lhs rhs => do
     if ex || w.bits > 64 then none
     else
       let va ← evalVeIROperand env w lhs
       let vb ← evalVeIROperand env w rhs
       match va, vb with
-      | some (_, a), some (_, b) =>
+      | .bits _ a, .bits _ b =>
         if (clampWidth w b).ult (widthBound64 w) then
-          some (bindVeIR env dst (some (w, clampWidth w ((clampWidth w a) >>> (clampWidth w b)))))
+          some (bindVeIR env dst (.bits w (clampWidth w ((clampWidth w a) >>> (clampWidth w b)))))
         else
-          some (bindVeIR env dst none)
-      | _, _ => some (bindVeIR env dst none)
+          some (bindVeIR env dst .poison)
+      | _, _ => some (bindVeIR env dst .poison)
   | .ashr dst ex w lhs rhs => do
     if ex || w.bits > 64 then none
     else
       let va ← evalVeIROperand env w lhs
       let vb ← evalVeIROperand env w rhs
       match va, vb with
-      | some (_, a), some (_, b) =>
+      | .bits _ a, .bits _ b =>
         if (clampWidth w b).ult (widthBound64 w) then
-          some (bindVeIR env dst (some (w, clampWidth w ((signExtendWidth w a).sshiftRight' (clampWidth w b)))))
+          some (bindVeIR env dst (.bits w (clampWidth w ((signExtendWidth w a).sshiftRight' (clampWidth w b)))))
         else
-          some (bindVeIR env dst none)
-      | _, _ => some (bindVeIR env dst none)
+          some (bindVeIR env dst .poison)
+      | _, _ => some (bindVeIR env dst .poison)
   | .udiv dst ex w lhs rhs => do
     if ex || w.bits > 64 then none
     else
       let va ← evalVeIROperand env w lhs
       let vb ← evalVeIROperand env w rhs
       match va, vb with
-      | _, none => none -- division by poison is immediate UB in LLVM
-      | _, some (_, b) =>
+      | _, .poison => none -- division by poison is immediate UB in LLVM
+      | _, .bits _ b =>
         if clampWidth w b == 0#64 then none -- division by 0 is immediate UB in LLVM
         else
           match va with
-          | none => some (bindVeIR env dst none)
-          | some (_, a) => some (bindVeIR env dst (some (w, clampWidth w ((clampWidth w a) / (clampWidth w b)))))
+          | .poison => some (bindVeIR env dst .poison)
+          | .bits _ a => some (bindVeIR env dst (.bits w (clampWidth w ((clampWidth w a) / (clampWidth w b)))))
   | .urem dst w lhs rhs => do
     if w.bits > 64 then none
     else
       let va ← evalVeIROperand env w lhs
       let vb ← evalVeIROperand env w rhs
       match va, vb with
-      | _, none => none
-      | _, some (_, b) =>
+      | _, .poison => none
+      | _, .bits _ b =>
         if clampWidth w b == 0#64 then none
         else
           match va with
-          | none => some (bindVeIR env dst none)
-          | some (_, a) => some (bindVeIR env dst (some (w, clampWidth w ((clampWidth w a) % (clampWidth w b)))))
+          | .poison => some (bindVeIR env dst .poison)
+          | .bits _ a => some (bindVeIR env dst (.bits w (clampWidth w ((clampWidth w a) % (clampWidth w b)))))
   | .icmp dst pred (.int w) lhs rhs => do
     if w.bits > 64 then none
     else
       let va ← evalVeIROperand env w lhs
       let vb ← evalVeIROperand env w rhs
       match va, vb with
-      | some (_, a), some (_, b) =>
+      | .bits _ a, .bits _ b =>
         let ca := clampWidth w a
         let cb := clampWidth w b
         let sa := signExtendWidth w a
@@ -194,8 +199,8 @@ def stepVeIRInstr (env : VeIREnv) (ins : LLVMInstr) : Option VeIREnv :=
           | .sle => sa.sle sb
           | .sgt => sb.slt sa
           | .sge => sb.sle sa
-        some (bindVeIR env dst (some (.i1, if bit then 1#64 else 0#64)))
-      | _, _ => some (bindVeIR env dst none)
+        some (bindVeIR env dst (.bits .i1 (if bit then 1#64 else 0#64)))
+      | _, _ => some (bindVeIR env dst .poison)
   | .select dst cond (.int w) tOp fOp => do
     if w.bits > 64 then none
     else
@@ -203,8 +208,8 @@ def stepVeIRInstr (env : VeIREnv) (ins : LLVMInstr) : Option VeIREnv :=
       let vt ← evalVeIROperand env w tOp
       let vf ← evalVeIROperand env w fOp
       match vc with
-      | none => some (bindVeIR env dst none)
-      | some (_, cb) =>
+      | .poison => some (bindVeIR env dst .poison)
+      | .bits _ cb =>
         if (cb &&& 1#64) != 0#64 then some (bindVeIR env dst vt)
         else some (bindVeIR env dst vf)
   | .zext dst w1 src w2 => do
@@ -212,22 +217,22 @@ def stepVeIRInstr (env : VeIREnv) (ins : LLVMInstr) : Option VeIREnv :=
     else
       let vs ← evalVeIROperand env w1 src
       match vs with
-      | none => some (bindVeIR env dst none)
-      | some (_, a) => some (bindVeIR env dst (some (w2, clampWidth w2 (clampWidth w1 a))))
+      | .poison => some (bindVeIR env dst .poison)
+      | .bits _ a => some (bindVeIR env dst (.bits w2 (clampWidth w2 (clampWidth w1 a))))
   | .sext dst w1 src w2 => do
     if !(w1.bits < w2.bits) || w2.bits > 64 then none
     else
       let vs ← evalVeIROperand env w1 src
       match vs with
-      | none => some (bindVeIR env dst none)
-      | some (_, a) => some (bindVeIR env dst (some (w2, clampWidth w2 (signExtendWidth w1 a))))
+      | .poison => some (bindVeIR env dst .poison)
+      | .bits _ a => some (bindVeIR env dst (.bits w2 (clampWidth w2 (signExtendWidth w1 a))))
   | .trunc dst w1 src w2 => do
     if !(w2.bits < w1.bits) || w1.bits > 64 then none
     else
       let vs ← evalVeIROperand env w1 src
       match vs with
-      | none => some (bindVeIR env dst none)
-      | some (_, a) => some (bindVeIR env dst (some (w2, clampWidth w2 a)))
+      | .poison => some (bindVeIR env dst .poison)
+      | .bits _ a => some (bindVeIR env dst (.bits w2 (clampWidth w2 a)))
   | _ => none
 
 def evalVeIRInstrs : VeIREnv → List LLVMInstr → Option VeIREnv
@@ -242,7 +247,7 @@ def bindVeIRParams : List LLVMParam → List (BitVec 64) → VeIREnv → Option 
     match p.ty with
     | .int pw =>
       if pw.bits ≤ 64 then
-        bindVeIRParams ps bvs (bindVeIR acc p.name (some (pw, clampWidth pw bv)))
+        bindVeIRParams ps bvs (bindVeIR acc p.name (.bits pw (clampWidth pw bv)))
       else none
     | _ => none
   | _, _, _ => none
@@ -271,15 +276,15 @@ def VeIRLeafRefines1 (fnRef fnOpt : LLVMFn) : Prop :=
   ∀ a : BitVec 64,
     match evalVeIRLeafFn fnRef [a] with
     | .ub => True
-    | .ok none => evalVeIRLeafFn fnOpt [a] ≠ .ub
-    | .ok (some (w, v)) => evalVeIRLeafFn fnOpt [a] = .ok (some (w, v))
+    | .ok .poison => evalVeIRLeafFn fnOpt [a] ≠ .ub
+    | .ok (.bits w v) => evalVeIRLeafFn fnOpt [a] = .ok (.bits w v)
 
 /-- Poison-aware leaf LLVM refinement predicate for 2-arg 64-bit leaf functions. -/
 def VeIRLeafRefines2 (fnRef fnOpt : LLVMFn) : Prop :=
   ∀ a b : BitVec 64,
     match evalVeIRLeafFn fnRef [a, b] with
     | .ub => True
-    | .ok none => evalVeIRLeafFn fnOpt [a, b] ≠ .ub
-    | .ok (some (w, v)) => evalVeIRLeafFn fnOpt [a, b] = .ok (some (w, v))
+    | .ok .poison => evalVeIRLeafFn fnOpt [a, b] ≠ .ub
+    | .ok (.bits w v) => evalVeIRLeafFn fnOpt [a, b] = .ok (.bits w v)
 
 end LeanNative.Backend.VeIRValidator

@@ -33,12 +33,14 @@ def UnboxEnv.erase (u : UnboxEnv) (x : VarId) : UnboxEnv :=
 
 def UnboxEnv.bindBox (u : UnboxEnv) (dst : VarId) (s : ScalarTy) (src : VarId) : UnboxEnv :=
   let u1 := u.erase dst
-  { u1 with boxedScalars := (dst, s, src) :: u1.boxedScalars }
+  if dst == src then u1
+  else { u1 with boxedScalars := (dst, s, src) :: u1.boxedScalars }
 
 def UnboxEnv.bindTuple (u : UnboxEnv) (dst : VarId) (tag : Nat)
     (objs : List VarId) (scalars : List (VarId × ScalarTy)) : UnboxEnv :=
   let u1 := u.erase dst
-  { u1 with localTuples := (dst, tag, objs, scalars) :: u1.localTuples }
+  if objs.contains dst || scalars.any (·.1 == dst) then u1
+  else { u1 with localTuples := (dst, tag, objs, scalars) :: u1.localTuples }
 
 def UnboxEnv.lookupBox? (u : UnboxEnv) (b : VarId) (s : ScalarTy) : Option VarId :=
   (u.boxedScalars.find? (fun (id, s', _) => id == b && s' == s)).map (fun (_, _, src) => src)
@@ -140,16 +142,15 @@ def unboxCode (u : UnboxEnv) : Code → Code
     | some kElim => kElim
     | none => .alloc dst tag objs scalars k'
   | .reuse dst slot tag objs scalars k =>
-    let u1 := u.erase slot
-    .reuse dst slot tag objs scalars (unboxCode (u1.bindTuple dst tag objs scalars) k)
+    let uCleared := { (u.erase slot) with localTuples := [] }
+    .reuse dst slot tag objs scalars (unboxCode (uCleared.bindTuple dst tag objs scalars) k)
   | .rcInc src n k =>
     .rcInc src n (unboxCode u k)
   | .rcDec src n k =>
     if n == 0 then unboxCode u k
-    else .rcDec src n (unboxCode (u.erase src) k)
+    else .rcDec src n (unboxCode { (u.erase src) with localTuples := [] } k)
   | .call dst ty fn args k =>
-    -- External/internal calls may consume non-borrowed arguments; clear tuple assumptions conservatively
-    let u' := args.foldl UnboxEnv.erase (u.erase dst)
+    let u' := { (args.foldl UnboxEnv.erase (u.erase dst)) with localTuples := [] }
     .call dst ty fn args (unboxCode u' k)
   | .cases scrut alts default? =>
     .cases scrut (unboxAltList u alts) (unboxOpt u default?)

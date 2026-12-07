@@ -8,7 +8,9 @@ import LeanNative.Backend.VeIRValidator
 
 Kernel-checked theorems (`0 sorryAx`, `0 native_decide`, `0 trustCompiler`) establishing:
 1. Instruction-level agreement between `VeIRValidator.stepVeIRInstr` and `LLVMAst.stepInstr`
-   for 64-bit leaf SSA instructions (`add`, `sub`, `mul`, `and_`, `or_`, `xor`, `shl` in-range & overshift poison).
+   for 64-bit leaf SSA instructions (`veir64_add_agrees_llvmAst`, `veir64_xor_agrees_llvmAst`,
+   `veir64_shl_inrange_agrees_llvmAst`, `veir64_shl_overshift_agrees_llvmAst`, and
+   `veir64_shl_poison_lhs_agrees_llvmAst` proving poison-operand shifts yield `.poison` rather than UB).
 2. Symbolic `bv_decide`-backed leaf `LLVMFn` equivalence (`veir_xorDirect_refines_xorViaArith`) across all
    `2^128` 64-bit input pairs `(a, b : BitVec 64)`.
 3. Two-sided poison mutant refutation (`veir_unmaskedShiftMutant_not_refines`): proves an unmasked
@@ -23,9 +25,9 @@ open LeanNative.Backend.VeIRValidator
 
 /-- Registers `r` agree between `VeIREnv` and `LLVMAst.ExecState` at width `.i64`. -/
 def RegAgrees64 (venv : VeIREnv) (st : ExecState) (r : RegName) : Prop :=
-  (lookupVeIR? venv r = some none ∧ (lookupReg st r).getD .poison = .poison) ∨
+  (lookupVeIR? venv r = some .poison ∧ (lookupReg st r).getD .poison = .poison) ∨
   ∃ bv : BitVec 64,
-    lookupVeIR? venv r = some (some (.i64, bv)) ∧
+    lookupVeIR? venv r = some (.bits .i64 bv) ∧
     (lookupReg st r).getD .poison = .bits .i64 bv
 
 private theorem clampWidth_i64 (x : BitVec 64) : clampWidth .i64 x = x := by
@@ -36,12 +38,12 @@ theorem veir64_add_agrees_llvmAst (mod_ : LLVMModule) (fuel : Nat) (st : ExecSta
     (dst ra rb : RegName) (a b : BitVec 64)
     (ha : lookupReg st ra = some (.bits .i64 a))
     (hb : lookupReg st rb = some (.bits .i64 b)) :
-    let venv : VeIREnv := [(ra, some (.i64, a)), (rb, some (.i64, b))]
+    let venv : VeIREnv := [(ra, .bits .i64 a), (rb, .bits .i64 b)]
     let ins : LLVMInstr := .add dst .none .i64 (.reg ra) (.reg rb)
-    (∃ venv', stepVeIRInstr venv ins = some venv' ∧ lookupVeIR? venv' dst = some (some (.i64, a + b))) ∧
+    (∃ venv', stepVeIRInstr venv ins = some venv' ∧ lookupVeIR? venv' dst = some (.bits .i64 (a + b))) ∧
     (∃ st', stepInstr mod_ fuel st ins = .inr st' ∧ lookupReg st' dst = some (.bits .i64 (a + b))) := by
   intro venv ins
-  refine ⟨⟨bindVeIR venv dst (some (.i64, a + b)), ?_, by simp [lookupVeIR?, bindVeIR]⟩,
+  refine ⟨⟨bindVeIR venv dst (.bits .i64 (a + b)), ?_, by simp [lookupVeIR?, bindVeIR]⟩,
           ⟨bindReg st dst (.bits .i64 (a + b)), ?_, by simp [lookupReg, bindReg]⟩⟩
   · by_cases hEq : rb == ra
     · have hSame : rb = ra := eq_of_beq hEq
@@ -61,12 +63,12 @@ theorem veir64_xor_agrees_llvmAst (mod_ : LLVMModule) (fuel : Nat) (st : ExecSta
     (dst ra rb : RegName) (a b : BitVec 64)
     (ha : lookupReg st ra = some (.bits .i64 a))
     (hb : lookupReg st rb = some (.bits .i64 b)) :
-    let venv : VeIREnv := [(ra, some (.i64, a)), (rb, some (.i64, b))]
+    let venv : VeIREnv := [(ra, .bits .i64 a), (rb, .bits .i64 b)]
     let ins : LLVMInstr := .xor dst .i64 (.reg ra) (.reg rb)
-    (∃ venv', stepVeIRInstr venv ins = some venv' ∧ lookupVeIR? venv' dst = some (some (.i64, a ^^^ b))) ∧
+    (∃ venv', stepVeIRInstr venv ins = some venv' ∧ lookupVeIR? venv' dst = some (.bits .i64 (a ^^^ b))) ∧
     (∃ st', stepInstr mod_ fuel st ins = .inr st' ∧ lookupReg st' dst = some (.bits .i64 (a ^^^ b))) := by
   intro venv ins
-  refine ⟨⟨bindVeIR venv dst (some (.i64, a ^^^ b)), ?_, by simp [lookupVeIR?, bindVeIR]⟩,
+  refine ⟨⟨bindVeIR venv dst (.bits .i64 (a ^^^ b)), ?_, by simp [lookupVeIR?, bindVeIR]⟩,
           ⟨bindReg st dst (.bits .i64 (a ^^^ b)), ?_, by simp [lookupReg, bindReg]⟩⟩
   · by_cases hEq : rb == ra
     · have hSame : rb = ra := eq_of_beq hEq
@@ -81,6 +83,60 @@ theorem veir64_xor_agrees_llvmAst (mod_ : LLVMModule) (fuel : Nat) (st : ExecSta
       simp [venv, ins, stepVeIRInstr, evalVeIROperand, lookupVeIR?, hNe, clampWidth_i64, IntWidth.bits]
   · simp [ins, stepInstr, stepInstrBy, evalOperand, ha, hb, binResult, flagsOverflow, bindReg]
     rfl
+
+theorem veir64_shl_inrange_agrees_llvmAst (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
+    (dst ra rb : RegName) (a b : BitVec 64)
+    (hNeReg : ra ≠ rb)
+    (hbIn : b.toNat < 64)
+    (ha : lookupReg st ra = some (.bits .i64 a))
+    (hb : lookupReg st rb = some (.bits .i64 b)) :
+    let venv : VeIREnv := [(ra, .bits .i64 a), (rb, .bits .i64 b)]
+    let ins : LLVMInstr := .shl dst .none .i64 (.reg ra) (.reg rb)
+    (∃ venv', stepVeIRInstr venv ins = some venv' ∧ lookupVeIR? venv' dst = some (.bits .i64 (a <<< b))) ∧
+    (∃ st', stepInstr mod_ fuel st ins = .inr st' ∧ lookupReg st' dst = some (.bits .i64 (a <<< b))) := by
+  intro venv ins
+  have hNe : (ra == rb) = false := beq_false_of_ne hNeReg
+  have hUlt : b.ult 64#64 = true := by simp [BitVec.ult]; omega
+  have hNotLe : ¬ (64 ≤ b.toNat) := by omega
+  refine ⟨⟨bindVeIR venv dst (.bits .i64 (a <<< b)), ?_, by simp [lookupVeIR?, bindVeIR]⟩,
+          ⟨bindReg st dst (.bits .i64 (a <<< b)), ?_, by simp [lookupReg, bindReg]⟩⟩
+  · simp [venv, ins, stepVeIRInstr, evalVeIROperand, lookupVeIR?, hNe, clampWidth_i64, widthBound64, IntWidth.bits, hUlt]
+  · simp [ins, stepInstr, stepInstrBy, evalOperand, ha, hb, shiftResult, IntWidth.bits, hNotLe, flagsOverflow, bindReg]
+    rfl
+
+theorem veir64_shl_overshift_agrees_llvmAst (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
+    (dst ra rb : RegName) (a b : BitVec 64)
+    (hNeReg : ra ≠ rb)
+    (hbOver : 64 ≤ b.toNat)
+    (ha : lookupReg st ra = some (.bits .i64 a))
+    (hb : lookupReg st rb = some (.bits .i64 b)) :
+    let venv : VeIREnv := [(ra, .bits .i64 a), (rb, .bits .i64 b)]
+    let ins : LLVMInstr := .shl dst .none .i64 (.reg ra) (.reg rb)
+    (∃ venv', stepVeIRInstr venv ins = some venv' ∧ lookupVeIR? venv' dst = some .poison) ∧
+    (∃ st', stepInstr mod_ fuel st ins = .inr st' ∧ lookupReg st' dst = some .poison) := by
+  intro venv ins
+  have hNe : (ra == rb) = false := beq_false_of_ne hNeReg
+  have hUlt : b.ult 64#64 = false := by simp [BitVec.ult]; omega
+  refine ⟨⟨bindVeIR venv dst .poison, ?_, by simp [lookupVeIR?, bindVeIR]⟩,
+          ⟨bindReg st dst .poison, ?_, by simp [lookupReg, bindReg]⟩⟩
+  · simp [venv, ins, stepVeIRInstr, evalVeIROperand, lookupVeIR?, hNe, clampWidth_i64, widthBound64, IntWidth.bits, hUlt]
+  · simp [ins, stepInstr, stepInstrBy, evalOperand, ha, hb, shiftResult, IntWidth.bits, hbOver, bindReg]
+
+theorem veir64_shl_poison_lhs_agrees_llvmAst (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
+    (dst ra rb : RegName) (b : BitVec 64)
+    (hNeReg : ra ≠ rb)
+    (ha : lookupReg st ra = some .poison)
+    (hb : lookupReg st rb = some (.bits .i64 b)) :
+    let venv : VeIREnv := [(ra, .poison), (rb, .bits .i64 b)]
+    let ins : LLVMInstr := .shl dst .none .i64 (.reg ra) (.reg rb)
+    (∃ venv', stepVeIRInstr venv ins = some venv' ∧ lookupVeIR? venv' dst = some .poison) ∧
+    (∃ st', stepInstr mod_ fuel st ins = .inr st' ∧ lookupReg st' dst = some .poison) := by
+  intro venv ins
+  have hNe : (ra == rb) = false := beq_false_of_ne hNeReg
+  refine ⟨⟨bindVeIR venv dst .poison, ?_, by simp [lookupVeIR?, bindVeIR]⟩,
+          ⟨bindReg st dst .poison, ?_, by simp [lookupReg, bindReg]⟩⟩
+  · simp [venv, ins, stepVeIRInstr, evalVeIROperand, lookupVeIR?, hNe, clampWidth_i64, IntWidth.bits]
+  · simp [ins, stepInstr, stepInstrBy, evalOperand, ha, hb, shiftResult, bindReg]
 
 /-! ## Symbolic `bv_decide` Leaf `LLVMFn` Equivalence & Two-Sided Overshift-Poison Mutant -/
 
@@ -118,15 +174,15 @@ def llvmXorDirectFn : LLVMFn := {
 theorem veir_xorDirect_refines_xorViaArith :
     VeIRLeafRefines2 llvmXorViaArithFn llvmXorDirectFn := by
   intro a b
-  have hRef : evalVeIRLeafFn llvmXorViaArithFn [a, b] = .ok (some (.i64, (a ||| b) - (a &&& b))) := by
+  have hRef : evalVeIRLeafFn llvmXorViaArithFn [a, b] = .ok (.bits .i64 ((a ||| b) - (a &&& b))) := by
     simp [llvmXorViaArithFn, evalVeIRLeafFn, bindVeIRParams, bindVeIR,
           evalVeIRInstrs, stepVeIRInstr, evalVeIROperand, lookupVeIR?, clampWidth_i64, IntWidth.bits]
-  have hOpt : evalVeIRLeafFn llvmXorDirectFn [a, b] = .ok (some (.i64, a ^^^ b)) := by
+  have hOpt : evalVeIRLeafFn llvmXorDirectFn [a, b] = .ok (.bits .i64 (a ^^^ b)) := by
     simp [llvmXorDirectFn, evalVeIRLeafFn, bindVeIRParams, bindVeIR,
           evalVeIRInstrs, stepVeIRInstr, evalVeIROperand, lookupVeIR?, clampWidth_i64, IntWidth.bits]
   rw [hRef, hOpt]
   dsimp only
-  simp only [VeIROutcome.ok.injEq, Option.some.injEq, Prod.mk.injEq, true_and]
+  simp only [VeIROutcome.ok.injEq, VeIRWord.bits.injEq, true_and]
   bv_decide
 
 /-- Safe shift leaf `LLVMFn` emitted by `LLVMLower.emitSafeShift`: masks shift amount by `63`. -/
@@ -158,15 +214,15 @@ def llvmUnmaskedShiftMutantFn : LLVMFn := {
   }]
 }
 
-/-- Negative side (two-sided poison mutant): `llvmUnmaskedShiftMutantFn` produces `.ok none` (`poison`)
-    on `(a = 1, b = 64)` whereas `llvmMaskedShiftFn` produces `.ok (some (.i64, 1))`, refuting `VeIRLeafRefines2`! -/
+/-- Negative side (two-sided poison mutant): `llvmUnmaskedShiftMutantFn` produces `.ok .poison`
+    on `(a = 1, b = 64)` whereas `llvmMaskedShiftFn` produces `.ok (.bits .i64 1)`, refuting `VeIRLeafRefines2`! -/
 theorem veir_unmaskedShiftMutant_not_refines :
     ¬ VeIRLeafRefines2 llvmMaskedShiftFn llvmUnmaskedShiftMutantFn := by
   intro hRef
   have hAt := hRef 1#64 64#64
-  have hSafe : evalVeIRLeafFn llvmMaskedShiftFn [1#64, 64#64] = .ok (some (.i64, 1#64)) := by
+  have hSafe : evalVeIRLeafFn llvmMaskedShiftFn [1#64, 64#64] = .ok (.bits .i64 1#64) := by
     decide
-  have hMut : evalVeIRLeafFn llvmUnmaskedShiftMutantFn [1#64, 64#64] = .ok none := by
+  have hMut : evalVeIRLeafFn llvmUnmaskedShiftMutantFn [1#64, 64#64] = .ok .poison := by
     decide
   rw [hSafe] at hAt
   dsimp only at hAt

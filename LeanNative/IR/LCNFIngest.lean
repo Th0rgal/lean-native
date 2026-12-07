@@ -193,10 +193,12 @@ def matchRuntimeShimFap? (fn : Lean.Name) (runtimeArity : Nat) : Option (String 
   else if (fn == ``Nat.beq || fn == ``Nat.decEq) && runtimeArity == 2 then some ("lean_native_rt_nat_dec_eq", .scalar .i8)
   else if (fn == ``Nat.ble || fn == ``Nat.decLe) && runtimeArity == 2 then some ("lean_native_rt_nat_dec_le", .scalar .i8)
   else if fn == ``Array.size && runtimeArity == 1 then some ("lean_native_rt_array_get_size", .obj)
+  else if fn == ``Array.usize && runtimeArity == 1 then some ("lean_native_rt_array_size", .scalar .usize)
   else if fn == ``Array.uget && runtimeArity == 2 then some ("lean_native_rt_array_uget", .obj)
   else if fn == ``Array.ugetBorrowed && runtimeArity == 2 then some ("lean_native_rt_array_uget_borrowed", .obj)
   else if fn == ``Array.toList && runtimeArity == 1 then some ("lean_native_rt_array_to_list", .obj)
-  else if fn == ``Array.mkEmpty && runtimeArity == 1 then some ("lean_native_rt_mk_empty_array_with_capacity", .obj)
+  else if (fn == ``Array.mkEmpty || fn == ``Array.emptyWithCapacity) && runtimeArity == 1 then
+    some ("lean_native_rt_mk_empty_array_with_capacity", .obj)
   else none
 
 /-- Resolve only non-erased runtime `.fvar` arguments for C `@[extern]` runtime-shim calls. -/
