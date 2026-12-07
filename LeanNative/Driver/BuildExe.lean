@@ -129,7 +129,7 @@ def extractExportedDefSym? (line : String) : Option String :=
 
 /-- Strip function bodies of `overridden` declarations from `EmitC`-generated `stock.c`, replacing
     each `LEAN_EXPORT <ret> <sym>(<params>){ ... }` definition with `LEAN_EXPORT <ret> <sym>(<params>);`.
-    This guarantees `clang -O2/-O3` cannot intra-TU inline stock C bodies into `_lean_main` or callers
+    This guarantees `clang -O2` or `-O3` cannot intra-TU inline stock C bodies into `_lean_main` or callers
     and works identically on Linux ELF and macOS Mach-O with zero duplicate strong definitions. -/
 def stripOverriddenCDefs (stockC : String) (overridden : List String) : String :=
   if overridden.isEmpty then stockC
