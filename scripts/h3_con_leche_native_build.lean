@@ -239,6 +239,9 @@ unsafe def main (args : List String) : IO Unit := do
             if dt > 2000 then
               stderr.putStrLn s!"[w{workerId} slow] {n} ({dt}ms, copies={copies.length}, err={llvmErr?.isSome})"
               stderr.flush
+            -- Single-decl leaf proved tier (`callees.isEmpty && !hasJpHelper`); cross-decl
+            -- callers stay `native_lowered` in the worker manifest and graduate at whole-module
+            -- accounting time (`proved_closure_funcsrel`, checked by `h3_con_leche_lowering.py`).
             let isProvedTier := callees.isEmpty && !hasJpHelper
             let cls := classifyHybridDecl true isAux isNullary isUns isPol cSym true llvmErr?.isNone isProvedTier
               (llvmErr?.getD "")

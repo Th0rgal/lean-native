@@ -18,6 +18,7 @@ import LeanNative.Semantics.Value
 import LeanNative.Semantics.Eval
 import LeanNative.Semantics.Refinement
 import LeanNative.Backend.Hybrid
+import LeanNative.Spec.Lane4
 
 namespace LeanNative.Spec
 open LeanSys.Contracts LeanNative.IR LeanNative.Semantics LeanNative.Backend.Hybrid

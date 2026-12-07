@@ -141,6 +141,57 @@ LEAN_EXPORT lean_obj_res lean_native_rt_st_ref_swap(b_lean_obj_arg a0, lean_obj_
 LEAN_EXPORT lean_obj_res lean_native_rt_io_promise_new(void);
 LEAN_EXPORT lean_obj_res lean_native_rt_io_promise_resolve(lean_obj_arg a0, b_lean_obj_arg a1);
 LEAN_EXPORT lean_obj_res lean_native_rt_io_promise_result_opt(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_succ(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_add(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_sub(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_mul(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_div(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_mod(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT uint8_t lean_native_rt_nat_dec_eq(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT uint8_t lean_native_rt_nat_dec_lt(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT uint8_t lean_native_rt_nat_dec_le(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_shiftr(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_shiftl(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_land(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_lor(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_lxor(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT uint64_t lean_native_rt_uint64_of_nat(b_lean_obj_arg a0);
+LEAN_EXPORT size_t lean_native_rt_usize_of_nat(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_uint64_to_nat(uint64_t a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_usize_to_nat(size_t a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_mk_empty_array(void);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_get_size(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_fget(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_fget_borrowed(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_get_borrowed(b_lean_obj_arg a0, b_lean_obj_arg a1, b_lean_obj_arg a2);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_fset(lean_obj_arg a0, b_lean_obj_arg a1, lean_obj_arg a2);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_set(lean_obj_arg a0, b_lean_obj_arg a1, lean_obj_arg a2);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_push(lean_obj_arg a0, lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_copy_expand_array(lean_obj_arg a0, bool a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_mk_empty_array_with_capacity(b_lean_obj_arg a0);
+LEAN_EXPORT size_t lean_native_rt_array_size(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_uget(b_lean_obj_arg a0, size_t a1);
+LEAN_EXPORT b_lean_obj_res lean_native_rt_array_uget_borrowed(b_lean_obj_arg a0, size_t a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_uset(lean_obj_arg a0, size_t a1, lean_obj_arg a2);
+LEAN_EXPORT lean_obj_res lean_native_rt_mk_array(lean_obj_arg a0, lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_pop(lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_propagate_mark(b_lean_obj_arg a0, lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_mark_linear(lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_to_list(lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_array_mk(lean_obj_arg a0);
+LEAN_EXPORT uint8_t lean_native_rt_is_exclusive_obj(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_byte_array_size(b_lean_obj_arg a0);
+LEAN_EXPORT uint8_t lean_native_rt_byte_array_fget(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT uint8_t lean_native_rt_byte_array_uget(b_lean_obj_arg a0, size_t a1);
+LEAN_EXPORT size_t lean_native_rt_sarray_size(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_string_append(lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_string_push(lean_obj_arg a0, uint32_t a1);
+LEAN_EXPORT lean_obj_res lean_native_rt_string_length(b_lean_obj_arg a0);
+LEAN_EXPORT lean_obj_res lean_native_rt_string_utf8_byte_size(b_lean_obj_arg a0);
+LEAN_EXPORT uint8_t lean_native_rt_string_dec_eq(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT uint8_t lean_native_rt_string_dec_lt(b_lean_obj_arg a0, b_lean_obj_arg a1);
+LEAN_EXPORT uint64_t lean_native_rt_string_hash(b_lean_obj_arg a0);
+LEAN_EXPORT uint64_t lean_native_rt_uint64_mix_hash(uint64_t a0, uint64_t a1);
 
 LEAN_EXPORT lean_obj_res lean_native_rt_box(size_t a0) { return lean_box(a0); }
 LEAN_EXPORT size_t lean_native_rt_unbox(b_lean_obj_arg a0) { return lean_unbox(a0); }
@@ -247,6 +298,57 @@ LEAN_EXPORT lean_obj_res lean_native_rt_st_ref_swap(b_lean_obj_arg a0, lean_obj_
 LEAN_EXPORT lean_obj_res lean_native_rt_io_promise_new(void) { return lean_io_promise_new(); }
 LEAN_EXPORT lean_obj_res lean_native_rt_io_promise_resolve(lean_obj_arg a0, b_lean_obj_arg a1) { return lean_io_promise_resolve(a0, a1); }
 LEAN_EXPORT lean_obj_res lean_native_rt_io_promise_result_opt(b_lean_obj_arg a0) { return lean_io_promise_result_opt(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_succ(b_lean_obj_arg a0) { return lean_nat_succ(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_add(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_add(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_sub(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_sub(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_mul(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_mul(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_div(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_div(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_mod(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_mod(a0, a1); }
+LEAN_EXPORT uint8_t lean_native_rt_nat_dec_eq(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_dec_eq(a0, a1); }
+LEAN_EXPORT uint8_t lean_native_rt_nat_dec_lt(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_dec_lt(a0, a1); }
+LEAN_EXPORT uint8_t lean_native_rt_nat_dec_le(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_dec_le(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_shiftr(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_shiftr(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_shiftl(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_shiftl(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_land(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_land(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_lor(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_lor(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_nat_lxor(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_nat_lxor(a0, a1); }
+LEAN_EXPORT uint64_t lean_native_rt_uint64_of_nat(b_lean_obj_arg a0) { return lean_uint64_of_nat(a0); }
+LEAN_EXPORT size_t lean_native_rt_usize_of_nat(b_lean_obj_arg a0) { return lean_usize_of_nat(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_uint64_to_nat(uint64_t a0) { return lean_uint64_to_nat(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_usize_to_nat(size_t a0) { return lean_usize_to_nat(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_mk_empty_array(void) { return lean_mk_empty_array(); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_get_size(b_lean_obj_arg a0) { return lean_array_get_size(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_fget(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_array_fget(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_fget_borrowed(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_array_fget_borrowed(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_get_borrowed(b_lean_obj_arg a0, b_lean_obj_arg a1, b_lean_obj_arg a2) { return lean_array_get_borrowed(a0, a1, a2); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_fset(lean_obj_arg a0, b_lean_obj_arg a1, lean_obj_arg a2) { return lean_array_fset(a0, a1, a2); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_set(lean_obj_arg a0, b_lean_obj_arg a1, lean_obj_arg a2) { return lean_array_set(a0, a1, a2); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_push(lean_obj_arg a0, lean_obj_arg a1) { return lean_array_push(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_copy_expand_array(lean_obj_arg a0, bool a1) { return lean_copy_expand_array(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_mk_empty_array_with_capacity(b_lean_obj_arg a0) { return lean_mk_empty_array_with_capacity(a0); }
+LEAN_EXPORT size_t lean_native_rt_array_size(b_lean_obj_arg a0) { return lean_array_size(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_uget(b_lean_obj_arg a0, size_t a1) { return lean_array_uget(a0, a1); }
+LEAN_EXPORT b_lean_obj_res lean_native_rt_array_uget_borrowed(b_lean_obj_arg a0, size_t a1) { return lean_array_uget_borrowed(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_uset(lean_obj_arg a0, size_t a1, lean_obj_arg a2) { return lean_array_uset(a0, a1, a2); }
+LEAN_EXPORT lean_obj_res lean_native_rt_mk_array(lean_obj_arg a0, lean_obj_arg a1) { return lean_mk_array(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_pop(lean_obj_arg a0) { return lean_array_pop(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_propagate_mark(b_lean_obj_arg a0, lean_obj_arg a1) { return lean_array_propagate_mark(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_mark_linear(lean_obj_arg a0) { return lean_array_mark_linear(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_to_list(lean_obj_arg a0) { return lean_array_to_list(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_array_mk(lean_obj_arg a0) { return lean_array_mk(a0); }
+LEAN_EXPORT uint8_t lean_native_rt_is_exclusive_obj(b_lean_obj_arg a0) { return lean_is_exclusive_obj(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_byte_array_size(b_lean_obj_arg a0) { return lean_byte_array_size(a0); }
+LEAN_EXPORT uint8_t lean_native_rt_byte_array_fget(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_byte_array_fget(a0, a1); }
+LEAN_EXPORT uint8_t lean_native_rt_byte_array_uget(b_lean_obj_arg a0, size_t a1) { return lean_byte_array_uget(a0, a1); }
+LEAN_EXPORT size_t lean_native_rt_sarray_size(b_lean_obj_arg a0) { return lean_sarray_size(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_string_append(lean_obj_arg a0, b_lean_obj_arg a1) { return lean_string_append(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_string_push(lean_obj_arg a0, uint32_t a1) { return lean_string_push(a0, a1); }
+LEAN_EXPORT lean_obj_res lean_native_rt_string_length(b_lean_obj_arg a0) { return lean_string_length(a0); }
+LEAN_EXPORT lean_obj_res lean_native_rt_string_utf8_byte_size(b_lean_obj_arg a0) { return lean_string_utf8_byte_size(a0); }
+LEAN_EXPORT uint8_t lean_native_rt_string_dec_eq(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_string_dec_eq(a0, a1); }
+LEAN_EXPORT uint8_t lean_native_rt_string_dec_lt(b_lean_obj_arg a0, b_lean_obj_arg a1) { return lean_string_dec_lt(a0, a1); }
+LEAN_EXPORT uint64_t lean_native_rt_string_hash(b_lean_obj_arg a0) { return lean_string_hash(a0); }
+LEAN_EXPORT uint64_t lean_native_rt_uint64_mix_hash(uint64_t a0, uint64_t a1) { return lean_uint64_mix_hash(a0, a1); }
 
 #ifdef __cplusplus
 }

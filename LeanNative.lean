@@ -16,6 +16,7 @@ import LeanNative.Plugins.Loader
 import LeanNative.Plugins.Hot.LevelIsEquiv
 import LeanNative.Plugins.Hot.LevelIsEquivList
 import LeanNative.Tests.PluginMutants
+import LeanNative.Spec.Lane4
 
 namespace LeanNative
 

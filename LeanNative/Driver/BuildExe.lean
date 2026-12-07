@@ -558,7 +558,9 @@ def buildNativeExecutableWithBackend (filePath : String) (outBin : String) (optL
   -- H3.4 (Slice 42, C8): clean ELF linking via `objcopy --weaken-symbols` (no duplicate-definition override flag)!
   -- In `lake-llvm` mode (or hybrid with 0 native decls), delegate cleanly to the stock Lake/LLVM IR object.
   let linkInputs : Array String ← do
-    if isDarwin || !emitLnirNative then
+    if !emitLnirNative then
+      pure #[optLlPath]
+    else if isDarwin then
       pure #[optLlPath, runtimePath]
     else
       let stockObjPath := s!"{outBin}.stock.o"

@@ -105,6 +105,7 @@ import LeanNative.Plugins.Loader
 import LeanNative.Plugins.Hot.LevelIsEquiv
 import LeanNative.Plugins.Hot.LevelIsEquivList
 import LeanNative.Transform.Plugins
+import LeanNative.Spec.Lane4
 
 namespace LeanNative.Proofs
 
@@ -2134,9 +2135,40 @@ def auditedTheoremNames : List Name :=
   , ``LeanNative.Transform.verifyCertifiedOptPluginGate_sound
   , ``LeanNative.Transform.evalWithCertifiedOptPlugin_sound
   , ``LeanNative.Transform.certifiedHotPluginCatalog_sound
+  -- Phase 5 Lane 4: Verified LLVM lowering, module PP/parse roundtrip, verified-first dispatch, shims & mutants
+  , ``LeanNative.Spec.Lane4.runtimeAbiSpec_allRuntimeShimAbis
+  , ``LeanNative.Spec.Lane4.validateRuntimeShimCall_sound
+  , ``LeanNative.Spec.Lane4.validateRuntimeShimCall_rejects_wrong_arity
+  , ``LeanNative.Spec.Lane4.validateRuntimeShimCall_rejects_bad_retSlot
+  , ``LeanNative.Spec.Lane4.evalCode_lowerCode_preserves_heap
+  , ``LeanNative.Spec.Lane4.lowerDecl_sound
+  , ``LeanNative.Spec.Lane4.ppModule_roundtrip
+  , ``LeanNative.Spec.Lane4.lowerDecl_absDiff_roundtrip
+  , ``LeanNative.Spec.Lane4.emitDeclLLVM_eq_ppModule_of_lowerDeclChecked
+  , ``LeanNative.Spec.Lane4.parseModule_emitDeclLLVM_of_lowerDeclChecked
+  , ``LeanNative.Spec.Lane4.emitDeclLLVM_eq_legacyAst_of_fallback
+  , ``LeanNative.Spec.Lane4.emitDeclLLVM_absDiff_verified
+  , ``LeanNative.Backend.LLVMAst.ppModule_roundtrip
+  , ``LeanNative.Backend.LLVMLower.lowerDeclChecked_eq_lowerModuleWithFacts
+  , ``LeanNative.Backend.natRtSym_retSlotOk
+  , ``LeanNative.Backend.natConvSym_retSlotOk
+  , ``LeanNative.Backend.arrSym_retSlotOk
+  , ``LeanNative.Backend.baSym_retSlotOk
+  , ``LeanNative.Backend.strSym_retSlotOk
+  , ``LeanNative.Backend.mixHash_retSlotOk
+  , ``LeanNative.Backend.runtimeShimRetSlotOk_canonical
+  , ``LeanNative.Backend.lane4ExtraShimAbis_noDup
+  , ``LeanNative.Backend.topFallbackShims_registered
+  , ``LeanNative.Backend.allRuntimeShimAbis_noDup
+  , ``LeanNative.Backend.allRuntimeShimAbis_wellFormed
+  , ``LeanNative.Proofs.mutant4_swapped_ite_branches_killed
+  , ``LeanNative.Proofs.mutant5_seqfor_off_by_one_killed
+  , ``LeanNative.Proofs.mutant6_dropped_decref_killed
+  , ``LeanNative.Proofs.mutant7_wrong_shim_arity_killed
+  , ``LeanNative.Proofs.all_lane4_mutants_killed
   ]
 
-#guard auditedTheoremNames.length == 2128
+#guard auditedTheoremNames.length == 2158
 #guard auditedTheoremNames.eraseDups.length == auditedTheoremNames.length
 
 /-- Per-theorem transitive axiom audit result from `Lean.collectAxioms`. -/

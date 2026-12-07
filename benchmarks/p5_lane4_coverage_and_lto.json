@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "phase": "P5-Lane4",
+  "l4_w1_verified_first_dispatch_and_ast_emitter": {
+    "verified_path": "LeanNative.Backend.emitDeclLLVM (when d.retainedFacts = []) -> LLVMLower.lowerDeclChecked -> LLVMAst.PP.ppModule (100% structured LLVMModule AST, 0 raw IR strings, 100% covered by lowerDecl_sound and ppModule_roundtrip with zero unverified retained-fact flags)",
+    "unverified_legacy_fallback": "LeanNative.Backend.LLVM.emitDeclLLVMLegacyAst / emitDeclLLVMWithMeta / RuntimeHelpers.lean (structured EmitDeclAst/EmitItem emitter; remains in unverified TCB for multi-decl assembly, non-empty retainedFacts, and constructs outside LLVMLower)",
+    "emit_val_of_operand": "lossless width+bitvector EmitVal.intConst, fail-closed Option EmitVal",
+    "legacy_golden_ir_snapshot_lines": 22037,
+    "legacy_golden_ir_snapshot_byte_diffs": 0,
+    "legacy_golden_ir_snapshot_sha256": "7205de9ef646f4be0e801fe051b9e6533e0bdf6db15bea9ceb337da3f0821d47",
+    "spec_card_l4_3_theorems": [
+      "LeanNative.Spec.Lane4.emitDeclLLVM_eq_ppModule_of_lowerDeclChecked",
+      "LeanNative.Spec.Lane4.parseModule_emitDeclLLVM_of_lowerDeclChecked",
+      "LeanNative.Spec.Lane4.emitDeclLLVM_eq_legacyAst_of_fallback",
+      "LeanNative.Spec.Lane4.emitDeclLLVM_absDiff_verified"
+    ]
+  },
+  "l4_w2_verified_lowering_and_roundtrip": {
+    "spec_card_l4_1_theorem": "LeanNative.Spec.Lane4.lowerDecl_sound",
+    "spec_card_l4_2_theorem": "LeanNative.Spec.Lane4.ppModule_roundtrip",
+    "runtime_abi_spec_theorems": [
+      "LeanNative.Spec.Lane4.runtimeAbiSpec_allRuntimeShimAbis",
+      "LeanNative.Spec.Lane4.validateRuntimeShimCall_sound",
+      "LeanNative.Spec.Lane4.validateRuntimeShimCall_rejects_wrong_arity",
+      "LeanNative.Spec.Lane4.validateRuntimeShimCall_rejects_bad_retSlot"
+    ],
+    "non_vacuity_witness": "LeanNative.Spec.Lane4.lowerDecl_absDiff_roundtrip",
+    "mutant_suite_theorems": [
+      "LeanNative.Proofs.mutant4_swapped_ite_branches_killed",
+      "LeanNative.Proofs.mutant5_seqfor_off_by_one_killed",
+      "LeanNative.Proofs.mutant6_dropped_decref_killed",
+      "LeanNative.Proofs.mutant7_wrong_shim_arity_killed",
+      "LeanNative.Proofs.all_lane4_mutants_killed"
+    ],
+    "axiom_audit_theorems_total": 2158,
+    "spec_lean_audit_spec_tight_specs": 136,
+    "forbidden_axioms": 0
+  },
+  "l4_w3_whole_module_funcsrel_coverage": {
+    "source_corpus": "benchmarks/h3_con_leche_lowering.json",
+    "pinned_lowering_rows_sha256": "578ef0e05d630f0a42efe8186a4e00876d8eac3109e1cedf555aa09869a6308a",
+    "epistemic_note": "The hash-pinned benchmarks/h3_con_leche_lowering.json currently has 0 proved_closure_funcsrel rows (3842 pure / 7045 with non-closure shims Lean-checked). The candidate_eligible_for_lean_driver_graduation counts (1182 pure / 927 non-closure shims -> projected 5024 / 9154) are metadata-eligible candidate projections pending full regeneration against an external con-leche checkout with scripts/h3_con_leche_lowering.lean (not claimed as already Lean-checked in the pinned JSON). End-to-end Lean driver verification of checkClosureFuncsRel (checkHetModuleCallees + checkHetClosedOver + checkHetRtNoClosuresCalleesWF + lowerHetModule + checkHetLoweredMatchesFuels) is exercised by lean_driver_self_test_verified_cones.",
+    "total_lcnf_declarations": 46368,
+    "pinned_corpus_lean_checked_fully_proved": {
+      "lcnf_pure": 3842,
+      "lcnf_with_non_closure_shims": 7045,
+      "lcnf_excluding_pin_tables_pure": 3664,
+      "lcnf_excluding_pin_tables_with_non_closure_shims": 6867,
+      "source_computational_pure": 113,
+      "source_computational_with_non_closure_shims": 233
+    },
+    "candidate_eligible_for_lean_driver_graduation": {
+      "status": "metadata_eligible_candidates_pending_con_leche_lean_driver_regeneration",
+      "lcnf_candidate_pure": 1182,
+      "lcnf_candidate_rt_only_no_closures": 927,
+      "lcnf_candidate_total": 2109,
+      "projected_lcnf_pure_if_regenerated": 5024,
+      "projected_lcnf_with_non_closure_shims_if_regenerated": 9154,
+      "lcnf_excluding_pin_tables_total": 16836,
+      "lcnf_excluding_pin_tables_candidate_pure": 1180,
+      "lcnf_excluding_pin_tables_candidate_total": 1850,
+      "projected_lcnf_excluding_pin_tables_pure_if_regenerated": 4844,
+      "projected_lcnf_excluding_pin_tables_with_non_closure_shims_if_regenerated": 8717,
+      "source_computational_census": 2164,
+      "source_computational_candidate_pure": 16,
+      "source_computational_candidate_with_non_closure_shims": 149,
+      "projected_source_computational_pure_if_regenerated": 129,
+      "projected_source_computational_with_non_closure_shims_if_regenerated": 382,
+      "candidate_modulo_closure_table_reported_separately": 2632,
+      "excluded_lowered_unproved_modulo_closure_table": 277
+    },
+    "lean_driver_self_test_verified_cones": {
+      "command": "lake env lean --run scripts/h3_con_leche_lowering.lean --self-test",
+      "verified_cones": [
+        "SelfTest.callerPure -> SelfTest.leafPure (2-decl pure cone)",
+        "SelfTest.callerNat -> SelfTest.leafNat -> Nat.add (2-decl non-closure runtime-shim cone with RtNoClosuresCalleesWF exact shim-symbol agreement)"
+      ],
+      "adversarial_mutants_rejected": [
+        "wrong_shim_symbol (Nat.add -> lean_native_rt_nat_sub rejected by checkHetRtNoClosuresCalleesWF)",
+        "uses_lib_copy",
+        "calls_self_recursion",
+        "closure_flag",
+        "synthetic_closure_callee_in_ctx",
+        "uses_trusted_prepass"
+      ]
+    }
+  },
+  "l4_w4_runtime_abi_shims": {
+    "added_lane4_shims": 51,
+    "runtime_abi_table_entries": 117,
+    "derived_c_wrappers": 11,
+    "exported_forwarders": 28,
+    "lean_native_rt_defined_t_symbols": 156,
+    "sig_check_disagreements": 0,
+    "top_7_fallback_shims_closed": [
+      "lean_native_rt_nat_dec_eq",
+      "lean_native_rt_array_get_size",
+      "lean_native_rt_array_uget_borrowed",
+      "lean_native_rt_nat_add",
+      "lean_native_rt_array_to_list",
+      "lean_native_rt_mk_empty_array_with_capacity",
+      "lean_native_rt_nat_dec_le"
+    ],
+    "witness_theorem": "LeanNative.Backend.topFallbackShims_registered"
+  },
+  "l4_w5_bitcode_lto": {
+    "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "lld_version": "LLD 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689) (compatible with GNU linkers)",
+    "default_lto_flag": "off",
+    "default_flag_rationale": "Opt-in via --lto=thin in scripts/h3_con_leche_native_build.py. Multi-unit LNIR .ll + runtime/lean_native_rt.c ThinLTO A/B shows measurable speedup and cross-module inlining with 0 parity mismatches and 0 --allow-multiple-definition, while default stays off until full con-leche-native A/B runs on a host with a pinned con-leche checkout.",
+    "workload": {
+      "description": "2 LNIR .ll units (lnir_mix_step + lnir_nat_box_roundtrip calling lean_native_rt_nat_add/dec_eq) + runtime/lean_native_rt.c + objcopy-weakened mock stock ELF .o",
+      "iterations_per_run": 10000000,
+      "rounds": 5,
+      "expected_output": "6852133892059205807 6852133890618870517",
+      "parity_mismatches": 0
+    },
+    "off": {
+      "lto_mode": "off",
+      "bitcode_inputs": [],
+      "pre_lto_cross_module_calls": 4,
+      "remaining_cross_module_calls": 4,
+      "inlined_cross_module_calls": 0,
+      "binary_sha256": "6e17ac2cf0676627aedcf23e5a94cde8024aa5ff2025ea27455f8c3863483c54",
+      "binary_bytes": 39608,
+      "allow_multiple_definition": false
+    },
+    "thin": {
+      "lto_mode": "thin",
+      "bitcode_inputs": [
+        "lnir_unit_a_thin.o",
+        "lnir_unit_b_thin.o",
+        "lean_native_rt_thin.o"
+      ],
+      "pre_lto_cross_module_calls": 4,
+      "remaining_cross_module_calls": 0,
+      "inlined_cross_module_calls": 4,
+      "binary_sha256": "19844c92e3acda8d02985d827a9e460e8f4f46a90655cfca39f64508025be9a7",
+      "binary_bytes": 8208,
+      "allow_multiple_definition": false
+    },
+    "timing_ms": {
+      "aa_off_group1_samples": [
+        42.108,
+        40.774,
+        40.161,
+        42.24,
+        40.575
+      ],
+      "aa_off_group2_samples": [
+        41.731,
+        40.304,
+        40.923,
+        40.317,
+        41.323
+      ],
+      "aa_off_median_ms": [
+        40.774,
+        40.923
+      ],
+      "ab_off_samples": [
+        40.69,
+        42.578,
+        45.247,
+        44.901,
+        41.137
+      ],
+      "ab_thin_samples": [
+        17.124,
+        17.067,
+        17.625,
+        17.147,
+        17.034
+      ],
+      "ab_off_median_ms": 42.578,
+      "ab_thin_median_ms": 17.124,
+      "thin_vs_off_speedup": 2.486
+    }
+  }
+}

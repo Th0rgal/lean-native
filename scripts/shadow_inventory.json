@@ -11,8 +11,12 @@
     "LeanNative.Backend.LLVMAst.Syntax",
     "LeanNative.Backend.LLVMAst.Eval",
     "LeanNative.Backend.LLVMAst.PP",
+    "LeanNative.Backend.LLVMAst.Parse",
     "LeanNative.Backend.LLVMAst.RoundtripProofs",
+    "LeanNative.Backend.LLVMAst.ModuleRoundtripProofs",
     "LeanNative.Backend.LLVMAst.SemanticsProofs",
+    "LeanNative.Backend.LLVMAst.Emit",
+    "LeanNative.Backend.LLVMAst.RuntimeHelpers",
     "LeanNative.Backend.MetalAst",
     "LeanNative.Backend.MetalAst.Syntax",
     "LeanNative.Backend.MetalAst.Eval",
@@ -61,10 +65,18 @@
       "LeanNative.Backend.LLVMAst.Syntax",
       "LeanNative.Backend.LLVMAst.Eval",
       "LeanNative.Backend.LLVMAst.PP",
+      "LeanNative.Backend.LLVMAst.Parse",
       "LeanNative.Backend.LLVMAst.RoundtripProofs",
-      "LeanNative.Backend.LLVMAst.SemanticsProofs"
+      "LeanNative.Backend.LLVMAst.ModuleRoundtripProofs",
+      "LeanNative.Backend.LLVMAst.SemanticsProofs",
+      "LeanNative.Backend.LLVMAst.Emit",
+      "LeanNative.Backend.LLVMAst.RuntimeHelpers"
     ],
     "LeanNative.Backend.LLVMAst.PP": ["LeanNative.Backend.LLVMAst.PP"],
+    "LeanNative.Backend.LLVMAst.Emit": [
+      "LeanNative.Backend.LLVMAst.Emit",
+      "LeanNative.Backend.LLVMAst.RuntimeHelpers"
+    ],
     "LeanNative.Backend.MetalAst": [
       "LeanNative.Backend.MetalAst",
       "LeanNative.Backend.MetalAst.Syntax",

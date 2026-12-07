@@ -107,24 +107,34 @@ theorem llvm_ilp32_no_mt_rc (attr : String) :
     "  %is_unstuck_mt = icmp ugt i32 %rc, -1879048192" ∉ incFnLines attr true ∧
     "  %never_free = icmp ule i32 %mr, -1610612736" ∉ decFnLines attr true ∧
     "  %never_free = icmp ule i32 %mr, -1610612736" ∉ decObjFnLines attr true := by
-  have hneHdr : ∀ (p s : String), s.toList[0]? = some ' ' → p.toList[0]? = some 'd' →
-      s ≠ toString p ++ toString attr ++ toString " {" := by
-    intro p s hs hp heq
+  have hneHdr : ∀ (s a b : String), s.toList[0]? = some ' ' → a.toList[0]? = some 'd' →
+      s ≠ a ++ b := by
+    intro s a b hs ha heq
     have hc := congrArg (fun t => t.toList[0]?) heq
-    simp only [toString, String.toList_append, hs] at hc
-    cases hpl : p.toList with
-    | nil => simp [hpl] at hp
-    | cons c cs => simp [hpl] at hp hc; subst hp; cases hc
+    simp only [String.toList_append, hs] at hc
+    cases hal : a.toList with
+    | nil => simp [hal] at ha
+    | cons c cs => simp [hal] at ha hc; subst ha; cases hc
+  have hneFnHdr : ∀ (s link ret name : String) (ps : List Backend.LLVMAst.Emit.FnParam),
+      s.toList[0]? = some ' ' →
+      s ≠ Backend.LLVMAst.Emit.ppEmitItem (.fnHeader link ret name ps attr) := by
+    intro s link ret name ps hs
+    simp only [Backend.LLVMAst.Emit.ppEmitItem]
+    have hfirst : ∀ (t : String), (("define " ++ t)).toList[0]? = some 'd' := by
+      intro t; simp [String.toList_append]
+    exact hneHdr s _ _ hs (by
+      repeat rw [String.append_assoc]
+      exact hfirst _)
   refine ⟨?_, ?_, ?_⟩
   · simp only [incFnLines, ↓reduceIte]
     rw [List.mem_cons, not_or]
-    exact ⟨hneHdr _ _ rfl rfl, by simp⟩
+    exact ⟨hneFnHdr _ _ _ _ _ rfl, by simp⟩
   · simp only [decFnLines, ↓reduceIte]
     rw [List.mem_cons, not_or]
-    exact ⟨hneHdr _ _ rfl rfl, by simp⟩
+    exact ⟨hneFnHdr _ _ _ _ _ rfl, by simp⟩
   · simp only [decObjFnLines, ↓reduceIte]
     rw [List.mem_cons, not_or]
-    exact ⟨hneHdr _ _ rfl rfl, by decide⟩
+    exact ⟨hneFnHdr _ _ _ _ _ rfl, by decide⟩
 
 /-- Freestanding embedded intrinsics emit neither `incRefHugeNDecl` nor `@lean_native_inc`/`dec`. -/
 theorem llvm_freestanding_no_mt_rc_decls (attr : String) :
