@@ -167,6 +167,11 @@ def buildExecutable (filePath outBin : String) (mode : BackendMode)
   let sysroot ← resolveLeanSysroot
   let clangBin ← resolveClangBin sysroot
   let includeDir := (sysroot / "include").toString
+  let clangBuiltinInc := sysroot / "include" / "clang"
+  let bundledIncFlags : Array String :=
+    if clangBin == (sysroot / "bin" / "clang").toString && (← clangBuiltinInc.pathExists) then
+      #["-isystem", clangBuiltinInc.toString]
+    else #[]
   let libLeanDir := (sysroot / "lib" / "lean").toString
   let nonce ← IO.monoNanosNow
   let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
@@ -210,11 +215,13 @@ def buildExecutable (filePath outBin : String) (mode : BackendMode)
     )
     let stockObj := (workDir / "stock.o").toString
     let mainObj := (workDir / "driver_main.o").toString
-    let _ ← runCheckedCmd clangBin #["-c", optFlag, "-I", includeDir, stockCPath, "-o", stockObj]
-    let _ ← runCheckedCmd clangBin #["-c", optFlag, "-I", includeDir, mainWrapperPath, "-o", mainObj]
+    let stockHasMain := (stockC.splitOn "\nint main(").length > 1 || stockC.startsWith "int main("
+    let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
+    if !stockHasMain then
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
 
     let llOutPath := s!"{outBin}.lnir.ll"
-    let mut linkInputs : Array String := #[mainObj, stockObj]
+    let mut linkInputs : Array String := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
     let ltoFlags : Array String := if ltoMode == "thin" then #["-flto=thin"] else #[]
 
     if !nativeMod.decls.isEmpty then
@@ -237,12 +244,13 @@ def buildExecutable (filePath outBin : String) (mode : BackendMode)
           if (nmOut.splitOn s!" T {d.name}").length <= 1 then
             throw <| IO.userError s!"[lean-native] nm verification failed: expected strong T symbol {d.name} in lnir.o"
       let rtSrc := System.FilePath.mk "runtime/lean_native_rt.c"
+      let mainPrefix : Array String := if stockHasMain then #[] else #[mainObj]
       if ← rtSrc.pathExists then
         let rtObj := (workDir / "lean_native_rt.o").toString
-        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir, rtSrc.toString, "-o", rtObj] ++ ltoFlags)
-        linkInputs := #[mainObj, lnirObj, rtObj, stockObj]
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtObj] ++ ltoFlags)
+        linkInputs := mainPrefix ++ #[lnirObj, rtObj, stockObj]
       else
-        linkInputs := #[mainObj, lnirObj, stockObj]
+        linkInputs := mainPrefix ++ #[lnirObj, stockObj]
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++

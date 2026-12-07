@@ -112,6 +112,7 @@ def returnTypeOfExpr : Nat → Lean.Expr → LNIRType
 /-- C symbol mangling matching stock Lean 4.36 (`_lean_main` for `main`, else `Name.mangle pkgPfx`). -/
 def mangleDeclName (pkgPfx : String) (n : Lean.Name) : String :=
   if n == `main then "_lean_main"
+  else if pkgPfx.isEmpty then n.mangle "l_"
   else n.mangle pkgPfx
 
 /-- Recognize canonical Lean fixed-width scalar primitive operations. -/
@@ -444,7 +445,7 @@ def lowerImpureDecl (decl : Lean.Compiler.LCNF.Decl .impure)
 def ingestLocalImpureModule (moduleName : String := "LeanNative.Ingested")
     (pkgPfx : String := "") : Lean.CoreM (LNIR0.Module × List (String × String)) := do
   let env ← getEnv
-  let impureDecls := (Lean.Compiler.LCNF.impureExt.getState env).decls
+  let impureDecls := (Lean.Compiler.LCNF.impureExt.getState env).toList.map Prod.snd
   let mut accepted : List LNIR0.Decl := []
   let mut fallbacks : List (String × String) := []
   for d in impureDecls do

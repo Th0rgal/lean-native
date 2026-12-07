@@ -75,11 +75,11 @@ macro "lnir_wp_step" : tactic =>
 
 macro "lnir_wp" : tactic =>
   `(tactic|
-    (repeat lnir_wp_step);
-    (try simp [VarEnv.lookup?, VarEnv.bind, evalLit, evalPrimOp, ScalarTy.clamp, ScalarTy.mask64,
-               ScalarTy.shiftMask64, valWellFormed, Heap.isLive, Heap.lookup?, Heap.writeCell,
-               ObsEquiv, observe, denote, denoteAux, denoteListAux]);
-    (try first | rfl | decide | bv_decide | omega))
+    ((repeat lnir_wp_step);
+     (try simp [VarEnv.lookup?, VarEnv.bind, evalLit, evalPrimOp, ScalarTy.clamp, ScalarTy.mask64,
+                ScalarTy.shiftMask64, valWellFormed, Heap.isLive, Heap.lookup?, Heap.writeCell,
+                ObsEquiv, observe, denote, denoteAux, denoteListAux]);
+     (try first | rfl | decide | bv_decide | omega)))
 
 /-- Concrete `lnir_wp` witness (`bv_decide`-backed): XOR swap in `LNIR0` returns swapped 64-bit words. -/
 def xorSwapFirstCode : Code :=
@@ -90,7 +90,7 @@ def xorSwapFirstCode : Code :=
 
 theorem xorSwapFirstCode_correct (prog : ProgEnv) (a b : BitVec 64) (h : Heap) :
     OmniEval prog [(0, .word .i64 a), (1, .word .i64 b)] [] h xorSwapFirstCode
-      (fun v h' => v = .word .i64 a ∧ h' = h) := by
+      (fun v h' => v = .word .i64 b ∧ h' = h) := by
   unfold xorSwapFirstCode
   lnir_wp
 

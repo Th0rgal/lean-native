@@ -47,7 +47,7 @@ C_TO_LLVM = {
 
 def normalize_lean_ty(raw: str) -> str:
     s = raw.strip()
-    if s == ".ptr":
+    if s == ".ptr" or re.match(r"^\(?\.ptr\s+0\)?$", s):
         return "ptr"
     if s == ".void":
         return "void"

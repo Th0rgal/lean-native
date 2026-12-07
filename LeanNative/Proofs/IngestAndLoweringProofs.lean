@@ -36,28 +36,30 @@ open LeanNative.Semantics
 /-- Every `LLVMModule` accepted by `lowerModuleChecked` inverts `PP.ppModule` via `parseModule` identically. -/
 theorem lowerModuleChecked_parse_pp {m : LNIR0.Module} {arch : TargetArch} {llMod : LLVMModule}
     (h : lowerModuleChecked m arch = some llMod) :
-    LLVMAst.parseModule (LLVMAst.PP.ppModule llMod) = some llMod := by
+    parseModule (PP.ppModule llMod) = some llMod := by
   unfold lowerModuleChecked at h
   simp only [bind, Option.bind] at h
   split at h
   · exact nomatch h
-  · split at h
+  · dsimp only at h
+    split at h
     · exact nomatch h
-    · split at h
-      · exact nomatch h
+    · dsimp only at h
+      split at h
       · next parsed hParse =>
         split at h
         · next hEq =>
           injection h with hMod
           subst hMod
-          have hParsedEq : parsed = llMod := eq_of_beq hEq
+          have hParsedEq : parsed = _ := eq_of_beq hEq
           subst hParsedEq
           exact hParse
         · exact nomatch h
+      · exact nomatch h
 
 theorem lowerDeclChecked_parse_pp {d : LNIR0.Decl} {arch : TargetArch} {llMod : LLVMModule}
     (h : lowerDeclChecked d arch = some llMod) :
-    LLVMAst.parseModule (LLVMAst.PP.ppModule llMod) = some llMod :=
+    parseModule (PP.ppModule llMod) = some llMod :=
   lowerModuleChecked_parse_pp h
 
 /-- Positive non-vacuity witness: `Driver.sampleScalarDecl` (`abs_diff_u64`) is accepted by `lowerDeclChecked`
@@ -74,9 +76,10 @@ def absDiffSampleDecl : LNIR0.Decl := {
             (.ret 5))))
 }
 
+set_option maxRecDepth 32768 in
 theorem absDiffSampleDecl_lowered_nonvacuous :
     (lowerDeclChecked absDiffSampleDecl .x86_64).isSome = true := by
-  decide
+  rfl
 
 /-- Pairwise distinctness of all registered `lean_native_rt_*` runtime ABI symbols. -/
 theorem allRuntimeShimAbis_noDup : (allRuntimeShimAbis.map (·.symbol)).Nodup := by
@@ -100,8 +103,8 @@ theorem validateRuntimeShimCall_sound {sym : String} {argTys : List LLVMType} {r
 
 /-- Negative mutant check: calling `lean_native_rt_nat_add` with wrong arity or wrong return slot fails closed. -/
 theorem validateRuntimeShimCall_rejects_bad_arity_and_ret :
-    validateRuntimeShimCall "lean_native_rt_nat_add" [.ptr] .ptr = false ∧
-    validateRuntimeShimCall "lean_native_rt_nat_add" [.ptr, .ptr] (.int .i64) = false := by
+    validateRuntimeShimCall "lean_native_rt_nat_add" [.ptr 0] (.ptr 0) = false ∧
+    validateRuntimeShimCall "lean_native_rt_nat_add" [.ptr 0, .ptr 0] (.int .i64) = false := by
   decide
 
 /-- Word-level semantic agreement between `LNIR0` masked 64-bit shift and `LLVMLower.emitSafeShift` bitvector logic. -/
@@ -155,8 +158,8 @@ def sampleImpureAddOneLCNF : Lean.Compiler.LCNF.Decl .impure :=
     inlineAttr? := none }
 
 def loweredInc64Expected : LNIR0.Decl := {
-  name := "l_inc64"
-  params := [{ id := 0, name := "x", ty := .scalar .i64, borrow := false }]
+  name := mangleDeclName "" `inc64
+  params := [{ id := 0, name := (`x).toString, ty := .scalar .i64, borrow := false }]
   retTy := .scalar .i64
   body :=
     .letLit 1 (.scalar .i64) (.word .i64 1#64)
@@ -167,7 +170,7 @@ def loweredInc64Expected : LNIR0.Decl := {
 
 theorem sampleImpureAddOneLCNF_lowers_1to1 :
     lowerImpureDecl sampleImpureAddOneLCNF "" = .ok loweredInc64Expected := by
-  decide
+  rfl
 
 theorem loweredInc64_omni_sound (prog : ProgEnv) (x : BitVec 64) (h : Heap) :
     OmniEval prog [(0, .word .i64 x)] [] h loweredInc64Expected.body
@@ -203,6 +206,24 @@ def AdmittedTwoWords (roots : List Addr) (env : VarEnv) (h : Heap) : Prop :=
     env.lookup? 1 = some (.word .i64 b) ∧
     h = {}
 
+private theorem lookup?_bind_ne {env : VarEnv} {k1 k2 : VarId} {v : Val} (hne : k2 ≠ k1) :
+    (env.bind k1 v).lookup? k2 = env.lookup? k2 := by
+  unfold VarEnv.bind VarEnv.lookup?
+  have h12 : (k1 == k2) = false := beq_false_of_ne (Ne.symm hne)
+  simp only [List.find?_cons, h12]
+  suffices h : (env.filter (fun p => p.1 != k1)).find? (·.1 == k2) = env.find? (·.1 == k2) by
+    rw [h]
+  induction env with
+  | nil => rfl
+  | cons hd tl ih =>
+    by_cases heq : hd.1 = k1
+    · subst heq
+      have hne' : (hd.1 == k2) = false := beq_false_of_ne (Ne.symm hne)
+      simp [hne', ih]
+    · have hb1 : (hd.1 != k1) = true := by simp [bne, heq]
+      simp only [List.filter_cons, hb1, ↓reduceIte, List.find?_cons]
+      cases hd.1 == k2 <;> simp [ih]
+
 /-- Positive side: `divOneFastGuardCode` refines `divRefCode` on all `AdmittedTwoWords` inputs! -/
 theorem divOneFastGuardCode_refines (prog : ProgEnv) :
     RefinesOn prog prog AdmittedTwoWords divRefCode divOneFastGuardCode := by
@@ -215,34 +236,31 @@ theorem divOneFastGuardCode_refines (prog : ProgEnv) :
       unfold divOneFastGuardCode
       apply OmniEval.letLit
       have ha' : (env.bind 10 (evalLit (.word .i64 1#64))).lookup? 0 = some (.word .i64 a) := by
-        unfold VarEnv.bind VarEnv.lookup? at *
-        simp [ha]
+        rw [lookup?_bind_ne (by decide)]; exact ha
       have hb' : (env.bind 10 (evalLit (.word .i64 1#64))).lookup? 1 = some (.word .i64 b) := by
-        unfold VarEnv.bind VarEnv.lookup? at *
-        simp [hb]
+        rw [lookup?_bind_ne (by decide)]; exact hb
       have h10 : (env.bind 10 (evalLit (.word .i64 1#64))).lookup? 10 = some (.word .i64 1#64) := by
         rfl
-      have hArgsEq : env.lookup? 0 = some (.word .i64 a) ∧ env.lookup? 1 = some (.word .i64 b) := ⟨ha, hb⟩
-      simp only [List.mapM, Option.bind_eq_bind, ha, hb, Option.some_bind] at hArgs
+      simp only [List.mapM_cons, List.mapM_nil, bind, Option.bind, pure, ha, hb] at hArgs
       injection hArgs with hAv; subst hAv
-      simp only [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64, BitVec.and_allOnes] at hOp
+      simp only [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64] at hOp
       injection hOp with hV; subst hV
-      have hRet2 : (env.bind 2 _).lookup? 2 = _ := rfl
-      rw [hRet2] at hRet; injection hRet with hVr; subst hVr
+      simp only [VarEnv.lookup?, VarEnv.bind, List.find?_cons, beq_self_eq_true, Option.map_some] at hRet
+      injection hRet with hVr; subst hVr
+      have hMask : ∀ x : BitVec 64, x &&& 18446744073709551615#64 = x := by intro x; bv_decide
       by_cases hb1 : b = 1#64
       · subst hb1
         apply OmniEval.guardTrue
-        · simp [evalGuard, hb', h10, ScalarTy.clamp, ScalarTy.mask64]
+        · simp [evalGuard, hb', h10, ScalarTy.clamp, ScalarTy.mask64]; rfl
         · apply OmniEval.ret ha' rfl
-          have hDiv1 : (if (1#64 == 0#64) = true then 0#64 else a / 1#64) = a := by bv_decide
-          simpa [hDiv1] using hQ
+          simpa [hMask] using hQ
       · apply OmniEval.guardFalse
-        · have hneq : (b == 1#64) = false := beq_false_of_ne hb1
-          simp [evalGuard, hb', h10, ScalarTy.clamp, ScalarTy.mask64, hneq]
+        · simp [evalGuard, hb', h10, ScalarTy.clamp, ScalarTy.mask64, hMask, hb1]; rfl
         · unfold divRefCode
           apply OmniEval.letOp (argVals := [.word .i64 a, .word .i64 b])
-          · simp [List.mapM, ha', hb']
-          · simp [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64]
+          · simp [List.mapM_cons, List.mapM_nil, ha', hb']
+          · simp only [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64]
+            rfl
           · apply OmniEval.ret rfl rfl hQ
 
 /-- Negative side (two-sided mutant): `forcedTrueGuardMutant` violates `RefinesOn` on `(a = 10, b = 2)`! -/

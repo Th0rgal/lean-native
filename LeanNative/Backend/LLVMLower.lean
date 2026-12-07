@@ -39,7 +39,7 @@ def intWidthOfScalar : ScalarTy → IntWidth
 
 def llvmTypeOfLNIR : LNIRType → LLVMType
   | .scalar s => .int (intWidthOfScalar s)
-  | .obj      => .ptr
+  | .obj      => .ptr 0
   | .unit     => .int .i8
 
 def constWordOp (s : ScalarTy) (bv64 : BitVec 64) : Operand :=
@@ -65,7 +65,7 @@ structure LowerState where
   varTys    : List (VarId × LNIRType) := []
   varOps    : List (VarId × Operand) := []
   jps       : List JPInfo := []
-  deferred  : List (JoinPointId × List LNIR0.Param × LNIR0.Code) := []
+  deferred  : List (JoinPointId × List LNIR0.Param × LNIR0.Code × List (VarId × LNIRType) × List (VarId × Operand)) := []
   blocks    : List LLVMBlock := []
   externs   : List String := []
   localSigs : List (String × List LNIRType × LNIRType) := []
@@ -98,7 +98,7 @@ def addBlock (st : LowerState) (b : LLVMBlock) : LowerState :=
 def registerJP (st : LowerState) (id : JoinPointId) (params : List LNIR0.Param) (body : LNIR0.Code) : LowerState :=
   { st with
     jps := { id := id, params := params, incoming := [] } :: st.jps
-    deferred := st.deferred ++ [(id, params, body)] }
+    deferred := st.deferred ++ [(id, params, body, st.varTys, st.varOps)] }
 
 def recordJump (st : LowerState) (id : JoinPointId) (predLbl : BlockLabel) (ops : List Operand) : Option LowerState :=
   if !(st.jps.any (·.id == id)) then none
@@ -248,7 +248,7 @@ def lowerPrimOp (st : LowerState) (dstVar : VarId) (dstTy : LNIRType) (op : Prim
     let (_, oa) ← st.lookupVar? a
     let (_, ob) ← st.lookupVar? b
     let w := intWidthOfScalar s
-    some ([.xor_ dstReg w oa ob], st.bindVar dstVar dstTy (.reg dstReg))
+    some ([.xor dstReg w oa ob], st.bindVar dstVar dstTy (.reg dstReg))
   | .shl s, [a, b] =>
     let (_, oa) ← st.lookupVar? a
     let (_, ob) ← st.lookupVar? b
@@ -297,7 +297,7 @@ def lowerPrimOp (st : LowerState) (dstVar : VarId) (dstTy : LNIRType) (op : Prim
   | .not s, [a] =>
     let (_, oa) ← st.lookupVar? a
     let w := intWidthOfScalar s
-    some ([.xor_ dstReg w oa (.constInt w (BitVec.allOnes w.bits))], st.bindVar dstVar dstTy (.reg dstReg))
+    some ([.xor dstReg w oa (.constInt w (BitVec.allOnes w.bits))], st.bindVar dstVar dstTy (.reg dstReg))
   | .neg s, [a] =>
     let (_, oa) ← st.lookupVar? a
     let w := intWidthOfScalar s
@@ -348,40 +348,40 @@ def lowerPrimOp (st : LowerState) (dstVar : VarId) (dstTy : LNIRType) (op : Prim
     let w := intWidthOfScalar s
     if w == .i64 then
       let st1 := st.needExtern "lean_native_rt_box_uint64"
-      some ([.call (some dstReg) false .ptr "lean_native_rt_box_uint64" [(.int .i64, oa)]],
+      some ([.call (some dstReg) (.ptr 0) "lean_native_rt_box_uint64" [(.int .i64, oa)]],
             st1.bindVar dstVar .obj (.reg dstReg))
     else if w == .i32 then
       let st1 := st.needExtern "lean_native_rt_box_uint32"
-      some ([.call (some dstReg) false .ptr "lean_native_rt_box_uint32" [(.int .i32, oa)]],
+      some ([.call (some dstReg) (.ptr 0) "lean_native_rt_box_uint32" [(.int .i32, oa)]],
             st1.bindVar dstVar .obj (.reg dstReg))
     else
       let (ext64, st1) := st.freshTmp
       let st2 := st1.needExtern "lean_native_rt_box"
       some ([ .zext ext64 w oa .i64
-            , .call (some dstReg) false .ptr "lean_native_rt_box" [(.int .i64, .reg ext64)] ],
+            , .call (some dstReg) (.ptr 0) "lean_native_rt_box" [(.int .i64, .reg ext64)] ],
             st2.bindVar dstVar .obj (.reg dstReg))
   | .unbox s, [a] =>
     let (_, oa) ← st.lookupVar? a
     let w := intWidthOfScalar s
     if w == .i64 then
       let st1 := st.needExtern "lean_native_rt_unbox_uint64"
-      some ([.call (some dstReg) false (.int .i64) "lean_native_rt_unbox_uint64" [(.ptr, oa)]],
+      some ([.call (some dstReg) (.int .i64) "lean_native_rt_unbox_uint64" [(.ptr 0, oa)]],
             st1.bindVar dstVar (.scalar s) (.reg dstReg))
     else if w == .i32 then
       let st1 := st.needExtern "lean_native_rt_unbox_uint32"
-      some ([.call (some dstReg) false (.int .i32) "lean_native_rt_unbox_uint32" [(.ptr, oa)]],
+      some ([.call (some dstReg) (.int .i32) "lean_native_rt_unbox_uint32" [(.ptr 0, oa)]],
             st1.bindVar dstVar (.scalar s) (.reg dstReg))
     else
       let (raw64, st1) := st.freshTmp
       let st2 := st1.needExtern "lean_native_rt_unbox"
-      some ([ .call (some raw64) false (.int .i64) "lean_native_rt_unbox" [(.ptr, oa)]
+      some ([ .call (some raw64) (.int .i64) "lean_native_rt_unbox" [(.ptr 0, oa)]
             , .trunc dstReg .i64 (.reg raw64) w ],
             st2.bindVar dstVar (.scalar s) (.reg dstReg))
   | .projObj idx, [a] =>
     let (_, oa) ← st.lookupVar? a
     let st1 := st.needExtern "lean_native_rt_ctor_get"
     let idxOp := Operand.constInt .i32 (BitVec.ofNat 32 idx)
-    some ([.call (some dstReg) false .ptr "lean_native_rt_ctor_get" [(.ptr, oa), (.int .i32, idxOp)]],
+    some ([.call (some dstReg) (.ptr 0) "lean_native_rt_ctor_get" [(.ptr 0, oa), (.int .i32, idxOp)]],
           st1.bindVar dstVar .obj (.reg dstReg))
   | .projScalar idx s, [a] =>
     let (_, oa) ← st.lookupVar? a
@@ -391,23 +391,23 @@ def lowerPrimOp (st : LowerState) (dstVar : VarId) (dstTy : LNIRType) (op : Prim
     let (byteOff, st3) := st2.freshTmp
     let st4 := st3.needExtern "lean_native_rt_ctor_num_objs"
     let baseIns : List LLVMInstr :=
-      [ .call (some numObjs) false (.int .i32) "lean_native_rt_ctor_num_objs" [(.ptr, oa)]
+      [ .call (some numObjs) (.int .i32) "lean_native_rt_ctor_num_objs" [(.ptr 0, oa)]
       , .shl baseBytes .none .i32 (.reg numObjs) (.constInt .i32 3) ]
     if w == .i64 then
       let st5 := st4.needExtern "lean_native_rt_ctor_get_uint64"
       let offIns := LLVMInstr.add byteOff .none .i32 (.reg baseBytes) (.constInt .i32 (BitVec.ofNat 32 (idx * 8)))
-      let getIns := LLVMInstr.call (some dstReg) false (.int .i64) "lean_native_rt_ctor_get_uint64" [(.ptr, oa), (.int .i32, .reg byteOff)]
+      let getIns := LLVMInstr.call (some dstReg) (.int .i64) "lean_native_rt_ctor_get_uint64" [(.ptr 0, oa), (.int .i32, .reg byteOff)]
       some (baseIns ++ [offIns, getIns], st5.bindVar dstVar (.scalar s) (.reg dstReg))
     else if w == .i8 then
       let st5 := st4.needExtern "lean_native_rt_ctor_get_uint8"
       let offIns := LLVMInstr.add byteOff .none .i32 (.reg baseBytes) (.constInt .i32 (BitVec.ofNat 32 idx))
-      let getIns := LLVMInstr.call (some dstReg) false (.int .i8) "lean_native_rt_ctor_get_uint8" [(.ptr, oa), (.int .i32, .reg byteOff)]
+      let getIns := LLVMInstr.call (some dstReg) (.int .i8) "lean_native_rt_ctor_get_uint8" [(.ptr 0, oa), (.int .i32, .reg byteOff)]
       some (baseIns ++ [offIns, getIns], st5.bindVar dstVar (.scalar s) (.reg dstReg))
     else none
   | .ctorTag, [a] =>
     let (_, oa) ← st.lookupVar? a
     let st1 := st.needExtern "lean_native_rt_obj_tag"
-    some ([.call (some dstReg) false (.int .i32) "lean_native_rt_obj_tag" [(.ptr, oa)]],
+    some ([.call (some dstReg) (.int .i32) "lean_native_rt_obj_tag" [(.ptr 0, oa)]],
           st1.bindVar dstVar (.scalar .i32) (.reg dstReg))
   | .isShared, [a] =>
     let (_, oa) ← st.lookupVar? a
@@ -415,8 +415,8 @@ def lowerPrimOp (st : LowerState) (dstVar : VarId) (dstTy : LNIRType) (op : Prim
     let (shByte, st2) := st1.freshTmp
     let st3 := st2.needExtern "lean_native_rt_is_exclusive_obj"
     let ins : List LLVMInstr :=
-      [ .call (some exclByte) false (.int .i8) "lean_native_rt_is_exclusive_obj" [(.ptr, oa)]
-      , .xor_ shByte .i8 (.reg exclByte) (.constInt .i8 1) ]
+      [ .call (some exclByte) (.int .i8) "lean_native_rt_is_exclusive_obj" [(.ptr 0, oa)]
+      , .xor shByte .i8 (.reg exclByte) (.constInt .i8 1) ]
     match dstTy with
     | .scalar .i8 => some (ins, st3.bindVar dstVar dstTy (.reg shByte))
     | .scalar .i1 =>
@@ -462,7 +462,7 @@ def lowerGuardCond (st : LowerState) : GuardCond → Option (Operand × List LLV
       let (bit, st2) := st1.freshTmp
       let st3 := st2.needExtern "lean_native_rt_obj_tag"
       some (.reg bit,
-            [ .call (some tReg) false (.int .i32) "lean_native_rt_obj_tag" [(.ptr, ov)]
+            [ .call (some tReg) (.int .i32) "lean_native_rt_obj_tag" [(.ptr 0, ov)]
             , .icmp bit .eq (.int .i32) (.reg tReg) (.constInt .i32 (BitVec.ofNat 32 tag)) ],
             st3)
     | _ => none
@@ -474,7 +474,7 @@ def lowerGuardCond (st : LowerState) : GuardCond → Option (Operand × List LLV
       let (bit, st2) := st1.freshTmp
       let st3 := st2.needExtern "lean_native_rt_is_exclusive_obj"
       some (.reg bit,
-            [ .call (some exclByte) false (.int .i8) "lean_native_rt_is_exclusive_obj" [(.ptr, ov)]
+            [ .call (some exclByte) (.int .i8) "lean_native_rt_is_exclusive_obj" [(.ptr 0, ov)]
             , .icmp bit .ne (.int .i8) (.reg exclByte) (.constInt .i8 0) ],
             st3)
     | _ => none
@@ -486,7 +486,7 @@ def lowerGuardCond (st : LowerState) : GuardCond → Option (Operand × List LLV
       let (bit, st2) := st1.freshTmp
       let st3 := st2.needExtern "lean_native_rt_ptr_eq"
       some (.reg bit,
-            [ .call (some eqByte) false (.int .i8) "lean_native_rt_ptr_eq" [(.ptr, oa), (.ptr, ob)]
+            [ .call (some eqByte) (.int .i8) "lean_native_rt_ptr_eq" [(.ptr 0, oa), (.ptr 0, ob)]
             , .icmp bit .eq (.int .i8) (.reg eqByte) (.constInt .i8 0) ],
             st3)
     else none
@@ -511,17 +511,17 @@ def emitAllocCtorSeq (st : LowerState) (dstReg : RegName) (tag : Nat)
     let st2 := if objOps.isEmpty then st1 else st1.needExtern "lean_native_rt_ctor_set"
     let st3 := if scOps.isEmpty then st2 else st2.needExtern "lean_native_rt_ctor_set_uint64"
     let allocIns : LLVMInstr :=
-      .call (some dstReg) false .ptr "lean_native_rt_alloc_ctor"
+      .call (some dstReg) (.ptr 0) "lean_native_rt_alloc_ctor"
         [ (.int .i32, .constInt .i32 (BitVec.ofNat 32 tag))
         , (.int .i32, .constInt .i32 (BitVec.ofNat 32 objOps.length))
         , (.int .i32, .constInt .i32 (BitVec.ofNat 32 (scOps.length * 8))) ]
     let objIns := objOps.zipIdx.map fun (op, idx) =>
-      LLVMInstr.call none false .void "lean_native_rt_ctor_set"
-        [(.ptr, .reg dstReg), (.int .i32, .constInt .i32 (BitVec.ofNat 32 idx)), (.ptr, op)]
+      LLVMInstr.call none .void "lean_native_rt_ctor_set"
+        [(.ptr 0, .reg dstReg), (.int .i32, .constInt .i32 (BitVec.ofNat 32 idx)), (.ptr 0, op)]
     let baseBytes := objOps.length * 8
     let scIns := scOps.zipIdx.map fun (op, idx) =>
-      LLVMInstr.call none false .void "lean_native_rt_ctor_set_uint64"
-        [(.ptr, .reg dstReg), (.int .i32, .constInt .i32 (BitVec.ofNat 32 (baseBytes + idx * 8))), (.int .i64, op)]
+      LLVMInstr.call none .void "lean_native_rt_ctor_set_uint64"
+        [(.ptr 0, .reg dstReg), (.int .i32, .constInt .i32 (BitVec.ofNat 32 (baseBytes + idx * 8))), (.int .i64, op)]
     some (allocIns :: (objIns ++ scIns), st3)
 
 /-- Fuel-bounded CFG lowering of `LNIR0.Code` starting at block `curLbl` with accumulated `phis` and `instrs`. -/
@@ -532,9 +532,9 @@ def lowerCodeCFG (retTy : LLVMType) :
     match code with
     | .ret src => do
       let (_, op) ← st.lookupVar? src
-      some (st.addBlock { label := curLbl, phis := phis, instrs := acc, term := .ret retTy (some op) })
+      some (st.addBlock { label := curLbl, phis := phis, body := acc, term := .ret (some (retTy, op)) })
     | .unreachable =>
-      some (st.addBlock { label := curLbl, phis := phis, instrs := acc, term := .unreachable })
+      some (st.addBlock { label := curLbl, phis := phis, body := acc, term := .unreachable })
     | .letLit dst ty lit k => do
       match lit with
       | .word s bv =>
@@ -547,7 +547,7 @@ def lowerCodeCFG (retTy : LLVMType) :
         let dstReg := varReg dst
         let st1 := st.needExtern "lean_native_rt_box"
         let ins : LLVMInstr :=
-          .call (some dstReg) false .ptr "lean_native_rt_box"
+          .call (some dstReg) (.ptr 0) "lean_native_rt_box"
             [(.int .i64, .constInt .i64 (BitVec.ofNat 64 tag))]
         let st2 := st1.bindVar dst .obj (.reg dstReg)
         lowerCodeCFG retTy fuel curLbl phis (acc ++ [ins]) st2 k
@@ -568,7 +568,7 @@ def lowerCodeCFG (retTy : LLVMType) :
         let dstReg := varReg dst
         let (allocIns, st1) ← emitAllocCtorSeq st dstReg tag objs scalars
         let st2 := st1.needExtern "lean_native_rt_dec"
-        let decIns : LLVMInstr := .call none false .void "lean_native_rt_dec" [(.ptr, slotOp)]
+        let decIns : LLVMInstr := .call none .void "lean_native_rt_dec" [(.ptr 0, slotOp)]
         let st3 := st2.bindVar dst .obj (.reg dstReg)
         lowerCodeCFG retTy fuel curLbl phis (acc ++ [decIns] ++ allocIns) st3 k
     | .rcInc src n k => do
@@ -576,7 +576,7 @@ def lowerCodeCFG (retTy : LLVMType) :
       match ty with
       | .obj =>
         let st1 := if n == 0 then st else st.needExtern "lean_native_rt_inc"
-        let ins := List.replicate n (LLVMInstr.call none false .void "lean_native_rt_inc" [(.ptr, op)])
+        let ins := List.replicate n (LLVMInstr.call none .void "lean_native_rt_inc" [(.ptr 0, op)])
         lowerCodeCFG retTy fuel curLbl phis (acc ++ ins) st1 k
       | .scalar _ | .unit =>
         lowerCodeCFG retTy fuel curLbl phis acc st k
@@ -585,7 +585,7 @@ def lowerCodeCFG (retTy : LLVMType) :
       match ty with
       | .obj =>
         let st1 := if n == 0 then st else st.needExtern "lean_native_rt_dec"
-        let ins := List.replicate n (LLVMInstr.call none false .void "lean_native_rt_dec" [(.ptr, op)])
+        let ins := List.replicate n (LLVMInstr.call none .void "lean_native_rt_dec" [(.ptr 0, op)])
         lowerCodeCFG retTy fuel curLbl phis (acc ++ ins) st1 k
       | .scalar _ | .unit =>
         lowerCodeCFG retTy fuel curLbl phis acc st k
@@ -609,7 +609,7 @@ def lowerCodeCFG (retTy : LLVMType) :
             -- External stock/runtime symbol declared in module externs? Only admit explicitly registered shims or local cone decls!
             none
       let dstReg := varReg dst
-      let callIns : LLVMInstr := .call (some dstReg) false dstLLTy callee argPairs
+      let callIns : LLVMInstr := .call (some dstReg) dstLLTy callee argPairs
       let st2 := st1.bindVar dst ty (.reg dstReg)
       lowerCodeCFG retTy fuel curLbl phis (acc ++ [callIns]) st2 k
     | .guard cond fast refFallback => do
@@ -617,7 +617,7 @@ def lowerCodeCFG (retTy : LLVMType) :
       let (fastLbl, st2) := st1.freshBlk
       let (fallLbl, st3) := st2.freshBlk
       let st4 := st3.addBlock
-        { label := curLbl, phis := phis, instrs := acc ++ condIns, term := .condBr condOp fastLbl fallLbl }
+        { label := curLbl, phis := phis, body := acc ++ condIns, term := .condBr condOp fastLbl fallLbl }
       let savedVars := st4.varTys
       let savedOps := st4.varOps
       let st5 ← lowerCodeCFG retTy fuel fastLbl [] [] st4 fast
@@ -632,7 +632,7 @@ def lowerCodeCFG (retTy : LLVMType) :
         some op
       -- Emit a dedicated critical-edge-free jump block from curLbl to jpLabel id:
       let st1 ← st.recordJump id curLbl argOps
-      some (st1.addBlock { label := curLbl, phis := phis, instrs := acc, term := .br (jpLabel id) })
+      some (st1.addBlock { label := curLbl, phis := phis, body := acc, term := .br (jpLabel id) })
     | .cases scrut alts default? => do
       let (scrutTy, scrutOp) ← st.lookupVar? scrut
       let (tagValOp, tagTy, tagIns, st1) ←
@@ -643,7 +643,7 @@ def lowerCodeCFG (retTy : LLVMType) :
         | .obj =>
           let (tReg, stA) := st.freshTmp
           let stB := stA.needExtern "lean_native_rt_obj_tag"
-          some (.reg tReg, .i32, [.call (some tReg) false (.int .i32) "lean_native_rt_obj_tag" [(.ptr, scrutOp)]], stB)
+          some (.reg tReg, .i32, [.call (some tReg) (.int .i32) "lean_native_rt_obj_tag" [(.ptr 0, scrutOp)]], stB)
         | .unit => none
       let savedVars := st1.varTys
       let savedOps := st1.varOps
@@ -660,7 +660,7 @@ def lowerCodeCFG (retTy : LLVMType) :
               let sReset := { curSt with varTys := savedVars, varOps := savedOps }
               lowerCodeCFG retTy rf lbl curPhis curIns sReset defCode
             | none =>
-              some (curSt.addBlock { label := lbl, phis := curPhis, instrs := curIns, term := .unreachable })
+              some (curSt.addBlock { label := lbl, phis := curPhis, body := curIns, term := .unreachable })
           | alt :: more => do
             let (matchNum, objBinds, scBinds, altBody) ←
               match alt with
@@ -674,7 +674,7 @@ def lowerCodeCFG (retTy : LLVMType) :
             let cmpIns : LLVMInstr :=
               .icmp cmpBit .eq (.int tagTy) tagValOp (.constInt tagTy (BitVec.ofNat tagTy.bits matchNum))
             let s4 := s3.addBlock
-              { label := lbl, phis := curPhis, instrs := curIns ++ [cmpIns], term := .condBr (.reg cmpBit) hitLbl missLbl }
+              { label := lbl, phis := curPhis, body := curIns ++ [cmpIns], term := .condBr (.reg cmpBit) hitLbl missLbl }
             -- Bind any pattern-bound constructor fields in hitLbl:
             let mut sHit : LowerState := { s4 with varTys := savedVars, varOps := savedOps }
             let mut bindIns : List LLVMInstr := []
@@ -683,8 +683,8 @@ def lowerCodeCFG (retTy : LLVMType) :
               for (bvId, idx) in objBinds.zipIdx do
                 let r := varReg bvId
                 bindIns := bindIns ++
-                  [.call (some r) false .ptr "lean_native_rt_ctor_get"
-                    [(.ptr, scrutOp), (.int .i32, .constInt .i32 (BitVec.ofNat 32 idx))]]
+                  [.call (some r) (.ptr 0) "lean_native_rt_ctor_get"
+                    [(.ptr 0, scrutOp), (.int .i32, .constInt .i32 (BitVec.ofNat 32 idx))]]
                 sHit := sHit.bindVar bvId .obj (.reg r)
             if !scBinds.isEmpty && scrutTy == .obj then
               for ((bvId, bTy), idx) in scBinds.zipIdx do
@@ -693,8 +693,8 @@ def lowerCodeCFG (retTy : LLVMType) :
                   let r := varReg bvId
                   let byteOff := (objBinds.length + idx) * 8
                   bindIns := bindIns ++
-                    [.call (some r) false (.int .i64) "lean_native_rt_ctor_get_uint64"
-                      [(.ptr, scrutOp), (.int .i32, .constInt .i32 (BitVec.ofNat 32 byteOff))]]
+                    [.call (some r) (.int .i64) "lean_native_rt_ctor_get_uint64"
+                      [(.ptr 0, scrutOp), (.int .i32, .constInt .i32 (BitVec.ofNat 32 byteOff))]]
                   sHit := sHit.bindVar bvId (.scalar bTy) (.reg r)
             let s5 ← lowerCodeCFG retTy rf hitLbl [] bindIns sHit altBody
             emitAltChain rf missLbl [] [] s5 more
@@ -702,18 +702,17 @@ def lowerCodeCFG (retTy : LLVMType) :
 
 /-- Elaborate deferred join-point bodies iteratively until the queue is drained, then splice each
     join-point header block's `PhiNode`s from all accumulated `jmp` edges (including loop back-edges!). -/
-def drainDeferredJPs (retTy : LLVMType) (baseVars : List (VarId × LNIRType))
-    (baseOps : List (VarId × Operand)) : Nat → Nat → LowerState → Option LowerState
+def drainDeferredJPs (retTy : LLVMType) : Nat → Nat → LowerState → Option LowerState
   | 0, _, _ => none
   | jpBudget + 1, codeFuel, st =>
     match st.deferred with
     | [] => some st
-    | (id, params, body) :: rest => do
-      let mut stBody : LowerState := { st with deferred := rest, varTys := baseVars, varOps := baseOps }
+    | (id, params, body, capVars, capOps) :: rest => do
+      let mut stBody : LowerState := { st with deferred := rest, varTys := capVars, varOps := capOps }
       for p in params do
         stBody := stBody.bindVar p.id p.ty (.reg (jpPhiReg id p.id))
       let stAfter ← lowerCodeCFG retTy codeFuel (jpLabel id) [] [] stBody body
-      drainDeferredJPs retTy baseVars baseOps jpBudget codeFuel stAfter
+      drainDeferredJPs retTy jpBudget codeFuel stAfter
 
 def attachJPPhis (st : LowerState) : Option (List LLVMBlock) :=
   st.blocks.mapM fun blk =>
@@ -727,7 +726,7 @@ def attachJPPhis (st : LowerState) : Option (List LLVMBlock) :=
         let phis := info.params.zipIdx.map fun (p, idx) =>
           let inc := info.incoming.map fun (predLbl, ops) =>
             (ops[idx]?.getD (.constInt .i8 0), predLbl)
-          { dst := jpPhiReg info.id p.id, ty := llvmTypeOfLNIR p.ty, incoming := inc : PhiNode }
+          { dst := jpPhiReg info.id p.id, ty := llvmTypeOfLNIR p.ty, incomings := inc : PhiNode }
         some { blk with phis := phis }
 
 /-- Lower a single `LNIR0.Decl` to an `LLVMAst.LLVMFn` + required `RuntimeShimAbi` externs. -/
@@ -741,10 +740,8 @@ def lowerDeclToFn (localSigs : List (String × List LNIRType × LNIRType))
     let pTy := llvmTypeOfLNIR p.ty
     llParams := llParams ++ [{ ty := pTy, name := r }]
     st0 := st0.bindVar p.id p.ty (.reg r)
-  let baseVars := st0.varTys
-  let baseOps := st0.varOps
   let st1 ← lowerCodeCFG retLLTy fuel "entry" [] [] st0 d.body
-  let st2 ← drainDeferredJPs retLLTy baseVars baseOps fuel fuel st1
+  let st2 ← drainDeferredJPs retLLTy fuel fuel st1
   let blocks ← attachJPPhis st2
   -- Filter out unreachable JP blocks that had 0 incoming jumps (LLVM requires non-entry blocks to have preds or no dangling uses)
   let liveBlocks := blocks.filter fun blk =>
@@ -752,7 +749,6 @@ def lowerDeclToFn (localSigs : List (String × List LNIRType × LNIRType))
     | none => true
     | some info => !info.incoming.isEmpty
   let fn : LLVMFn := {
-    linkage := .external
     retTy := retLLTy
     name := d.name
     params := llParams

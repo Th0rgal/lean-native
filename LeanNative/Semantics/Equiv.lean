@@ -22,7 +22,7 @@ inductive ValTree where
   | imm  (tag : Nat)
   | unit
   | node (tag : Nat) (objs : List ValTree) (scalars : List (ScalarTy × BitVec 64))
-  deriving Repr, DecidableEq, Inhabited
+  deriving Repr, BEq, Inhabited
 
 mutual
 def denoteAux : Nat → Heap → Val → Option ValTree

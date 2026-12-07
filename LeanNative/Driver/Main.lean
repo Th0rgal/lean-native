@@ -72,6 +72,7 @@ def runSelfTest : IO UInt32 := do
       IO.eprintln "[self-test] FAIL: --backend=lnir must fail closed when fallback decls exist"
       pure false
     else
+      unsafe Lean.enableInitializersExecution
       let hybBin := (workDir / "hello_hyb").toString
       let (_, _, hybRec) ← buildExecutable srcFile hybBin .hybrid TargetArch.hostDefault "-O2" "off"
       let runOut ← IO.Process.output { cmd := hybBin, args := #[] }

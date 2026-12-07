@@ -13,19 +13,20 @@ def isFreestandingModule (arch : EmbeddedArch) (m : LLVMModule) : Bool :=
   m.externs.isEmpty &&
   m.fns.all fun fn =>
     fn.blocks.all fun blk =>
-      blk.instrs.all fun ins =>
+      blk.body.all fun ins =>
         match ins with
-        | .call _ _ _ callee _ =>
+        | .call _ _ callee _ _ =>
           m.fns.any (·.name == callee)
         | .alloca .. => false
         | .add .. | .sub .. | .mul .. | .udiv .. | .sdiv .. | .urem .. | .srem ..
-        | .shl .. | .lshr .. | .ashr .. | .and_ .. | .or_ .. | .xor_ ..
-        | .fadd .. | .fsub .. | .fmul .. | .fdiv .. | .frem .. | .fneg ..
+        | .shl .. | .lshr .. | .ashr .. | .and_ .. | .or_ .. | .xor ..
+        | .fadd .. | .fsub .. | .fmul .. | .fdiv ..
         | .icmp .. | .fcmp .. | .select ..
-        | .trunc .. | .zext .. | .sext .. | .fptrunc .. | .fpext ..
-        | .fptoui .. | .fptosi .. | .uitofp .. | .sitofp ..
+        | .trunc .. | .zext .. | .sext ..
         | .bitcast .. | .ptrtoint .. | .inttoptr ..
-        | .load .. | .store .. | .gep .. | .atomicrmw .. => true
+        | .load .. | .store .. | .getelementptr .. | .atomicrmw ..
+        | .insertelement .. | .extractelement .. | .shufflevector ..
+        | .insertvalue .. | .extractvalue .. => true
 
 theorem isFreestandingModule_triple {arch : EmbeddedArch} {m : LLVMModule}
     (h : isFreestandingModule arch m = true) :

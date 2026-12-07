@@ -48,7 +48,7 @@ host CPU hardware.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 176 lines
+`LeanNative/Driver/Main.lean`, 177 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
   `build-exe`) and invokes `unsafe Lean.enableInitializersExecution` immediately before
@@ -65,7 +65,7 @@ host CPU hardware.
 ### `lnir_wp` weakest-precondition automation and lowering bitvector lemmas
 
 `LeanNative/Proofs/WP.lean`, 97 lines\
-`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 281 lines
+`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 299 lines
 
 - **Does:** `WP.lean` defines the `lnir_wp` weakest-precondition tactic over `OmniEval` and closes
   fixed-width machine-word goals via `Std.Tactic.BVDecide.bv_decide` (or `omega`).
