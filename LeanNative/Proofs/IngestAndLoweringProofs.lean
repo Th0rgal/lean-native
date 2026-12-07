@@ -207,7 +207,8 @@ theorem safeSRem1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
   simp only [evalPrimOp, scalarTy_beq_i1, Bool.and_self, ↓reduceIte,
     ScalarTy.clamp, ScalarTy.mask64, ScalarTy.intMin64, ScalarTy.signExtendTo64, ScalarTy.bits]
   by_cases hb : (b &&& 1#64) = 0#64
-  · simp [hb]
+  · have hIdem : (a &&& 1#64) &&& 1#64 = a &&& 1#64 := by bv_decide
+    simp [hb, hIdem]
   · have hb1 : (b &&& 1#64) = 1#64 := by bv_decide
     by_cases ha : (a &&& 1#64) = 1#64
     · simp [hb1, ha]
