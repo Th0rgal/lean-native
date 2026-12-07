@@ -91,15 +91,16 @@ def sumLoopLNIR0 : LNIR0.Decl := {
 #guard !(scanLeanCode "Bad.lean" "@[inline, extern \"c_fn\"] def f : Nat := 0").2.isEmpty
 #guard !(scanLeanCode "BadQual.lean" "@[Lean.extern \"c_fn\"] def f : Nat := 0").2.isEmpty
 #guard !(scanLeanCode "BadImpl.lean" "@[Lean.implemented_by g] def f : Nat := 0").2.isEmpty
-#guard !(scanLeanCode "Bad2.lean" "theorem t : True := by native_decide").1.isEmpty
+#guard !(scanLeanCode "Bad2.lean" "def t : Bool := by native_decide").1.isEmpty
 #guard !(scanLeanCode "BadInterp.lean" (splitCommentsAndStrings "def x := s!\"{by sorry}\"").1).1.isEmpty
-#guard !(scanLeanCode "BadRaw.lean" (splitCommentsAndStrings "def r := r#\"a \" b\"#\ntheorem t : True := by sorry").1).1.isEmpty
+#guard !(scanLeanCode "BadRaw.lean" (splitCommentsAndStrings "def r := r#\"a \" b\"#\ndef u : Nat := by sorry").1).1.isEmpty
 #guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "import LeanNative.Proofs.WP").isEmpty
 #guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "private import LeanNative.Proofs.WP").isEmpty
 #guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "public meta import LeanNative.Proofs.WP").isEmpty
 #guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "import all LeanNative.Proofs.WP").isEmpty
 #guard !(checkCoreLayering "LeanNative.lean" "import LeanNative.Metal.Syntax").isEmpty
-#guard parseTrustedMd "`runtime/lean_native_rt.c`, 105 lines\n" == [("runtime/lean_native_rt.c", 105, 1)]
+#guard parseTrustedMd "`runtime/lean_native_rt.c`, 109 lines
+" == [("runtime/lean_native_rt.c", 109, 1)]
 
 -- 6. BackendMode dispatch checks
 #guard (planBackendDispatch .lnir "Mod" [{ name := "f", proved := true, compiledNative := false }]).isOk == false

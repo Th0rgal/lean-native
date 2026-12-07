@@ -230,21 +230,14 @@ def emitSafeShift (st : LowerState) (kind : PrimOp) (s : ScalarTy)
     | _       => .shl res .none w lhs (.reg amt)
   (.reg res, [.and_ amt w rhs mask, shInstr], st2)
 
-/-- Lower a comparison to the requested destination `LNIRType` (`.scalar .i1` or wider scalar via `zext`). -/
+/-- Lower a comparison to `.scalar .i1` (matching `evalPrimOp` 1-to-1; wider targets use explicit `.zext`). -/
 def emitCmpToTy (st : LowerState) (pred : ICmpPred) (s : ScalarTy) (dstTy : LNIRType)
     (lhs rhs : Operand) : Option (Operand × List LLVMInstr × LowerState) :=
-  let w := intWidthOfScalar s
-  let (bit, st1) := st.freshTmp
   match dstTy with
   | .scalar .i1 =>
+    let w := intWidthOfScalar s
+    let (bit, st1) := st.freshTmp
     some (.reg bit, [.icmp bit pred (.int w) lhs rhs], st1)
-  | .scalar dstS =>
-    let dw := intWidthOfScalar dstS
-    if 1 < dw.bits then
-      let (ext, st2) := st1.freshTmp
-      some (.reg ext, [.icmp bit pred (.int w) lhs rhs, .zext ext .i1 (.reg bit) dw], st2)
-    else
-      some (.reg bit, [.icmp bit pred (.int w) lhs rhs], st1)
   | _ => none
 
 def ctorGetScalarShim? : ScalarTy → Option (String × IntWidth)
@@ -531,18 +524,13 @@ def lowerPrimOp (st : LowerState) (dstVar : VarId) (dstTy : LNIRType) (op : Prim
       some ([callIns], st2.bindVar dstVar (.scalar .i32) (.reg dstReg))
   | .isShared, [a] =>
     let (tyA, oa) ← st.lookupVar? a
-    if tyA != .obj then none
+    if tyA != .obj || dstTy != .scalar .i8 then none
     else
       let (exclByte, st1) := st.freshTmp
       let (shByte, st2) := st1.freshTmp
       let (callIns, st3) ← emitRtCall st2 (some exclByte) (.int .i8) "lean_native_rt_is_exclusive_obj" [(.ptr 0, oa)]
       let ins : List LLVMInstr := [callIns, .xor shByte .i8 (.reg exclByte) (.constInt .i8 1)]
-      match dstTy with
-      | .scalar .i8 => some (ins, st3.bindVar dstVar dstTy (.reg shByte))
-      | .scalar .i1 =>
-        let (dstReg, st4) := st3.freshVarReg dstVar
-        some (ins ++ [.trunc dstReg .i8 (.reg shByte) .i1], st4.bindVar dstVar dstTy (.reg dstReg))
-      | _ => none
+      some (ins, st3.bindVar dstVar dstTy (.reg shByte))
   | _, _ => none
 
 /-- Lower a read-only `GuardCond` to an `i1` `Operand` with strict operand `LNIRType` checks. -/

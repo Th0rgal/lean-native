@@ -65,10 +65,14 @@ LEAN_EXPORT lean_obj_res lean_native_rt_reuse_or_alloc_ctor(lean_obj_arg slot, u
     if (!lean_is_scalar(slot) && lean_is_exclusive(slot) && lean_ptr_tag(slot) <= LeanMaxCtorTag &&
         lean_ctor_num_objs(slot) == num_objs) {
         size_t needed = sizeof(lean_ctor_object) + sizeof(void *) * (size_t)num_objs + (size_t)scalar_sz;
+        size_t aligned = lean_align(needed, LEAN_OBJECT_SIZE_DELTA);
         size_t cap = lean_object_byte_size(slot);
-        if (needed <= cap && cap < needed + 8) {
+        if (aligned <= cap && cap <= aligned * 2) {
             for (unsigned i = 0; i < num_objs; i++) {
                 lean_ctor_release(slot, i);
+            }
+            if (cap > needed) {
+                ((size_t *)((char *)slot + cap))[-1] = 0;
             }
             lean_ctor_set_tag(slot, (uint8_t)tag);
             return slot;

@@ -276,6 +276,9 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
         | alt :: rest =>
           match alt with
           | .ctorAlt cinfo body _ => do
+            -- Note: in impure LCNF (`Lean.Compiler.LCNF.Alt .impure`), `ctorAlt` carries NO field binder
+            -- parameters (`Alt.ctorAlt (info : CtorInfo) (k : Code .impure)`): `toImpure` already lowered
+            -- all payload reads into explicit `LetValue.oproj` / `uproj` / `sproj` bindings inside `body`.
             let (b', cAfter) ← lowerImpureCode fuel c body
             let cNext : IngestCtx := { c with nextVar := cAfter.nextVar, nextJp := cAfter.nextJp }
             let lnAlt : LNIR0.Alt LNIR0.Code :=

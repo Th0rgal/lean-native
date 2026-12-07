@@ -46,6 +46,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.safeDiv64_urem_eq_lnir
   , ``LeanNative.Proofs.safeSDiv64_eq_evalPrimOp
   , ``LeanNative.Proofs.safeSRem64_eq_evalPrimOp
+  , ``LeanNative.Proofs.emitSafeDivRem_i1_no_sdiv_srem
   , ``LeanNative.Proofs.lexicalJpShadowCode_returns_outer
   , ``LeanNative.Proofs.sampleImpureAddOneLCNF_lowers_1to1
   , ``LeanNative.Proofs.forcedTrueGuardMutant_not_refines

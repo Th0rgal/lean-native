@@ -215,6 +215,14 @@ theorem safeSRem1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
     · have ha0 : (a &&& 1#64) = 0#64 := by bv_decide
       simp [hb1, ha0]
 
+/-- Direct structural link on `LLVMLower.emitSafeDivRem`: `.i1` signed division/remainder emits purely
+    algebraic `.and_` / `.xor` instructions (`0` LLVM `sdiv` or `srem` instructions). -/
+theorem emitSafeDivRem_i1_no_sdiv_srem (st : LowerState) (isRem : Bool) (lhs rhs : Operand) :
+    ((emitSafeDivRem st true isRem .i1 lhs rhs).2.1.any fun
+      | .sdiv .. | .srem .. => true
+      | _ => false) = false := by
+  cases isRem <;> rfl
+
 /-- Lexical join-point scoping witness (`OmniEval.jp` / `OmniEval.jmp`):
     an inner shadowing `jp 0` declared inside `jp 1`'s continuation `k` does NOT dynamically capture
     the `jmp 0` inside `jp 1`'s body (returns outer `11`, not inner `99`). -/

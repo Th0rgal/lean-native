@@ -26,7 +26,7 @@ host CPU hardware.
 
 ### `lean.h` ABI forwarding shim
 
-`runtime/lean_native_rt.c`, 105 lines
+`runtime/lean_native_rt.c`, 109 lines
 
 - **Does:** Exports 39 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
   `LeanNative/Backend/RuntimeAbi.lean` forwarding `static inline` helpers from Lean 4's `<lean/lean.h>`
@@ -67,7 +67,7 @@ host CPU hardware.
 ### `lnir_wp` weakest-precondition automation and lowering bitvector lemmas
 
 `LeanNative/Proofs/WP.lean`, 97 lines\
-`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 402 lines
+`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 410 lines
 
 - **Does:** `WP.lean` defines the `lnir_wp` weakest-precondition tactic over `OmniEval` and closes
   fixed-width machine-word goals via `Std.Tactic.BVDecide.bv_decide` (or `omega`).
