@@ -40,6 +40,7 @@ C_TO_LLVM = {
     "uint64_t": "i64",
     "uint32_t": "i32",
     "unsigned": "i32",
+    "uint16_t": "i16",
     "uint8_t": "i8",
     "bool": "i1",
 }
@@ -112,6 +113,12 @@ def check_runtime_abi(root_dir: Path) -> dict[str, object]:
             errors.append(
                 f"ABI mismatch for {sym}: Lean=({p_tys} -> {ret_ty}) vs C=({c_params} -> {c_ret})"
             )
+
+    extra_c = sorted(set(c_exports.keys()) - seen)
+    if extra_c:
+        errors.append(
+            f"Unregistered C export(s) in runtime/lean_native_rt.c missing from RuntimeAbi.lean: {extra_c}"
+        )
 
     return {
         "ok": len(errors) == 0,

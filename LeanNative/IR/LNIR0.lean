@@ -69,16 +69,20 @@ inductive PrimOp where
   | sext (fromTy toTy : ScalarTy)
   | trunc (fromTy toTy : ScalarTy)
   | select (ty : ScalarTy)
+  /-- Immediate scalar boxing (`ty.bits ≤ 32` on 64-bit platforms; 64-bit boxing lowers to `.alloc`). -/
   | box (ty : ScalarTy)
+  /-- Immediate scalar unboxing (`ty.bits ≤ 32` on 64-bit platforms; 64-bit unboxing lowers to `.projScalar`). -/
   | unbox (ty : ScalarTy)
   | projObj (idx : Nat)
-  | projScalar (idx : Nat) (ty : ScalarTy)
+  /-- Read scalar `ty` at byte offset `byteOff` from `m_objs[0]` (`objs.length * 8 + scalarOffset`). -/
+  | projScalar (byteOff : Nat) (ty : ScalarTy)
   | ctorTag
   | isShared
   deriving Repr, DecidableEq, Inhabited, BEq
 
-/-- Total, pure, read-only pre-mutation guard condition evaluated on `(VarEnv, Heap)`.
-    Never mutates heap state or raises UB; ill-typed variables evaluate conservatively to `false`. -/
+/-- Pure, read-only pre-mutation guard condition evaluated on `(VarEnv, Heap)` via `evalGuard : Option Bool`.
+    Never mutates heap state (zero rollback on `false`); unbound, ill-typed, or dangling operands return `none`
+    (requiring caller-proved `(evalGuard cond env h).isSome = true` in `RefinesOn.guard_intro`). -/
 inductive GuardCond where
   | constBool (b : Bool)
   | varTrue (v : VarId)

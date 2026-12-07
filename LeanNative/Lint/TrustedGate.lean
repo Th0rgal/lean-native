@@ -101,7 +101,7 @@ def scanLeanCode (relPath : String) (code : String) : List LintFinding × List (
           message := s!"forbidden TCB bypass `{fs}`"
         }
     for t in wordTrustedTokens do
-      if hasWord line t then
+      if hasWord line t || hasSubstr line ("Lean." ++ t) || hasSubstr line ("_root_.Lean." ++ t) then
         markers := markers.push (ln, t)
     for st in strictTrustedTokens do
       if hasStrictWord line st then
@@ -164,20 +164,28 @@ def forbiddenCoreImports : List String :=
   , "LeanNativeTPU"
   , "LeanNativeEmbedded" ]
 
+/-- Strip Lean 4.36 module-system import modifiers (`public`, `private`, `meta`, `all`) to extract `import <modName>`. -/
+private def extractImportedModule? (words : List String) : Option String :=
+  let rec dropPre : List String → List String
+    | "public" :: rest | "private" :: rest | "meta" :: rest => dropPre rest
+    | other => other
+  match dropPre words with
+  | "import" :: "all" :: modName :: _ => some modName
+  | "import" :: modName :: _ => some modName
+  | _ => none
+
 /-- Enforce `layering` on Core `LeanNative` modules: executable compiler code never links proofs, tests, or opt-in GPU/embedded targets. -/
 def checkCoreLayering (relPath : String) (code : String) : List LintFinding := Id.run do
   if !isCoreModulePath relPath then return []
   let mut findings : Array LintFinding := #[]
   for (line, idx) in (code.splitOn "\n").zipIdx do
     let words := (line.split Char.isWhitespace).toList.map (·.toString) |>.filter (· != "")
-    match words with
-    | "import" :: modName :: _ | "public" :: "import" :: modName :: _ =>
+    if let some modName := extractImportedModule? words then
       if forbiddenCoreImports.any (fun p => modName == p || modName.startsWith (p ++ ".")) then
         findings := findings.push {
           file := relPath, line := idx + 1, rule := "layering",
           message := s!"Core module `{relPath}` cannot import `{modName}`"
         }
-    | _ => pure ()
   return findings.toList
 
 end LeanNative.Lint.TrustedGate

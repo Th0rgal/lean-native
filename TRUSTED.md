@@ -26,13 +26,15 @@ host CPU hardware.
 
 ### `lean.h` ABI forwarding shim
 
-`runtime/lean_native_rt.c`, 355 lines
+`runtime/lean_native_rt.c`, 105 lines
 
-- **Does:** Exports non-inline C symbols (`lean_native_rt_*`) forwarding `static inline` helpers
-  from Lean 4's `<lean/lean.h>` (scalar boxing/unboxing, reference-count `lean_inc`/`lean_dec`,
-  tagged-scalar-safe exclusivity probe `lean_native_rt_is_exclusive_obj`, constructor allocation
-  and field getters/setters, and `Nat`/`Array`/`ByteArray`/`String`/`IO` primitives) so `LLVMAst`
-  modules emitted by `LeanNative.Backend.LLVMLower` can link cleanly against Lean's runtime ABI.
+- **Does:** Exports 39 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
+  `LeanNative/Backend/RuntimeAbi.lean` forwarding `static inline` helpers from Lean 4's `<lean/lean.h>`
+  (scalar boxing/unboxing, reference-count `lean_inc`/`lean_dec`, tagged-scalar-safe exclusivity probe
+  `lean_native_rt_is_exclusive_obj`, constructor allocation, Perceus in-place conditional slot reuse
+  `lean_native_rt_reuse_or_alloc_ctor`, `uint8`/`uint16`/`uint32`/`uint64` field getters/setters, and
+  `Nat`/`Array` primitives) so `LLVMAst` modules emitted by `LeanNative.Backend.LLVMLower` link
+  cleanly against Lean's runtime ABI.
 - **Trusted:**
   - Each `lean_native_rt_*` C function forwards its `<lean/lean.h>` primitive with identical
     ownership (borrowed `b_lean_obj_arg` vs. consumed `lean_obj_arg` vs. owned `lean_obj_res`)
@@ -65,7 +67,7 @@ host CPU hardware.
 ### `lnir_wp` weakest-precondition automation and lowering bitvector lemmas
 
 `LeanNative/Proofs/WP.lean`, 97 lines\
-`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 299 lines
+`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 403 lines
 
 - **Does:** `WP.lean` defines the `lnir_wp` weakest-precondition tactic over `OmniEval` and closes
   fixed-width machine-word goals via `Std.Tactic.BVDecide.bv_decide` (or `omega`).

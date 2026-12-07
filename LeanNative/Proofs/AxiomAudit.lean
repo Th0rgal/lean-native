@@ -42,6 +42,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.validateRuntimeShimCall_rejects_bad_arity_and_ret
   , ``LeanNative.Proofs.safeDiv64_udiv_eq_lnir
   , ``LeanNative.Proofs.safeDiv64_urem_eq_lnir
+  , ``LeanNative.Proofs.safeSDiv64_eq_evalPrimOp
+  , ``LeanNative.Proofs.safeSRem64_eq_evalPrimOp
+  , ``LeanNative.Proofs.lexicalJpShadowCode_returns_outer
   , ``LeanNative.Proofs.sampleImpureAddOneLCNF_lowers_1to1
   , ``LeanNative.Proofs.forcedTrueGuardMutant_not_refines
   ]
@@ -51,6 +54,8 @@ def bvDecideTheorems : List Name :=
   [ ``LeanNative.Proofs.xorSwapFirstCode_correct
   , ``LeanNative.Proofs.safeShift64_shl_eq_lnir
   , ``LeanNative.Proofs.safeShift64_lshr_eq_lnir
+  , ``LeanNative.Proofs.safeSDiv1_eq_evalPrimOp
+  , ``LeanNative.Proofs.safeSRem1_eq_evalPrimOp
   , ``LeanNative.Proofs.loweredInc64_omni_sound
   , ``LeanNative.Proofs.divOneFastGuardCode_refines
   ]

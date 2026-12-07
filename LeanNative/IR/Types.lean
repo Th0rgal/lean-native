@@ -77,6 +77,19 @@ def shiftMask64 : ScalarTy → BitVec 64
 def clamp (t : ScalarTy) (w : BitVec 64) : BitVec 64 :=
   w &&& t.mask64
 
+/-- Byte size occupied by scalar `t` in constructor scalar payloads (`Bool`/`.i1`/`.i8` = 1B). -/
+def byteSize : ScalarTy → Nat
+  | .i1    => 1
+  | .i8    => 1
+  | .i16   => 2
+  | .i32   => 4
+  | .i64   => 8
+  | .usize => 8
+
+/-- Signed minimum (`-2^(t.bits - 1)`) stored in the low `t.bits` of a 64-bit word. -/
+def intMin64 (t : ScalarTy) : BitVec 64 :=
+  1#64 <<< (BitVec.ofNat 64 (t.bits - 1))
+
 /-- Sign-extend a `t`-width value stored in the low `t.bits` of a 64-bit word to 64 bits. -/
 def signExtendTo64 (t : ScalarTy) (w : BitVec 64) : BitVec 64 :=
   let v := t.clamp w
@@ -93,14 +106,13 @@ inductive LNIRType where
   | unit
   deriving Repr, DecidableEq, Inhabited, BEq
 
-/-- Hosted CPU target architectures supported by Core `LeanNative` (GPU/TPU/32-bit MCU live in opt-in targets). -/
+/-- Hosted 64-bit CPU target architectures supported by Core `LeanNative` (GPU/TPU/32-bit MCU live in opt-in targets). -/
 inductive TargetArch where
   | x86_64
   | arm64
   | riscv64
   | macosArm64
   | macosX86_64
-  | wasm32
   deriving Repr, DecidableEq, Inhabited, BEq
 
 namespace TargetArch
@@ -111,7 +123,6 @@ def triple : TargetArch → String
   | .riscv64     => "riscv64-unknown-linux-gnu"
   | .macosArm64  => "arm64-apple-macosx"
   | .macosX86_64 => "x86_64-apple-macosx"
-  | .wasm32      => "wasm32-unknown-unknown"
 
 def dataLayout : TargetArch → String
   | .x86_64      => "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -119,11 +130,10 @@ def dataLayout : TargetArch → String
   | .riscv64     => "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128"
   | .macosArm64  => "e-m:o-i64:64-i128:128-n32:64-S128"
   | .macosX86_64 => "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
-  | .wasm32      => "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-n32:64-S128"
 
 def isDarwin : TargetArch → Bool
   | .macosArm64 | .macosX86_64 => true
-  | .x86_64 | .arm64 | .riscv64 | .wasm32 => false
+  | .x86_64 | .arm64 | .riscv64 => false
 
 def parse? : String → Option TargetArch
   | "x86_64" | "x86_64-unknown-linux-gnu" => some .x86_64
@@ -131,7 +141,6 @@ def parse? : String → Option TargetArch
   | "riscv64" | "riscv64-unknown-linux-gnu" => some .riscv64
   | "macos-arm64" | "arm64-apple-macosx" => some .macosArm64
   | "macos-x86_64" | "x86_64-apple-macosx" => some .macosX86_64
-  | "wasm32" | "wasm32-unknown-unknown" => some .wasm32
   | _ => none
 
 def hostDefault : TargetArch :=

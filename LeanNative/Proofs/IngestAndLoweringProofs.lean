@@ -33,29 +33,37 @@ open LeanNative.Backend.RuntimeAbi
 open LeanNative.Backend.LLVMLower
 open LeanNative.Semantics
 
+theorem verifyModuleRoundtrip_parse_pp {cand llMod : LLVMModule}
+    (h : verifyModuleRoundtrip cand = some llMod) :
+    parseModule (PP.ppModule llMod) = some llMod := by
+  unfold verifyModuleRoundtrip at h
+  split at h
+  · next parsed hParse =>
+    split at h
+    · next hEq =>
+      injection h with hMod
+      subst hMod
+      have hParsedEq : parsed = cand := eq_of_beq hEq
+      subst hParsedEq
+      exact hParse
+    · exact nomatch h
+  · exact nomatch h
+
 /-- Every `LLVMModule` accepted by `lowerModuleChecked` inverts `PP.ppModule` via `parseModule` identically. -/
 theorem lowerModuleChecked_parse_pp {m : LNIR0.Module} {arch : TargetArch} {llMod : LLVMModule}
     (h : lowerModuleChecked m arch = some llMod) :
     parseModule (PP.ppModule llMod) = some llMod := by
   unfold lowerModuleChecked at h
-  simp only [bind, Option.bind] at h
   split at h
   · exact nomatch h
-  · dsimp only at h
+  · simp only [bind, Option.bind] at h
     split at h
     · exact nomatch h
     · dsimp only at h
       split at h
-      · next parsed hParse =>
-        split at h
-        · next hEq =>
-          injection h with hMod
-          subst hMod
-          have hParsedEq : parsed = _ := eq_of_beq hEq
-          subst hParsedEq
-          exact hParse
-        · exact nomatch h
       · exact nomatch h
+      · dsimp only at h
+        exact verifyModuleRoundtrip_parse_pp h
 
 theorem lowerDeclChecked_parse_pp {d : LNIR0.Decl} {arch : TargetArch} {llMod : LLVMModule}
     (h : lowerDeclChecked d arch = some llMod) :
@@ -107,32 +115,128 @@ theorem validateRuntimeShimCall_rejects_bad_arity_and_ret :
     validateRuntimeShimCall "lean_native_rt_nat_add" [.ptr 0, .ptr 0] (.int .i64) = false := by
   decide
 
-/-- Word-level semantic agreement between `LNIR0` masked 64-bit shift and `LLVMLower.emitSafeShift` bitvector logic. -/
-theorem safeShift64_shl_eq_lnir (a b : BitVec 64) :
-    (a <<< (b &&& 63#64)) = (ScalarTy.i64.clamp ((ScalarTy.i64.clamp a) <<< (b &&& ScalarTy.i64.shiftMask64))) := by
-  simp [ScalarTy.clamp, ScalarTy.mask64, ScalarTy.shiftMask64]
+/-- Direct semantic agreement between `OmniEval`'s `evalPrimOp` and `LLVMLower` shift/division/remainder formulas. -/
+theorem safeShift64_shl_eq_lnir (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.shl .i64) [.word .i64 a, .word .i64 b] h =
+      some (.word .i64 (a <<< (b &&& 63#64))) := by
+  simp [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64, ScalarTy.shiftMask64]
   bv_decide
 
-theorem safeShift64_lshr_eq_lnir (a b : BitVec 64) :
-    (a >>> (b &&& 63#64)) = (ScalarTy.i64.clamp ((ScalarTy.i64.clamp a) >>> (b &&& ScalarTy.i64.shiftMask64))) := by
-  simp [ScalarTy.clamp, ScalarTy.mask64, ScalarTy.shiftMask64]
+theorem safeShift64_lshr_eq_lnir (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.lshr .i64) [.word .i64 a, .word .i64 b] h =
+      some (.word .i64 (a >>> (b &&& 63#64))) := by
+  simp [evalPrimOp, ScalarTy.clamp, ScalarTy.mask64, ScalarTy.shiftMask64]
   bv_decide
 
-theorem safeDiv64_udiv_eq_lnir (a b : BitVec 64) :
-    (if b == 0#64 then 0#64 else a / (if b == 0#64 then 1#64 else b)) =
-    (if b == 0#64 then 0#64 else a / b) := by
+theorem safeDiv64_udiv_eq_lnir (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.udiv .i64) [.word .i64 a, .word .i64 b] h =
+      some (.word .i64 (if b == 0#64 then 0#64 else a / (if b == 0#64 then 1#64 else b))) := by
+  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
+    simp [ScalarTy.clamp, ScalarTy.mask64]
+  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp]
   by_cases hb : b = 0#64
   · subst hb; rfl
   · have hbeq : (b == 0#64) = false := beq_false_of_ne hb
     simp [hbeq]
 
-theorem safeDiv64_urem_eq_lnir (a b : BitVec 64) :
-    (if b == 0#64 then a else a % (if b == 0#64 then 1#64 else b)) =
-    (if b == 0#64 then a else a % b) := by
+theorem safeDiv64_urem_eq_lnir (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.urem .i64) [.word .i64 a, .word .i64 b] h =
+      some (.word .i64 (if b == 0#64 then a else a % (if b == 0#64 then 1#64 else b))) := by
+  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
+    simp [ScalarTy.clamp, ScalarTy.mask64]
+  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp]
   by_cases hb : b = 0#64
   · subst hb; rfl
   · have hbeq : (b == 0#64) = false := beq_false_of_ne hb
     simp [hbeq]
+
+theorem safeSDiv64_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.sdiv .i64) [.word .i64 a, .word .i64 b] h =
+      some (.word .i64
+        (let zBit := b == 0#64
+         let isOv := (a == BitVec.intMin 64) && (b == BitVec.allOnes 64)
+         let safeDiv := if zBit || isOv then 1#64 else b
+         let rawRes := BitVec.sdiv a safeDiv
+         let afterOv := if isOv then BitVec.intMin 64 else rawRes
+         if zBit then 0#64 else afterOv)) := by
+  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
+    simp [ScalarTy.clamp, ScalarTy.mask64]
+  have hSext (x : BitVec 64) : ScalarTy.i64.signExtendTo64 x = x := by
+    simp [ScalarTy.signExtendTo64, ScalarTy.bits, hClamp]
+  have hMin : ScalarTy.i64.intMin64 = BitVec.intMin 64 := by decide
+  have hMask : ScalarTy.i64.mask64 = BitVec.allOnes 64 := by decide
+  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp, hSext, hMin, hMask]
+  cases hb : (b == 0#64)
+  · cases hov : ((a == BitVec.intMin 64) && (b == BitVec.allOnes 64)) <;> rfl
+  · rfl
+
+theorem safeSRem64_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.srem .i64) [.word .i64 a, .word .i64 b] h =
+      some (.word .i64
+        (let zBit := b == 0#64
+         let isOv := (a == BitVec.intMin 64) && (b == BitVec.allOnes 64)
+         let safeDiv := if zBit || isOv then 1#64 else b
+         let rawRes := BitVec.srem a safeDiv
+         let afterOv := if isOv then 0#64 else rawRes
+         if zBit then a else afterOv)) := by
+  have hClamp (x : BitVec 64) : ScalarTy.i64.clamp x = x := by
+    simp [ScalarTy.clamp, ScalarTy.mask64]
+  have hSext (x : BitVec 64) : ScalarTy.i64.signExtendTo64 x = x := by
+    simp [ScalarTy.signExtendTo64, ScalarTy.bits, hClamp]
+  have hMin : ScalarTy.i64.intMin64 = BitVec.intMin 64 := by decide
+  have hMask : ScalarTy.i64.mask64 = BitVec.allOnes 64 := by decide
+  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte, hClamp, hSext, hMin, hMask]
+  cases hb : (b == 0#64)
+  · cases hov : ((a == BitVec.intMin 64) && (b == BitVec.allOnes 64)) <;> rfl
+  · rfl
+
+theorem safeSDiv1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.sdiv .i1) [.word .i1 a, .word .i1 b] h =
+      some (.word .i1 ((a &&& 1#64) &&& (b &&& 1#64))) := by
+  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte,
+    ScalarTy.clamp, ScalarTy.mask64, ScalarTy.intMin64, ScalarTy.signExtendTo64, ScalarTy.bits]
+  by_cases hb : (b &&& 1#64) = 0#64
+  · simp [hb]
+  · have hb1 : (b &&& 1#64) = 1#64 := by bv_decide
+    by_cases ha : (a &&& 1#64) = 1#64
+    · simp [hb1, ha]
+    · have ha0 : (a &&& 1#64) = 0#64 := by bv_decide
+      simp [hb1, ha0]
+
+theorem safeSRem1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.srem .i1) [.word .i1 a, .word .i1 b] h =
+      some (.word .i1 ((a &&& 1#64) &&& ((b &&& 1#64) ^^^ 1#64))) := by
+  simp only [evalPrimOp, beq_self_eq_true, Bool.and_self, ↓reduceIte,
+    ScalarTy.clamp, ScalarTy.mask64, ScalarTy.intMin64, ScalarTy.signExtendTo64, ScalarTy.bits]
+  by_cases hb : (b &&& 1#64) = 0#64
+  · simp [hb]
+  · have hb1 : (b &&& 1#64) = 1#64 := by bv_decide
+    by_cases ha : (a &&& 1#64) = 1#64
+    · simp [hb1, ha]
+    · have ha0 : (a &&& 1#64) = 0#64 := by bv_decide
+      simp [hb1, ha0]
+
+/-- Lexical join-point scoping witness (`OmniEval.jp` / `OmniEval.jmp`):
+    an inner shadowing `jp 0` declared inside `jp 1`'s continuation `k` does NOT dynamically capture
+    the `jmp 0` inside `jp 1`'s body (returns outer `11`, not inner `99`). -/
+def lexicalJpShadowCode : Code :=
+  .letLit 0 (.scalar .i64) (.word .i64 11#64)
+    (.letLit 1 (.scalar .i64) (.word .i64 99#64)
+      (.jp 0 [] (.ret 0)
+        (.jp 1 [] (.jmp 0 [])
+          (.jp 0 [] (.ret 1)
+            (.jmp 1 [])))))
+
+theorem lexicalJpShadowCode_returns_outer (prog : ProgEnv) (h : Heap) :
+    OmniEval prog [] [] h lexicalJpShadowCode
+      (fun v h' => v = .word .i64 11#64 ∧ h' = h) := by
+  unfold lexicalJpShadowCode
+  apply OmniEval.letLit
+  apply OmniEval.letLit
+  apply OmniEval.jp
+  apply OmniEval.jp
+  apply OmniEval.jp
+  exact OmniEval.jmp rfl rfl rfl (OmniEval.jmp rfl rfl rfl (OmniEval.ret rfl rfl ⟨rfl, rfl⟩))
 
 /-- Direct 1-to-1 `LCNF → LNIR0` lowering witness: constructing a real `Lean.Compiler.LCNF.Decl .impure`
     for `def inc64 (x : UInt64) : UInt64 := UInt64.add x 1`, lowering it via `LCNFIngest.lowerImpureDecl`,

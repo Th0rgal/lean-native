@@ -34,7 +34,18 @@ structure Heap where
   deriving Repr, DecidableEq, Inhabited, BEq
 
 abbrev VarEnv := List (VarId × Val)
-abbrev JPEnv  := List (JoinPointId × List Param × VarEnv × Code)
+
+/-- Lexically scoped join-point closure capturing both its variable environment `capEnv` and
+    its enclosing join-point environment `capJps` (so jumps inside `body` see `self` + `capJps`,
+    never dynamically inner join points declared later in `k`). -/
+inductive JPEntry where
+  | mk (id : JoinPointId) (params : List Param) (capEnv : VarEnv) (capJps : List JPEntry) (body : Code)
+  deriving Repr
+
+def JPEntry.id : JPEntry → JoinPointId
+  | .mk i _ _ _ _ => i
+
+abbrev JPEnv := List JPEntry
 
 def VarEnv.lookup? (env : VarEnv) (x : VarId) : Option Val :=
   (env.find? (·.1 == x)).map (·.2)
@@ -123,9 +134,18 @@ def heapReuse (h : Heap) (slotVal : Val) (tag : Nat) (objs : List Val)
       else
         heapAlloc hDropped tag objs scalars
     else
-      let hDec := h.writeCell a { o with rc := o.rc - 1 }
+      let hDec ← heapRcDec h (.ptr a) 1
       heapAlloc hDec tag objs scalars
   | _ => none
+
+/-- Look up a scalar of exact type `s` at byte offset `off` inside a constructor's scalar payload list. -/
+def lookupScalarAtByte? : Nat → ScalarTy → List (ScalarTy × BitVec 64) → Option (BitVec 64)
+  | _, _, [] => none
+  | 0, s, (sStored, bv) :: _ =>
+    if sStored == s then some (s.clamp bv) else none
+  | off, s, (sStored, _) :: rest =>
+    let w := sStored.byteSize
+    if off < w then none else lookupScalarAtByte? (off - w) s rest
 
 def evalLit : Lit → Val
   | .word ty bits => .word ty (ty.clamp bits)
@@ -148,6 +168,20 @@ def evalPrimOp (op : PrimOp) (args : List Val) (h : Heap) : Option Val :=
     if s == s1 && s == s2 then
       let ca := s.clamp a; let cb := s.clamp b
       some (.word s (if cb == 0#64 then ca else s.clamp (ca % cb)))
+    else none
+  | .sdiv s, [.word s1 a, .word s2 b] =>
+    if s == s1 && s == s2 then
+      let ca := s.clamp a; let cb := s.clamp b
+      if cb == 0#64 then some (.word s 0#64)
+      else if ca == s.intMin64 && cb == s.mask64 then some (.word s s.intMin64)
+      else some (.word s (s.clamp (BitVec.sdiv (s.signExtendTo64 ca) (s.signExtendTo64 cb))))
+    else none
+  | .srem s, [.word s1 a, .word s2 b] =>
+    if s == s1 && s == s2 then
+      let ca := s.clamp a; let cb := s.clamp b
+      if cb == 0#64 then some (.word s ca)
+      else if ca == s.intMin64 && cb == s.mask64 then some (.word s 0#64)
+      else some (.word s (s.clamp (BitVec.srem (s.signExtendTo64 ca) (s.signExtendTo64 cb))))
     else none
   | .band s, [.word s1 a, .word s2 b] => if s == s1 && s == s2 then some (.word s (s.clamp (a &&& b))) else none
   | .bor s, [.word s1 a, .word s2 b] => if s == s1 && s == s2 then some (.word s (s.clamp (a ||| b))) else none
@@ -177,17 +211,22 @@ def evalPrimOp (op : PrimOp) (args : List Val) (h : Heap) : Option Val :=
   | .zext s1 s2, [.word sa a] => if s1 == sa && s1.bits ≤ s2.bits then some (.word s2 (s2.clamp (s1.clamp a))) else none
   | .sext s1 s2, [.word sa a] => if s1 == sa && s1.bits ≤ s2.bits then some (.word s2 (s2.clamp (s1.signExtendTo64 a))) else none
   | .trunc s1 s2, [.word sa a] => if s1 == sa && s2.bits ≤ s1.bits then some (.word s2 (s2.clamp a)) else none
-  | .select s, [.word _ c, .word s1 t, .word s2 e] =>
-    if s == s1 && s == s2 then some (.word s (if c != 0#64 then s.clamp t else s.clamp e)) else none
-  | .box s, [.word s1 a] => if s == s1 then some (.imm (s.clamp a).toNat) else none
-  | .unbox s, [.imm n] => some (.word s (s.clamp (BitVec.ofNat 64 n)))
+  | .select s, [.word sc c, .word s1 t, .word s2 e] =>
+    if s == s1 && s == s2 then some (.word s (if sc.clamp c != 0#64 then s.clamp t else s.clamp e)) else none
+  | .box s, [.word s1 a] =>
+    if s == s1 && s.bits ≤ 32 then some (.imm (s.clamp a).toNat) else none
+  | .unbox s, [.imm n] =>
+    if s.bits ≤ 32 then some (.word s (s.clamp (BitVec.ofNat 64 n))) else none
   | .projObj idx, [.ptr a] => (h.lookup? a).bind (·.objs[idx]?)
-  | .projScalar idx s, [.ptr a] => do
+  | .projScalar byteOff s, [.ptr a] => do
     let o ← h.lookup? a
-    let (sStored, bv) ← o.scalars[idx]?
-    if sStored == s then some (.word s (s.clamp bv)) else none
-  | .ctorTag, [.ptr a] => (h.lookup? a).map fun o => .word .i32 (BitVec.ofNat 64 o.tag)
-  | .ctorTag, [.imm tag] => some (.word .i32 (BitVec.ofNat 64 tag))
+    let objBytes := o.objs.length * 8
+    if byteOff < objBytes then none
+    else
+      let bv ← lookupScalarAtByte? (byteOff - objBytes) s o.scalars
+      some (.word s bv)
+  | .ctorTag, [.ptr a] => (h.lookup? a).map fun o => .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 o.tag))
+  | .ctorTag, [.imm tag] => some (.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 tag)))
   | .isShared, [.ptr a] => (h.lookup? a).map fun o => bVal (o.rc != 1) .i8
   | .isShared, [.imm _] => some (bVal true .i8)
   | _, _ => none

@@ -14,7 +14,18 @@ Modelled after `tacitresearch/lanes` (`LanesCli/Twins.lean` & `LanesCli/Lint.lea
 
 namespace LeanNative.Lint.Twins
 
-/-- Split `src` into `(codeWithoutCommentsOrStringBodies, commentsOnly)`, keeping `\n` line alignment. -/
+/-- Count consecutive `#` characters starting at `start` in `chars`. -/
+private def countHashes (chars : Array Char) (start : Nat) : Nat := Id.run do
+  let mut k := 0
+  while start + k < chars.size && chars[start + k]! == '#' do
+    k := k + 1
+  return k
+
+/-- Split `src` into `(codeWithoutCommentsOrStringLiterals, commentsOnly)`, keeping `\n` line alignment.
+    Handles nested `/- ... -/` block comments, `--` line comments, raw string literals `r#"..."#`
+    (so embedded quotes never desynchronize `inStr`), and interpolated string expressions
+    `s!"...{expr}..."` / `m!"...{expr}..."` / `f!"...{expr}..."` (keeping `{expr}` in `code` so
+    `no-sorry`, `no-forbidden-tcb`, and `trusted-listed` scan inside interpolated expressions). -/
 def splitCommentsAndStrings (src : String) : String × String := Id.run do
   let chars := src.toList.toArray
   let mut code : Array Char := #[]
@@ -22,6 +33,9 @@ def splitCommentsAndStrings (src : String) : String × String := Id.run do
   let mut depth : Nat := 0
   let mut inLine : Bool := false
   let mut inStr : Bool := false
+  let mut inInterpStr : Bool := false
+  let mut interpBraceStack : List Nat := []
+  let mut rawHashes? : Option Nat := none
   let mut skip : Nat := 0
   for h : i in [0:chars.size] do
     let c := chars[i]
@@ -43,11 +57,22 @@ def splitCommentsAndStrings (src : String) : String × String := Id.run do
         skip := 1
       else
         isNote := true
+    else if let some hCnt := rawHashes? then
+      if c == '"' && countHashes chars (i + 1) >= hCnt then
+        rawHashes? := none
+        skip := hCnt
+        isCode := true
     else if inStr then
       if c == '\\' then
         skip := 1
+      else if inInterpStr && c == '{' then
+        inStr := false
+        inInterpStr := false
+        interpBraceStack := 1 :: interpBraceStack
+        isCode := true
       else if c == '"' then
         inStr := false
+        inInterpStr := false
         isCode := true
     else if c == '-' && next == some '-' then
       inLine := true
@@ -55,8 +80,34 @@ def splitCommentsAndStrings (src : String) : String × String := Id.run do
     else if c == '/' && next == some '-' then
       depth := 1
       skip := 1
+    else if c == 'r' && (let hCnt := countHashes chars (i + 1); chars[i + 1 + hCnt]? == some '"') then
+      let hCnt := countHashes chars (i + 1)
+      rawHashes? := some hCnt
+      skip := hCnt + 1
+      isCode := true
+    else if (c == 's' || c == 'm' || c == 'f') && next == some '!' && chars[i + 2]? == some '"' then
+      inStr := true
+      inInterpStr := true
+      skip := 2
+      isCode := true
     else if c == '"' then
       inStr := true
+      inInterpStr := false
+      isCode := true
+    else if c == '{' && !interpBraceStack.isEmpty then
+      match interpBraceStack with
+      | top :: rest => interpBraceStack := (top + 1) :: rest
+      | [] => pure ()
+      isCode := true
+    else if c == '}' && !interpBraceStack.isEmpty then
+      match interpBraceStack with
+      | 1 :: rest =>
+        interpBraceStack := rest
+        inStr := true
+        inInterpStr := true
+      | (top + 1) :: rest =>
+        interpBraceStack := top :: rest
+      | _ => pure ()
       isCode := true
     else if c == '\'' && next == some '\\' && chars[i + 3]? == some '\'' then
       skip := 3

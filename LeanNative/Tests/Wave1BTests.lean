@@ -87,12 +87,19 @@ def sumLoopLNIR0 : LNIR0.Decl := {
 #guard !(findTwinPairs [("LeanNative.Foo.step", "A.lean", 1), ("LeanNative.Foo.step2", "A.lean", 5)]).isEmpty
 #guard !(findKeptCommentLines "  kept for compatibility  \n").isEmpty
 
--- 5. `TRUSTED.md` & `layering` gate positive & negative pins
+-- 5. `TRUSTED.md` & `layering` gate positive & negative pins (including interpolated/raw strings, qualified attrs, Lean 4.36 module imports)
 #guard !(scanLeanCode "Bad.lean" "@[inline, extern \"c_fn\"] def f : Nat := 0").2.isEmpty
+#guard !(scanLeanCode "BadQual.lean" "@[Lean.extern \"c_fn\"] def f : Nat := 0").2.isEmpty
+#guard !(scanLeanCode "BadImpl.lean" "@[Lean.implemented_by g] def f : Nat := 0").2.isEmpty
 #guard !(scanLeanCode "Bad2.lean" "theorem t : True := by native_decide").1.isEmpty
+#guard !(scanLeanCode "BadInterp.lean" (splitCommentsAndStrings "def x := s!\"{by sorry}\"").1).1.isEmpty
+#guard !(scanLeanCode "BadRaw.lean" (splitCommentsAndStrings "def r := r#\"a \" b\"#\ntheorem t : True := by sorry").1).1.isEmpty
 #guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "import LeanNative.Proofs.WP").isEmpty
+#guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "private import LeanNative.Proofs.WP").isEmpty
+#guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "public meta import LeanNative.Proofs.WP").isEmpty
+#guard !(checkCoreLayering "LeanNative/IR/LNIR0.lean" "import all LeanNative.Proofs.WP").isEmpty
 #guard !(checkCoreLayering "LeanNative.lean" "import LeanNative.Metal.Syntax").isEmpty
-#guard parseTrustedMd "`runtime/lean_native_rt.c`, 355 lines\n" == [("runtime/lean_native_rt.c", 355, 1)]
+#guard parseTrustedMd "`runtime/lean_native_rt.c`, 105 lines\n" == [("runtime/lean_native_rt.c", 105, 1)]
 
 -- 6. BackendMode dispatch checks
 #guard (planBackendDispatch .lnir "Mod" [{ name := "f", proved := true, compiledNative := false }]).isOk == false
@@ -100,5 +107,51 @@ def sumLoopLNIR0 : LNIR0.Decl := {
     [{ name := "f", proved := true, compiledNative := true }, { name := "main", proved := false, compiledNative := false }] with
   | .ok r => r.provedDecls == ["f"] && r.fallbackDecls == ["main"] && r.fullyProvedClosure == false
   | .error _ => false
+
+-- 7. Adversarial audit regression pins (sdiv/srem INT_MIN/-1 & .i1, sproj byte offsets, 64-bit vs 32-bit box, sibling/dead JPs, unique SSA regs, ill-typed rejection)
+#guard evalPrimOp (.sdiv .i8) [.word .i8 0x80#64, .word .i8 0xFF#64] {} == some (.word .i8 0x80#64)
+#guard evalPrimOp (.srem .i8) [.word .i8 0x80#64, .word .i8 0xFF#64] {} == some (.word .i8 0x00#64)
+#guard evalPrimOp (.sdiv .i1) [.word .i1 1#64, .word .i1 1#64] {} == some (.word .i1 1#64)
+#guard evalPrimOp (.srem .i1) [.word .i1 1#64, .word .i1 1#64] {} == some (.word .i1 0#64)
+#guard (evalPrimOp (.box .i64) [.word .i64 42#64] {}).isNone
+#guard evalPrimOp (.box .i32) [.word .i32 42#64] {} == some (.imm 42)
+#guard Id.run do
+  -- `Pair (a : Object, b : UInt64, c : UInt64)` (`num_objs = 1`, `b` at byte 8, `c` at byte 16):
+  let some (p, h1) := heapAlloc {} 0 [.imm 0] [(.i64, 111#64), (.i64, 222#64)] | return false
+  evalPrimOp (.projScalar 8 .i64) [p] h1 == some (.word .i64 111#64) &&
+  evalPrimOp (.projScalar 16 .i64) [p] h1 == some (.word .i64 222#64) &&
+  (evalPrimOp (.projScalar 0 .i64) [p] h1).isNone
+
+-- Sibling `.jp 0` + dead `.jp 9` + shadowed `VarId 5` in both branches of `.guard` lower with unique labels & unique SSA defs:
+def siblingAndDeadJpDecl : LNIR0.Decl := {
+  name := "lnir0_sibling_dead_jp"
+  params := [{ id := 0, name := "x", ty := .scalar .i64 }]
+  retTy := .scalar .i64
+  body :=
+    .jp 9 [{ id := 20, name := "u", ty := .scalar .i64 }]
+      (.guard (.nonZero .i64 20) (.ret 20) (.ret 0))
+      (.guard (.nonZero .i64 0)
+        (.letOp 5 (.scalar .i64) (.add .i64) [0, 0]
+          (.jp 0 [{ id := 7, name := "a", ty := .scalar .i64 }] (.ret 7) (.jmp 0 [5])))
+        (.letOp 5 (.scalar .i64) (.mul .i64) [0, 0]
+          (.jp 0 [{ id := 8, name := "b", ty := .scalar .i64 }] (.ret 8) (.jmp 0 [5]))))
+}
+
+#guard match lowerDeclChecked siblingAndDeadJpDecl .x86_64 with
+  | some m =>
+    match m.fns with
+    | [fn] =>
+      let lbls := fn.blocks.map (·.label)
+      hasNoDupStr lbls && fn.blocks.all (fun b => b.label != "jp0" || lbls.count "jp0" == 1)
+    | _ => false
+  | none => false
+
+-- Ill-typed `ret i64 %v_i32` must fail closed (`none`) in `lowerDeclChecked`:
+#guard (lowerDeclChecked {
+  name := "bad_ret_ty"
+  params := [{ id := 0, name := "x", ty := .scalar .i32 }]
+  retTy := .scalar .i64
+  body := .ret 0
+} .x86_64).isNone
 
 end LeanNative.Tests.Wave1BTests

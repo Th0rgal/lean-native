@@ -81,13 +81,13 @@ inductive OmniEval (prog : ProgEnv) : VarEnv → JPEnv → Heap → Code → (Va
       OmniEval prog env' jps h branch Q →
       OmniEval prog env jps h (.cases scrut alts default?) Q
   | jp {env jps h id params body k Q} :
-      OmniEval prog env ((id, params, env, body) :: jps.filter (·.1 != id)) h k Q →
+      OmniEval prog env (JPEntry.mk id params env jps body :: jps.filter (fun e => e.id != id)) h k Q →
       OmniEval prog env jps h (.jp id params body k) Q
-  | jmp {env jps h id args argVals params capEnv body env' Q} :
+  | jmp {env jps h id args argVals params capEnv capJps body env' Q} :
       args.mapM env.lookup? = some argVals →
-      jps.find? (·.1 == id) = some (id, params, capEnv, body) →
+      jps.find? (fun e => e.id == id) = some (JPEntry.mk id params capEnv capJps body) →
       bindParamList params argVals capEnv = some env' →
-      OmniEval prog env' jps h body Q →
+      OmniEval prog env' (JPEntry.mk id params capEnv capJps body :: capJps.filter (fun e => e.id != id)) h body Q →
       OmniEval prog env jps h (.jmp id args) Q
   | guardTrue {env jps h cond fast refFallback Q} :
       evalGuard cond env h = some true →

@@ -72,29 +72,25 @@ def lookupJp? (ctx : IngestCtx) (fv : FVarId) : Option JoinPointId :=
 
 end IngestCtx
 
-/-- Map an LCNF `Expr` impure type annotation to an `LNIRType`. -/
-def classifyImpureType (e : Lean.Expr) : LNIRType :=
+/-- Map an LCNF `Expr` impure type annotation to an `LNIRType`, failing closed on `Float`/`Float32`
+    (XMM/FP calling convention) and `lcVoid` (omitted `IO` state parameter in `EmitC`), while mapping
+    `Unit`/`PUnit`/`lcErased`/`tagged` to `.obj` (`lean_object*` `lean_box(0)`) to match Lean's C ABI identically. -/
+def classifyImpureType? (e : Lean.Expr) : Except String LNIRType :=
+  let classifyHead (n : Lean.Name) : Except String LNIRType :=
+    if n == `UInt8 || n == ``Bool then .ok (.scalar .i8)
+    else if n == `UInt16 then .ok (.scalar .i16)
+    else if n == `UInt32 then .ok (.scalar .i32)
+    else if n == `UInt64 then .ok (.scalar .i64)
+    else if n == `USize then .ok (.scalar .usize)
+    else if n == `Float || n == `Float32 then .error "Float/Float32 C-ABI delegated to stock backend"
+    else if n == `lcVoid then .error "lcVoid (IO state token) C-ABI delegated to stock backend"
+    else .ok .obj
   match e with
-  | .const n _ =>
-    if n == `UInt8 || n == ``Bool then .scalar .i8
-    else if n == `UInt16 then .scalar .i16
-    else if n == `UInt32 then .scalar .i32
-    else if n == `UInt64 || n == `Float then .scalar .i64
-    else if n == `USize then .scalar .usize
-    else if n == `lcVoid || n == `lcErased || n == ``Unit || n == ``PUnit then .unit
-    else .obj
+  | .const n _ => classifyHead n
   | _ =>
-    let fn := e.getAppFn
-    match fn with
-    | .const n _ =>
-      if n == `UInt8 then .scalar .i8
-      else if n == `UInt16 then .scalar .i16
-      else if n == `UInt32 then .scalar .i32
-      else if n == `UInt64 then .scalar .i64
-      else if n == `USize then .scalar .usize
-      else if n == `lcVoid || n == `lcErased then .unit
-      else .obj
-    | _ => .obj
+    match e.getAppFn with
+    | .const n _ => classifyHead n
+    | _ => .ok .obj
 
 def scalarTyOfSizeBytes : Nat → Option ScalarTy
   | 1 => some .i8
@@ -104,10 +100,10 @@ def scalarTyOfSizeBytes : Nat → Option ScalarTy
   | _ => none
 
 /-- Extract the return `LNIRType` of an impure LCNF function signature. -/
-def returnTypeOfExpr : Nat → Lean.Expr → LNIRType
-  | 0, e => classifyImpureType e
-  | fuel + 1, .forallE _ _ body _ => returnTypeOfExpr fuel body
-  | _, e => classifyImpureType e
+def returnTypeOfExpr? : Nat → Lean.Expr → Except String LNIRType
+  | 0, e => classifyImpureType? e
+  | fuel + 1, .forallE _ _ body _ => returnTypeOfExpr? fuel body
+  | _, e => classifyImpureType? e
 
 /-- C symbol mangling matching stock Lean 4.36 (`_lean_main` for `main`, else `Name.mangle pkgPfx`). -/
 def mangleDeclName (pkgPfx : String) (n : Lean.Name) : String :=
@@ -190,7 +186,7 @@ def matchScalarPrimOp? (fn : Lean.Name) : Option (PrimOp × LNIRType) :=
   else if fn == ``UInt32.toUInt8 then some (.trunc .i32 .i8, .scalar .i8)
   else none
 
-/-- Resolve an array of LCNF impure `Arg`s into `LNIR0` `VarId`s, materializing erased args as `.unit` literals. -/
+/-- Resolve an array of LCNF impure `Arg`s into `LNIR0` `VarId`s, materializing erased args as `lean_box(0)` (`.imm 0`). -/
 def resolveArgs (ctx : IngestCtx) (args : List (Lean.Compiler.LCNF.Arg .impure)) :
     Except String (List VarId × IngestCtx × (Code → Code)) :=
   match args with
@@ -205,7 +201,7 @@ def resolveArgs (ctx : IngestCtx) (args : List (Lean.Compiler.LCNF.Arg .impure))
     | .erased =>
       let (tmp, ctx1) := ctx.allocTemp
       let (restIds, ctx2, wrapRest) ← resolveArgs ctx1 rest
-      .ok (tmp :: restIds, ctx2, fun k => .letLit tmp .unit .unit (wrapRest k))
+      .ok (tmp :: restIds, ctx2, fun k => .letLit tmp .obj (.imm 0) (wrapRest k))
 
 /-- Partition constructor arguments into boxed object fields (`cinfo.size`) and unboxed scalar fields. -/
 def splitCtorArgs (ctx : IngestCtx) (cinfo : Lean.Compiler.LCNF.CtorInfo)
@@ -222,12 +218,12 @@ def splitCtorArgs (ctx : IngestCtx) (cinfo : Lean.Compiler.LCNF.CtorInfo)
   .ok (objVars, scalarVars, ctx', wrap)
 
 def bindParams (ctx : IngestCtx) (ps : List (Lean.Compiler.LCNF.Param .impure)) :
-    List LNIR0.Param × IngestCtx :=
-  ps.foldl (init := ([], ctx)) fun (acc, c) p =>
-    let ty := classifyImpureType p.type
+    Except String (List LNIR0.Param × IngestCtx) :=
+  ps.foldlM (init := ([], ctx)) fun (acc, c) p => do
+    let ty ← classifyImpureType? p.type
     let (vid, c') := c.allocVar p.fvarId ty
     let lp : LNIR0.Param := { id := vid, name := p.binderName.toString, ty := ty, borrow := p.borrow }
-    (acc ++ [lp], c')
+    .ok (acc ++ [lp], c')
 
 /-- Fuel-bounded, total 1-to-1 lowering of `Lean.Compiler.LCNF.Code .impure` into `LNIR0.Code`. -/
 def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → Except String (LNIR0.Code × IngestCtx)
@@ -259,7 +255,7 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
       match funDecl with
       | .mk jpFv _ params _ jpBody => do
         let (jpId, ctx1) := ctx.allocJp jpFv
-        let (lnParams, ctxBody) := bindParams ctx1 params.toList
+        let (lnParams, ctxBody) ← bindParams ctx1 params.toList
         let (lnBody, ctx2) ← lowerImpureCode fuel ctxBody jpBody
         let ctxK : IngestCtx := { ctx1 with nextVar := ctx2.nextVar, nextJp := ctx2.nextJp }
         let (lnK, ctx3) ← lowerImpureCode fuel ctxK k
@@ -294,7 +290,7 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
       let (lnAlts, lnDef?, ctx') ← lowerAlts alts.toList ctx [] none
       .ok (.cases scrutId lnAlts lnDef?, ctx')
     | .let letDecl k => do
-      let dstTy := classifyImpureType letDecl.type
+      let dstTy ← classifyImpureType? letDecl.type
       match letDecl.value with
       | .lit lv =>
         let (litVal, inferredTy) ←
@@ -305,16 +301,16 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
           | .uint64 v => .ok (Lit.word .i64 v.toBitVec, LNIRType.scalar .i64)
           | .usize v  => .ok (Lit.word .usize v.toBitVec, LNIRType.scalar .usize)
           | .nat n    =>
-            if n < 2 ^ 62 then .ok (Lit.imm n, LNIRType.obj)
+            if n < 2 ^ 31 then .ok (Lit.imm n, LNIRType.obj)
             else .error "large Nat literal requires stock/runtime shim"
           | .str _    => .error "string literal requires stock/runtime constant"
         let (dst, ctx1) := ctx.allocVar letDecl.fvarId inferredTy
         let (k', ctx2) ← lowerImpureCode fuel ctx1 k
         .ok (.letLit dst inferredTy litVal k', ctx2)
       | .erased =>
-        let (dst, ctx1) := ctx.allocVar letDecl.fvarId .unit
+        let (dst, ctx1) := ctx.allocVar letDecl.fvarId .obj
         let (k', ctx2) ← lowerImpureCode fuel ctx1 k
-        .ok (.letLit dst .unit .unit k', ctx2)
+        .ok (.letLit dst .obj (.imm 0) k', ctx2)
       | .oproj idx srcFv _ =>
         let some (srcId, _) := ctx.lookupVar? srcFv
           | .error s!"unbound oproj source {repr srcFv}"
@@ -326,8 +322,8 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
           | .error s!"unbound uproj source {repr srcFv}"
         let (dst, ctx1) := ctx.allocVar letDecl.fvarId (.scalar .usize)
         let (k', ctx2) ← lowerImpureCode fuel ctx1 k
-        .ok (.letOp dst (.scalar .usize) (.projScalar idx .usize) [srcId] k', ctx2)
-      | .sproj idx offset srcFv _ =>
+        .ok (.letOp dst (.scalar .usize) (.projScalar (idx * 8) .usize) [srcId] k', ctx2)
+      | .sproj n offset srcFv _ =>
         let some (srcId, _) := ctx.lookupVar? srcFv
           | .error s!"unbound sproj source {repr srcFv}"
         let sTy ← match dstTy with
@@ -335,7 +331,7 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
           | _ => .error "sproj destination lacks scalar type"
         let (dst, ctx1) := ctx.allocVar letDecl.fvarId (.scalar sTy)
         let (k', ctx2) ← lowerImpureCode fuel ctx1 k
-        .ok (.letOp dst (.scalar sTy) (.projScalar (idx + offset) sTy) [srcId] k', ctx2)
+        .ok (.letOp dst (.scalar sTy) (.projScalar (n * 8 + offset) sTy) [srcId] k', ctx2)
       | .ctor cinfo args _ =>
         if cinfo.name == ``Bool.false then
           let (dst, ctx1) := ctx.allocVar letDecl.fvarId (.scalar .i8)
@@ -371,22 +367,32 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
       | .box boxExpr srcFv _ =>
         let some (srcId, srcTy) := ctx.lookupVar? srcFv
           | .error s!"unbound box source {repr srcFv}"
-        let sTy ← match srcTy, classifyImpureType boxExpr with
-          | .scalar s, _ => .ok s
-          | _, .scalar s => .ok s
-          | _, _ => .error "box operand lacks scalar type"
+        let sTy ← match srcTy with
+          | .scalar s => .ok s
+          | _ =>
+            match classifyImpureType? boxExpr with
+            | .ok (.scalar s) => .ok s
+            | _ => .error "box operand lacks scalar type"
         let (dst, ctx1) := ctx.allocVar letDecl.fvarId .obj
         let (k', ctx2) ← lowerImpureCode fuel ctx1 k
-        .ok (.letOp dst .obj (.box sTy) [srcId] k', ctx2)
+        if sTy.bits ≤ 32 then
+          .ok (.letOp dst .obj (.box sTy) [srcId] k', ctx2)
+        else
+          -- On 64-bit Lean (`lean_box_uint64` / `lean_box_usize`), 64-bit scalars box into a `tag=0` `HeapObj` (`rc = 1`):
+          .ok (.alloc dst 0 [] [(srcId, sTy)] k', ctx2)
       | .unbox srcFv _ =>
         let some (srcId, _) := ctx.lookupVar? srcFv
           | .error s!"unbound unbox source {repr srcFv}"
         let sTy ← match dstTy with
           | .scalar s => .ok s
-          | _ => .ok .i64
+          | _ => .error "unbox destination lacks scalar type"
         let (dst, ctx1) := ctx.allocVar letDecl.fvarId (.scalar sTy)
         let (k', ctx2) ← lowerImpureCode fuel ctx1 k
-        .ok (.letOp dst (.scalar sTy) (.unbox sTy) [srcId] k', ctx2)
+        if sTy.bits ≤ 32 then
+          .ok (.letOp dst (.scalar sTy) (.unbox sTy) [srcId] k', ctx2)
+        else
+          -- On 64-bit Lean (`lean_unbox_uint64` / `lean_unbox_usize`), 64-bit scalars unbox via `projScalar 0`:
+          .ok (.letOp dst (.scalar sTy) (.projScalar 0 sTy) [srcId] k', ctx2)
       | .isShared srcFv _ =>
         let some (srcId, _) := ctx.lookupVar? srcFv
           | .error s!"unbound isShared source {repr srcFv}"
@@ -429,8 +435,8 @@ def lowerImpureDecl (decl : Lean.Compiler.LCNF.Decl .impure)
     .error "extern declaration has no Lean body"
   | .code code =>
     let ctx0 : IngestCtx := { pkgPfx := pkgPfx }
-    let (params, ctx1) := bindParams ctx0 decl.params.toList
-    let retTy := returnTypeOfExpr (decl.params.size + 4) decl.type
+    let (params, ctx1) ← bindParams ctx0 decl.params.toList
+    let retTy ← returnTypeOfExpr? (decl.params.size + 4) decl.type
     let (body, _) ← lowerImpureCode fuel ctx1 code
     .ok {
       name := mangleDeclName pkgPfx decl.name

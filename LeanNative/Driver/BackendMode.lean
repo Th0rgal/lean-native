@@ -2,9 +2,12 @@
 # Backend Mode & Structured Dispatch Receipts (`LeanNative.Driver.BackendMode`)
 
 Models `--backend=lnir|lake-llvm|hybrid` and enforces disjoint declaration accounting:
-- `proved_decls`: declarations lowered through the verified `LCNF → LNIR0 → LLVMAst` path.
+- `proved_decls` (`ast_roundtrip_verified_decls`): declarations lowered exclusively through the
+  `ppModule_roundtrip`-verified `LCNF → LNIR0 → LLVMAst` path (`0` unverified string emission,
+  `0` `@llvm.trap` stubs, `RuntimeAbi`-checked externs; per-cone `OmniEval`/`VeIR` semantic
+  equivalence certificates are emitted separately by `lean-native optimize` into `certs/`).
 - `compiled_decls`: declarations compiled natively via `LNIR0`.
-- `fallback_decls`: declarations delegated to stock Lake/LLVM (init/closed constants, closures, `IO` wrappers, `unsafe`).
+- `fallback_decls`: declarations delegated to stock Lake/LLVM (init/closed constants, closures, `IO`/`Float` wrappers, `unsafe`).
 - `fully_proved_closure`: `true` iff `mode != .lakeLlvm`, `!compiledDecls.isEmpty`, `fallbackDecls.isEmpty`, and `provedDecls.length == compiledDecls.length`.
 -/
 
@@ -88,6 +91,7 @@ def toJson (r : BackendReceipt) : String :=
   s!"\"module\":\"{escJson r.moduleName}\"," ++
   s!"\"lto_mode\":\"{escJson r.ltoMode}\"," ++
   s!"\"proved_decls\":{strArrJson r.provedDecls}," ++
+  s!"\"ast_roundtrip_verified_decls\":{strArrJson r.provedDecls}," ++
   s!"\"compiled_decls\":{strArrJson r.compiledDecls}," ++
   s!"\"fallback_decls\":{strArrJson r.fallbackDecls}," ++
   s!"\"proved_count\":{r.provedDecls.length}," ++
