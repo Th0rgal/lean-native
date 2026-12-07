@@ -226,7 +226,8 @@ private def decodeU256Tokens : List String → Option (UInt256 × List String)
   | _ => none
 
 private def assuranceTable : List (AssuranceLevel × String) :=
-  [(.verifiedKernelProof, "A_L3"), (.translationValidated, "A_L2"), (.unverifiedFallback, "A_L1")]
+  [ (.verifiedKernelProof, "A_L3"), (.verifiedKernelProof, "A_L4"), (.translationValidated, "A_L2")
+  , (.tested, "A_TEST"), (.unverifiedFallback, "A_L1"), (.unsupported, "A_L0") ]
 
 private def encodeAssurance (a : AssuranceLevel) : String :=
   (assuranceTable.find? (fun p => p.1 == a)).map Prod.snd |>.getD "A_L1"
@@ -236,7 +237,7 @@ private def decodeAssurance (s : String) : Option AssuranceLevel :=
 
 private def atomicTypeTable : List (LNIRType × String) :=
   [ (.i1, "T_i1"), (.i8, "T_i8"), (.i16, "T_i16"), (.i32, "T_i32"), (.i64, "T_i64")
-  , (.usize, "T_usize"), (.u256, "T_u256"), (.i256, "T_i256"), (.f32, "T_f32"), (.f64, "T_f64")
+  , (.usize, "T_usize"), (.u256, "T_u256"), (.i256, "T_i256"), (.f16, "T_f16"), (.f32, "T_f32"), (.f64, "T_f64")
   , (.objPtr, "T_objPtr"), (.taggedPtr, "T_taggedPtr"), (.storageMap, "T_storageMap"), (.unit, "T_unit") ]
 
 mutual
@@ -260,6 +261,7 @@ mutual
       | some (ty, _) => some (ty, rest)
       | none =>
         match tag with
+        | "T_nat"    => some (.i64, rest)
         | "T_sarray" => do let (elem, r1) ← decodeTypeTokens f rest; some (.sarray elem, r1)
         | "T_rawPtr" => do let (elem, r1) ← decodeTypeTokens f rest; some (.rawPtr elem, r1)
         | "T_tuple"  =>
@@ -561,8 +563,50 @@ private def decodeParamList (fuel : Nat) : Nat → List String → Option (List 
     let (ps, rest2) ← decodeParamList fuel n rest1
     some (p :: ps, rest2)
 
+private def encodeFactTokens : RetainedFact → List String
+  | .idxLt i n => ["F_lt", encodeNat i, encodeNat n]
+  | .noOverflowAdd a b nsw nuw =>
+    ["F_add", encodeNat a, encodeNat b, encodeBool nsw, encodeBool nuw]
+  | .noOverflowSub a b nsw nuw =>
+    ["F_sub", encodeNat a, encodeNat b, encodeBool nsw, encodeBool nuw]
+  | .noOverflowMul a b nsw nuw =>
+    ["F_mul", encodeNat a, encodeNat b, encodeBool nsw, encodeBool nuw]
+  | .alignedPtr p n => ["F_aln", encodeNat p, encodeNat n]
+  | .disjointSlices a b la lb =>
+    ["F_disj", encodeNat a, encodeNat b, encodeNat la, encodeNat lb]
+  | .exclusiveObj o => ["F_excl", encodeNat o]
+
+private def decodeFactTokens (toks : List String) : Option (RetainedFact × List String) :=
+  match toks with
+  | "F_lt" :: iT :: nT :: r => do
+    some (.idxLt (← decodeNat iT) (← decodeNat nT), r)
+  | "F_add" :: aT :: bT :: sT :: uT :: r => do
+    some (.noOverflowAdd (← decodeNat aT) (← decodeNat bT) (← decodeBool sT) (← decodeBool uT), r)
+  | "F_sub" :: aT :: bT :: sT :: uT :: r => do
+    some (.noOverflowSub (← decodeNat aT) (← decodeNat bT) (← decodeBool sT) (← decodeBool uT), r)
+  | "F_mul" :: aT :: bT :: sT :: uT :: r => do
+    some (.noOverflowMul (← decodeNat aT) (← decodeNat bT) (← decodeBool sT) (← decodeBool uT), r)
+  | "F_aln" :: pT :: nT :: r => do
+    some (.alignedPtr (← decodeNat pT) (← decodeNat nT), r)
+  | "F_disj" :: aT :: bT :: laT :: lbT :: r => do
+    some (.disjointSlices (← decodeNat aT) (← decodeNat bT) (← decodeNat laT) (← decodeNat lbT), r)
+  | "F_excl" :: oT :: r => do
+    some (.exclusiveObj (← decodeNat oT), r)
+  | _ => none
+
+private def decodeFactList : Nat → List String → Option (FactEnv × List String)
+  | 0, toks => some ([], toks)
+  | n + 1, toks => do
+    let (f, rest1) ← decodeFactTokens toks
+    let (fs, rest2) ← decodeFactList n rest1
+    some (f :: fs, rest2)
+
 private def encodeDeclTokens (d : LNIRDecl) : List String :=
   let paramToks := d.params.foldr (fun p acc => encodeParamTokens p ++ acc) []
+  let factToks :=
+    if d.retainedFacts.isEmpty then []
+    else "F_facts" :: encodeNat d.retainedFacts.length ::
+      d.retainedFacts.foldr (fun f acc => encodeFactTokens f ++ acc) []
   "D_decl" ::
     hexEncodeString d.name ::
     encodeAssurance d.assurance ::
@@ -570,7 +614,8 @@ private def encodeDeclTokens (d : LNIRDecl) : List String :=
     encodeNat d.params.length ::
     paramToks ++
     encodeTypeTokens d.retTy ++
-    encodeCodeTokens d.body
+    encodeCodeTokens d.body ++
+    factToks
 
 private def decodeDeclTokens (fuel : Nat) (toks : List String) : Option (LNIRDecl × List String) :=
   match toks with
@@ -582,7 +627,12 @@ private def decodeDeclTokens (fuel : Nat) (toks : List String) : Option (LNIRDec
     let (params, rest1) ← decodeParamList fuel pLen rest
     let (retTy, rest2) ← decodeTypeTokens fuel rest1
     let (body, rest3) ← decodeCodeTokens fuel rest2
-    some ({ name, params, retTy, body, assurance, isGpuCand }, rest3)
+    match rest3 with
+    | "F_facts" :: fLenT :: rest4 => do
+      let fLen ← decodeNat fLenT
+      let (retainedFacts, rest5) ← decodeFactList fLen rest4
+      some ({ name, params, retTy, body, assurance, isGpuCand, retainedFacts }, rest5)
+    | _ => some ({ name, params, retTy, body, assurance, isGpuCand, retainedFacts := [] }, rest3)
   | _ => none
 
 private def decodeDeclList (fuel : Nat) : Nat → List String → Option (List LNIRDecl × List String)
@@ -639,7 +689,9 @@ def LNIRModule.toJson (m : LNIRModule) : String :=
   s!"\"wire\":\"{escapeJsonCodec wirePayload}\"" ++
   "}"
 
-/-- Deserialize an `LNIRModule` from `LNIR_WIRE_V1` wire format (or named/JSON module). -/
+/-- Deserialize an `LNIRModule` from `LNIR_WIRE_V1` wire format (or named/JSON module).
+    Fails closed (`none`) when a JSON or wire string contains an invalid/corrupt wire payload,
+    never silently recovering `mkCanonicalBenchmarkModule` from `moduleName`. -/
 def LNIRModule.fromWire? (s : String) : Option LNIRModule :=
   let trimmed := s.trimAscii.toString
   if trimmed == "canonical" || trimmed == "LeanNative.Benchmarks.Canonical" then
@@ -647,24 +699,23 @@ def LNIRModule.fromWire? (s : String) : Option LNIRModule :=
   else if trimmed == "fastcheck" || trimmed == "LeanNative.FastCheck.Sample" then
     some mkFastCheckSampleModule
   else
-    let rawWire :=
+    let rawWireOpt : Option String :=
       if trimmed.startsWith "{" then
-        (extractJsonFieldCodec trimmed "wire").getD trimmed
+        extractJsonFieldCodec trimmed "wire"
       else
-        trimmed
-    match rawWire.splitOn "|" with
-    | "LNIR_WIRE_V1" :: modNameHex :: declCountTok :: rest => do
-      let moduleName ← hexDecodeString modNameHex
-      let declCount ← decodeNat declCountTok
-      let (decls, rem) ← decodeDeclList 4096 declCount rest
-      if rem.isEmpty then
-        some { moduleName, decls }
-      else
-        none
-    | _ =>
-      match extractJsonFieldCodec trimmed "moduleName" with
-      | some "LeanNative.Benchmarks.Canonical" => some Codec.mkCanonicalBenchmarkModule
-      | some "LeanNative.FastCheck.Sample" => some mkFastCheckSampleModule
+        some trimmed
+    match rawWireOpt with
+    | none => none
+    | some rawWire =>
+      match rawWire.splitOn "|" with
+      | "LNIR_WIRE_V1" :: modNameHex :: declCountTok :: rest => do
+        let moduleName ← hexDecodeString modNameHex
+        let declCount ← decodeNat declCountTok
+        let (decls, rem) ← decodeDeclList 65536 declCount rest
+        if rem.isEmpty then
+          some { moduleName, decls }
+        else
+          none
       | _ => none
 
 /-- Deserialize an `LNIRModule` from JSON (`LNIRModule.toJson`) or wire format. -/

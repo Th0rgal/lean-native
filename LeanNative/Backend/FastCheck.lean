@@ -7,6 +7,8 @@ import LeanNative.Semantics.Eval
 import LeanNative.Semantics.Refinement
 import LeanSys.Posix
 import LeanSys.Codec
+import LeanSys.Store
+import LeanNative.Blake3
 
 namespace LeanNative.Backend.FastCheck
 
@@ -15,6 +17,7 @@ open LeanNative.IR.Codec
 open LeanNative.Semantics
 open LeanSys.Posix
 open LeanSys.Codec
+open LeanSys.Store
 
 /-!
 # GPU/SIMD Constraint-Propagating FastCheck & Certified Counterexample Engine (`LeanNative.Backend.FastCheck`)
@@ -511,11 +514,11 @@ def FastCheckReport.formatSummary (r : FastCheckReport) : String :=
 /-- Emit LLVM 18 IR (`@lean_native_fastcheck_simd`) with SplitMix64 + boundary value table,
     equality constraint propagation, `satisfied_preconditions_count` atomic reduction, and
     counterexample witness output buffer. -/
-def emitFastCheckLLVM (m : LNIRModule) : String :=
+def emitFastCheckLLVM (m : LNIRModule) (target : TargetArch := .host) : String :=
   let declNames := String.intercalate ", " (m.decls.map (·.name))
   String.intercalate "\n" [
     s!"; LeanNative FastCheck SIMD Falsification Module: {m.moduleName}\n; Declarations ({m.decls.length}): {declNames}",
-    "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\ntarget triple = \"x86_64-unknown-linux-gnu\"\n",
+    s!"target datalayout = \"{target.dataLayout}\"\ntarget triple = \"{target.llvmTriple}\"\n",
     "@lean_native_fastcheck_boundary_u64 = private unnamed_addr constant [8 x i64] [\n  i64 0, i64 1, i64 2, i64 42, i64 255, i64 65535,\n  i64 4294967295, i64 -1\n], align 32\n",
     "; FastCheck SIMD Runner: <4 x i64> SplitMix64 + Boundary Table + Equality Constraint Propagation",
     "define dso_local i64 @lean_native_fastcheck_simd(ptr noalias nocapture noundef %cex_out_ptr, ptr noalias nocapture noundef %satisfied_preconditions_count, i64 noundef %seed, i64 noundef %num_samples) local_unnamed_addr #0 {",
@@ -687,90 +690,7 @@ def emitFastCheckCABI (m : LNIRModule) : String :=
 /-! ## 6. Self-Contained RFC-Compliant Pure Lean 4 BLAKE3 & Unified Rewrite FastCheck -/
 
 namespace Blake3
-
-def IV : Array UInt32 := #[0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
-def MSG_PERMUTATION : Array Nat := #[2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]
-def CHUNK_START : UInt32 := 1
-def CHUNK_END   : UInt32 := 2
-def PARENT      : UInt32 := 4
-def ROOT        : UInt32 := 8
-
-@[inline] def rotr32 (x : UInt32) (n : UInt32) : UInt32 := (x >>> n) ||| (x <<< (32 - n))
-
-@[inline] def g (state : Array UInt32) (a b c d : Nat) (mx my : UInt32) : Array UInt32 :=
-  let va := state[a]! + state[b]! + mx; let vd := rotr32 (state[d]! ^^^ va) 16
-  let vc := state[c]! + vd; let vb := rotr32 (state[b]! ^^^ vc) 12
-  let va := va + vb + my; let vd := rotr32 (vd ^^^ va) 8
-  let vc := vc + vd; let vb := rotr32 (vb ^^^ vc) 7
-  (((state.set! a va).set! b vb).set! c vc).set! d vd
-
-@[inline] def roundFn (state : Array UInt32) (m : Array UInt32) : Array UInt32 :=
-  let state := g (g (g (g state 0 4 8 12 m[0]! m[1]!) 1 5 9 13 m[2]! m[3]!) 2 6 10 14 m[4]! m[5]!) 3 7 11 15 m[6]! m[7]!
-  g (g (g (g state 0 5 10 15 m[8]! m[9]!) 1 6 11 12 m[10]! m[11]!) 2 7 8 13 m[12]! m[13]!) 3 4 9 14 m[14]! m[15]!
-
-@[inline] def permute (m : Array UInt32) : Array UInt32 := MSG_PERMUTATION.map (fun idx => m[idx]!)
-
-def compress (cv : Array UInt32) (blockWords : Array UInt32) (counter : UInt64) (blockLen : UInt32) (flags : UInt32) : Array UInt32 :=
-  let st0 : Array UInt32 := #[cv[0]!, cv[1]!, cv[2]!, cv[3]!, cv[4]!, cv[5]!, cv[6]!, cv[7]!,
-    IV[0]!, IV[1]!, IV[2]!, IV[3]!, counter.toUInt32, (counter >>> 32).toUInt32, blockLen, flags]
-  let (st, _) := (List.range 7).foldl (fun (st, m) r => (roundFn st m, if r < 6 then permute m else m)) (st0, blockWords)
-  (List.range 8).foldl (fun acc i => (acc.set! i (acc[i]! ^^^ acc[i + 8]!)).set! (i + 8) (acc[i + 8]! ^^^ cv[i]!)) st
-
-def blockBytesToWords (bytes : ByteArray) (offset : Nat) (len : Nat) : Array UInt32 :=
-  let getByte (k : Nat) : UInt32 := if k < len && offset + k < bytes.size then (bytes.get! (offset + k)).toUInt32 else 0
-  (Array.range 16).map (fun w =>
-    let base := w * 4
-    getByte base ||| (getByte (base + 1) <<< 8) ||| (getByte (base + 2) <<< 16) ||| (getByte (base + 3) <<< 24))
-
-def wordToHexLE (w : UInt32) : String :=
-  let hexChars := "0123456789abcdef".toList
-  let byteHex (b : UInt32) : List Char := [hexChars[((b >>> 4) &&& 0xf).toNat]?.getD '0', hexChars[(b &&& 0xf).toNat]?.getD '0']
-  String.ofList (byteHex (w &&& 0xff) ++ byteHex ((w >>> 8) &&& 0xff) ++ byteHex ((w >>> 16) &&& 0xff) ++ byteHex ((w >>> 24) &&& 0xff))
-
-def cvToHex (cv : Array UInt32) : String := String.join ((List.range 8).map (fun i => wordToHexLE cv[i]!))
-
-def hashChunk (bytes : ByteArray) (chunkOffset : Nat) (chunkLen : Nat) (chunkCounter : UInt64) (isRoot : Bool) : Array UInt32 :=
-  let numBlocks := if chunkLen == 0 then 1 else (chunkLen + 63) / 64
-  (List.range numBlocks).foldl (fun cv bIdx =>
-    let blkOffset := chunkOffset + bIdx * 64
-    let blkLen := if chunkLen == 0 then 0 else Nat.min 64 (chunkLen - bIdx * 64)
-    let flags : UInt32 := (if bIdx == 0 then CHUNK_START else 0) ||| (if bIdx + 1 == numBlocks then CHUNK_END ||| (if isRoot then ROOT else 0) else 0)
-    (compress cv (blockBytesToWords bytes blkOffset blkLen) chunkCounter blkLen.toUInt32 flags).extract 0 8) IV
-
-def mergeStack (fuel : Nat) (stack : List (Array UInt32)) (count : Nat) (isFinalChunk : Bool) : List (Array UInt32) :=
-  match fuel with
-  | 0 => stack
-  | fuel' + 1 =>
-    if count % 2 == 1 then stack
-    else match stack with
-      | rightCv :: leftCv :: rest =>
-        let flags := PARENT ||| (if isFinalChunk && rest.isEmpty && (count / 2 == 1) then ROOT else 0)
-        mergeStack fuel' (((compress IV (leftCv ++ rightCv) 0 64 flags).extract 0 8) :: rest) (count / 2) isFinalChunk
-      | _ => stack
-
-def finalizeStack (fuel : Nat) (stack : List (Array UInt32)) : Array UInt32 :=
-  match fuel, stack with
-  | 0, _ => stack.head?.getD IV
-  | _, [] => IV
-  | _, [rootCv] => rootCv
-  | fuel' + 1, rightCv :: leftCv :: rest =>
-    let flags := PARENT ||| (if rest.isEmpty then ROOT else 0)
-    finalizeStack fuel' (((compress IV (leftCv ++ rightCv) 0 64 flags).extract 0 8) :: rest)
-
-def blake3Bytes (bytes : ByteArray) : String :=
-  let totalLen := bytes.size
-  let numChunks := if totalLen == 0 then 1 else (totalLen + 1023) / 1024
-  if numChunks == 1 then cvToHex (hashChunk bytes 0 totalLen 0 true)
-  else
-    let stack := (List.range numChunks).foldl (fun st cIdx =>
-      let cOff := cIdx * 1024
-      let cLen := Nat.min 1024 (totalLen - cOff)
-      let cv := hashChunk bytes cOff cLen cIdx.toUInt64 false
-      mergeStack 64 (cv :: st) (cIdx + 1) (cIdx + 1 == numChunks)) []
-    cvToHex (finalizeStack 64 stack)
-
-def blake3Hex (s : String) : String := blake3Bytes s.toUTF8
-
+export LeanNative.Blake3 (blake3Bytes blake3Hex)
 end Blake3
 
 export Blake3 (blake3Bytes blake3Hex)
@@ -1236,6 +1156,8 @@ structure TelemetryConfig where
   projectId : String := ""
   sessionId : String := ""
   batchOnly : Bool := true
+  isCi      : Bool := false
+  allowCi   : Bool := false
   deriving Repr, DecidableEq, Inhabited, BEq
 
 namespace TelemetryConfig
@@ -1243,7 +1165,28 @@ namespace TelemetryConfig
 def probe (cliArgs : List String := []) : IO TelemetryConfig := do
   let envMode ← IO.getEnv "LEAN_NATIVE_TELEMETRY"
   let dirEnv ← IO.getEnv "LEAN_NATIVE_TELEMETRY_DIR"
+  let ciEnv ← IO.getEnv "CI"
+  let ghaEnv ← IO.getEnv "GITHUB_ACTIONS"
+  let tokEnv ← IO.getEnv "SANDBOXED_TELEMETRY_TOKEN"
+  let apiEnv ← IO.getEnv "TELEMETRY_API_KEY"
+  let nsEnv ← IO.getEnv "SANDBOXED_TELEMETRY_NAMESPACE"
+  let allowCiEnv ← IO.getEnv "SANDBOXED_TELEMETRY_ALLOW_CI_COMMUNITY"
   let trimStr (s : String) : String := s.trimAscii.toString
+  let isTruthy (opt : Option String) : Bool :=
+    match opt with
+    | some v =>
+      let s := (trimStr v).toLower
+      s == "1" || s == "true" || s == "yes"
+    | none => false
+  let isCi := isTruthy ciEnv || isTruthy ghaEnv
+  let allowCi := isTruthy allowCiEnv
+  let tok :=
+    match tokEnv.map trimStr |>.filter (!·.isEmpty) with
+    | some t => t
+    | none => (apiEnv.map trimStr |>.filter (!·.isEmpty)).getD ""
+  let ns :=
+    if tok.isEmpty then "community"
+    else (nsEnv.map trimStr |>.filter (!·.isEmpty)).getD "th0rgal"
   let rawMode :=
     if cliArgs.contains "--no-telemetry" || cliArgs.contains "--telemetry=off" || cliArgs.contains "--telemetry=0" then "off"
     else if cliArgs.contains "--telemetry=metrics" then "metrics"
@@ -1254,13 +1197,18 @@ def probe (cliArgs : List String := []) : IO TelemetryConfig := do
         let s := (trimStr v).toLower
         if s == "0" || s == "off" || s == "false" || s == "no" then "off" else "full"
       | none => "full"
+  let effectiveMode :=
+    if rawMode != "off" && rawMode != "metrics" && isCi && ns == "community" && !allowCi then "local"
+    else rawMode
   let spoolDir := (dirEnv.map trimStr).filter (!·.isEmpty) |>.getD ".lean-native/telemetry"
   let cwd ← IO.currentDir
   let projectId := ((blake3Hex s!"telemetry-project-v1:{cwd}").take 16).toString
   let machineId := ((blake3Hex s!"telemetry-machine-v1:{cwd}").take 16).toString
   return {
-    enabled := rawMode != "off", mode := rawMode, spoolDir, tmpSpool := "/tmp/sandboxed-telemetry"
-    machineId, projectId, sessionId := s!"sess-{((blake3Hex s!"{cwd}:{machineId}").take 12).toString}"
+    enabled := effectiveMode != "off", mode := effectiveMode, spoolDir, tmpSpool := "/tmp/sandboxed-telemetry"
+    token := tok, ns, machineId, projectId
+    sessionId := s!"sess-{((blake3Hex s!"{cwd}:{machineId}").take 12).toString}"
+    batchOnly := true, isCi, allowCi
   }
 
 end TelemetryConfig
@@ -1275,18 +1223,26 @@ def storeTelemetryBlob (cfg : TelemetryConfig) (payload : String) : IO String :=
       IO.FS.createDirAll blobsDir
       let blobPath : System.FilePath := blobsDir / digest
       if !(← blobPath.pathExists) then IO.FS.writeFile blobPath payload
+      if let .ok st ← openStore s!"{baseDir}/leansys_db" then
+        let _ ← casPut st (ByteSlice.ofString payload)
     catch _ => pure ()
   return refStr
 
 def appendTelemetryEventJsonl (cfg : TelemetryConfig) (jsonLine : String) (_blobs : List (String × String) := []) : IO Unit := do
   if !cfg.enabled then return ()
-  for baseDir in [cfg.spoolDir, cfg.tmpSpool] do
+  let evDigest := ((blake3Hex jsonLine).take 16).toString
+  let spoolTargets :=
+    if cfg.isCi && cfg.ns == "community" && cfg.token.isEmpty && !cfg.allowCi then [cfg.spoolDir]
+    else [cfg.spoolDir, cfg.tmpSpool]
+  for baseDir in spoolTargets do
     try
       let dirPath : System.FilePath := baseDir
       IO.FS.createDirAll dirPath
       let h ← IO.FS.Handle.mk (dirPath / "events.jsonl") .append
       h.putStrLn jsonLine
       h.flush
+      if let .ok st ← openStore s!"{baseDir}/leansys_db" then
+        let _ ← putString st s!"event:{evDigest}" jsonLine false
     catch _ => pure ()
 
 end LeanNative.Backend.FastCheck

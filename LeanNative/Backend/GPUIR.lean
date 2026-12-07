@@ -39,6 +39,38 @@ structure GPUKernelDescriptor where
   bufferCount    : Nat
   deriving Repr, DecidableEq, Inhabited, BEq
 
+/-- Explicit host launch-geometry witness certifying that every launched SIMT lane satisfies
+`gridDim.x * blockDim.x ≤ minLen ≤ runtimeLen` for kernel lane index `gidVar` and bound `lenVar`.
+Top-level `LNIRDecl` emitters round grids up to `blockThreads = 256` and never construct a
+`LaunchBoundsCert` from declaration scalar parameters. -/
+structure LaunchBoundsCert where
+  gidVar    : VarId
+  lenVar    : VarId
+  gridDimX  : Nat
+  blockDimX : Nat
+  minLen    : Nat
+  deriving Repr, DecidableEq, Inhabited, BEq
+
+def launchCertCovers (launch? : Option LaunchBoundsCert) (gidVar lenVar : VarId) : Bool :=
+  match launch? with
+  | some cert =>
+    cert.gidVar == gidVar && cert.lenVar == lenVar &&
+    0 < cert.gridDimX && 0 < cert.blockDimX &&
+    cert.gridDimX * cert.blockDimX <= cert.minLen
+  | none => false
+
+/-- Host launch contract checking that the runtime `(gridDimX, blockDimX, runtimeLen)` launch
+matches the `LaunchBoundsCert` under which SIMT lane guards were specialized. -/
+def launchCertMatchesLaunch (cert : LaunchBoundsCert)
+    (gridDimX blockDimX runtimeLen : Nat) : Bool :=
+  gridDimX == cert.gridDimX && blockDimX == cert.blockDimX && cert.minLen <= runtimeLen
+
+def launchOptMatchesLaunch (launch? : Option LaunchBoundsCert)
+    (gridDimX blockDimX runtimeLen : Nat) : Bool :=
+  match launch? with
+  | some cert => launchCertMatchesLaunch cert gridDimX blockDimX runtimeLen
+  | none => true
+
 /-- Check whether an `LNIRType` is supported for GPU kernel parameters, locals, or buffers. -/
 def isTypeGpuSupported (ty : LNIRType) : Bool :=
   ty.isGpuCompatible
@@ -68,7 +100,7 @@ def checkExprGpuCompatibility (e : LNIRExpr) : List String :=
     else []
 
 /-- Recursively check an `LNIRCode` block for GPU compatibility violations. -/
-partial def checkCodeGpuCompatibility (code : LNIRCode) : List String :=
+def checkCodeGpuCompatibility (code : LNIRCode) : List String :=
   match code with
   | .letBind dst ty val k =>
     let tyErrs :=
@@ -112,7 +144,7 @@ def codeHasGpuBlocker (code : LNIRCode) : Bool :=
   !(checkCodeGpuCompatibility code).isEmpty
 
 /-- Extract all `(outVar, lenVar, inputs, elemTy, kernel)` regions from an `LNIRCode` tree. -/
-partial def extractParForRegions (code : LNIRCode) :
+def extractParForRegions (code : LNIRCode) :
     List (VarId × VarId × List VarId × LNIRType × ParallelKernelKind) :=
   match code with
   | .letBind _ _ _ k | .rawStore _ _ _ _ k | .incRef _ _ k | .decRef _ _ k => extractParForRegions k

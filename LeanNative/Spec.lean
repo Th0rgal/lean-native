@@ -576,11 +576,11 @@ structure MatryoshkaPrefixAccum where
 @[inline] def evalMatryoshkaPrefixFull (ctx : MatryoshkaPrefixAccum) : Nat × Int :=
   (ctx.sqPrev + ctx.sqDelta, ctx.dotPrev + ctx.dotDelta)
 @[inline] def evalMatryoshkaPrefixIncremental (ctx : MatryoshkaPrefixAccum) : Nat × Int :=
-  (ctx.sqPrev + ctx.sqDelta, ctx.dotPrev + ctx.dotDelta)
+  (ctx.sqDelta + ctx.sqPrev, ctx.dotDelta + ctx.dotPrev)
 theorem matryoshka_incremental_prefix_eq_full_eval (ctx : MatryoshkaPrefixAccum) :
     evalMatryoshkaPrefixIncremental ctx = evalMatryoshkaPrefixFull ctx ∧
     ctx.sqPrev ≤ (evalMatryoshkaPrefixIncremental ctx).1 := by
-  simp [evalMatryoshkaPrefixIncremental, evalMatryoshkaPrefixFull]
+  simp [evalMatryoshkaPrefixIncremental, evalMatryoshkaPrefixFull, Nat.add_comm, Int.add_comm]
 
 /-- Preheader `SArray` `__restrict__` SIMD vectorization gate (`LeanNative.IR.Bridge` / `ln_c_opt`). -/
 structure SArrayRestrictSimdInput where
@@ -1060,6 +1060,177 @@ theorem misaligned_stride_rejects_radix4_ntt (inp : Radix4NttFusionInput)
 def verifyRadix4NttFusionC (half0 half1 blockLen : UInt64) (inPlaceDisjoint : UInt8) : UInt64 :=
   if canFuseRadix4NttLayers ⟨half0.toNat, half1.toNat, blockLen.toNat, inPlaceDisjoint == 1⟩ then 1 else 0
 
+@[inline] private def clmulLoStep (a b acc i : UInt64) : UInt64 :=
+  acc ^^^ ((a <<< i) * ((b >>> i) &&& 1))
+
+@[inline] private def clmulLoStep4 (a b acc base : UInt64) : UInt64 :=
+  clmulLoStep a b (clmulLoStep a b (clmulLoStep a b (clmulLoStep a b acc base) (base + 1)) (base + 2)) (base + 3)
+
+@[inline] private def clmulLoStep16 (a b acc base : UInt64) : UInt64 :=
+  clmulLoStep4 a b (clmulLoStep4 a b (clmulLoStep4 a b (clmulLoStep4 a b acc base) (base + 4)) (base + 8)) (base + 12)
+
+/-- Zero-runtime scalar 64-bit carryless product, low 64 bits (`UInt64`-only helper for `libturbo_spec_cabi.a`). -/
+def clmul64Scalar (a b : UInt64) : UInt64 :=
+  clmulLoStep16 a b (clmulLoStep16 a b (clmulLoStep16 a b (clmulLoStep16 a b 0 0) 16) 32) 48
+
+@[inline] private def clmulHiStep (a b acc i : UInt64) : UInt64 :=
+  acc ^^^ ((a >>> (64 - i)) * ((b >>> i) &&& 1))
+
+@[inline] private def clmulHiStep4 (a b acc base : UInt64) : UInt64 :=
+  clmulHiStep a b (clmulHiStep a b (clmulHiStep a b (clmulHiStep a b acc base) (base + 1)) (base + 2)) (base + 3)
+
+@[inline] private def clmulHiStep16 (a b acc base : UInt64) : UInt64 :=
+  clmulHiStep4 a b (clmulHiStep4 a b (clmulHiStep4 a b (clmulHiStep4 a b acc base) (base + 4)) (base + 8)) (base + 12)
+
+/-- Zero-runtime scalar 64-bit carryless product, high 64 bits (`UInt64`-only helper for `libturbo_spec_cabi.a`). -/
+def clmul64HiScalar (a b : UInt64) : UInt64 :=
+  let acc3 := clmulHiStep a b (clmulHiStep a b (clmulHiStep a b 0 1) 2) 3
+  let acc15 := clmulHiStep4 a b (clmulHiStep4 a b (clmulHiStep4 a b acc3 4) 8) 12
+  clmulHiStep16 a b (clmulHiStep16 a b (clmulHiStep16 a b acc15 16) 32) 48
+
+/-- Zero-runtime scalar $\mathbb{F}_{2^{128}}$ polynomial product low limb (`x^128 + x^7 + x^2 + x + 1`). -/
+def gf128MulLoScalar (aLo aHi bLo bHi : UInt64) : UInt64 :=
+  let r0 := clmul64Scalar aLo bLo
+  let r2 := clmul64Scalar aHi bHi ^^^ clmul64HiScalar aLo bHi ^^^ clmul64HiScalar aHi bLo
+  let r3 := clmul64HiScalar aHi bHi
+  let red2Lo := clmul64Scalar r2 0x87
+  let red3Hi := clmul64HiScalar r3 0x87
+  let foldLo := clmul64Scalar red3Hi 0x87
+  r0 ^^^ red2Lo ^^^ foldLo
+
+/-- Zero-runtime scalar $\mathbb{F}_{2^{128}}$ polynomial product high limb (`x^128 + x^7 + x^2 + x + 1`). -/
+def gf128MulHiScalar (aLo aHi bLo bHi : UInt64) : UInt64 :=
+  let r1 := clmul64HiScalar aLo bLo ^^^ clmul64Scalar aLo bHi ^^^ clmul64Scalar aHi bLo
+  let r2 := clmul64Scalar aHi bHi ^^^ clmul64HiScalar aLo bHi ^^^ clmul64HiScalar aHi bLo
+  let r3 := clmul64HiScalar aHi bHi
+  let red2Hi := clmul64HiScalar r2 0x87
+  let red3Lo := clmul64Scalar r3 0x87
+  let red3Hi := clmul64HiScalar r3 0x87
+  let foldHi := clmul64HiScalar red3Hi 0x87
+  r1 ^^^ red2Hi ^^^ red3Lo ^^^ foldHi
+
+/-- 128-bit binary extension field element in $\mathbb{F}_{2^{128}} = \mathbb{F}_2[x]/(x^{128} + x^7 + x^2 + x + 1)$. -/
+structure GF128Elem where
+  (lo hi : UInt64)
+  deriving Repr, DecidableEq, Inhabited, BEq
+
+namespace GF128Elem
+
+def zero : GF128Elem := ⟨0, 0⟩
+
+def xor (a b : GF128Elem) : GF128Elem :=
+  ⟨a.lo ^^^ b.lo, a.hi ^^^ b.hi⟩
+
+/-- $\mathbb{F}_{2^{128}}$ polynomial multiplication modulo $x^{128} + x^7 + x^2 + x + 1$ (`0x87`). -/
+def mul (a b : GF128Elem) : GF128Elem :=
+  ⟨gf128MulLoScalar a.lo a.hi b.lo b.hi, gf128MulHiScalar a.lo a.hi b.lo b.hi⟩
+
+end GF128Elem
+
+/-- Single Radix-2 LCH additive NTT butterfly step over $\mathbb{F}_{2^{128}}$:
+    `(u, v) ↦ (u ⊕ v * tw, (u ⊕ v * tw) ⊕ v)`. -/
+def gf128Radix2Butterfly (u v tw : GF128Elem) : GF128Elem × GF128Elem :=
+  let p := GF128Elem.mul v tw
+  let u' := GF128Elem.xor u p
+  let v' := GF128Elem.xor u' v
+  (u', v')
+
+/-- Fused 2-layer Radix-4 LCH additive NTT butterfly over $\mathbb{F}_{2^{128}}$
+    with outer twiddle `to` and inner twiddles `tia`, `tib`. -/
+def gf128Fused2LayerButterfly (a b c d to tia tib : GF128Elem) :
+    GF128Elem × GF128Elem × GF128Elem × GF128Elem :=
+  let pc := GF128Elem.mul c to
+  let pd := GF128Elem.mul d to
+  let na := GF128Elem.xor a pc
+  let nc := GF128Elem.xor c na
+  let nb := GF128Elem.xor b pd
+  let nd := GF128Elem.xor d nb
+  let pb2 := GF128Elem.mul nb tia
+  let pd2 := GF128Elem.mul nd tib
+  let fa := GF128Elem.xor na pb2
+  let fb := GF128Elem.xor nb fa
+  let fc := GF128Elem.xor nc pd2
+  let fd := GF128Elem.xor nd fc
+  (fa, fb, fc, fd)
+
+/-- Two sequential Radix-2 LCH additive NTT butterfly layers over $\mathbb{F}_{2^{128}}$. -/
+def gf128Sequential2LayerButterfly (a b c d to tia tib : GF128Elem) :
+    GF128Elem × GF128Elem × GF128Elem × GF128Elem :=
+  let (na, nc) := gf128Radix2Butterfly a c to
+  let (nb, nd) := gf128Radix2Butterfly b d to
+  let (fa, fb) := gf128Radix2Butterfly na nb tia
+  let (fc, fd) := gf128Radix2Butterfly nc nd tib
+  (fa, fb, fc, fd)
+
+/-- Zero-runtime C-ABI scalar projection of the fused 2-layer Radix-4 $\mathbb{F}_{2^{128}}$ butterfly (`outWord` in `0..7`). -/
+@[inline, export lean_native_ntt_butterfly_fused_2layer_slice]
+def nttButterflyFused2LayerSliceC (aLo aHi bLo bHi cLo cHi dLo dHi : UInt64)
+    (toLo toHi tiaLo tiaHi tibLo tibHi outWord : UInt64) : UInt64 :=
+  let pcLo := gf128MulLoScalar cLo cHi toLo toHi
+  let pcHi := gf128MulHiScalar cLo cHi toLo toHi
+  let pdLo := gf128MulLoScalar dLo dHi toLo toHi
+  let pdHi := gf128MulHiScalar dLo dHi toLo toHi
+  let naLo := aLo ^^^ pcLo
+  let naHi := aHi ^^^ pcHi
+  let ncLo := cLo ^^^ naLo
+  let ncHi := cHi ^^^ naHi
+  let nbLo := bLo ^^^ pdLo
+  let nbHi := bHi ^^^ pdHi
+  let ndLo := dLo ^^^ nbLo
+  let ndHi := dHi ^^^ nbHi
+  let pb2Lo := gf128MulLoScalar nbLo nbHi tiaLo tiaHi
+  let pb2Hi := gf128MulHiScalar nbLo nbHi tiaLo tiaHi
+  let pd2Lo := gf128MulLoScalar ndLo ndHi tibLo tibHi
+  let pd2Hi := gf128MulHiScalar ndLo ndHi tibLo tibHi
+  let faLo := naLo ^^^ pb2Lo
+  let faHi := naHi ^^^ pb2Hi
+  let fbLo := nbLo ^^^ faLo
+  let fbHi := nbHi ^^^ faHi
+  let fcLo := ncLo ^^^ pd2Lo
+  let fcHi := ncHi ^^^ pd2Hi
+  let fdLo := ndLo ^^^ fcLo
+  let fdHi := ndHi ^^^ fcHi
+  if outWord == 0 then faLo
+  else if outWord == 1 then faHi
+  else if outWord == 2 then fbLo
+  else if outWord == 3 then fbHi
+  else if outWord == 4 then fcLo
+  else if outWord == 5 then fcHi
+  else if outWord == 6 then fdLo
+  else fdHi
+
+private theorem uint64_bitXor_comm (x y : UInt64) : x ^^^ y = y ^^^ x := by
+  cases x; cases y; exact congrArg UInt64.ofBitVec (BitVec.xor_comm ..)
+
+theorem gf128Elem_xor_comm (x y : GF128Elem) : GF128Elem.xor x y = GF128Elem.xor y x := by
+  cases x; cases y; simp [GF128Elem.xor, uint64_bitXor_comm]
+
+/-- Soundness of the fused 2-layer Radix-4 $\mathbb{F}_{2^{128}}$ butterfly:
+    matches two sequential Radix-2 LCH butterfly layers on all inputs and twiddles. -/
+theorem gf128_fused_2layer_butterfly_eq_sequential (a b c d to tia tib : GF128Elem) :
+    gf128Fused2LayerButterfly a b c d to tia tib =
+      gf128Sequential2LayerButterfly a b c d to tia tib := by
+  simp only [gf128Fused2LayerButterfly, gf128Sequential2LayerButterfly, gf128Radix2Butterfly]
+  simp only [gf128Elem_xor_comm]
+
+/-- Exact C-ABI limb projection correspondence for `lean_native_ntt_butterfly_fused_2layer_slice` (`outWord = 0`). -/
+theorem ntt_butterfly_fused_2layer_slice_word0_eq (aLo aHi bLo bHi cLo cHi dLo dHi : UInt64)
+    (toLo toHi tiaLo tiaHi tibLo tibHi : UInt64) :
+    nttButterflyFused2LayerSliceC aLo aHi bLo bHi cLo cHi dLo dHi toLo toHi tiaLo tiaHi tibLo tibHi 0 =
+      (gf128Sequential2LayerButterfly
+        ⟨aLo, aHi⟩ ⟨bLo, bHi⟩ ⟨cLo, cHi⟩ ⟨dLo, dHi⟩
+        ⟨toLo, toHi⟩ ⟨tiaLo, tiaHi⟩ ⟨tibLo, tibHi⟩).1.lo := by
+  rw [← gf128_fused_2layer_butterfly_eq_sequential]
+  rfl
+
+#guard clmul64Scalar 0x9e3779b97f4a7c15 0xbf58476d1ce4e5b9 == clmul64 0x9e3779b97f4a7c15 0xbf58476d1ce4e5b9
+#guard clmul64HiScalar 0x9e3779b97f4a7c15 0xbf58476d1ce4e5b9 == clmul64Hi 0x9e3779b97f4a7c15 0xbf58476d1ce4e5b9
+#guard nttButterflyFused2LayerSliceC 5 7 9 11 13 15 17 19 0 0 0 0 0 0 0 == 5
+#guard nttButterflyFused2LayerSliceC 5 7 9 11 13 15 17 19 0 0 0 0 0 0 2 == (9 ^^^ 5)
+#guard nttButterflyFused2LayerSliceC 5 7 9 11 13 15 17 19 1 0 1 0 1 0 0 == ((5 ^^^ 13) ^^^ (9 ^^^ 17))
+#guard nttButterflyFused2LayerSliceC 5 7 9 11 13 15 17 19 3 2 5 4 7 6 7 ==
+  (gf128Sequential2LayerButterfly ⟨5, 7⟩ ⟨9, 11⟩ ⟨13, 15⟩ ⟨17, 19⟩ ⟨3, 2⟩ ⟨5, 4⟩ ⟨7, 6⟩).2.2.2.hi
+
 /-- Pure-Lean `turbo-lean` migration gate: zero-copy `ByteSlice` scanner + tuple SROA + `SliceOut` zero-runtime gate. -/
 structure TurboSliceScannerSROAInput where
   (sliceInBounds tupleAliasEscapes : Bool) (undefRuntimeSyms outLen outCap : Nat)
@@ -1182,5 +1353,430 @@ def certifyCexWitnessesC (x1 dmA0 dmB0 : UInt64) : UInt8 :=
 #guard fastcheckRewriteStepC 4 3 0 0 1 2 1 == 2
 #guard fastcheckRewriteStepC 4 3 0 0 1 2 0 == 3
 #guard certifyCexWitnessesC 1000000 0 0xFFFFFFFFFFFFFFFF == 1
+
+/-- Unboxed C-ABI Parallel `parFor` 1D Chunk Partition & DAG Wave Admission Verifier
+    (`leannative_verify_parfor_chunk_partition`):
+    composes `LeanSys.Spec.verifyParChunk` (`chunkStart < chunkEnd ≤ totalLen` and grain bound)
+    with `LeanSys.Spec.verifyDagWaveStep` (`0 < activeWorkers ≤ maxWorkers`). -/
+@[inline, export leannative_verify_parfor_chunk_partition]
+def verifyParForChunkPartitionC (chunkStart chunkEnd totalLen minGrain activeWorkers maxWorkers : UInt64) : UInt8 :=
+  if LeanSys.Spec.verifyParChunk chunkStart chunkEnd totalLen minGrain == 1 &&
+     LeanSys.Spec.verifyDagWaveStep 0 (chunkEnd - chunkStart) chunkStart totalLen activeWorkers maxWorkers == 1 then 1
+  else 0
+
+/-- Parallel `parFor` chunk partition check parameters (≤ 3 fields). -/
+structure ParForChunkPartitionCheck where
+  span    : UInt64 × UInt64
+  bounds  : UInt64 × UInt64
+  workers : UInt64 × UInt64
+  deriving Repr, DecidableEq
+
+/-- Executable gate predicate for `ParForChunkPartitionCheck`. -/
+def checkParForChunkPartition (p : ParForChunkPartitionCheck) : Bool :=
+  verifyParForChunkPartitionC p.span.1 p.span.2 p.bounds.1 p.bounds.2 p.workers.1 p.workers.2 == 1
+
+theorem parFor_chunk_partition_gate_sound (p : ParForChunkPartitionCheck) :
+    checkParForChunkPartition p = true ↔
+      (LeanSys.Spec.verifyParChunk p.span.1 p.span.2 p.bounds.1 p.bounds.2 = 1 ∧
+       LeanSys.Spec.verifyDagWaveStep 0 (p.span.2 - p.span.1) p.span.1 p.bounds.1 p.workers.1 p.workers.2 = 1) := by
+  unfold checkParForChunkPartition verifyParForChunkPartitionC
+  split <;> simp_all
+
+/-- Layer II Bundle: `parFor` parallel chunk partition & worker wave admission gate. -/
+def parForChunkPartitionMetaSpec : MetaGateSpec ParForChunkPartitionCheck
+    (fun p => LeanSys.Spec.verifyParChunk p.span.1 p.span.2 p.bounds.1 p.bounds.2 = 1 ∧
+      LeanSys.Spec.verifyDagWaveStep 0 (p.span.2 - p.span.1) p.span.1 p.bounds.1 p.workers.1 p.workers.2 = 1) :=
+  ⟨checkParForChunkPartition, fun p => (parFor_chunk_partition_gate_sound p).mp,
+   fun p => (parFor_chunk_partition_gate_sound p).mpr,
+   ⟨(0, 64), (256, 64), (4, 8)⟩, ⟨(64, 64), (256, 64), (4, 8)⟩, rfl, rfl⟩
+
+/-- Corollary: `checkParForChunkPartition` rejects invalid chunk bounds, sub-grain chunks, or bad worker counts. -/
+theorem parFor_chunk_partition_rejects_invalid_or_overflow (p : ParForChunkPartitionCheck)
+    (h_bad : ¬ (LeanSys.Spec.verifyParChunk p.span.1 p.span.2 p.bounds.1 p.bounds.2 = 1 ∧
+      LeanSys.Spec.verifyDagWaveStep 0 (p.span.2 - p.span.1) p.span.1 p.bounds.1 p.workers.1 p.workers.2 = 1)) :
+    checkParForChunkPartition p = false :=
+  parForChunkPartitionMetaSpec.rejects_unsafe p h_bad
+
+#guard verifyParForChunkPartitionC 0 64 256 64 4 8 == 1
+#guard verifyParForChunkPartitionC 64 64 256 64 4 8 == 0
+#guard verifyParForChunkPartitionC 0 32 256 64 4 8 == 0
+#guard verifyParForChunkPartitionC 0 64 256 64 0 8 == 0
+
+/-- Unboxed C-ABI Reference-Counting Mode Safety Gate (`leannative_verify_rc_mode_safe`):
+    - `rcMode = 0` (`freestanding`): admissible iff `hasHeapAllocs = 0`
+    - `rcMode = 1` (`singleThreaded`): admissible iff `isMultiThreaded = 0 ∨ hasHeapAllocs = 0`
+    - `rcMode = 2` (`atomic` LSE `ldadd`/`ldaddal`): admissible for all heap & thread configurations -/
+@[inline, export leannative_verify_rc_mode_safe]
+def verifyRcModeSafeC (rcMode hasHeapAllocs isMultiThreaded : UInt8) : UInt8 :=
+  LeanNative.IR.RcMode.verifySafe rcMode hasHeapAllocs isMultiThreaded
+
+/-- Certified `RcMode` check parameters (`≤ 3` fields). -/
+structure RcModeSafeCheck where
+  rcMode          : UInt8
+  hasHeapAllocs   : UInt8
+  isMultiThreaded : UInt8
+  deriving Repr, DecidableEq
+
+/-- Executable gate predicate for `RcModeSafeCheck`. -/
+def checkRcModeSafe (c : RcModeSafeCheck) : Bool :=
+  verifyRcModeSafeC c.rcMode c.hasHeapAllocs c.isMultiThreaded == 1
+
+theorem rc_mode_safe_gate_sound (c : RcModeSafeCheck) :
+    checkRcModeSafe c = true ↔
+      ((c.rcMode = 0 ∧ c.hasHeapAllocs = 0) ∨
+       (c.rcMode = 1 ∧ (c.isMultiThreaded = 0 ∨ c.hasHeapAllocs = 0)) ∨
+       c.rcMode = 2) := by
+  rcases c with ⟨m, h, t⟩
+  unfold checkRcModeSafe verifyRcModeSafeC LeanNative.IR.RcMode.verifySafe
+  by_cases hm0 : m = 0
+  · subst hm0; by_cases hh0 : h = 0 <;> simp [hh0]
+  · by_cases hm1 : m = 1
+    · subst hm1
+      by_cases ht0 : t = 0
+      · simp [ht0]
+      · by_cases hh0 : h = 0 <;> simp [ht0, hh0]
+    · by_cases hm2 : m = 2 <;> simp [hm0, hm1, hm2]
+
+/-- Layer II Bundle: Reference-counting mode safety gate (`freestanding` / `singleThreaded` / `atomic`). -/
+def rcModeSafeMetaSpec : MetaGateSpec RcModeSafeCheck
+    (fun c => (c.rcMode = 0 ∧ c.hasHeapAllocs = 0) ∨
+      (c.rcMode = 1 ∧ (c.isMultiThreaded = 0 ∨ c.hasHeapAllocs = 0)) ∨
+      c.rcMode = 2) :=
+  ⟨checkRcModeSafe, fun c => (rc_mode_safe_gate_sound c).mp,
+   fun c => (rc_mode_safe_gate_sound c).mpr,
+   ⟨0, 0, 1⟩, ⟨0, 1, 0⟩, rfl, rfl⟩
+
+/-- Corollary: `checkRcModeSafe` rejects freestanding mode with heap allocations or single-threaded RC under multi-threading. -/
+theorem rc_mode_safe_rejects_invalid (c : RcModeSafeCheck)
+    (h_bad : ¬ ((c.rcMode = 0 ∧ c.hasHeapAllocs = 0) ∨
+      (c.rcMode = 1 ∧ (c.isMultiThreaded = 0 ∨ c.hasHeapAllocs = 0)) ∨
+      c.rcMode = 2)) :
+    checkRcModeSafe c = false :=
+  rcModeSafeMetaSpec.rejects_unsafe c h_bad
+
+#guard verifyRcModeSafeC 0 0 1 == 1
+#guard verifyRcModeSafeC 0 1 0 == 0
+#guard verifyRcModeSafeC 1 1 0 == 1
+#guard verifyRcModeSafeC 1 1 1 == 0
+#guard verifyRcModeSafeC 2 1 1 == 1
+#guard verifyRcModeSafeC 3 0 0 == 0
+
+/--
+  Unboxed C-ABI Apple7 Metal 3.0 Unified-Memory Zero-Copy vs NEON CPU Cost Router Gate (`leannative_verify_backend_choice`):
+  - `chosenBackend`: `0` = `.cpuSimd` (ARM64 NEON), `1` = `.gpuMetal` (Apple7 Metal 3.0 `MTLResourceStorageModeShared` zero-copy)
+  - `isControlHeavy`: `1` when the kernel has data-dependent branches / irregular control flow
+  - `hasMetalGpu`: `1` when Apple Metal GPU is available
+  - `isPageAligned`: `1` when buffers are 16 KB (`16384 B`) page-aligned for `newBufferWithBytesNoCopy`
+  - Admits (`1`) iff `chosenBackend == 1` requires `isControlHeavy == 0 && hasMetalGpu == 1 && isPageAligned == 1 && 262144 ≤ tripCount`
+    (the Apple A15 262,144-element unified-memory crossover where 4-core Apple7 GPU amortizes ~60 µs command buffer dispatch),
+    or `chosenBackend == 0` is selected whenever any Metal zero-copy prerequisite is not met.
+-/
+@[inline, export leannative_verify_backend_choice]
+def verifyBackendChoiceC
+    (tripCount : UInt64)
+    (isControlHeavy hasMetalGpu isPageAligned chosenBackend : UInt8) : UInt8 :=
+  LeanNative.Backend.Hybrid.verifyBackendChoice tripCount isControlHeavy hasMetalGpu isPageAligned chosenBackend
+
+/-- Apple7 Metal 3.0 vs NEON CPU backend router check parameters (`≤ 3` fields). -/
+structure BackendChoiceCheck where
+  tripCount     : UInt64
+  flags         : UInt8 × UInt8 × UInt8
+  chosenBackend : UInt8
+  deriving Repr, DecidableEq
+
+/-- Executable gate predicate for `BackendChoiceCheck`. -/
+def checkBackendChoice (c : BackendChoiceCheck) : Bool :=
+  verifyBackendChoiceC c.tripCount c.flags.1 c.flags.2.1 c.flags.2.2 c.chosenBackend == 1
+
+theorem backend_choice_gate_sound (c : BackendChoiceCheck) :
+    checkBackendChoice c = true ↔
+      ((c.chosenBackend = 1 ∧ c.flags.1 = 0 ∧ c.flags.2.1 = 1 ∧ c.flags.2.2 = 1 ∧ 262144 ≤ c.tripCount) ∨
+       (c.chosenBackend = 0 ∧ (c.flags.1 = 1 ∨ c.flags.2.1 = 0 ∨ c.flags.2.2 = 0 ∨ c.tripCount < 262144))) := by
+  rcases c with ⟨tc, ⟨ch, mg, pa⟩, cb⟩
+  unfold checkBackendChoice verifyBackendChoiceC LeanNative.Backend.Hybrid.verifyBackendChoice
+  by_cases hcb1 : cb = 1
+  · subst hcb1
+    by_cases hch : ch = 0
+    · by_cases hmg : mg = 1
+      · by_cases hpa : pa = 1
+        · by_cases htc : 262144 ≤ tc <;> simp [hch, hmg, hpa, htc]
+        · simp [hch, hmg, hpa]
+      · simp [hch, hmg]
+    · simp [hch]
+  · by_cases hcb0 : cb = 0
+    · subst hcb0
+      by_cases hch : ch = 1
+      · simp [hch]
+      · by_cases hmg : mg = 0
+        · simp [hch, hmg]
+        · by_cases hpa : pa = 0
+          · simp [hch, hmg, hpa]
+          · by_cases htc : tc < 262144 <;> simp [hch, hmg, hpa, htc]
+    · simp [hcb1, hcb0]
+
+/-- Layer II Bundle: Apple7 Metal 3.0 unified-memory zero-copy vs NEON CPU cost router gate. -/
+def backendChoiceMetaSpec : MetaGateSpec BackendChoiceCheck
+    (fun c => (c.chosenBackend = 1 ∧ c.flags.1 = 0 ∧ c.flags.2.1 = 1 ∧ c.flags.2.2 = 1 ∧ 262144 ≤ c.tripCount) ∨
+      (c.chosenBackend = 0 ∧ (c.flags.1 = 1 ∨ c.flags.2.1 = 0 ∨ c.flags.2.2 = 0 ∨ c.tripCount < 262144))) :=
+  ⟨checkBackendChoice, fun c => (backend_choice_gate_sound c).mp,
+   fun c => (backend_choice_gate_sound c).mpr,
+   ⟨262144, (0, 1, 1), 1⟩, ⟨65536, (0, 1, 1), 1⟩, rfl, rfl⟩
+
+/-- Corollary: `checkBackendChoice` rejects Metal offload on unaligned buffers or small trip counts (`< 262144`). -/
+theorem backend_choice_rejects_misaligned_or_small_metal (c : BackendChoiceCheck)
+    (h_bad : ¬ ((c.chosenBackend = 1 ∧ c.flags.1 = 0 ∧ c.flags.2.1 = 1 ∧ c.flags.2.2 = 1 ∧ 262144 ≤ c.tripCount) ∨
+      (c.chosenBackend = 0 ∧ (c.flags.1 = 1 ∨ c.flags.2.1 = 0 ∨ c.flags.2.2 = 0 ∨ c.tripCount < 262144)))) :
+    checkBackendChoice c = false :=
+  backendChoiceMetaSpec.rejects_unsafe c h_bad
+
+#guard verifyBackendChoiceC 262144 0 1 1 1 == 1
+#guard verifyBackendChoiceC 65536 0 1 1 1 == 0
+#guard verifyBackendChoiceC 65536 0 1 1 0 == 1
+#guard verifyBackendChoiceC 262144 0 1 0 1 == 0
+#guard verifyBackendChoiceC 262144 1 1 1 1 == 0
+#guard verifyBackendChoiceC 262144 1 1 1 0 == 1
+
+/-- 3-CLMUL / 3-PMULL low-twiddle (`twHi = 0`) & 512-bit AVX-512 `VPCLMULQDQ` NTT butterfly gate (`lean_native_f128_mul_low_const_*`). -/
+structure LowTwiddleZmmNttInput where
+  (blockLen twHi clmulCount : Nat) (zmmAligned : Bool)
+  deriving Repr, DecidableEq, BEq
+def canEmitLowTwiddleZmmNtt (inp : LowTwiddleZmmNttInput) : Bool :=
+  decide (0 < inp.blockLen) && decide (inp.twHi = 0) && decide (inp.clmulCount = 3) && inp.zmmAligned
+theorem low_twiddle_zmm_ntt_gate_sound (inp : LowTwiddleZmmNttInput) :
+    canEmitLowTwiddleZmmNtt inp = true ↔
+      (0 < inp.blockLen ∧ inp.twHi = 0 ∧ inp.clmulCount = 3 ∧ inp.zmmAligned = true) := by
+  simp [canEmitLowTwiddleZmmNtt, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+def lowTwiddleZmmNttMetaSpec : MetaGateSpec LowTwiddleZmmNttInput
+    (fun inp => 0 < inp.blockLen ∧ inp.twHi = 0 ∧ inp.clmulCount = 3 ∧ inp.zmmAligned = true) :=
+  ⟨canEmitLowTwiddleZmmNtt, fun inp => (low_twiddle_zmm_ntt_gate_sound inp).mp,
+   fun inp => (low_twiddle_zmm_ntt_gate_sound inp).mpr, ⟨64, 0, 3, true⟩, ⟨64, 1, 3, true⟩, rfl, rfl⟩
+theorem nonzero_tw_hi_rejects_low_twiddle_3clmul (inp : LowTwiddleZmmNttInput)
+    (h_hi : inp.twHi ≠ 0) : canEmitLowTwiddleZmmNtt inp = false :=
+  lowTwiddleZmmNttMetaSpec.rejects_unsafe inp (by simp [h_hi])
+
+@[inline, export leannative_verify_low_twiddle_zmm_ntt]
+def verifyLowTwiddleZmmNttC (blockLen twHi clmulCount : UInt64) (zmmAligned : UInt8) : UInt64 :=
+  if canEmitLowTwiddleZmmNtt ⟨blockLen.toNat, twHi.toNat, clmulCount.toNat, zmmAligned == 1⟩ then 1 else 0
+
+/-- `TriNeon` zero-`fmov` schoolbook 3-lane accumulator & 17-CLMUL `fold_alpha_four`
+    fusion gate (`lean_native_f128_tri_acc_neon` / `lean_native_f128_fold_alpha_four_slice`). -/
+structure TriNeonFoldFourInput where
+  (gprRoundTrips unreducedLanes clmulsPerQuad inLenMod4 : Nat)
+  deriving Repr, DecidableEq, BEq
+def canEmitTriNeonFoldFour (inp : TriNeonFoldFourInput) : Bool :=
+  decide (inp.gprRoundTrips = 0) && decide (inp.unreducedLanes = 3) &&
+    decide (inp.clmulsPerQuad = 17) && decide (inp.inLenMod4 = 0)
+theorem trineon_fold_four_gate_sound (inp : TriNeonFoldFourInput) :
+    canEmitTriNeonFoldFour inp = true ↔
+      (inp.gprRoundTrips = 0 ∧ inp.unreducedLanes = 3 ∧ inp.clmulsPerQuad = 17 ∧ inp.inLenMod4 = 0) := by
+  simp [canEmitTriNeonFoldFour, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+def triNeonFoldFourMetaSpec : MetaGateSpec TriNeonFoldFourInput
+    (fun inp => inp.gprRoundTrips = 0 ∧ inp.unreducedLanes = 3 ∧ inp.clmulsPerQuad = 17 ∧ inp.inLenMod4 = 0) :=
+  ⟨canEmitTriNeonFoldFour, fun inp => (trineon_fold_four_gate_sound inp).mp,
+   fun inp => (trineon_fold_four_gate_sound inp).mpr, ⟨0, 3, 17, 0⟩, ⟨2, 3, 17, 0⟩, rfl, rfl⟩
+theorem gpr_fmov_or_misaligned_rejects_trineon_fold_four (inp : TriNeonFoldFourInput)
+    (h_fmov : inp.gprRoundTrips ≠ 0) : canEmitTriNeonFoldFour inp = false :=
+  triNeonFoldFourMetaSpec.rejects_unsafe inp (by simp [h_fmov])
+
+@[inline, export leannative_verify_trineon_fold_four]
+def verifyTriNeonFoldFourC (gprRoundTrips unreducedLanes clmulsPerQuad inLenMod4 : UInt64) : UInt64 :=
+  if canEmitTriNeonFoldFour ⟨gprRoundTrips.toNat, unreducedLanes.toNat, clmulsPerQuad.toNat, inLenMod4.toNat⟩ then 1 else 0
+
+/-- Unboxed width-aware half-open span check `[ptr, ptr + len)` against `ArchWidth`:
+    on `wasm32` (`is32Bit == 1`), checks `ptr ≤ 2^32 - 1`, `len ≤ 2^32 - 1`, and `ptr + len ≤ 2^32`;
+    on `LP64` (`is32Bit == 0`), checks `ptr + len ≤ 2^64` without 64-bit wraparound. -/
+@[inline]
+def zeroCopySpanFitsU64 (ptr len : UInt64) (is32Bit : UInt8) : Bool :=
+  if is32Bit == 1 then
+    ptr ≤ 0xFFFFFFFF && len ≤ 0xFFFFFFFF && ptr + len ≤ 0x100000000
+  else
+    ptr == 0 || len == 0 || ptr - 1 ≤ 0xFFFFFFFFFFFFFFFF - len
+
+/-- Width-aware LP64 / `wasm32` zero-copy input/output byte-slice marshaling gate
+    (`leannative_verify_zero_copy_slice_io`): validates width selector (`is32Bit ≤ 1`),
+    non-null pointers on non-empty spans, `uintptr_t`/`size_t` and exclusive `addrLimit`
+    no-overflow (`2^32` vs `2^64`), non-aliasing (`inPtr + inLen ≤ outPtr ∨ outPtr + outCap ≤ inPtr`
+    when both spans are non-empty), and bounded output write (`writtenLen ≤ outCap`) using purely
+    unboxed `UInt64`/`UInt8` primitives (`0` undefined `lean_*` runtime symbols). -/
+@[inline, export leannative_verify_zero_copy_slice_io]
+def verifyZeroCopySliceIoC
+    (inPtr inLen outPtr outCap writtenLen : UInt64) (is32Bit : UInt8) : UInt8 :=
+  let widthOk := is32Bit ≤ 1
+  let inNonNull := inLen == 0 || inPtr != 0
+  let outNonNull := outCap == 0 || outPtr != 0
+  let inFits := zeroCopySpanFitsU64 inPtr inLen is32Bit
+  let outFits := zeroCopySpanFitsU64 outPtr outCap is32Bit
+  let disjoint :=
+    inLen == 0 || outCap == 0 ||
+    (inLen ≤ outPtr && inPtr ≤ outPtr - inLen) ||
+    (outCap ≤ inPtr && outPtr ≤ inPtr - outCap)
+  let writeFits := writtenLen ≤ outCap
+  if widthOk && inNonNull && outNonNull && inFits && outFits && disjoint && writeFits then 1
+  else 0
+
+/-- Certified zero-copy input/output slice check parameters (`≤ 3` fields). -/
+structure ZeroCopySliceIoCheck where
+  inSpan  : UInt64 × UInt64
+  outSpan : UInt64 × UInt64
+  writeW  : UInt64 × UInt8
+  deriving Repr, DecidableEq, BEq
+
+def checkZeroCopySliceIo (c : ZeroCopySliceIoCheck) : Bool :=
+  verifyZeroCopySliceIoC c.inSpan.1 c.inSpan.2 c.outSpan.1 c.outSpan.2 c.writeW.1 c.writeW.2 == 1
+
+theorem zero_copy_slice_io_gate_sound (c : ZeroCopySliceIoCheck) :
+    checkZeroCopySliceIo c = true ↔
+      (c.writeW.2 ≤ 1 ∧
+       (c.inSpan.2 = 0 ∨ c.inSpan.1 ≠ 0) ∧
+       (c.outSpan.2 = 0 ∨ c.outSpan.1 ≠ 0) ∧
+       zeroCopySpanFitsU64 c.inSpan.1 c.inSpan.2 c.writeW.2 = true ∧
+       zeroCopySpanFitsU64 c.outSpan.1 c.outSpan.2 c.writeW.2 = true ∧
+       (c.inSpan.2 = 0 ∨ c.outSpan.2 = 0 ∨
+        (c.inSpan.2 ≤ c.outSpan.1 ∧ c.inSpan.1 ≤ c.outSpan.1 - c.inSpan.2) ∨
+        (c.outSpan.2 ≤ c.inSpan.1 ∧ c.outSpan.1 ≤ c.inSpan.1 - c.outSpan.2)) ∧
+       c.writeW.1 ≤ c.outSpan.2) := by
+  rcases c with ⟨⟨ip, il⟩, ⟨op, oc⟩, ⟨wl, w⟩⟩
+  unfold checkZeroCopySliceIo verifyZeroCopySliceIoC
+  dsimp only
+  split <;> simp_all [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
+    beq_iff_eq, bne_iff_ne, and_assoc, or_assoc]
+
+def zeroCopySliceIoMetaSpec : MetaGateSpec ZeroCopySliceIoCheck
+    (fun c =>
+      c.writeW.2 ≤ 1 ∧
+      (c.inSpan.2 = 0 ∨ c.inSpan.1 ≠ 0) ∧
+      (c.outSpan.2 = 0 ∨ c.outSpan.1 ≠ 0) ∧
+      zeroCopySpanFitsU64 c.inSpan.1 c.inSpan.2 c.writeW.2 = true ∧
+      zeroCopySpanFitsU64 c.outSpan.1 c.outSpan.2 c.writeW.2 = true ∧
+      (c.inSpan.2 = 0 ∨ c.outSpan.2 = 0 ∨
+       (c.inSpan.2 ≤ c.outSpan.1 ∧ c.inSpan.1 ≤ c.outSpan.1 - c.inSpan.2) ∨
+       (c.outSpan.2 ≤ c.inSpan.1 ∧ c.outSpan.1 ≤ c.inSpan.1 - c.outSpan.2)) ∧
+      c.writeW.1 ≤ c.outSpan.2) :=
+  ⟨checkZeroCopySliceIo, fun c => (zero_copy_slice_io_gate_sound c).mp,
+   fun c => (zero_copy_slice_io_gate_sound c).mpr,
+   ⟨(4096, 64), (8192, 128), (64, 1)⟩, ⟨(4096, 64), (4128, 128), (64, 1)⟩, rfl, rfl⟩
+
+theorem overlap_or_overflow_rejects_zero_copy_slice_io (c : ZeroCopySliceIoCheck)
+    (h_bad : ¬ (c.writeW.2 ≤ 1 ∧
+      (c.inSpan.2 = 0 ∨ c.inSpan.1 ≠ 0) ∧
+      (c.outSpan.2 = 0 ∨ c.outSpan.1 ≠ 0) ∧
+      zeroCopySpanFitsU64 c.inSpan.1 c.inSpan.2 c.writeW.2 = true ∧
+      zeroCopySpanFitsU64 c.outSpan.1 c.outSpan.2 c.writeW.2 = true ∧
+      (c.inSpan.2 = 0 ∨ c.outSpan.2 = 0 ∨
+       (c.inSpan.2 ≤ c.outSpan.1 ∧ c.inSpan.1 ≤ c.outSpan.1 - c.inSpan.2) ∨
+       (c.outSpan.2 ≤ c.inSpan.1 ∧ c.outSpan.1 ≤ c.inSpan.1 - c.outSpan.2)) ∧
+      c.writeW.1 ≤ c.outSpan.2)) :
+    checkZeroCopySliceIo c = false :=
+  zeroCopySliceIoMetaSpec.rejects_unsafe c h_bad
+
+#guard verifyLowTwiddleZmmNttC 64 0 3 1 == 1
+#guard verifyLowTwiddleZmmNttC 64 1 3 1 == 0
+#guard verifyTriNeonFoldFourC 0 3 17 0 == 1
+#guard verifyTriNeonFoldFourC 2 3 17 0 == 0
+#guard verifyZeroCopySliceIoC 4096 64 8192 128 64 0 == 1
+#guard verifyZeroCopySliceIoC 4096 64 8192 128 64 1 == 1
+#guard verifyZeroCopySliceIoC 0 16 8192 128 16 0 == 0
+#guard verifyZeroCopySliceIoC 4096 64 0 128 0 0 == 0
+#guard verifyZeroCopySliceIoC 4096 64 4128 128 32 0 == 0
+#guard verifyZeroCopySliceIoC 0xFFFFFFF0 16 8192 128 16 1 == 1
+#guard verifyZeroCopySliceIoC 0xFFFFFFFF 1 8192 128 1 1 == 1
+#guard verifyZeroCopySliceIoC 0xFFFFFFF0 32 8192 128 16 1 == 0
+#guard verifyZeroCopySliceIoC 0xFFFFFFF0 32 8192 128 16 0 == 1
+#guard verifyZeroCopySliceIoC 0xFFFFFFFFFFFFFFFF 1 8192 128 1 0 == 1
+#guard verifyZeroCopySliceIoC 0xFFFFFFFFFFFFFFFF 2 8192 128 1 0 == 0
+#guard verifyZeroCopySliceIoC 4096 64 8192 32 64 0 == 0
+#guard verifyZeroCopySliceIoC 4096 64 8192 128 64 2 == 0
+
+structure CorpusTimingSample where
+  baselineNs : Nat
+  candidateNs : Nat
+  hits : Nat
+  declName : String := ""
+  deriving Repr, DecidableEq, Inhabited, BEq
+
+def meetsOnePercentE2EGain (b c : Nat) : Bool :=
+  b > 0 && c * 100 <= b * 99
+
+def corpusProdBaseline (corpus : List CorpusTimingSample) : Nat :=
+  corpus.foldl (fun acc s => acc * s.baselineNs) 1
+
+def corpusProdCandidate (corpus : List CorpusTimingSample) : Nat :=
+  corpus.foldl (fun acc s => acc * s.candidateNs) 1
+
+def meetsCorpusGeomeanOnePercentGain (corpus : List CorpusTimingSample) : Bool :=
+  !corpus.isEmpty &&
+    corpus.all (fun s => s.baselineNs > 0 && s.candidateNs > 0) &&
+    corpusProdCandidate corpus * (100 ^ corpus.length) <=
+      corpusProdBaseline corpus * (99 ^ corpus.length)
+
+/-- Leave-one-out evidence. Legacy field names are preserved for JSON compatibility:
+`baselineNs` is the total WITHOUT this site; `soloCandidateNs` is the retained-set total.
+Pairs are (without-site, with-site) in canonical workload order. Survivors share the final
+retained combination; rejected sites carry evidence from their elimination round. -/
+structure CandidateAblationSample where
+  siteIdx : Nat
+  declName : String := ""
+  baselineNs : Nat
+  soloCandidateNs : Nat
+  hits : Nat := 1
+  workloadPairs : List (Nat × Nat) := []
+  deriving Repr, DecidableEq, Inhabited, BEq
+
+def candidateAblationSurvives (s : CandidateAblationSample) : Bool :=
+  s.hits > 0 && s.baselineNs > 0 && s.soloCandidateNs > 0 &&
+    meetsCorpusGeomeanOnePercentGain (s.workloadPairs.map fun (b, c) =>
+      { baselineNs := b, candidateNs := c, hits := s.hits })
+
+def keepSiteByAblations (ablations : List CandidateAblationSample) (siteIdx : Nat)
+    (expectedPairs : Nat := 1) : Bool :=
+  let matching := ablations.filter (fun s => s.siteIdx == siteIdx)
+  !matching.isEmpty && matching.all (fun s =>
+    s.workloadPairs.length == expectedPairs && candidateAblationSurvives s)
+
+/-- Exact one-percent wall-clock gain without overflowing or allocating bignums. -/
+@[inline, export leannative_verify_e2e_gain_u64]
+def verifyE2EGainU64C (baselineNs candidateNs hits : UInt64) : UInt8 :=
+  let saving := baselineNs / 100 + (if baselineNs % 100 == 0 then 0 else 1)
+  if baselineNs > 0 && candidateNs > 0 && hits > 0 && candidateNs ≤ baselineNs &&
+      saving ≤ baselineNs - candidateNs then 1 else 0
+
+structure E2EGainCheck where
+  baselineNs : UInt64
+  candidateNs : UInt64
+  hits : UInt64
+
+def checkE2EGain (c : E2EGainCheck) : Bool :=
+  verifyE2EGainU64C c.baselineNs c.candidateNs c.hits == 1
+
+theorem e2e_gain_gate_sound (c : E2EGainCheck) :
+    checkE2EGain c = true ↔
+      0 < c.baselineNs.toNat ∧ 0 < c.candidateNs.toNat ∧ 0 < c.hits.toNat ∧
+      c.candidateNs.toNat * 100 ≤ c.baselineNs.toNat * 99 := by
+  rcases c with ⟨b, c, h⟩
+  have hb := b.toNat_lt
+  have hc := c.toNat_lt
+  have hr : (b % 100 == 0) = true ↔ b.toNat % 100 = 0 := by
+    simp [← UInt64.toNat_inj, UInt64.toNat_mod]
+  unfold checkE2EGain verifyE2EGainU64C
+  by_cases hle : c ≤ b
+  · rw [UInt64.le_iff_toNat_le] at hle
+    have hs : (b - c).toNat = b.toNat - c.toNat := UInt64.toNat_sub_of_le b c hle
+    simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat,
+      UInt64.toNat_add, UInt64.toNat_div, hs, Bool.and_eq_true, decide_eq_true_eq]
+    split <;> simp_all [UInt64.toNat_ofNat] <;> omega
+  · have hbad : ¬ c.toNat * 100 ≤ b.toNat * 99 := by
+      simp only [UInt64.le_iff_toNat_le] at hle
+      omega
+    simp [hle, hbad]
+
+def e2eGainMetaSpec : MetaGateSpec E2EGainCheck
+    (fun c => 0 < c.baselineNs.toNat ∧ 0 < c.candidateNs.toNat ∧ 0 < c.hits.toNat ∧
+      c.candidateNs.toNat * 100 ≤ c.baselineNs.toNat * 99) :=
+  ⟨checkE2EGain, fun c => (e2e_gain_gate_sound c).mp,
+    fun c => (e2e_gain_gate_sound c).mpr, ⟨1000, 990, 1⟩, ⟨1000, 991, 1⟩, rfl, rfl⟩
+
+theorem insufficient_gain_rejects_e2e (c : E2EGainCheck)
+    (h : c.baselineNs.toNat * 99 < c.candidateNs.toNat * 100) : checkE2EGain c = false :=
+  e2eGainMetaSpec.rejects_unsafe c (by omega)
 
 end LeanNative.Spec
