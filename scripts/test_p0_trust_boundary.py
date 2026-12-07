@@ -1012,6 +1012,70 @@ class TestP0TrustBoundary(unittest.TestCase):
             self.assertEqual(add_rec["fallback_decls"], [])
             self.assertTrue(add_rec["fully_proved_closure"])
 
+            # Bug A (a): TV-compressed `Pick.lean` (`compressScalarCode` rewrites `.ite` -> `S_sel`)
+            # MUST NOT be laundered into `proved_decls` (fails closed on `lnir`, stays out of `proved_decls` on `hybrid`).
+            pick_file = tdir / "Pick.lean"
+            pick_file.write_text(
+                "@[noinline] def pick (b : Bool) (x y : UInt64) : UInt64 := if b then x + 1 else y + 2\n",
+                encoding="utf-8",
+            )
+            pick_lnir = subprocess.run(
+                [str(full_bin), "backend-plan", str(pick_file), "--backend=lnir"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(pick_lnir.returncode, 0, "TV-compressed Pick.lean must not pass --backend=lnir as A_L3")
+            pick_hyb = subprocess.run(
+                [str(full_bin), "backend-plan", str(pick_file), "--backend=hybrid"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(pick_hyb.returncode, 0, pick_hyb.stderr + pick_hyb.stdout)
+            pick_rec = json.loads(pick_hyb.stdout)
+            self.assertNotIn("l_pick", pick_rec["proved_decls"])
+            self.assertFalse(pick_rec["fully_proved_closure"])
+
+            # Bug A (b): `Inlined.lean` rewritten by unproved `normalizeAndInlineLocalDefs`
+            # MUST NOT launder `l_caller` into `proved_decls`.
+            inlined_file = tdir / "Inlined.lean"
+            inlined_file.write_text(
+                "def helper (x : UInt64) : UInt64 := x + 5\n"
+                "@[noinline] def caller (x : UInt64) : UInt64 := helper x * 3\n",
+                encoding="utf-8",
+            )
+            inlined_hyb = subprocess.run(
+                [str(full_bin), "backend-plan", str(inlined_file), "--backend=hybrid"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(inlined_hyb.returncode, 0, inlined_hyb.stderr + inlined_hyb.stdout)
+            inlined_rec = json.loads(inlined_hyb.stdout)
+            self.assertNotIn("l_caller", inlined_rec["proved_decls"])
+            self.assertFalse(inlined_rec["fully_proved_closure"])
+
+            # [P2-2]: `lean-native-core backend-plan <rc.lean> --backend=lnir --allow-rc-adt-llvm`
+            # forwards `--allow-rc-adt` when delegating `.lean` inputs to sibling `lean-native emit-lnir`.
+            fst_two_file = tdir / "FstTwoPure.lean"
+            fst_two_file.write_text(
+                "inductive PairObj where | mk (a b : Option UInt64)\n"
+                "def tagOf (p : PairObj) : UInt64 := match p with | .mk .none _ => 0 | .mk (.some _) _ => 1\n",
+                encoding="utf-8",
+            )
+            core_rc_plan = subprocess.run(
+                [str(CORE_BIN), "backend-plan", str(fst_two_file), "--backend=lnir", "--allow-rc-adt-llvm"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(core_rc_plan.returncode, 0, core_rc_plan.stderr + core_rc_plan.stdout)
+            core_rc_rec = json.loads(core_rc_plan.stdout)
+            self.assertEqual(core_rc_rec["proved_decls"], [])
+            self.assertGreater(core_rc_rec["compiled_count"], 0)
+            self.assertFalse(core_rc_rec["fully_proved_closure"])
+
             # Flag misuse before `runFrontendBackendPlan` fails closed identically to `lean-native-core`.
             bad_flag_plan = subprocess.run(
                 [

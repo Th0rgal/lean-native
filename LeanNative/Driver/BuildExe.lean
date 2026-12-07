@@ -165,6 +165,8 @@ private partial def collectWitnessCodeCtorsAndCallees (ctors callees : List Lean
     declarations directly covered by `lowerRealLCNFDecl_sound_with` receive `.verifiedKernelProof`. -/
 def collectDirectStage1BWitnessesM (declNames : Array Lean.Name) (arch : TargetArch) :
     Lean.CoreM (List LNIRDecl) := do
+  if arch.isFreestandingEmbedded then
+    return []
   let env ← getEnv
   let mut witnesses : List LNIRDecl := []
   for name in declNames do
@@ -173,7 +175,8 @@ def collectDirectStage1BWitnessesM (declNames : Array Lean.Name) (arch : TargetA
         if ← declUsesSignedScalarLocally impureDecl then
           continue
         let metaInfo := getLCNFDeclMetadata env impureDecl.name
-        if metaInfo.isExtern || metaInfo.hasForeignImpl || metaInfo.initReason != .leanBody then
+        if metaInfo.isExtern || metaInfo.hasForeignImpl || metaInfo.initReason != .leanBody ||
+            metaInfo.mangledSymbol.startsWith "_lean_native_lib_" then
           continue
         match impureDecl.value with
         | .extern _ => continue

@@ -172,31 +172,6 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
         fallbackNames.isEmpty && !compiled.isEmpty && proved.length == compiled.length
     }
 
-private def scalarHasNonStage1BOp : ScalarExpr → Bool
-  | .binOp op lhs rhs =>
-    let isGfSimd := match op with
-      | .clmul64 | .clmul64Hi | .gf2Affine | .eor3 => true
-      | _ => false
-    isGfSimd || scalarHasNonStage1BOp lhs || scalarHasNonStage1BOp rhs
-  | .unaryOp _ arg => scalarHasNonStage1BOp arg
-  | .select c t e => scalarHasNonStage1BOp c || scalarHasNonStage1BOp t || scalarHasNonStage1BOp e
-  | .fma a b c => scalarHasNonStage1BOp a || scalarHasNonStage1BOp b || scalarHasNonStage1BOp c
-  | .constU64 _ | .constBool _ | .var _ => false
-
-/-- Check whether an `LNIRCode` block calls any `@[extern]` / `lean_native_rt_*` shim or uses
-    non-Stage-1B GF-SIMD / slice / heap operations. -/
-private def codeHasNonStage1BOp : LNIRCode → Bool
-  | .letBind _ _ (.call _ _ _ isExt) k => isExt || codeHasNonStage1BOp k
-  | .letBind _ _ (.scalar se) k => scalarHasNonStage1BOp se || codeHasNonStage1BOp k
-  | .letBind _ _ (.sarrayLen _) _ | .letBind _ _ (.sarrayDataPtr _ _) _
-  | .letBind _ _ (.sarrayEnsureExclusive _ _) _ | .letBind _ _ (.sarrayGet _ _ _) _
-  | .letBind _ _ (.sarraySet _ _ _ _) _ | .letBind _ _ (.rawLoad _ _ _) _ => true
-  | .letBind _ _ _ k | .parFor _ _ _ _ _ k => codeHasNonStage1BOp k
-  | .rawStore _ _ _ _ _ | .incRef _ _ _ | .decRef _ _ _ => true
-  | .ite _ t e | .seqFor _ _ _ _ _ _ t e =>
-    codeHasNonStage1BOp t || codeHasNonStage1BOp e
-  | .ret _ | .unreachable => false
-
 private def isPureStage1BScalarType : LNIRType → Bool
   | .i1 | .i8 | .i16 | .i32 | .i64 | .usize | .unit => true
   | .tuple fs => !fs.isEmpty && fs.all fun f =>
@@ -205,11 +180,54 @@ private def isPureStage1BScalarType : LNIRType → Bool
       | _ => false
   | _ => false
 
+/-- Exhaustive positive Stage-1B binary-operator whitelist (no catch-all). -/
+private def binOpIsPureStage1B : BinOp → Bool
+  | .add | .sub | .mul | .div | .mod | .bitAnd | .bitOr | .bitXor
+  | .shl | .shr | .sar | .eq | .lt | .le => true
+  | .addChecked256 | .subChecked256 | .mulChecked256
+  | .clmul64 | .clmul64Hi | .gf2Affine | .eor3 => false
+
+/-- Exhaustive positive Stage-1B unary-operator whitelist (no catch-all). -/
+private def unaryOpIsPureStage1B : UnaryOp → Bool
+  | .not | .neg => true
+  | .clz256 => false
+
+private def scalarIsPureStage1B : ScalarExpr → Bool
+  | .constU64 _ | .constBool _ | .var _ => true
+  | .binOp op lhs rhs => binOpIsPureStage1B op && scalarIsPureStage1B lhs && scalarIsPureStage1B rhs
+  | .unaryOp op arg => unaryOpIsPureStage1B op && scalarIsPureStage1B arg
+  | .select c t e => scalarIsPureStage1B c && scalarIsPureStage1B t && scalarIsPureStage1B e
+  | .fma a b c => scalarIsPureStage1B a && scalarIsPureStage1B b && scalarIsPureStage1B c
+
+/-- Exhaustive positive Stage-1B expression whitelist (no catch-all): explicitly rejects
+    `.constU256`, `.mulDivDown`, `.mulDivUp`, `.storageLoad`, `.storageStore`, heap/RC/ctor,
+    `sarray`/raw-memory, boxing, and `@[extern]` calls. -/
+private def exprIsPureStage1B : LNIRExpr → Bool
+  | .scalar se => scalarIsPureStage1B se
+  | .mkTuple _ | .projTuple _ _ => true
+  | .call _ _ retTy isExt => !isExt && isPureStage1BScalarType retTy
+  | .constU256 _ | .mulDivDown _ _ _ | .mulDivUp _ _ _
+  | .storageLoad _ _ | .storageStore _ _ _
+  | .allocCtor _ _ _ | .ctorGetObj _ _ | .ctorGetScalar _ _ _
+  | .isExclusive _ | .sarrayLen _ | .sarrayDataPtr _ _ | .sarrayEnsureExclusive _ _
+  | .sarrayGet _ _ _ | .sarraySet _ _ _ _ | .rawLoad _ _ _
+  | .boxScalar _ _ | .unboxScalar _ _ => false
+
+/-- Exhaustive positive Stage-1B code whitelist (no catch-all): explicitly rejects `.rawStore`,
+    `.incRef`, `.decRef`, `.seqFor`, and `.parFor`. -/
+private def codeIsPureStage1B : LNIRCode → Bool
+  | .letBind _ ty rhs k => isPureStage1BScalarType ty && exprIsPureStage1B rhs && codeIsPureStage1B k
+  | .ite _ t e => codeIsPureStage1B t && codeIsPureStage1B e
+  | .ret _ | .unreachable => true
+  | .rawStore _ _ _ _ _ | .incRef _ _ _ | .decRef _ _ _
+  | .seqFor _ _ _ _ _ _ _ _ | .parFor _ _ _ _ _ _ => false
+
 /-- Stamp `.verifiedKernelProof` (`A_L3`) on LCNF-ingested `.lean` declarations ONLY when an exact
     direct uncompressed `RealLCNFBridge.lowerRealLCNFDecl` witness `w ∈ directWitnesses` matches
     `(d.params, d.retTy, d.body)` verbatim — excluding TV-compressed (`compressScalarCode`) bodies,
     `JpOutline` trusted-prepass declarations/synthesized helpers, `normalizeAndInlineLocalDefs`
-    rewrites, Stage 1D RC-ADT, `@[extern]`/runtime shims, slices, and GF-SIMD intrinsics. -/
+    rewrites, `_lean_native_lib_*` copies, Stage 1D RC-ADT, `@[extern]`/runtime shims, slices,
+    EVM/256-bit/GPU-parallel ops, and GF-SIMD intrinsics. -/
 def classifyIngestedStage1BDecl (allowRcAdt : Bool) (directWitnesses : List LNIRDecl) (d : LNIRDecl) : LNIRDecl :=
   let witnessMatches :=
     match directWitnesses.find? (fun w => w.name == d.name) with
@@ -217,12 +235,13 @@ def classifyIngestedStage1BDecl (allowRcAdt : Bool) (directWitnesses : List LNIR
     | none => false
   let eligible :=
     !allowRcAdt &&
+    !d.name.startsWith "_lean_native_lib_" &&
     witnessMatches &&
     d.assurance == .tested &&
     !d.containsRcAdt &&
     d.params.all (fun p => isPureStage1BScalarType p.ty) &&
     isPureStage1BScalarType d.retTy &&
-    !codeHasNonStage1BOp d.body
+    codeIsPureStage1B d.body
   if eligible then { d with assurance := .verifiedKernelProof } else d
 
 def classifyIngestedStage1BModule (allowRcAdt : Bool) (directWitnesses : List LNIRDecl) (m : LNIRModule) : LNIRModule :=

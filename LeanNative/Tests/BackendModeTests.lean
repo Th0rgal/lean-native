@@ -445,4 +445,31 @@ private def l3CallsRcOptInMod : LNIRModule := {
   (fun r => (r.provedDecls, r.compiledDecls, r.fallbackDecls, r.fullyProvedClosure)) ==
   some ([], ["rc_opt_in_callee", "call_rc_opt_in"], [], false)
 
+-- 14. Exhaustive positive Stage-1B whitelist: even with an identical witness, declarations using
+--     `.constU256`, `.parFor`, or `_lean_native_lib_*` names are never stamped `.verifiedKernelProof`.
+private def u256ConstDecl : LNIRDecl := {
+  name := "l_u256_const"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .letBind 1 .u256 (.constU256 UInt256.zero) (.ret 0)
+  assurance := .tested
+}
+
+private def libCopyDecl : LNIRDecl := {
+  rawAddOneWitness with
+  name := "_lean_native_lib_addOne"
+}
+
+private def parForDecl : LNIRDecl := {
+  name := "l_par_for"
+  params := [{ id := 0, name := "x", ty := .i64 }]
+  retTy := .i64
+  body := .parFor 0 0 [0] .i64 .zipAdd (.ret 0)
+  assurance := .tested
+}
+
+#guard (classifyIngestedStage1BDecl false [u256ConstDecl] u256ConstDecl).assurance == .tested
+#guard (classifyIngestedStage1BDecl false [libCopyDecl] libCopyDecl).assurance == .tested
+#guard (classifyIngestedStage1BDecl false [parForDecl] parForDecl).assurance == .tested
+
 end LeanNative.Tests.BackendModeTests
