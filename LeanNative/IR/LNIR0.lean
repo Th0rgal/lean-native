@@ -78,6 +78,9 @@ inductive PrimOp where
   | projScalar (byteOff : Nat) (ty : ScalarTy)
   | ctorTag
   | isShared
+  /-- Address of the C function `sym` as a `lean_object*`-sized pointer (closure code pointer for `.pap`).
+      `sym` must be a local declaration or appear in `Module.externSigs`. -/
+  | fnAddr (sym : String)
   deriving Repr, DecidableEq, Inhabited, BEq
 
 /-- Pure, read-only pre-mutation guard condition evaluated on `(VarEnv, Heap)` via `evalGuard : Option Bool`.
@@ -385,6 +388,9 @@ end Decl
 structure Module where
   moduleName : String
   decls      : List Decl
+  /-- C-ABI signatures `(symbol, params, ret)` of callees defined outside `decls`: sibling declarations
+      left in `stock.o` and imported Lean functions (all `LEAN_EXPORT` in `EmitC` output). -/
+  externSigs : List (String × List LNIRType × LNIRType) := []
   deriving Repr, Inhabited, BEq
 
 namespace Module

@@ -166,28 +166,35 @@ def parseNmSymbols (nmOut : String) (isDarwin : Bool := false) : List (String ×
     | _ => none
 
 /-- Compute the closed native call-cone fixed point: any declaration that fails `LLVMLower.lowerModuleChecked`
-    or calls an unresolved non-runtime symbol cascades cleanly to `fallback` so zero `@llvm.trap` stubs are emitted. -/
-def closeNativeCone (arch : TargetArch) :
+    or calls an unresolved symbol cascades cleanly to `fallback` so zero `@llvm.trap` stubs are emitted.
+    A callee resolves when it is a registered runtime shim, a native declaration, or an `externSigs` symbol
+    (a sibling left in `stock.o` or an imported Lean function, both `LEAN_EXPORT` in `EmitC` output). -/
+def closeNativeCone (arch : TargetArch) (externSigs : List (String × List LNIRType × LNIRType) := []) :
     Nat → List LNIR0.Decl → List (String × String) → (List LNIR0.Decl × List (String × String))
   | 0, decls, fbs => (decls, fbs)
   | fuel + 1, decls, fbs =>
     let nativeNames := decls.map (·.name)
+    let resolves (c : String) : Bool :=
+      (c.startsWith "lean_native_rt_" && (LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? c).isSome) ||
+      nativeNames.contains c || externSigs.any (·.1 == c)
     let validHere (d : LNIR0.Decl) : Bool :=
       !isInitOrClosedSym d.name &&
       d.name != "_lean_main" &&
-      d.body.callees.all (fun c => c.startsWith "lean_native_rt_" || nativeNames.contains c)
+      d.body.callees.all resolves
     let (kept, dropped) := decls.partition validHere
     if dropped.isEmpty then
-      match lowerModuleChecked { moduleName := "cone", decls := kept } arch with
+      match lowerModuleChecked { moduleName := "cone", decls := kept, externSigs := externSigs } arch with
       | some _ => (kept, fbs)
       | none =>
         let allSigs := kept.map fun d => (d.name, d.params.map (·.ty), d.retTy)
-        let (indivOk, indivBad) := kept.partition fun d => (lowerDeclToFn allSigs d).isSome
+        let (indivOk, indivBad) := kept.partition fun d =>
+          (lowerDeclToFn allSigs d (externSigs := externSigs)).isSome
         if indivBad.isEmpty then ([], fbs ++ kept.map (fun d => (d.name, "llvm_module_lower_rejected")))
-        else closeNativeCone arch fuel indivOk (fbs ++ indivBad.map (fun d => (d.name, "llvm_decl_lower_rejected")))
+        else closeNativeCone arch externSigs fuel indivOk
+          (fbs ++ indivBad.map (fun d => (d.name, "llvm_decl_lower_rejected")))
     else
       let newFbs := fbs ++ dropped.map (fun d => (d.name, "calls_fallback_or_entry"))
-      closeNativeCone arch fuel kept newFbs
+      closeNativeCone arch externSigs fuel kept newFbs
 
 /-- Classify an already-ingested `LNIR0.Module` under `mode`, returning `(closedModule, receipt)`. -/
 def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
@@ -209,7 +216,8 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     for (fbName, fbWhy) in initFallbacks do
       summaries := summaries ++ [{ name := fbName, proved := false, compiledNative := false, fallbackReason? := some fbWhy }]
     for d in optMod.decls do
-      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && modOk && (lowerDeclToFn allSigs d).isSome
+      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && modOk &&
+        (lowerDeclToFn allSigs d (externSigs := optMod.externSigs)).isSome
       summaries := summaries ++ [{
         name := d.name
         proved := ok
@@ -220,8 +228,10 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     return (optMod, recp)
   | .hybrid =>
     let (optMod, _) := optimizeModule rawMod
-    let (closedDecls, allFallbacks) := closeNativeCone arch (optMod.decls.length + 1) optMod.decls initFallbacks
-    let closedMod : LNIR0.Module := { moduleName := filePath, decls := closedDecls }
+    let (closedDecls, allFallbacks) :=
+      closeNativeCone arch optMod.externSigs (optMod.decls.length + 1) optMod.decls initFallbacks
+    let closedMod : LNIR0.Module :=
+      { moduleName := filePath, decls := closedDecls, externSigs := optMod.externSigs }
     let nativeSummaries := closedDecls.map fun d =>
       { name := d.name, proved := true, compiledNative := true, fallbackReason? := none : BackendDeclSummary }
     let fbSummaries := allFallbacks.map fun (n, r) =>
