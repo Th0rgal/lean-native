@@ -13,6 +13,7 @@ import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Semantics.Wave1Specs
 import LeanNative.Proofs.Wave1ClosureLoweringProofs
 import LeanNative.Proofs.Wave1MutationLoweringProofs
+import LeanNative.Proofs.Wave1SliceWorldLoweringProofs
 import LeanNative.Semantics.Wave2Specs
 
 /-!
@@ -271,6 +272,29 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Wave1Mutation.unreserved_not_refines
   , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_not_contract
   , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_corrupts_root
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.externShimSym_byteArray_array_validated
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteArrayData_not_validated
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteUget_extCall_iff
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayUget_extCall_iff
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayPush_extCall_contract
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteUget_omniEval
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayUget_omniEval
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayPush_omniEval
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.classifyImpureType_lcVoid
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.keepArgs_length
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.stripWorldArgs_omits_unit
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.lowerImpureDecl_io_pair
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.lowerImpureDecl_io_jp
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIo_worldProgAligned
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.verifyModuleRoundtrip_of_wellFormed
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.sliceLL_wellFormed
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.sliceDecls_lowerDeclToFn
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.sliceLL_roundtrip
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIoLL_wellFormed
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIoDecls_lowerDeclToFn
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIoLL_roundtrip
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.unincrementedPush_lowered_not_post
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.retainedWorld_not_aligned_and_rejected
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
