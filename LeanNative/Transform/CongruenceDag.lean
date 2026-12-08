@@ -11,7 +11,8 @@ polarities: `eqExact` (`src = tgt`) and `refines` (`src = .poison ∨ tgt = src`
 A trace is a list of `DagStep`s. Each step derives one `Fact` `(pol, lhs, rhs)` from earlier
 facts, from the DAG structure, and from assumed contextual `CtxFact`s. `.symm` is only accepted
 at `.eqExact`. `.cong` at `.refines` is only accepted through poison-monotone operators, so it is
-rejected under `freeze`. Soundness is proved in `LeanNative.Proofs.Passes.CongruenceDagProofs`.
+rejected under `freeze`; `.cong` of two distinct `freeze` nodes additionally needs `nonPoison` of
+the operand, since each `freeze` may independently choose a value for poison. Soundness is proved in `LeanNative.Proofs.Passes.CongruenceDagProofs`.
 -/
 
 namespace LeanNative.Transform.CongruenceDag
@@ -20,7 +21,7 @@ open LeanNative.Backend.TargetIR
 open LeanNative.Backend.VeIRValidator
 
 /-- `src` refines `tgt` iff `src` is poison or both are equal. -/
-def _root_.LeanNative.Backend.VeIRValidator.VeIRWord.refines (src tgt : VeIRWord) : Prop :=
+def wordRefines (src tgt : VeIRWord) : Prop :=
   src = .poison ∨ tgt = src
 
 inductive Polarity where
@@ -37,7 +38,7 @@ def Polarity.le (p q : Polarity) : Bool := p.join q == q
 
 def polarityRel : Polarity → VeIRWord → VeIRWord → Prop
   | .eqExact, src, tgt => src = tgt
-  | .refines, src, tgt => src.refines tgt
+  | .refines, src, tgt => wordRefines src tgt
 
 /-- Node operators. `var`/`const` are leaves, `freeze` is unary, the rest are binary. -/
 inductive DagOp where
@@ -133,7 +134,9 @@ inductive DagStep where
   | refl (a : Nat)
   | symm (i : Nat)
   | trans (i j : Nat)
-  /-- Nodes `a`, `b` share an operator; facts `i`, `j` relate their operands at `≤ p`. -/
+  /-- Nodes `a`, `b` share an operator; facts `i`, `j` relate their operands at `≤ p`. Two
+  distinct `freeze`s may pick different values for a poison operand, so merging them needs
+  `nonPoison` of the operand. -/
   | cong (p : Polarity) (a b i j : Nat)
   /-- `a = x + 0` ⟶ `x`. -/
   | add_zero (a : Nat)
@@ -165,6 +168,7 @@ def checkDagStep (dag : Dag) (ctx : List CtxFact) (facts : Array Fact) : DagStep
     let some na := nodeAt dag a | none
     let some nb := nodeAt dag b | none
     if na.op = nb.op ∧ (p = .eqExact ∨ na.op.isPoisonMonotone) ∧
+        (na.op.isPoisonMonotone ∨ a = b ∨ .nonPoison na.lhs ∈ ctx) ∧
         (na.op.arity < 1 ∨ factAt facts i na.lhs nb.lhs p) ∧
         (na.op.arity < 2 ∨ factAt facts j na.rhs nb.rhs p) then some ⟨p, a, b⟩ else none
   | .add_zero a => do

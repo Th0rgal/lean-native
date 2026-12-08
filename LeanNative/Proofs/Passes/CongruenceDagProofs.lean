@@ -10,8 +10,9 @@ Pure-kernel proofs, with no SAT or compiled-code evaluation:
 2. `checkDagStep_sound`, `checkDagTrace_sound`, `dagRewriteGate_sound`: an accepted trace relates
    the source and target roots at the requested polarity, given the `CtxFact`s.
 3. A multi-step positive trace (masked `shl` freeze elision, `xor_self`, congruence, `add_zero`)
-   certified through `withFallback`, and three refuted mutants (`symm` at `.refines`, `.refines`
-   congruence through `freeze`, oversized witness).
+   certified through `withFallback`, and four refuted mutants (`symm` at `.refines`, `.refines`
+   congruence through `freeze`, splitting one `freeze` into two without `nonPoison`, oversized
+   witness).
 -/
 
 namespace LeanNative.Proofs.Passes.CongruenceDagProofs
@@ -115,21 +116,21 @@ theorem evalDag_const {a : Nat} {c : BitVec 64} (h : opAt dag a = some (.const c
 /-! ## Polarity algebra -/
 
 theorem polarityRel_refl (p : Polarity) (x : VeIRWord) : polarityRel p x x := by
-  cases p <;> simp [polarityRel, VeIRWord.refines]
+  cases p <;> simp [polarityRel, wordRefines]
 
 theorem polarityRel_mono {p q : Polarity} {x y : VeIRWord} (hle : p.le q = true)
     (h : polarityRel p x y) : polarityRel q x y := by
-  cases p <;> cases q <;> simp_all [Polarity.le, Polarity.join, polarityRel, VeIRWord.refines]
+  cases p <;> cases q <;> simp_all [Polarity.le, Polarity.join, polarityRel, wordRefines]
 
 theorem polarityRel_trans {p q : Polarity} {x y z : VeIRWord} (h1 : polarityRel p x y)
     (h2 : polarityRel q y z) : polarityRel (p.join q) x z := by
-  cases p <;> cases q <;> simp only [Polarity.join, polarityRel, VeIRWord.refines] at * <;>
+  cases p <;> cases q <;> simp only [Polarity.join, polarityRel, wordRefines] at * <;>
     rcases h1 with h1 | h1 <;> (try rcases h2 with h2 | h2) <;> subst_vars <;> simp
 
 theorem evalOp_refines {w : IntWidth} {op : DagOp} {x y x' y' : VeIRWord}
-    (hm : op.isPoisonMonotone = true) (hx : op.arity < 1 ∨ x.refines x')
-    (hy : op.arity < 2 ∨ y.refines y') : (evalOp env w op x y).refines (evalOp env w op x' y') := by
-  unfold VeIRWord.refines at *
+    (hm : op.isPoisonMonotone = true) (hx : op.arity < 1 ∨ wordRefines x x')
+    (hy : op.arity < 2 ∨ wordRefines y y') : wordRefines (evalOp env w op x y) (evalOp env w op x' y') := by
+  unfold wordRefines at *
   cases op <;> simp only [DagOp.isPoisonMonotone, DagOp.arity, evalOp] at hm hx hy ⊢ <;>
     first
     | (simp at hm; done)
@@ -171,7 +172,7 @@ theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagSte
   · rename_i hi _ _ hj he; exact polarityRel_trans (mem hi) (he ▸ mem hj)
   · -- cong
     rename_i p a b i j _ na ha _ nb hb hc
-    obtain ⟨hop, hpm, h1, h2⟩ := hc; rw [evalDag_node ha, evalDag_node hb, ← hop]
+    obtain ⟨hop, hpm, -, h1, h2⟩ := hc; rw [evalDag_node ha, evalDag_node hb, ← hop]
     have r1 := h1.imp_right (factAt_sound hfacts ·); have r2 := h2.imp_right (factAt_sound hfacts ·)
     cases p
     · exact evalOp_congr r1 r2
@@ -185,9 +186,9 @@ theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagSte
     rename_i p a b _ x y ha hc; obtain ⟨rfl, hb, hp⟩ := hc
     rw [evalDag_node ha, evalDag_const hb]
     rcases hp with rfl | hp
-    · cases evalDag env dag x <;> simp [polarityRel, VeIRWord.refines, evalOp, evalBin, clampWidth]
+    · cases evalDag env dag x <;> simp [polarityRel, wordRefines, evalOp, evalBin, clampWidth]
     · obtain ⟨b, hx, -⟩ := nb hp
-      cases p <;> simp [hx, polarityRel, VeIRWord.refines, evalOp, evalBin, clampWidth]
+      cases p <;> simp [hx, polarityRel, wordRefines, evalOp, evalBin, clampWidth]
   · -- band_idem
     rename_i a _ x y ha hxy; subst hxy; rw [evalDag_node ha]
     have := wf x; revert this
@@ -269,7 +270,7 @@ theorem symm_refines_unsound :
     polarityRel .refines .poison (.bits .i64 0#64) ∧
       ¬ polarityRel .refines (.bits .i64 0#64) .poison ∧
       checkDagStep demoDag [] #[⟨.refines, 6, 7⟩] (.symm 0) = none := by
-  simp [polarityRel, VeIRWord.refines, checkDagStep]
+  simp [polarityRel, wordRefines, checkDagStep]
 
 def freezeDag : Dag where
   width := .i64
@@ -280,7 +281,22 @@ theorem cong_freeze_refines_unsound :
     polarityRel .refines .poison (.bits .i64 7#64) ∧
       ¬ polarityRel .refines (evalFreeze .i64 .poison) (evalFreeze .i64 (.bits .i64 7#64)) ∧
       checkDagStep freezeDag [] #[⟨.refines, 0, 1⟩] (.cong .refines 2 3 0 0) = none := by
-  refine ⟨?_, ?_, by decide⟩ <;> simp [polarityRel, VeIRWord.refines, evalFreeze]
+  refine ⟨?_, ?_, by decide⟩ <;> simp [polarityRel, wordRefines, evalFreeze]
+
+/-- `x ^ x` with `x = freeze %v` (node 3) vs. `freeze %v ^ freeze %v` with two distinct freezes
+(node 4), at `i64`. -/
+def freezeSplitDag : Dag where
+  width := .i64
+  nodes := #[⟨.var 0, 0, 0⟩, ⟨.freeze, 0, 0⟩, ⟨.freeze, 0, 0⟩, ⟨.bxor, 1, 1⟩, ⟨.bxor, 1, 2⟩]
+
+/-- Two distinct `freeze`s of a possibly-poison operand may choose different values, so equating
+them (and hence `xor %f1, %f1` with `xor %f1, %f2`) is rejected unless the operand is non-poison. -/
+theorem cong_freeze_split_rejected :
+    checkDagTrace freezeSplitDag [] [.refl 0, .cong .eqExact 1 2 0 0, .refl 1,
+        .cong .eqExact 3 4 2 1] .eqExact 3 4 = false ∧
+      checkDagTrace freezeSplitDag [.nonPoison 0] [.refl 0, .cong .eqExact 1 2 0 0, .refl 1,
+        .cong .eqExact 3 4 2 1] .eqExact 3 4 = true := by
+  decide
 
 /-- A valid but oversized trace is rejected before checking, and the source root is kept. -/
 theorem oversized_witness_falls_back :
