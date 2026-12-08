@@ -5,6 +5,8 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -20,23 +22,78 @@ env:
   TURBO_LEAN_AUDIT_REV: "a49cea4b3c47b8267bcbd844b5f96adfb36f6a70"
 
 jobs:
-  build-and-verify:
-    name: Build Modular Targets, Lint (TRUSTED.md & twins), Proofs & Self-Tests (x86_64)
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-8vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
-    timeout-minutes: 90
+  # Docs-only fast-pass is folded into classify so a docs-only PR never
+  # queues a second job. Always ubuntu-24.04: do not wait on lean.ci app sync.
+  # TRUSTED.md is line-locked by `lean-native lint` and is not docs-only.
+  changes:
+    name: Classify & Docs Fast-Pass (<10s)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+      optin_cuda: ${{ steps.classify.outputs.optin_cuda }}
+      optin_metal: ${{ steps.classify.outputs.optin_metal }}
+      optin_tpu: ${{ steps.classify.outputs.optin_tpu }}
+      optin_embedded: ${{ steps.classify.outputs.optin_embedded }}
+      optin_any: ${{ steps.classify.outputs.optin_any }}
+      bridges: ${{ steps.classify.outputs.bridges }}
+      benchmark: ${{ steps.classify.outputs.benchmark }}
+      tier1: ${{ steps.classify.outputs.tier1 }}
     steps:
+      - name: Checkout lean-native
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" HEAD
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "${BEFORE_SHA}" ]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE_SHA" HEAD || true
+          fi
+          python3 scripts/ci_classify.py --self-test
+          python3 scripts/ci_classify.py
+
+  tier0:
+    name: Tier-0 Blocking PR Gate (x86_64, <3 min)
+    needs: changes
+    if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true')
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    timeout-minutes: 25
+    steps:
+      - name: Fail closed unless classify succeeded
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
+
       - name: Checkout lean-native
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install clang & LLVM 18 tools
+      - name: Install clang & LLVM 18 tools (skip on warm lean.ci images)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
+          set -euo pipefail
+          if command -v clang >/dev/null 2>&1 \
+            && command -v llvm-as-18 >/dev/null 2>&1 \
+            && command -v jq >/dev/null 2>&1 \
+            && command -v python3 >/dev/null 2>&1; then
+            echo "clang, llvm-as-18, jq, and python3 already present; skipping apt-get"
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
+          fi
 
-      - name: Restore Lean toolchain & Lake build cache (read-only on PR)
+      - name: Restore Lean toolchain & Lake build cache
         id: restore-lean-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -62,14 +119,30 @@ jobs:
           echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lean" --version
 
-      - name: Build Core, Proofs (#verify_lean_native_axioms), Tests, and Opt-In Targets
-        env:
-          LEAN_NUM_THREADS: "2"
+      - name: Build LeanNative, Proofs (#verify_lean_native_axioms), Tests, and impacted opt-in targets
         run: |
           set -euo pipefail
-          lake build
-          lake build LeanNativeProofs LeanNativeTests
-          lake build LeanNativeMetal LeanNativeCUDA LeanNativeTPU LeanNativeEmbedded
+          t0=$(date +%s)
+          # Lake 5 sizes its concurrent lean job pool from LEAN_NUM_THREADS.
+          # 12 on lean.ci drives live_resize 4 -> 8 -> 16 -> 24; 4 matches a
+          # 4-vCPU ubuntu-24.04 fallback.
+          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}" = "true" ]; then
+            export LEAN_NUM_THREADS=12
+          else
+            export LEAN_NUM_THREADS=4
+          fi
+          targets=()
+          [ "${{ needs.changes.outputs.optin_cuda }}" = "true" ] && targets+=(LeanNativeCUDA)
+          [ "${{ needs.changes.outputs.optin_metal }}" = "true" ] && targets+=(LeanNativeMetal)
+          [ "${{ needs.changes.outputs.optin_tpu }}" = "true" ] && targets+=(LeanNativeTPU)
+          [ "${{ needs.changes.outputs.optin_embedded }}" = "true" ] && targets+=(LeanNativeEmbedded)
+          if [ "${#targets[@]}" -gt 0 ]; then
+            echo "Impacted opt-in targets: ${targets[*]}"
+          else
+            echo "No opt-in target paths changed; deferring LeanNative{CUDA,Metal,TPU,Embedded} to Tier-1"
+          fi
+          lake build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}"
+          echo "[timing] lake build: $(($(date +%s) - t0))s"
 
       - name: Run TCB/twins/TRUSTED.md lint, self-tests, FastCheck, and BackendMode checks
         run: |
@@ -83,20 +156,14 @@ jobs:
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid" and .proved_count == 1 and .fallback_count == 0'
           ./.lake/build/bin/lean-native emit-llvm -o /tmp/sample_lnir0.ll
           llvm-as-18 /tmp/sample_lnir0.ll -o /tmp/sample_lnir0.bc
-          ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
-          jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
-          grep -q "@\[csimp\] theorem hotCone_csimp" /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
-          grep -q "private theorem hotCone_lnir_veir_cert" /tmp/opt_ci/certs/Certs/HotPolyBenchmarkCert.lean
-          lean /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
-          (cd /tmp/opt_ci/certs && lake build)
 
-      - name: Verify C runtime ABI & formal bridge synchronization
+      - name: Verify C runtime ABI synchronization
         run: |
           set -euo pipefail
           python3 scripts/check_runtime_abi_sync.py --self-test
           python3 scripts/check_runtime_abi_sync.py
 
-      - name: Save Lean toolchain & Lake build cache (main push only)
+      - name: Save Lean toolchain & Lake build cache (cache miss)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -107,10 +174,17 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
 
   turbo-lean-audit:
-    name: External turbo-lean audit-spec Gate (CI audit tool only)
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+    name: Tier-0 turbo-lean audit-spec (cached)
+    needs: changes
+    if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true')
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    timeout-minutes: 25
     steps:
+      - name: Fail closed unless classify succeeded
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
+
       - name: Checkout lean-native
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -119,7 +193,7 @@ jobs:
       - name: Install Rust toolchain (for external turbo-lean audit CLI)
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
-      - name: Restore external turbo-lean audit CLI cache (read-only on PR)
+      - name: Restore external turbo-lean audit CLI cache
         id: restore-turbo-audit
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -127,7 +201,17 @@ jobs:
             ~/.cache/turbo-lean-audit
           key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-audit-${{ env.TURBO_LEAN_AUDIT_REV }}
 
-      - name: Restore Lean toolchain cache for turbo-lean build.rs (read-only on PR)
+      - name: Restore turbo-lean CLI cache
+        id: restore-turbo-lean
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cache/turbo-lean
+          key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-${{ hashFiles('lean-toolchain') }}-${{ env.TURBO_LEAN_AUDIT_REV }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-turbo-lean-${{ hashFiles('lean-toolchain') }}-
+
+      - name: Restore Lean toolchain cache for turbo-lean build.rs
         if: steps.restore-turbo-audit.outputs.cache-hit != 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -141,8 +225,10 @@ jobs:
         if: steps.restore-turbo-audit.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang pkg-config curl git
+          if ! command -v clang >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential clang pkg-config curl git python3
+          fi
           mkdir -p "$HOME/.cache/turbo-lean-audit"
           TMP_TL="$(mktemp -d)"
           trap 'rm -rf "$TMP_TL"' EXIT
@@ -155,8 +241,8 @@ jobs:
           "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
           "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
           export PATH="$HOME/.elan/bin:$PATH"
-          (cd "$TMP_TL/turbo-lean/lean" && LEAN_NUM_THREADS=2 lake build LeanSys LeanNative.Spec)
-          cargo build --release --locked --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
+          (cd "$TMP_TL/turbo-lean/lean" && lake build LeanSys LeanNative.Spec)
+          cargo build --release --locked --jobs 12 --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
           cp "$TMP_TL/turbo-lean/target/release/turbo-lean" "$HOME/.cache/turbo-lean-audit/turbo-lean"
           chmod +x "$HOME/.cache/turbo-lean-audit/turbo-lean"
 
@@ -166,7 +252,7 @@ jobs:
           "$HOME/.cache/turbo-lean-audit/turbo-lean" --version
           "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=700 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('LeanNative audit-spec OK:', d['tight_specs'])"
 
-      - name: Save external turbo-lean audit CLI cache (main push only)
+      - name: Save external turbo-lean audit CLI cache (cache miss)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-turbo-audit.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -174,8 +260,100 @@ jobs:
             ~/.cache/turbo-lean-audit
           key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-audit-${{ env.TURBO_LEAN_AUDIT_REV }}
 
-  build-and-verify-arm64:
-    name: Native arm64 Build, Lint & Self-Tests (ubuntu-24.04-arm)
+      - name: Save turbo-lean CLI cache (cache miss)
+        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-turbo-lean.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cache/turbo-lean
+          key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-${{ hashFiles('lean-toolchain') }}-${{ env.TURBO_LEAN_AUDIT_REV }}
+
+  tier1-optin:
+    name: Tier-1 Opt-in targets (non-blocking)
+    needs: changes
+    if: needs.changes.outputs.tier1 == 'true' && github.event_name != 'pull_request'
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout lean-native
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install clang (skip on warm lean.ci images)
+        run: |
+          set -euo pipefail
+          if command -v clang >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+            echo "clang and python3 already present; skipping apt-get"
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev curl git python3
+          fi
+
+      - name: Restore Lean toolchain & Lake build cache
+        id: restore-lean-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.elan
+            .lake/packages
+            .lake/build
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
+
+      - name: Setup Lean 4 toolchain
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
+          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+
+      - name: Build untouched opt-in targets
+        run: |
+          set -euo pipefail
+          targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded)
+          echo "Tier-1 opt-in targets: ${targets[*]}"
+          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}" = "true" ]; then
+            export LEAN_NUM_THREADS=12
+          else
+            export LEAN_NUM_THREADS=4
+          fi
+          lake build "${targets[@]}"
+
+  tier1-bridges:
+    name: Tier-1 External bridge sync (non-blocking)
+    needs: changes
+    if: needs.changes.outputs.tier1 == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.bridges == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Checkout lean-native
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify lean-mlir, LNSym, and sail-riscv bridge synchronization
+        run: |
+          set -euo pipefail
+          python3 scripts/check_lean_mlir_bridge_sync.py --self-test
+          python3 scripts/check_lean_mlir_bridge_sync.py
+          python3 scripts/check_lnsym_bridge_sync.py --self-test
+          python3 scripts/check_lnsym_bridge_sync.py
+          python3 scripts/check_sail_riscv_bridge_sync.py --self-test
+          python3 scripts/check_sail_riscv_bridge_sync.py
+
+  tier1-arm64:
+    name: Tier-1 Native arm64 build (non-blocking)
+    needs: changes
+    if: needs.changes.outputs.tier1 == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -187,10 +365,15 @@ jobs:
 
       - name: Provision clang, binutils, and llvm-18
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 binutils jq python3
+          set -euo pipefail
+          if command -v clang >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+            echo "clang, jq, and python3 already present; skipping apt-get"
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 binutils jq python3
+          fi
 
-      - name: Restore arm64 Lean toolchain & Lake build cache (read-only on PR)
+      - name: Restore arm64 Lean toolchain & Lake build cache
         id: restore-arm64-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -217,12 +400,9 @@ jobs:
           "$HOME/.elan/bin/lean" --version
 
       - name: Build LeanNative & Proofs and run Lint + Self-Tests on arm64
-        env:
-          LEAN_NUM_THREADS: "2"
         run: |
           set -euo pipefail
-          lake build
-          lake build LeanNativeProofs LeanNativeTests
+          lake build LeanNative lean-native LeanNativeProofs LeanNativeTests
           ./.lake/build/bin/lean-native lint
           ./.lake/build/bin/lean-native self-test
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid"'
@@ -236,3 +416,63 @@ jobs:
             .lake/packages
             .lake/build
           key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+
+  tier1-benchmark:
+    name: Tier-1 HotPoly optimize sweep (11 runs, non-blocking)
+    needs: changes
+    if: needs.changes.outputs.tier1 == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.benchmark == 'true')
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Checkout lean-native
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install clang & jq (skip on warm lean.ci images)
+        run: |
+          set -euo pipefail
+          if command -v clang >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+            echo "clang, jq, and python3 already present; skipping apt-get"
+          else
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev curl git jq python3
+          fi
+
+      - name: Restore Lean toolchain & Lake build cache
+        id: restore-lean-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.elan
+            .lake/packages
+            .lake/build
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
+
+      - name: Setup Lean 4 toolchain
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
+          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+
+      - name: Build lean-native and run 11-run HotPoly optimize sweep
+        run: |
+          set -euo pipefail
+          lake build
+          ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
+          jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
+          grep -q "@\[csimp\] theorem hotCone_csimp" /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
+          grep -q "private theorem hotCone_lnir_veir_cert" /tmp/opt_ci/certs/Certs/HotPolyBenchmarkCert.lean
+          lean /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
+          (cd /tmp/opt_ci/certs && lake build)
