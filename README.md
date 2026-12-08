@@ -6,6 +6,14 @@
 
 Standalone, formally verified optimizing compiler backend for Lean 4 (`v4.36.0`).
 
+<p align="center">
+  <a href="https://veritylabs.dev/tools"><b>The Verity Lean Stack</b></a><br/>
+  <a href="https://github.com/Th0rgal/turbo-lean">turbo-lean</a> ·
+  <b>lean-native</b> ·
+  <a href="https://github.com/Th0rgal/lean-sys">lean-sys</a> ·
+  <a href="https://github.com/Th0rgal/lean-ui">lean-ui</a>
+</p>
+
 ## Where `lean-native` Fits (`Lake` vs. `turbo-lean` vs. `lean-native`)
 
 | Tool | Role | Analogy |
@@ -47,7 +55,7 @@ Key TCB invariants:
 
 ## Modular Lake Targets (`lakefile.lean`)
 
-Building `lean-native` itself uses Lake (or `turbo-lean` on top of Lake). Only the core CPU compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 6 libraries are opt-in so a default `lake build` stays fast and skips proofs or GPU/MCU backends unless explicitly requested (`lake build LeanNativeMetal`, etc.):
+Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`). Only the core CPU compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 6 libraries are opt-in so a default build stays fast and skips proofs or GPU/MCU backends unless explicitly requested (`turbo-lean build LeanNativeMetal`, etc.):
 
 | Target | Default | Purpose |
 | :--- | :---: | :--- |
@@ -72,8 +80,10 @@ Building `lean-native` itself uses Lake (or `turbo-lean` on top of Lake). Only t
 Requires Lean `v4.36.0` (managed by `elan` via `lean-toolchain`), `clang` (>= 16) + `binutils` (`objcopy`, `nm`), and Python 3.11+.
 
 ```bash
-# 1. Build clean CPU core & CLI executable (default target)
-LEAN_NUM_THREADS=2 lake build
+# 1. Pre-warm local CAS & .lake/build from the rolling `turbo-lean-cache` Pre-Release, then build
+turbo-lean cache pull
+turbo-lean build
+# (Stock fallback without turbo-lean: `LEAN_NUM_THREADS=2 lake build`)
 
 # 2. Run mechanical TCB, TRUSTED.md line-lock, twins, and layering gates
 ./.lake/build/bin/lean-native lint
@@ -87,10 +97,11 @@ LEAN_NUM_THREADS=2 lake build
 ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/lean-native-opt --runs 11
 
 # 5. Build formal proofs & test suite on demand
-LEAN_NUM_THREADS=2 lake build LeanNativeProofs LeanNativeTests
+turbo-lean build LeanNativeProofs LeanNativeTests
+# (Stock fallback: `LEAN_NUM_THREADS=2 lake build LeanNativeProofs LeanNativeTests`)
 
 # 6. Build opt-in accelerator / embedded targets on demand
-LEAN_NUM_THREADS=2 lake build LeanNativeMetal LeanNativeCUDA LeanNativeTPU LeanNativeEmbedded
+turbo-lean build LeanNativeMetal LeanNativeCUDA LeanNativeTPU LeanNativeEmbedded
 
 # 7. Verify C runtime ABI & external ISA/IR bridge synchronization
 python3 scripts/check_runtime_abi_sync.py
@@ -107,20 +118,29 @@ python3 scripts/check_sail_riscv_bridge_sync.py
 - [`SPEC_CARDS/WAVE2B_PASSES_EQUIV_OPTIMIZE.md`](SPEC_CARDS/WAVE2B_PASSES_EQUIV_OPTIMIZE.md) — 4 verified default passes, Cutpoint Simulation + Disposable Spec `Phi`, two-sided `aliasedReuseMutant`, `VeIR` validator, `--backend=hybrid`, and offline `lean-native optimize`.
 - [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Walkthrough of the compiler TCB and external formal bridges.
 
-## Ecosystem & Verified Lean 4 Stack
+## The Verity Lean Stack
+
+`lean-native` is part of **[The Verity Lean Stack](https://veritylabs.dev/tools)** — an open-source Lean 4 toolchain, runtime, compiler, and verified application ecosystem:
+
+### Core Toolchain & Runtimes
 
 | Repository | Role |
-| :--- | :--- |
-| [`Th0rgal/turbo-lean`](https://github.com/Th0rgal/turbo-lean) | Content-addressed Lean 4 build orchestrator, `.tlpack` CAS cache, Zygote proof server, and `pr-verify` / `audit-spec` gate. |
-| [`Th0rgal/lean-native`](https://github.com/Th0rgal/lean-native) | This repository: formally verified `LCNF → LNIR0 → LLVMAst` optimizing compiler backend. |
-| [`Th0rgal/lean-sys`](https://github.com/Th0rgal/lean-sys) | `0 import Lean` verified systems & wire runtime (POSIX, LSM/WAL/CAS storage, zero-copy slices, HTTP/JSON-RPC). |
-| [`Th0rgal/lean-ui`](https://github.com/Th0rgal/lean-ui) | Pure Lean 4 GPU-accelerated Wayland/Vulkan UI and verified layout/damage engine. |
-| [`Th0rgal/orb`](https://github.com/Th0rgal/orb) | 100% Lean 4 multi-agent orchestration server, formal decision kernel, and native desktop/Android clients. |
-| [`lfglabs-dev/verity`](https://github.com/lfglabs-dev/verity) | Formally verified EVM smart-contract compiler and EDSL in Lean 4. |
-| [`Th0rgal/lean-ffmpeg`](https://github.com/Th0rgal/lean-ffmpeg) | Verified in-process multimedia demuxing, decoding, and muxing (`LeanAV`). |
-| [`Th0rgal/folio-photos`](https://github.com/Th0rgal/folio-photos) & [`Th0rgal/fuji-bridge`](https://github.com/Th0rgal/fuji-bridge) | Sovereign photo library and Fujifilm camera bridge built on `lean-sys` + `lean-ui`. |
-| [`Th0rgal/scribe`](https://github.com/Th0rgal/scribe) | Local-first Markdown, LaTeX, and voice notes with a native `lean-ui` desktop shell. |
-| [`lfglabs-dev/lean-silicon`](https://github.com/lfglabs-dev/lean-silicon) | Traceable Lean-to-RTL hardware assurance chain for `leanVM-b` (`LSC-1` / `LSC-1µ`). |
+| --- | --- |
+| [`Th0rgal/turbo-lean`](https://github.com/Th0rgal/turbo-lean) | Content-addressed incremental Lean 4 build DAG engine, rolling GitHub Release CAS sync (`turbo-lean cache pull` / `push`), shared-RAM CoW Zygote MCP workers, sandboxed `pr-verify` / `ci-verify` with `[verify] protected_paths`, and `audit-spec --proved-runs` / `spec-card` / CPU `fast-check` |
+| [`Th0rgal/lean-native`](https://github.com/Th0rgal/lean-native) *(this repo)* | Standalone formally verified optimizing compiler backend (`Lean.Compiler.LCNF` → `LNIR0` → `LLVMAst`, `--backend=lnir\|lake-llvm\|hybrid`, offline `lean-native optimize` with `@[csimp]` certs, plus opt-in Metal/CUDA/TPU/MCU targets) |
+| [`Th0rgal/lean-sys`](https://github.com/Th0rgal/lean-sys) | Standalone `0 import Lean`, `libleanrt.a`-only verified systems & wire runtime (crash-atomic WAL/CAS/LSM storage, `ShmRing` IPC, zero-copy JSON/JSON-RPC 2.0, HTTP/1.1 Keep-Alive, Landlock sandboxing, and unboxed C-ABI safety gates) |
+| [`Th0rgal/lean-ui`](https://github.com/Th0rgal/lean-ui) | Pure Lean 4 GPU-accelerated native UI engine (Wayland, Vulkan 1.3 SDF pipeline, HarfBuzz/FreeType) with `233/233` kernel-checked layout, damage, focus, glyph-atlas, and Shared Verified Widget Kit specifications |
+
+### Verified Compilers, Platforms & Applications
+
+| Repository | Role |
+| --- | --- |
+| [`Th0rgal/orb`](https://github.com/Th0rgal/orb) | Multi-agent orchestration platform (`OrbCore`, `OrbNode`, `OrbLocald`) backed by a formal Lean 4 decision kernel (`Orb/Kernel.lean`), native desktop shell, and Jetpack Compose Android client |
+| [`lfglabs-dev/verity`](https://github.com/lfglabs-dev/verity) | Formally verified EVM smart-contract compiler and embedded DSL in Lean 4 with Solidity import and differential validation |
+| [`Th0rgal/lean-ffmpeg`](https://github.com/Th0rgal/lean-ffmpeg) | Standalone in-process Lean 4 multimedia engine (`lffmpeg` / `LeanAV`) with formally verified demuxing, decoding, filters, and muxing |
+| [`Th0rgal/folio-photos`](https://github.com/Th0rgal/folio-photos) + [`Th0rgal/fuji-bridge`](https://github.com/Th0rgal/fuji-bridge) | Sovereign local-first photo library and Fujifilm X-series camera bridge built on `lean-sys`, `lean-ui` desktop shells, and Jetpack Compose Android clients |
+| [`Th0rgal/scribe`](https://github.com/Th0rgal/scribe) | Local-first Markdown, LaTeX, and multi-speaker voice notes app with hybrid Lean 4 / `lean-ui` desktop chrome (`ScribeDesktop`), `scribe-locald`, and Android client |
+| [`lfglabs-dev/lean-silicon`](https://github.com/lfglabs-dev/lean-silicon) | Traceable Lean 4-to-RTL hardware assurance chain for a physical scalar coprocessor for `leanVM-b` (`LSC-1` and Tiny Tapeout SKY130 `LSC-1µ`) |
 
 <!-- thin-repo-kit:contributing -->
 ## Contributing
