@@ -283,18 +283,31 @@ def splitCtorArgs (ctx : IngestCtx) (cinfo : Lean.Compiler.LCNF.CtorInfo)
     | _ => .error s!"constructor {cinfo.name} non-scalar argument {vid} in scalar slot"
   .ok (objVars, scalarVars, ctx', wrap)
 
-/-- Zero scalar fields reserving `n` more bytes (largest word first). Impure LCNF allocates a constructor with
-    its object fields only and fills the `usize * 8 + ssize` scalar bytes afterwards by `uset` / `sset`, so the
-    allocation must reserve them up front. -/
-def scalarPadding : Nat → Nat → IngestCtx → List (VarId × ScalarTy) × IngestCtx × (Code → Code)
-  | 0, _, ctx => ([], ctx, id)
-  | fuel + 1, n, ctx =>
-    if n == 0 then ([], ctx, id)
+/-- Slot types reserving `n` bytes, largest word first. -/
+def scalarPaddingTys : Nat → Nat → List ScalarTy
+  | 0, _ => []
+  | fuel + 1, n =>
+    if n == 0 then []
     else
       let s : ScalarTy := if n ≥ 8 then .i64 else if n ≥ 4 then .i32 else if n ≥ 2 then .i16 else .i8
-      let (v, c1) := ctx.allocTemp
-      let (rest, c2, wrap) := scalarPadding fuel (n - s.byteSize) c1
-      ((v, s) :: rest, c2, fun k => .letLit v (.scalar s) (.word s 0#64) (wrap k))
+      s :: scalarPaddingTys fuel (n - s.byteSize)
+
+/-- Zero-valued scalar fields of types `tys`, bound to fresh temporaries. -/
+def zeroScalars : List ScalarTy → IngestCtx → List (VarId × ScalarTy) × IngestCtx × (Code → Code)
+  | [], ctx => ([], ctx, id)
+  | s :: rest, ctx =>
+    let (v, c1) := ctx.allocTemp
+    let (vs, c2, wrap) := zeroScalars rest c1
+    ((v, s) :: vs, c2, fun k => .letLit v (.scalar s) (.word s 0#64) (wrap k))
+
+/-- Scalar slots a constructor must still reserve. Impure LCNF allocates a constructor with its object
+    fields only and fills the `usize * 8 + ssize` scalar bytes afterwards by `uset` / `sset`, so the
+    allocation reserves them up front: one `.usize` slot per `uset` field, then the `sset` area. -/
+def ctorPaddingTys (cinfo : Lean.Compiler.LCNF.CtorInfo) (haveBytes : Nat) : List ScalarTy :=
+  if haveBytes == 0 then List.replicate cinfo.usize .usize ++ scalarPaddingTys cinfo.ssize cinfo.ssize
+  else
+    let need := cinfo.usize * 8 + cinfo.ssize
+    scalarPaddingTys need (need - haveBytes)
 
 /-- `splitCtorArgs` plus zero padding up to the constructor's full scalar area. -/
 def ctorFields (ctx : IngestCtx) (cinfo : Lean.Compiler.LCNF.CtorInfo)
@@ -302,8 +315,7 @@ def ctorFields (ctx : IngestCtx) (cinfo : Lean.Compiler.LCNF.CtorInfo)
     Except String (List VarId × List (VarId × ScalarTy) × IngestCtx × (Code → Code)) := do
   let (objVars, scalarVars, ctx1, wrap) ← splitCtorArgs ctx cinfo args
   let haveBytes := scalarVars.foldl (fun acc (_, s) => acc + s.byteSize) 0
-  let need := cinfo.usize * 8 + cinfo.ssize
-  let (pad, ctx2, wrapPad) := scalarPadding need (need - haveBytes) ctx1
+  let (pad, ctx2, wrapPad) := zeroScalars (ctorPaddingTys cinfo haveBytes) ctx1
   .ok (objVars, scalarVars ++ pad, ctx2, fun k => wrap (wrapPad k))
 
 /-- Bind parameters. `lcVoid` parameters are not `LNIR0` parameters: their `FVarId` is bound to a fresh

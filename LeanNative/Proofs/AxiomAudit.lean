@@ -12,6 +12,7 @@ import LeanNative.Proofs.Passes.PassProofsAndMutants
 import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Semantics.Wave1Specs
 import LeanNative.Proofs.Wave1ClosureLoweringProofs
+import LeanNative.Proofs.Wave1MutationLoweringProofs
 import LeanNative.Semantics.Wave2Specs
 
 /-!
@@ -239,6 +240,37 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Wave1Closure.not_applyShim
   , ``LeanNative.Proofs.Wave1Closure.exactLowered_obs
   , ``LeanNative.Proofs.Wave1Closure.droppedSet_not_refines
+  , ``LeanNative.Proofs.Wave1Closure.validIdent_of_check
+  , ``LeanNative.Proofs.Wave1Closure.validHeaderStr_of_check
+  , ``LeanNative.Proofs.Wave1Closure.verifyModuleRoundtrip_of_wf
+  , ``LeanNative.Proofs.Wave1Closure.closureLLVM_wf
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_assembles
+  , ``LeanNative.Proofs.Wave1Mutation.storeShims_abi
+  , ``LeanNative.Proofs.Wave1Mutation.storeShims_reject_bad_abi
+  , ``LeanNative.Proofs.Wave1Mutation.ssetShim_dispatch
+  , ``LeanNative.Proofs.Wave1Mutation.ctorSetScalarShim_dispatch
+  , ``LeanNative.Proofs.Wave1Mutation.byteSize_pos
+  , ``LeanNative.Proofs.Wave1Mutation.scalarPaddingTys_bytes
+  , ``LeanNative.Proofs.Wave1Mutation.ctorPaddingTys_bytes
+  , ``LeanNative.Proofs.Wave1Mutation.ctorPaddingTys_bytes_rest
+  , ``LeanNative.Proofs.Wave1Mutation.mut_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Mutation.mutLLVM_wf
+  , ``LeanNative.Proofs.Wave1Mutation.mutModule_assembles
+  , ``LeanNative.Proofs.Wave1Mutation.mutModule_lowered
+  , ``LeanNative.Proofs.Wave1Mutation.mutModule_roundtrip
+  , ``LeanNative.Proofs.Wave1Mutation.fooMk_reserves
+  , ``LeanNative.Proofs.Wave1Mutation.slotAt_slotByteOff
+  , ``LeanNative.Proofs.Wave1Mutation.slotByteOff_add_le
+  , ``LeanNative.Proofs.Wave1Mutation.slotByteOff_of_ge
+  , ``LeanNative.Proofs.Wave1Mutation.rtCtorSet_contract
+  , ``LeanNative.Proofs.Wave1Mutation.scalarSetBySlot_contract
+  , ``LeanNative.Proofs.Wave1Mutation.rtCtorSetTag_contract
+  , ``LeanNative.Proofs.Wave1Mutation.mut_runs
+  , ``LeanNative.Proofs.Wave1Mutation.mutObs_closed
+  , ``LeanNative.Proofs.Wave1Mutation.scalarStoreShim_ne_usize
+  , ``LeanNative.Proofs.Wave1Mutation.unreserved_not_refines
+  , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_not_contract
+  , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_corrupts_root
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

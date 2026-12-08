@@ -987,8 +987,8 @@ def verifyModuleRoundtrip (llMod : LLVMModule) : Option LLVMModule :=
   | some parsed => if parsed == llMod then some llMod else none
   | none => none
 
-/-- Lower a complete `LNIR0.Module` to a `WellFormed`-checked `LLVMAst.LLVMModule`. -/
-def lowerModuleChecked (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule := do
+/-- Lower every declaration of `m` and collect the runtime-shim and `externSigs` declarations it uses. -/
+def assembleModule (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule := do
   if !hasNoDupStr (m.decls.map (·.name)) then none
   else
     let localSigs := m.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
@@ -1012,7 +1012,11 @@ def lowerModuleChecked (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Optio
       externs := externs
       fns := fns
     }
-    verifyModuleRoundtrip llMod
+    some llMod
+
+/-- Lower a complete `LNIR0.Module` to an `LLVMAst.LLVMModule` that survives `PP.ppModule` + `parseModule`. -/
+def lowerModuleChecked (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule :=
+  (assembleModule m arch).bind verifyModuleRoundtrip
 
 def lowerDeclChecked (d : LNIR0.Decl) (arch : TargetArch := .x86_64) : Option LLVMModule :=
   lowerModuleChecked { moduleName := d.name, decls := [d] } arch

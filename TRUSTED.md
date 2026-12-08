@@ -67,7 +67,7 @@ host CPU hardware.
 ### `lnir_wp`, lowering, Two-Mode Equivalence witnesses, word peepholes, and `VeIR` leaf LLVM proofs
 
 `LeanNative/Proofs/WP.lean`, 97 lines\
-`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 410 lines\
+`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 405 lines\
 `LeanNative/Proofs/Equivalence/CutpointSim.lean`, 196 lines\
 `LeanNative/Proofs/Equivalence/DisposableSpec.lean`, 218 lines\
 `LeanNative/Proofs/Passes/PassProofsAndMutants.lean`, 692 lines\

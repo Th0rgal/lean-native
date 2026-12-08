@@ -3,6 +3,7 @@ import LeanNative.Backend.RuntimeAbi
 import LeanNative.Backend.LLVMLower
 import LeanNative.Semantics.Wave1Specs
 import LeanNative.Proofs.IngestAndLoweringProofs
+import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
 
 /-!
 # Wave 1 Row 1: closure lowering (`LeanNative.Proofs.Wave1ClosureLoweringProofs`)
@@ -146,21 +147,134 @@ def closureModule : LNIR0.Module :=
           retTy := .obj, body := applyLowered.body } ]
     externSigs := [("l_k2", [.obj, .obj], .obj)] }
 
-set_option maxRecDepth 200000 in
-theorem closureModule_lowered : (lowerModuleChecked closureModule .x86_64).isSome = true := by
+/-- `ValidIdent` from a `Bool` check the kernel evaluates per string. -/
+theorem validIdent_of_check {s : String} (h : (!s.toList.isEmpty && s.toList.all isIdentChar) = true) :
+    ValidIdent s := by
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true] at h
+  exact ⟨h.1, h.2⟩
+
+theorem validHeaderStr_of_check {s : String} (h : s.toList.all (fun c => c != '"' && c != '\n') = true) :
+    ValidHeaderStr s := by
+  simp only [List.all_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  exact h
+
+/-- A `WellFormed` module passes the roundtrip check without running the parser in a proof. -/
+theorem verifyModuleRoundtrip_of_wf {m : LLVMModule} (hwf : WellFormed m) :
+    verifyModuleRoundtrip m = some m := by
+  simp [verifyModuleRoundtrip, ppModule_roundtrip m hwf]
+
+/-- The LLVM module `assembleModule` produces for `closureModule`. -/
+def closureLLVM : LLVMModule :=
+  { dataLayout := "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128",
+    triple := "x86_64-unknown-linux-gnu",
+    globals := [],
+    externs := [{ name := "l_k2",
+                  retTy := LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                  paramTys := [LeanNative.Backend.LLVMAst.LLVMType.ptr 0, LeanNative.Backend.LLVMAst.LLVMType.ptr 0] },
+                { name := "lean_native_rt_alloc_closure",
+                  retTy := LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                  paramTys := [LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                               LeanNative.Backend.LLVMAst.LLVMType.int (LeanNative.Backend.TargetIR.IntWidth.i32),
+                               LeanNative.Backend.LLVMAst.LLVMType.int (LeanNative.Backend.TargetIR.IntWidth.i32)] },
+                { name := "lean_native_rt_closure_set",
+                  retTy := LeanNative.Backend.LLVMAst.LLVMType.void,
+                  paramTys := [LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                               LeanNative.Backend.LLVMAst.LLVMType.int (LeanNative.Backend.TargetIR.IntWidth.i32),
+                               LeanNative.Backend.LLVMAst.LLVMType.ptr 0] },
+                { name := "lean_native_rt_apply_1",
+                  retTy := LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                  paramTys := [LeanNative.Backend.LLVMAst.LLVMType.ptr 0, LeanNative.Backend.LLVMAst.LLVMType.ptr 0] }],
+    fns := [{ name := "l_alias",
+              retTy := LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+              params := [{ name := "v0_0", ty := LeanNative.Backend.LLVMAst.LLVMType.ptr 0, attrs := [] }],
+              cc := LeanNative.Backend.LLVMAst.CallingConv.ccc,
+              blocks := [{ label := "entry",
+                           phis := [],
+                           body := [],
+                           term := LeanNative.Backend.LLVMAst.Terminator.ret
+                                     (some (LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                       LeanNative.Backend.LLVMAst.Operand.reg "v0_0")) }] },
+            { name := "l_papK",
+              retTy := LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+              params := [{ name := "v0_0", ty := LeanNative.Backend.LLVMAst.LLVMType.ptr 0, attrs := [] }],
+              cc := LeanNative.Backend.LLVMAst.CallingConv.ccc,
+              blocks := [{ label := "entry",
+                           phis := [],
+                           body := [LeanNative.Backend.LLVMAst.LLVMInstr.call
+                                      (some "v4_1")
+                                      (LeanNative.Backend.LLVMAst.LLVMType.ptr 0)
+                                      "lean_native_rt_alloc_closure"
+                                      [(LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                        LeanNative.Backend.LLVMAst.Operand.global "l_k2"),
+                                       (LeanNative.Backend.LLVMAst.LLVMType.int
+                                          (LeanNative.Backend.TargetIR.IntWidth.i32),
+                                        LeanNative.Backend.LLVMAst.Operand.constInt
+                                          (LeanNative.Backend.TargetIR.IntWidth.i32)
+                                          0x00000002#32),
+                                       (LeanNative.Backend.LLVMAst.LLVMType.int
+                                          (LeanNative.Backend.TargetIR.IntWidth.i32),
+                                        LeanNative.Backend.LLVMAst.Operand.constInt
+                                          (LeanNative.Backend.TargetIR.IntWidth.i32)
+                                          0x00000001#32)]
+                                      (LeanNative.Backend.LLVMAst.CallingConv.ccc),
+                                    LeanNative.Backend.LLVMAst.LLVMInstr.call
+                                      none
+                                      (LeanNative.Backend.LLVMAst.LLVMType.void)
+                                      "lean_native_rt_closure_set"
+                                      [(LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                        LeanNative.Backend.LLVMAst.Operand.reg "v4_1"),
+                                       (LeanNative.Backend.LLVMAst.LLVMType.int
+                                          (LeanNative.Backend.TargetIR.IntWidth.i32),
+                                        LeanNative.Backend.LLVMAst.Operand.constInt
+                                          (LeanNative.Backend.TargetIR.IntWidth.i32)
+                                          0x00000000#32),
+                                       (LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                        LeanNative.Backend.LLVMAst.Operand.reg "v0_0")]
+                                      (LeanNative.Backend.LLVMAst.CallingConv.ccc)],
+                           term := LeanNative.Backend.LLVMAst.Terminator.ret
+                                     (some (LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                       LeanNative.Backend.LLVMAst.Operand.reg "v4_1")) }] },
+            { name := "l_app1",
+              retTy := LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+              params := [{ name := "v0_0", ty := LeanNative.Backend.LLVMAst.LLVMType.ptr 0, attrs := [] },
+                         { name := "v1_1", ty := LeanNative.Backend.LLVMAst.LLVMType.ptr 0, attrs := [] }],
+              cc := LeanNative.Backend.LLVMAst.CallingConv.ccc,
+              blocks := [{ label := "entry",
+                           phis := [],
+                           body := [LeanNative.Backend.LLVMAst.LLVMInstr.call
+                                      (some "v2_2")
+                                      (LeanNative.Backend.LLVMAst.LLVMType.ptr 0)
+                                      "lean_native_rt_apply_1"
+                                      [(LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                        LeanNative.Backend.LLVMAst.Operand.reg "v0_0"),
+                                       (LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                        LeanNative.Backend.LLVMAst.Operand.reg "v1_1")]
+                                      (LeanNative.Backend.LLVMAst.CallingConv.ccc)],
+                           term := LeanNative.Backend.LLVMAst.Terminator.ret
+                                     (some (LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
+                                       LeanNative.Backend.LLVMAst.Operand.reg "v2_2")) }] }] }
+
+theorem closureLLVM_wf : WellFormed closureLLVM := by
+  simp only [WellFormed, WellFormedFn, WellFormedBlock, WellFormedInstr, WellFormedTerm, WellFormedOp,
+    WellFormedRawOp, WellFormedParam, WellFormedExtern, WellFormedPhi, WellFormedGlobal, closureLLVM,
+    List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, true_and, ne_eq,
+    reduceCtorEq, not_false_eq_true, Option.some.injEq, forall_eq']
+  repeat' constructor
+  all_goals first | exact validHeaderStr_of_check (by decide +kernel) | decide +kernel
+
+theorem closureModule_assembles : assembleModule closureModule .x86_64 = some closureLLVM := by
   decide +kernel
 
-/-- The accepted LLVM module prints and parses back to itself. -/
-theorem closureModule_roundtrip :
-    ∃ llMod, lowerModuleChecked closureModule .x86_64 = some llMod ∧
-      parseModule (PP.ppModule llMod) = some llMod := by
-  obtain ⟨llMod, hl⟩ := Option.isSome_iff_exists.mp closureModule_lowered
-  exact ⟨llMod, hl, LeanNative.Proofs.lowerModuleChecked_parse_pp hl⟩
+theorem closureModule_lowered : lowerModuleChecked closureModule .x86_64 = some closureLLVM := by
+  rw [lowerModuleChecked, closureModule_assembles, Option.bind_some, verifyModuleRoundtrip_of_wf closureLLVM_wf]
 
-set_option maxRecDepth 32768 in
+/-- The accepted LLVM module prints and parses back to itself. -/
+theorem closureModule_roundtrip : parseModule (PP.ppModule closureLLVM) = some closureLLVM :=
+  ppModule_roundtrip closureLLVM closureLLVM_wf
+
 /-- Without `l_k2` in `externSigs`, the `fnAddr` has no target and lowering fails closed. -/
 theorem closureModule_needs_target :
-    (lowerModuleChecked { closureModule with externSigs := [] } .x86_64).isSome = false := by
+    lowerModuleChecked { closureModule with externSigs := [] } .x86_64 = none := by
   rfl
 
 /-! ## 3. Runtime model over `Heap` -/
