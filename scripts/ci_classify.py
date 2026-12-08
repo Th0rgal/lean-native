@@ -16,7 +16,7 @@ import sys
 from collections import deque
 from pathlib import Path
 
-IMPORT_RE = re.compile(r"^import\s+([A-Za-z0-9_'.]+)", re.MULTILINE)
+IMPORT_RE = re.compile(r"^(?:(?:public|private|meta)\s+)*import(?:\s+all)?\s+([A-Za-z0-9_'.]+)", re.MULTILINE)
 
 OPTIN_ROOTS = {
     "cuda": "LeanNativeCUDA",
@@ -25,11 +25,19 @@ OPTIN_ROOTS = {
     "embedded": "LeanNativeEmbedded",
 }
 
+OPTIN_PREFIXES = {
+    "cuda": "LeanNative/CUDA/",
+    "metal": "LeanNative/Metal/",
+    "tpu": "LeanNative/TPU/",
+    "embedded": "LeanNative/Embedded/",
+}
+
 GLOBAL_OPTIN = {
     "lakefile.lean",
     "lean-toolchain",
     "lake-manifest.json",
     ".github/workflows/ci.yml",
+    "scripts/ci_classify.py",
 }
 
 BRIDGE_EXACT = {
@@ -67,26 +75,19 @@ def load_import_graph(root: Path) -> dict[str, list[str]]:
         deps = []
         for match in IMPORT_RE.finditer(text):
             dep = module_to_rel(match.group(1))
-            if (root / dep).is_file():
-                deps.append(dep)
+            deps.append(dep)
         graph[rel] = deps
     return graph
 
 
-def transitive_closure(graph: dict[str, list[str]], start: str) -> set[str]:
-    if start not in graph and not any(start == d for deps in graph.values() for d in deps):
-        # Root may be absent from the graph if the file is missing.
-        if start not in graph:
-            return set()
-    seen: set[str] = set()
-    queue: deque[str] = deque([start])
+def transitive_closure(graph: dict[str, list[str]], starts: list[str]) -> set[str]:
+    seen: set[str] = set(starts)
+    queue: deque[str] = deque(starts)
     while queue:
         current = queue.popleft()
-        if current in seen:
-            continue
-        seen.add(current)
         for dep in graph.get(current, []):
             if dep not in seen:
+                seen.add(dep)
                 queue.append(dep)
     return seen
 
@@ -134,7 +135,13 @@ def classify(files: list[str], event_name: str, graph: dict[str, list[str]]) -> 
         and len(nonempty) > 0
         and all(is_docs_only_path(f) for f in nonempty)
     )
-    cones = {key: transitive_closure(graph, f"{mod}.lean") for key, mod in OPTIN_ROOTS.items()}
+    cones = {
+        key: transitive_closure(
+            graph,
+            [f"{mod}.lean"] + [rel for rel in graph if rel.startswith(OPTIN_PREFIXES[key])],
+        )
+        for key, mod in OPTIN_ROOTS.items()
+    }
     optin = {key: False for key in OPTIN_ROOTS}
     bridges = False
     benchmark = False
@@ -143,7 +150,7 @@ def classify(files: list[str], event_name: str, graph: dict[str, list[str]]) -> 
         if path in GLOBAL_OPTIN:
             force_all = True
         for key, cone in cones.items():
-            if path in cone:
+            if path in cone or path.startswith(OPTIN_PREFIXES[key]):
                 optin[key] = True
         if is_bridge_path(path):
             bridges = True
@@ -190,7 +197,7 @@ def emit_github_output(result: dict[str, bool]) -> None:
 
 def self_test(root: Path) -> None:
     graph = load_import_graph(root)
-    embedded = transitive_closure(graph, "LeanNativeEmbedded.lean")
+    embedded = transitive_closure(graph, ["LeanNativeEmbedded.lean"])
     for required in (
         "LeanNative/Embedded/Freestanding.lean",
         "LeanNative/Backend/LLVMAst.lean",
@@ -231,6 +238,23 @@ def self_test(root: Path) -> None:
     empty = classify([], "pull_request", graph)
     if empty["docs_only"]:
         raise SystemExit("empty file set must not be docs_only")
+    unimported = classify(["LeanNative/CUDA/NewUnimported.lean"], "pull_request", graph)
+    if not (unimported["optin_cuda"] and unimported["tier1"]):
+        raise SystemExit(f"unimported cuda file: {unimported}")
+    deleted_root = classify(["LeanNativeCUDA.lean"], "pull_request", {})
+    if not deleted_root["optin_cuda"]:
+        raise SystemExit(f"deleted cuda root: {deleted_root}")
+    deleted_dep = classify(
+        ["LeanNative/Backend/DeletedDep.lean"],
+        "pull_request",
+        {"LeanNativeEmbedded.lean": ["LeanNative/Backend/DeletedDep.lean"]},
+    )
+    if not deleted_dep["optin_embedded"]:
+        raise SystemExit(f"deleted imported dep: {deleted_dep}")
+    sample = "public import Foo.Bar\nprivate meta import all Foo.Baz\n"
+    extracted = [module_to_rel(m.group(1)) for m in IMPORT_RE.finditer(sample)]
+    if extracted != ["Foo/Bar.lean", "Foo/Baz.lean"]:
+        raise SystemExit(f"IMPORT_RE extracted {extracted}")
     print("ci_classify self-test OK")
 
 

@@ -126,7 +126,7 @@ jobs:
           # Lake 5 sizes its concurrent lean job pool from LEAN_NUM_THREADS.
           # 12 on lean.ci drives live_resize 4 -> 8 -> 16 -> 24; 4 matches a
           # 4-vCPU ubuntu-24.04 fallback.
-          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS }}" = "true" ]; then
+          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}" = "true" ]; then
             export LEAN_NUM_THREADS=12
           else
             export LEAN_NUM_THREADS=4
@@ -274,7 +274,6 @@ jobs:
     if: needs.changes.outputs.tier1 == 'true' && github.event_name != 'pull_request'
     runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
-    continue-on-error: ${{ github.event_name == 'pull_request' }}
     steps:
       - name: Checkout lean-native
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -321,7 +320,7 @@ jobs:
           set -euo pipefail
           targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded)
           echo "Tier-1 opt-in targets: ${targets[*]}"
-          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS }}" = "true" ]; then
+          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}" = "true" ]; then
             export LEAN_NUM_THREADS=12
           else
             export LEAN_NUM_THREADS=4
