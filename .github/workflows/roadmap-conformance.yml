@@ -5,6 +5,18 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+    paths:
+      - .github/workflows/roadmap-conformance.yml
+      - scripts/check_*_sync.py
+      - runtime/**
+      - verification/**
+      - LeanNative/Backend/RuntimeAbi.lean
+      - LeanNative/Backend/TargetIR.lean
+      - LeanNative/Backend/LLVMAst.lean
+      - LeanNative/Backend/LLVMAst/**
+      - LeanNative/IR/Types.lean
+      - LeanNative/Backend/Semantics.lean
+      - LeanNative/Spec.lean
   workflow_dispatch:
 
 permissions:
