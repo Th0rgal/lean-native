@@ -10,6 +10,7 @@ import LeanNative.Proofs.Equivalence.CutpointSim
 import LeanNative.Proofs.Equivalence.DisposableSpec
 import LeanNative.Proofs.Passes.PassProofsAndMutants
 import LeanNative.Proofs.VeIRValidatorProofs
+import LeanNative.Semantics.Wave1Specs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -73,6 +74,102 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.veir64_shl_overshift_agrees_llvmAst
   , ``LeanNative.Proofs.veir64_shl_poison_lhs_agrees_llvmAst
   , ``LeanNative.Proofs.veir_unmaskedShiftMutant_not_refines
+  , ``LeanNative.Semantics.Wave1Specs.closureObj_header_unique
+  , ``LeanNative.Semantics.Wave1Specs.closureApply_branches_disjoint
+  , ``LeanNative.Semantics.Wave1Specs.closureApply_posContract
+  , ``LeanNative.Semantics.Wave1Specs.baseIO_err_uninhabited
+  , ``LeanNative.Semantics.Wave1Specs.omniEval_ret_inv
+  , ``LeanNative.Semantics.Wave1Specs.omniEval_letLit_inv
+  , ``LeanNative.Semantics.Wave1Specs.omniEval_cases_inv
+  , ``LeanNative.Semantics.Wave1Specs.omniEval_allocNil_inv
+  , ``LeanNative.Semantics.Wave1Specs.omniEval_alloc_inv
+  , ``LeanNative.Semantics.Wave1Specs.closure_under_steps
+  , ``LeanNative.Semantics.Wave1Specs.closureApply_underPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.closure_shared_inc
+  , ``LeanNative.Semantics.Wave1Specs.closure_shared_dec
+  , ``LeanNative.Semantics.Wave1Specs.closure_shared_alloc
+  , ``LeanNative.Semantics.Wave1Specs.closureApply_sharedPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.closure_sat_steps
+  , ``LeanNative.Semantics.Wave1Specs.sat_objs
+  , ``LeanNative.Semantics.Wave1Specs.sat_scalars
+  , ``LeanNative.Semantics.Wave1Specs.sat_alloc
+  , ``LeanNative.Semantics.Wave1Specs.sat_ret_lookup
+  , ``LeanNative.Semantics.Wave1Specs.closureApply_satPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.closure_chain_steps
+  , ``LeanNative.Semantics.Wave1Specs.closureApply_chainPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.closure_over_chain
+  , ``LeanNative.Semantics.Wave1Specs.closureApply_overPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.droppedCaptureMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.discardedPartialArgMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.satResult_closure
+  , ``LeanNative.Semantics.Wave1Specs.wrongBodyClosureMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.unincrementedSharedCaptureMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.find_filter_other
+  , ``LeanNative.Semantics.Wave1Specs.lookup_writeCell_other
+  , ``LeanNative.Semantics.Wave1Specs.exclusiveWrite_writeCell
+  , ``LeanNative.Semantics.Wave1Specs.heapObjSet_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.exclusiveObjSet_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.heapScalarSet_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.exclusiveScalarSet_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.heapTagSet_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.exclusiveTagSet_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.expandResetReuse_deepPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.expandResetReuse_sharedChildPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.expandResetReuseStep_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.map_fst_clampScalars
+  , ``LeanNative.Semantics.Wave1Specs.scalarTys_beq_self
+  , ``LeanNative.Semantics.Wave1Specs.expandResetReuseStep_eq_heapReuse
+  , ``LeanNative.Semantics.Wave1Specs.expandResetReuse_refines_decAlloc
+  , ``LeanNative.Semantics.Wave1Specs.aliasedInPlaceSetMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.aliasedInPlaceSetMutant_corrupts_observe
+  , ``LeanNative.Semantics.Wave1Specs.doubleDecObjSetMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.preDecUafReuseMutant_dangles
+  , ``LeanNative.Semantics.Wave1Specs.preDecUafReuseMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.aliasedScalarSetMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.aliasedTagSetMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.byteSlice_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.byteSlice_emptyPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.byteSliceContract_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.arraySlice_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.arraySlice_emptyPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.arraySliceContract_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.lookup_rc_pos
+  , ``LeanNative.Semantics.Wave1Specs.arrayCowPushContract_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.arrayCowPush_sharedPtrPosWitness
+  , ``LeanNative.Semantics.Wave1Specs.arrayCowPush_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.forgedSizeSliceMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.oobOffByOneSliceMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.danglingBaseSliceMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.aliasedArrayWriteMutant_corrupts_observe
+  , ``LeanNative.Semantics.Wave1Specs.arrHeap_cowSteps
+  , ``LeanNative.Semantics.Wave1Specs.aliasedArrayWriteMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.unincrementedCowPushMutant_corrupts_observe
+  , ``LeanNative.Semantics.Wave1Specs.unincrementedCowPushMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.estBind_ok_allocates
+  , ``LeanNative.Semantics.Wave1Specs.estBind_err_shortCircuits
+  , ``LeanNative.Semantics.Wave1Specs.estErrObs_closed
+  , ``LeanNative.Semantics.Wave1Specs.stripWorldAlt_idem
+  , ``LeanNative.Semantics.Wave1Specs.stripWorldAltList_idem
+  , ``LeanNative.Semantics.Wave1Specs.stripWorldCode_idem
+  , ``LeanNative.Semantics.Wave1Specs.jpWorldIds_stripWorldAlt
+  , ``LeanNative.Semantics.Wave1Specs.jpWorldIds_stripWorldAltList
+  , ``LeanNative.Semantics.Wave1Specs.jpWorldIds_stripWorldCode
+  , ``LeanNative.Semantics.Wave1Specs.jpWorldIds_eraseWorldCode
+  , ``LeanNative.Semantics.Wave1Specs.eraseWorldDecl_posWitness
+  , ``LeanNative.Semantics.Wave1Specs.ioCaller_disciplined
+  , ``LeanNative.Semantics.Wave1Specs.ioJpDecl_disciplined
+  , ``LeanNative.Semantics.Wave1Specs.ioProg_aligned
+  , ``LeanNative.Semantics.Wave1Specs.ioJpProg_aligned
+  , ``LeanNative.Semantics.Wave1Specs.misalignedCaller_not_aligned
+  , ``LeanNative.Semantics.Wave1Specs.eraseWorldDecl_drops_token
+  , ``LeanNative.Semantics.Wave1Specs.eraseWorld_refines
+  , ``LeanNative.Semantics.Wave1Specs.eraseWorld_jp_refines
+  , ``LeanNative.Semantics.Wave1Specs.unrewrittenCallErasureMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.nonUnitParamErasureMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.keptJpParamErasureMutant_not_contract
+  , ``LeanNative.Semantics.Wave1Specs.estBind_decodesHeapResult
+  , ``LeanNative.Semantics.Wave1Specs.swallowedErrorBindCode_not_refines
+  , ``LeanNative.Semantics.Wave1Specs.replacedErrorBindCode_not_refines
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
