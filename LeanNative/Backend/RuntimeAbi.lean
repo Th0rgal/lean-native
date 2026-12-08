@@ -61,6 +61,67 @@ def allRuntimeShimAbis : List RuntimeShimAbi :=
   , { symbol := "lean_native_rt_array_uget_borrowed", paramTys := [.ptr 0, .int .i64], retTy := .ptr 0 }
   , { symbol := "lean_native_rt_array_to_list", paramTys := [.ptr 0], retTy := .ptr 0 }
   , { symbol := "lean_native_rt_mk_empty_array_with_capacity", paramTys := [.ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_mk_empty_byte_array", paramTys := [.ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_byte_array_push", paramTys := [.ptr 0, .int .i8], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_byte_array_size", paramTys := [.ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_sarray_size", paramTys := [.ptr 0], retTy := .int .i64 }
+  , { symbol := "lean_native_rt_byte_array_uget", paramTys := [.ptr 0, .int .i64], retTy := .int .i8 }
+  , { symbol := "lean_native_rt_byte_array_get", paramTys := [.ptr 0, .ptr 0], retTy := .int .i8 }
+  , { symbol := "lean_native_rt_byte_array_fget", paramTys := [.ptr 0, .ptr 0], retTy := .int .i8 }
+  , { symbol := "lean_native_rt_byte_array_uset", paramTys := [.ptr 0, .int .i64, .int .i8], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_byte_array_set", paramTys := [.ptr 0, .ptr 0, .int .i8], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_byte_array_fset", paramTys := [.ptr 0, .ptr 0, .int .i8], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_push", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_fget", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_get", paramTys := [.ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_fset", paramTys := [.ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_set", paramTys := [.ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_uset", paramTys := [.ptr 0, .int .i64, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_pop", paramTys := [.ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_fswap", paramTys := [.ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_array_swap", paramTys := [.ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_mk_array", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_sub", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_mul", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_div", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_mod", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_dec_lt", paramTys := [.ptr 0, .ptr 0], retTy := .int .i8 }
+  , { symbol := "lean_native_rt_nat_land", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_lor", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_lxor", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_shiftl", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_nat_shiftr", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_usize_of_nat", paramTys := [.ptr 0], retTy := .int .i64 }
+  , { symbol := "lean_native_rt_uint64_to_nat", paramTys := [.int .i64], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_uint32_to_nat", paramTys := [.int .i32], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_uint8_to_nat", paramTys := [.int .i8], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_usize_to_nat", paramTys := [.int .i64], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_uint64_of_nat", paramTys := [.ptr 0], retTy := .int .i64 }
+  , { symbol := "lean_native_rt_uint32_of_nat", paramTys := [.ptr 0], retTy := .int .i32 }
+  , { symbol := "lean_native_rt_uint8_of_nat", paramTys := [.ptr 0], retTy := .int .i8 }
+  , { symbol := "lean_native_rt_st_mk_ref", paramTys := [.ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_st_ref_get", paramTys := [.ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_st_ref_swap", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_st_ref_take", paramTys := [.ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_ctor_set_usize", paramTys := [.ptr 0, .int .i32, .int .i64], retTy := .void }
+  , { symbol := "lean_native_rt_alloc_closure", paramTys := [.ptr 0, .int .i32, .int .i32], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_closure_set", paramTys := [.ptr 0, .int .i32, .ptr 0], retTy := .void }
+  , { symbol := "lean_native_rt_apply_1", paramTys := [.ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_2", paramTys := [.ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_3", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_4", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_5", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_6", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_7", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_8", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_9", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_10", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_11", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_12", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_13", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_14", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_15", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
+  , { symbol := "lean_native_rt_apply_16", paramTys := [.ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0, .ptr 0], retTy := .ptr 0 }
   ]
 
 def lookupRuntimeShim? (sym : String) : Option RuntimeShimAbi :=

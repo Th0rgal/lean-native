@@ -26,7 +26,7 @@ host CPU hardware.
 
 ### `lean.h` ABI forwarding shim
 
-`runtime/lean_native_rt.c`, 114 lines
+`runtime/lean_native_rt.c`, 236 lines
 
 - **Does:** Exports 39 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
   `LeanNative/Backend/RuntimeAbi.lean` forwarding `static inline` helpers from Lean 4's `<lean/lean.h>`

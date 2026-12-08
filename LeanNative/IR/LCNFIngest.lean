@@ -2,6 +2,9 @@ import Lean.Compiler.LCNF.Basic
 import Lean.Compiler.LCNF.ToImpureType
 import Lean.Compiler.LCNF.PhaseExt
 import Lean.Compiler.NameMangling
+import Lean.Compiler.ExternAttr
+import Lean.Compiler.ExportAttr
+import Lean.Compiler.ModPkgExt
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 
@@ -19,6 +22,11 @@ Deterministic, fuel-bounded (zero `partial`) 1-to-1 lowering from upstream
 - `Code.cases` → `LNIR0.Code.cases`
 - `Code.{jp,jmp}` → `LNIR0.Code.{jp,jmp}`
 - `Code.{return,unreach}` → `LNIR0.Code.{ret,unreachable}`
+- `LetValue.pap` → `PrimOp.fnAddr` + `lean_native_rt_alloc_closure` + `lean_native_rt_closure_set`
+- `LetValue.fvar` → `.copy` (no arguments) or `lean_native_rt_apply_{1..16}`
+- `Code.{oset,uset,sset,setTag}` → `lean_native_rt_ctor_set{,_usize,_uint*,_tag}` (no implicit decrement)
+- `lcVoid` world tokens → `.unit`, erased from parameters and `call` / `jmp` arguments as in `EmitC`
+  (`Wave1Specs.eraseWorldDecl`)
 -/
 
 namespace LeanNative.IR.LCNFIngest
@@ -28,6 +36,21 @@ open Lean.Compiler.LCNF
 open LeanNative.IR
 open LeanNative.IR.LNIR0
 
+/-- C-ABI view of an impure LCNF callee, read from `getImpureSignature?` in `CoreM`. -/
+structure CalleeInfo where
+  /-- C symbol: `@[export]` name, `getSymbolStem`, or the standard `@[extern]` C name. -/
+  sym      : String
+  /-- Per impure parameter: passed at the C call site (`EmitC` drops `lcVoid`, and for `@[extern]` also erased). -/
+  keep     : List Bool
+  /-- Types of the kept parameters. -/
+  params   : List LNIRType
+  retTy    : LNIRType
+  /-- Impure parameter count (`lean_alloc_closure` arity for `.pap`). -/
+  arity    : Nat
+  /-- Standard `@[extern]`: call through `lean_native_rt_<sym without "lean_">`. -/
+  isExtern : Bool
+  deriving Inhabited, Repr
+
 /-- Bidirectional symbol table mapping LCNF `FVarId`s to `LNIR0` `VarId`s and `JoinPointId`s. -/
 structure IngestCtx where
   vars     : List (FVarId × VarId × LNIRType) := []
@@ -36,6 +59,7 @@ structure IngestCtx where
   nextVar  : VarId := 0
   nextJp   : JoinPointId := 0
   pkgPfx   : String := ""
+  callees  : List (Lean.Name × CalleeInfo) := []
   deriving Inhabited
 
 namespace IngestCtx
@@ -65,6 +89,9 @@ def lookupResetSlot? (ctx : IngestCtx) (fv : FVarId) : Option VarId :=
   | some (_, srcVar) => some srcVar
   | none => (ctx.lookupVar? fv).map (·.1)
 
+def lookupCallee? (ctx : IngestCtx) (fn : Lean.Name) : Option CalleeInfo :=
+  (ctx.callees.find? (·.1 == fn)).map (·.2)
+
 def lookupJp? (ctx : IngestCtx) (fv : FVarId) : Option JoinPointId :=
   match ctx.jps.find? (fun (k, _) => k == fv) with
   | some (_, id) => some id
@@ -73,8 +100,8 @@ def lookupJp? (ctx : IngestCtx) (fv : FVarId) : Option JoinPointId :=
 end IngestCtx
 
 /-- Map an LCNF `Expr` impure type annotation to an `LNIRType`, failing closed on `Float`/`Float32`
-    (XMM/FP calling convention) and `lcVoid` (omitted `IO` state parameter in `EmitC`), while mapping
-    `Unit`/`PUnit`/`lcErased`/`tagged` to `.obj` (`lean_object*` `lean_box(0)`) to match Lean's C ABI identically. -/
+    (XMM/FP calling convention), mapping the `lcVoid` world token to `.unit` (erased from signatures and
+    call sites, as `EmitC` does), and `Unit`/`PUnit`/`lcErased`/`tagged` to `.obj` (`lean_box(0)`). -/
 def classifyImpureType? (e : Lean.Expr) : Except String LNIRType :=
   let classifyHead (n : Lean.Name) : Except String LNIRType :=
     if n == `UInt8 || n == ``Bool then .ok (.scalar .i8)
@@ -83,7 +110,7 @@ def classifyImpureType? (e : Lean.Expr) : Except String LNIRType :=
     else if n == `UInt64 then .ok (.scalar .i64)
     else if n == `USize then .ok (.scalar .usize)
     else if n == `Float || n == `Float32 then .error "Float/Float32 C-ABI delegated to stock backend"
-    else if n == `lcVoid then .error "lcVoid (IO state token) C-ABI delegated to stock backend"
+    else if n == ``lcVoid then .ok .unit
     else .ok .obj
   match e with
   | .const n _ => classifyHead n
@@ -206,10 +233,24 @@ def resolveNonErasedFvars (ctx : IngestCtx) : List (Lean.Compiler.LCNF.Arg .impu
   | [] => .ok []
   | .erased :: rest => resolveNonErasedFvars ctx rest
   | .fvar fv :: rest => do
-    let some (vid, _) := ctx.lookupVar? fv
+    let some (vid, ty) := ctx.lookupVar? fv
       | .error s!"unbound LCNF runtime-shim argument {repr fv}"
     let tail ← resolveNonErasedFvars ctx rest
-    .ok (vid :: tail)
+    if ty == .unit then .ok tail else .ok (vid :: tail)
+
+/-- Drop `.unit` (world-token) arguments, as `EmitC` does for `lcVoid`. -/
+def stripWorldArgs (ctx : IngestCtx) (ids : List VarId) : List VarId :=
+  ids.filter fun vid => !(ctx.vars.any fun (_, id, ty) => id == vid && ty == .unit)
+
+/-- Keep the arguments whose callee parameter is passed at the C call site. -/
+def keepArgs : List Bool → List VarId → List VarId
+  | true :: ks, a :: as => a :: keepArgs ks as
+  | false :: ks, _ :: as => keepArgs ks as
+  | _, _ => []
+
+/-- The `lean_native_rt_*` shim forwarding to the standard `@[extern]` C function `cName`. -/
+def externShimSym (cName : String) : String :=
+  "lean_native_rt_" ++ (if cName.startsWith "lean_" then (cName.drop 5).toString else cName)
 
 /-- Resolve an array of LCNF impure `Arg`s into `LNIR0` `VarId`s, materializing erased args as `lean_box(0)` (`.imm 0`). -/
 def resolveArgs (ctx : IngestCtx) (args : List (Lean.Compiler.LCNF.Arg .impure)) :
@@ -242,13 +283,50 @@ def splitCtorArgs (ctx : IngestCtx) (cinfo : Lean.Compiler.LCNF.CtorInfo)
     | _ => .error s!"constructor {cinfo.name} non-scalar argument {vid} in scalar slot"
   .ok (objVars, scalarVars, ctx', wrap)
 
+/-- Zero scalar fields reserving `n` more bytes (largest word first). Impure LCNF allocates a constructor with
+    its object fields only and fills the `usize * 8 + ssize` scalar bytes afterwards by `uset` / `sset`, so the
+    allocation must reserve them up front. -/
+def scalarPadding : Nat → Nat → IngestCtx → List (VarId × ScalarTy) × IngestCtx × (Code → Code)
+  | 0, _, ctx => ([], ctx, id)
+  | fuel + 1, n, ctx =>
+    if n == 0 then ([], ctx, id)
+    else
+      let s : ScalarTy := if n ≥ 8 then .i64 else if n ≥ 4 then .i32 else if n ≥ 2 then .i16 else .i8
+      let (v, c1) := ctx.allocTemp
+      let (rest, c2, wrap) := scalarPadding fuel (n - s.byteSize) c1
+      ((v, s) :: rest, c2, fun k => .letLit v (.scalar s) (.word s 0#64) (wrap k))
+
+/-- `splitCtorArgs` plus zero padding up to the constructor's full scalar area. -/
+def ctorFields (ctx : IngestCtx) (cinfo : Lean.Compiler.LCNF.CtorInfo)
+    (args : List (Lean.Compiler.LCNF.Arg .impure)) :
+    Except String (List VarId × List (VarId × ScalarTy) × IngestCtx × (Code → Code)) := do
+  let (objVars, scalarVars, ctx1, wrap) ← splitCtorArgs ctx cinfo args
+  let haveBytes := scalarVars.foldl (fun acc (_, s) => acc + s.byteSize) 0
+  let need := cinfo.usize * 8 + cinfo.ssize
+  let (pad, ctx2, wrapPad) := scalarPadding need (need - haveBytes) ctx1
+  .ok (objVars, scalarVars ++ pad, ctx2, fun k => wrap (wrapPad k))
+
+/-- Bind parameters. `lcVoid` parameters are not `LNIR0` parameters: their `FVarId` is bound to a fresh
+    `.unit` variable defined by the returned prefix, so later uses still resolve. -/
 def bindParams (ctx : IngestCtx) (ps : List (Lean.Compiler.LCNF.Param .impure)) :
-    Except String (List LNIR0.Param × IngestCtx) :=
-  ps.foldlM (init := ([], ctx)) fun (acc, c) p => do
+    Except String (List LNIR0.Param × IngestCtx × (Code → Code)) :=
+  ps.foldlM (init := ([], ctx, id)) fun (acc, c, wrap) p => do
     let ty ← classifyImpureType? p.type
     let (vid, c') := c.allocVar p.fvarId ty
-    let lp : LNIR0.Param := { id := vid, name := p.binderName.toString, ty := ty, borrow := p.borrow }
-    .ok (acc ++ [lp], c')
+    if ty == .unit then
+      .ok (acc, c', fun k => wrap (.letLit vid .unit .unit k))
+    else
+      let lp : LNIR0.Param := { id := vid, name := p.binderName.toString, ty := ty, borrow := p.borrow }
+      .ok (acc ++ [lp], c', wrap)
+
+/-- `lean_native_rt_ctor_set*` shim and `.scalar` width for an `sset` of LCNF type `ty`. -/
+def ssetShim? (ty : Lean.Expr) : Except String (String × ScalarTy) := do
+  match ← classifyImpureType? ty with
+  | .scalar .i8 => .ok ("lean_native_rt_ctor_set_uint8", .i8)
+  | .scalar .i16 => .ok ("lean_native_rt_ctor_set_uint16", .i16)
+  | .scalar .i32 => .ok ("lean_native_rt_ctor_set_uint32", .i32)
+  | .scalar .i64 => .ok ("lean_native_rt_ctor_set_uint64", .i64)
+  | _ => .error "sset of a non-word scalar type delegated to stock backend"
 
 /-- Fuel-bounded, total 1-to-1 lowering of `Lean.Compiler.LCNF.Code .impure` into `LNIR0.Code`. -/
 def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → Except String (LNIR0.Code × IngestCtx)
@@ -280,16 +358,16 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
       match funDecl with
       | .mk jpFv _ params _ jpBody => do
         let (jpId, ctx1) := ctx.allocJp jpFv
-        let (lnParams, ctxBody) ← bindParams ctx1 params.toList
+        let (lnParams, ctxBody, wrapBody) ← bindParams ctx1 params.toList
         let (lnBody, ctx2) ← lowerImpureCode fuel ctxBody jpBody
         let ctxK : IngestCtx := { ctx1 with nextVar := ctx2.nextVar, nextJp := ctx2.nextJp }
         let (lnK, ctx3) ← lowerImpureCode fuel ctxK k
-        .ok (.jp jpId lnParams lnBody lnK, ctx3)
+        .ok (.jp jpId lnParams (wrapBody lnBody) lnK, ctx3)
     | .jmp jpFv args => do
       let some jpId := ctx.lookupJp? jpFv
         | .error s!"unbound join point {repr jpFv}"
       let (argIds, ctx', wrap) ← resolveArgs ctx args.toList
-      .ok (wrap (.jmp jpId argIds), ctx')
+      .ok (wrap (.jmp jpId (stripWorldArgs ctx' argIds)), ctx')
     | .cases (.mk _ _ scrutFv alts) => do
       let some (scrutId, scrutTy) := ctx.lookupVar? scrutFv
         | .error s!"unbound cases scrutinee {repr scrutFv}"
@@ -374,7 +452,7 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
           let (k', ctx2) ← lowerImpureCode fuel ctx1 k
           .ok (.letLit dst .obj (.imm cinfo.cidx) k', ctx2)
         else
-          let (objVars, scalarVars, ctx1, wrap) ← splitCtorArgs ctx cinfo args.toList
+          let (objVars, scalarVars, ctx1, wrap) ← ctorFields ctx cinfo args.toList
           let (dst, ctx2) := ctx1.allocVar letDecl.fvarId .obj
           let (k', ctx3) ← lowerImpureCode fuel ctx2 k
           .ok (wrap (.alloc dst cinfo.cidx objVars scalarVars k'), ctx3)
@@ -388,7 +466,7 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
       | .reuse slotFv cinfo _ args _ =>
         let some slotId := ctx.lookupResetSlot? slotFv
           | .error s!"unbound reuse slot {repr slotFv}"
-        let (objVars, scalarVars, ctx1, wrap) ← splitCtorArgs ctx cinfo args.toList
+        let (objVars, scalarVars, ctx1, wrap) ← ctorFields ctx cinfo args.toList
         let (dst, ctx2) := ctx1.allocVar letDecl.fvarId .obj
         let (k', ctx3) ← lowerImpureCode fuel ctx2 k
         .ok (wrap (.reuse dst slotId cinfo.cidx objVars scalarVars k'), ctx3)
@@ -442,6 +520,13 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
             let (k', ctx3) ← lowerImpureCode fuel ctx2 k
             .ok (wrap (.letOp dst opTy op argIds k'), ctx3)
         | none =>
+          match ctx.lookupCallee? fn with
+          | some info =>
+            let callSym := if info.isExtern then externShimSym info.sym else info.sym
+            let (dst, ctx2) := ctx1.allocVar letDecl.fvarId dstTy
+            let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+            .ok (wrap (.call dst dstTy callSym (keepArgs info.keep argIds) k'), ctx3)
+          | none =>
           let rtArgIds ← resolveNonErasedFvars ctx args.toList
           match matchRuntimeShimFap? fn rtArgIds.length with
           | some (shimSym, shimRetTy) =>
@@ -452,34 +537,143 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
             let calleeSym := mangleDeclName ctx.pkgPfx fn
             let (dst, ctx2) := ctx1.allocVar letDecl.fvarId dstTy
             let (k', ctx3) ← lowerImpureCode fuel ctx2 k
-            .ok (wrap (.call dst dstTy calleeSym argIds k'), ctx3)
-      | .pap _ _ _ =>
-        .error "partial application closure (pap) delegated to stock backend"
-      | .fvar _ _ =>
-        .error "indirect closure application (fvar) delegated to stock backend"
-    | .oset .. | .uset .. | .sset .. | .setTag .. =>
-      .error "expanded imperative mutation after expandResetReuse delegated to pre-expansion LCNF or stock backend"
+            .ok (wrap (.call dst dstTy calleeSym (stripWorldArgs ctx1 argIds) k'), ctx3)
+      | .pap fn args _ =>
+        let some info := ctx.lookupCallee? fn
+          | .error s!"pap target {fn} has no impure signature"
+        if info.isExtern then .error s!"pap of @[extern] {fn} delegated to stock backend"
+        else
+        let (argIds, ctx1, wrap) ← resolveArgs ctx args.toList
+        let (fnPtr, c1) := ctx1.allocTemp
+        let (arV, c2) := c1.allocTemp
+        let (nfV, c3) := c2.allocTemp
+        let (dst, c4) := c3.allocVar letDecl.fvarId .obj
+        let (sets, c5) := argIds.zipIdx.foldl (init := ((id : Code → Code), c4)) fun (acc, c) (a, i) =>
+          let (idxV, cA) := c.allocTemp
+          let (unitV, cB) := cA.allocTemp
+          (fun k => acc (.letLit idxV (.scalar .i32) (.word .i32 (BitVec.ofNat 64 i))
+            (.call unitV .unit "lean_native_rt_closure_set" [dst, idxV, a] k)), cB)
+        let (k', c6) ← lowerImpureCode fuel c5 k
+        .ok (wrap (.letOp fnPtr .obj (.fnAddr info.sym) []
+          (.letLit arV (.scalar .i32) (.word .i32 (BitVec.ofNat 64 info.arity))
+          (.letLit nfV (.scalar .i32) (.word .i32 (BitVec.ofNat 64 argIds.length))
+          (.call dst .obj "lean_native_rt_alloc_closure" [fnPtr, arV, nfV] (sets k'))))), c6)
+      | .fvar fv args =>
+        let some (fId, _) := ctx.lookupVar? fv
+          | .error s!"unbound applied closure {repr fv}"
+        if args.isEmpty then
+          let (dst, ctx1) := ctx.allocVar letDecl.fvarId dstTy
+          let (k', ctx2) ← lowerImpureCode fuel ctx1 k
+          .ok (.letOp dst dstTy .copy [fId] k', ctx2)
+        else if dstTy != .obj then .error "closure application with an unboxed result"
+        else if args.size > 16 then .error "closure application beyond lean_apply_16 (lean_apply_m)"
+        else
+          let (argIds, ctx1, wrap) ← resolveArgs ctx args.toList
+          let (dst, ctx2) := ctx1.allocVar letDecl.fvarId .obj
+          let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+          .ok (wrap (.call dst .obj s!"lean_native_rt_apply_{argIds.length}" (fId :: argIds) k'), ctx3)
+    | .oset xFv i y k => do
+      let some (xId, _) := ctx.lookupVar? xFv
+        | .error s!"unbound oset target {repr xFv}"
+      let (yIds, ctx1, wrap) ← resolveArgs ctx [y]
+      let (idxV, ctx2) := ctx1.allocTemp
+      let (unitV, ctx3) := ctx2.allocTemp
+      let (k', ctx4) ← lowerImpureCode fuel ctx3 k
+      .ok (wrap (.letLit idxV (.scalar .i32) (.word .i32 (BitVec.ofNat 64 i))
+        (.call unitV .unit "lean_native_rt_ctor_set" (xId :: idxV :: yIds) k')), ctx4)
+    | .uset xFv i yFv k => do
+      let some (xId, _) := ctx.lookupVar? xFv
+        | .error s!"unbound uset target {repr xFv}"
+      let some (yId, _) := ctx.lookupVar? yFv
+        | .error s!"unbound uset value {repr yFv}"
+      let (idxV, ctx1) := ctx.allocTemp
+      let (unitV, ctx2) := ctx1.allocTemp
+      let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+      .ok (.letLit idxV (.scalar .i32) (.word .i32 (BitVec.ofNat 64 i))
+        (.call unitV .unit "lean_native_rt_ctor_set_usize" [xId, idxV, yId] k'), ctx3)
+    | .sset xFv i offset yFv ty k => do
+      let some (xId, _) := ctx.lookupVar? xFv
+        | .error s!"unbound sset target {repr xFv}"
+      let some (yId, _) := ctx.lookupVar? yFv
+        | .error s!"unbound sset value {repr yFv}"
+      let (shim, _) ← ssetShim? ty
+      let (offV, ctx1) := ctx.allocTemp
+      let (unitV, ctx2) := ctx1.allocTemp
+      let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+      -- `EmitC.offsetExpression`: `sizeof(void*) * i + offset` on 64-bit targets.
+      .ok (.letLit offV (.scalar .i32) (.word .i32 (BitVec.ofNat 64 (8 * i + offset)))
+        (.call unitV .unit shim [xId, offV, yId] k'), ctx3)
+    | .setTag xFv cidx k => do
+      let some (xId, _) := ctx.lookupVar? xFv
+        | .error s!"unbound setTag target {repr xFv}"
+      let (tagV, ctx1) := ctx.allocTemp
+      let (unitV, ctx2) := ctx1.allocTemp
+      let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+      .ok (.letLit tagV (.scalar .i8) (.word .i8 (BitVec.ofNat 64 cidx))
+        (.call unitV .unit "lean_native_rt_ctor_set_tag" [xId, tagV] k'), ctx3)
 
 /-- Pure 1-to-1 lowering of one `Lean.Compiler.LCNF.Decl .impure` into `LNIR0.Decl`. -/
 def lowerImpureDecl (decl : Lean.Compiler.LCNF.Decl .impure)
-    (pkgPfx : String := "") (fuel : Nat := 16384) : Except String LNIR0.Decl := do
+    (pkgPfx : String := "") (fuel : Nat := 16384)
+    (callees : List (Lean.Name × CalleeInfo) := []) : Except String LNIR0.Decl := do
   if !decl.safe then
     .error "unsafe declaration excluded by policy"
   match decl.value with
   | .extern _ =>
     .error "extern declaration has no Lean body"
   | .code code =>
-    let ctx0 : IngestCtx := { pkgPfx := pkgPfx }
-    let (params, ctx1) ← bindParams ctx0 decl.params.toList
+    let ctx0 : IngestCtx := { pkgPfx := pkgPfx, callees := callees }
+    let (params, ctx1, wrapBody) ← bindParams ctx0 decl.params.toList
     let retTy ← returnTypeOfExpr? (decl.params.size + 4) decl.type
     let (body, _) ← lowerImpureCode fuel ctx1 code
     .ok {
       name := mangleDeclName pkgPfx decl.name
       params := params
       retTy := retTy
-      body := body
+      body := wrapBody body
       recursive := decl.recursive
     }
+
+/-- Every `fap` / `pap` target in `code` (fuel-bounded). -/
+def collectCalleeNames : Nat → Lean.Compiler.LCNF.Code .impure → List Lean.Name
+  | 0, _ => []
+  | fuel + 1, code =>
+    match code with
+    | .let decl k =>
+      let here := match decl.value with
+        | .fap fn _ _ | .pap fn _ _ => [fn]
+        | _ => []
+      here ++ collectCalleeNames fuel k
+    | .jp funDecl k =>
+      match funDecl with
+      | .mk _ _ _ _ body => collectCalleeNames fuel body ++ collectCalleeNames fuel k
+    | .cases (.mk _ _ _ alts) =>
+      alts.toList.foldl (init := []) fun acc alt => acc ++ collectCalleeNames fuel alt.getCode
+    | .inc _ _ _ _ k | .dec _ _ _ _ _ k | .del _ k | .oset _ _ _ k | .uset _ _ _ k
+    | .sset _ _ _ _ _ k | .setTag _ _ k => collectCalleeNames fuel k
+    | .return _ | .jmp _ _ | .unreach _ => []
+
+/-- C-ABI view of callee `fn` (`none` when it has no impure signature or uses `Float`). -/
+def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name) :
+    Lean.CoreM (Option CalleeInfo) := do
+  let env ← getEnv
+  let some sig ← Lean.Compiler.LCNF.getImpureSignature? fn | return none
+  let ext? := Lean.getExternNameFor env `c fn
+  let isExtern := ext?.isSome
+  let keep := sig.params.toList.map fun p =>
+    !(p.type.isVoid || (isExtern && p.type.isErased))
+  let kept := (sig.params.toList.zip keep).filterMap fun (p, k) => if k then some p.type else none
+  let some params := (kept.mapM classifyImpureType?).toOption | return none
+  let some retTy := (classifyImpureType? sig.type).toOption | return none
+  let sym :=
+    match ext? with
+    | some c => c
+    | none =>
+      if localNames.contains fn then mangleDeclName pkgPfx fn
+      else match Lean.getExportNameFor? env fn with
+        | some (.str .anonymous s) => s
+        | _ => Lean.getSymbolStem env fn
+  return some { sym, keep, params, retTy, arity := sig.params.size, isExtern }
 
 /-- Extract and lower all local impure LCNF declarations in the current `CoreM` environment,
     recording both accepted `LNIR0.Decl`s and explicit per-declaration fallback reasons. -/
@@ -487,6 +681,17 @@ def ingestLocalImpureModule (moduleName : String := "LeanNative.Ingested")
     (pkgPfx : String := "") : Lean.CoreM (LNIR0.Module × List (String × String)) := do
   let env ← getEnv
   let impureDecls := (Lean.Compiler.LCNF.impureExt.getState env).toList.map Prod.snd
+  let localNames := impureDecls.map (·.name)
+  let mut calleeNames : List Lean.Name := []
+  for d in impureDecls do
+    if let .code code := d.value then
+      for n in collectCalleeNames 16384 code do
+        if !calleeNames.contains n && (matchScalarPrimOp? n).isNone then
+          calleeNames := calleeNames ++ [n]
+  let mut callees : List (Lean.Name × CalleeInfo) := []
+  for n in calleeNames do
+    if let some info ← calleeInfo? pkgPfx localNames n then
+      callees := callees ++ [(n, info)]
   let mut accepted : List LNIR0.Decl := []
   let mut fallbacks : List (String × String) := []
   for d in impureDecls do
@@ -494,9 +699,12 @@ def ingestLocalImpureModule (moduleName : String := "LeanNative.Ingested")
     if d.params.isEmpty then
       fallbacks := fallbacks ++ [(sym, "nullary_or_closed_const")]
     else
-      match lowerImpureDecl d pkgPfx with
+      match lowerImpureDecl d pkgPfx (callees := callees) with
       | .ok lnDecl => accepted := accepted ++ [lnDecl]
       | .error reason => fallbacks := fallbacks ++ [(sym, reason)]
-  return ({ moduleName := moduleName, decls := accepted }, fallbacks)
+  -- Nullary callees are `static` closed terms in `EmitC` output, not callable functions.
+  let externSigs := callees.filterMap fun (_, info) =>
+    if info.isExtern || info.arity == 0 then none else some (info.sym, info.params, info.retTy)
+  return ({ moduleName := moduleName, decls := accepted, externSigs := externSigs }, fallbacks)
 
 end LeanNative.IR.LCNFIngest
