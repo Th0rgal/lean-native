@@ -11,11 +11,12 @@ import LeanNative.Proofs.Equivalence.DisposableSpec
 import LeanNative.Proofs.Passes.PassProofsAndMutants
 import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Semantics.Wave1Specs
+import LeanNative.Semantics.Wave2Specs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
 
-Runs `Lean.collectAxioms` at compile time across all Wave 1B & Wave 2B soundness, equivalence,
+Runs `Lean.collectAxioms` at compile time across all Wave 1B, Wave 2B, Wave 1, and Wave 2 spec-lock soundness, equivalence,
 and two-sided mutant theorems, enforcing:
 - `0 sorryAx`
 - `0 native_decide` (`Lean.ofReduceBool`, `Lean.ofReduceNat`, `._native.native_decide.*`)
@@ -170,6 +171,49 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Semantics.Wave1Specs.estBind_decodesHeapResult
   , ``LeanNative.Semantics.Wave1Specs.swallowedErrorBindCode_not_refines
   , ``LeanNative.Semantics.Wave1Specs.replacedErrorBindCode_not_refines
+  , ``LeanNative.Semantics.Wave2Specs.portableShapes_width
+  , ``LeanNative.Semantics.Wave2Specs.toNat_lt_of_clamp
+  , ``LeanNative.Semantics.Wave2Specs.unpackVec_packVec
+  , ``LeanNative.Semantics.Wave2Specs.scalarTy_beq_self
+  , ``LeanNative.Semantics.Wave2Specs.laneRef_laneFn
+  , ``LeanNative.Semantics.Wave2Specs.laneRef_shiftFn
+  , ``LeanNative.Semantics.Wave2Specs.zipWith_agrees
+  , ``LeanNative.Semantics.Wave2Specs.simdLanewiseRef_contract
+  , ``LeanNative.Semantics.Wave2Specs.simdShiftRef_contract
+  , ``LeanNative.Semantics.Wave2Specs.extractInsertRef_contract
+  , ``LeanNative.Semantics.Wave2Specs.shuffleRef_contract
+  , ``LeanNative.Semantics.Wave2Specs.reduceRef_contract
+  , ``LeanNative.Semantics.Wave2Specs.simdAdd_v4i32_posWitness
+  , ``LeanNative.Semantics.Wave2Specs.simdShl_v16i8_maskedPosWitness
+  , ``LeanNative.Semantics.Wave2Specs.simdExtractInsert_posWitness
+  , ``LeanNative.Semantics.Wave2Specs.simdShuffle_posWitness
+  , ``LeanNative.Semantics.Wave2Specs.simdReduce_posWitness
+  , ``LeanNative.Semantics.Wave2Specs.packVec_v2i64_posWitness
+  , ``LeanNative.Semantics.Wave2Specs.simdSplat_of_contracts
+  , ``LeanNative.Semantics.Wave2Specs.crossLaneCarryAddMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.unmaskedSimdShiftMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.oobLaneExtractMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.oobShuffleMaskMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.droppedLaneReduceMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.runLanes_perm
+  , ``LeanNative.Semantics.Wave2Specs.writeCell_writeCell
+  , ``LeanNative.Semantics.Wave2Specs.lookup_writeCell_self
+  , ``LeanNative.Semantics.Wave2Specs.refLane_commute
+  , ``LeanNative.Semantics.Wave2Specs.doubleBody_computes
+  , ``LeanNative.Semantics.Wave2Specs.sumBody_computes
+  , ``LeanNative.Semantics.Wave2Specs.gpuHeap_pre
+  , ``LeanNative.Semantics.Wave2Specs.runLanes_anyOrder
+  , ``LeanNative.Semantics.Wave2Specs.frameExcept_afterOut
+  , ``LeanNative.Semantics.Wave2Specs.gpuMap_allOrdersPosWitness
+  , ``LeanNative.Semantics.Wave2Specs.gpuStencil_allOrdersPosWitness
+  , ``LeanNative.Semantics.Wave2Specs.oobGridThreadMutant_clobbersTail
+  , ``LeanNative.Semantics.Wave2Specs.oobGridThreadMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.aliasedInOutBufferMutant_corrupts_observe
+  , ``LeanNative.Semantics.Wave2Specs.aliasedInOutBufferMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.neighborExchange_barrier_contract
+  , ``LeanNative.Semantics.Wave2Specs.neighborExchange_barrierPosWitness
+  , ``LeanNative.Semantics.Wave2Specs.missingBarrierMutant_not_contract
+  , ``LeanNative.Semantics.Wave2Specs.missingBarrierMutant_readsStale
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
