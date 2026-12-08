@@ -1,14 +1,18 @@
 # lean-native v3 Roadmap
 
-Base: `main` @ `4a300ebc6ae118430dde65bfa47bf34856adf2e7`. v2 shipped the clean-room
-`LNIR0` pipeline, four verified passes, and the hybrid backend. v3 closes the gap
-between that pipeline and the Lean that `lean-sys` and `lean-ui` actually write.
+Base: `main` @ `4559c47528`. v2 shipped the clean-room 12-constructor `LNIR0` pipeline,
+four verified passes, and the hybrid backend. v3 closes the gap between that pipeline and
+the Lean that `lean-sys` and `lean-ui` actually write, while adopting zero-TCB
+translation-validation, abstract-interpretation PCC, wide-SIMD linearity, and boundary
+hardening patterns informed by [`google/anneal`](https://github.com/google/anneal),
+Alive2, Linux eBPF `tnum`, and `regalloc2` — without expanding `LNIR0` beyond 12 constructors.
 
 ## Step 0 — Gates (merged)
 
-Merged in #9 as `28bfb58c`. `scripts/ci_classify.py` splits each pull request with
-`git diff -z --no-renames` and a strict docs allowlist (`.md`, `.svg`, `.png` under
-`docs/` or `SPEC_CARDS/`, plus top-level `*.md`). The classifier fails closed.
+Merged in #9 as `28bfb58c` (plus reusable zero-checkout PR triage in #13 as `4559c475`).
+`scripts/ci_classify.py` splits each pull request with `git diff -z --no-renames` and a
+strict docs allowlist (`.md`, `.svg`, `.png` under `docs/` or `SPEC_CARDS/`, plus
+top-level `*.md`). The classifier fails closed.
 
 | Gate | Blocks merge | Runs |
 | :--- | :--- | :--- |
@@ -20,6 +24,32 @@ Only `main` pushes write the `.lake` cache. Tier-1 lag never delays a Tier-0 mer
 #11 (`4a300ebc`) pins `LEAN_NUM_THREADS=4` and `--jobs 4` on `lean-4vcpu-ubuntu-2604`:
 every child `lean` inherits the thread count, and the earlier 12-way burst exhausted
 memory at process spawn on cold builds.
+
+## Step 0b — TCB & Boundary Hardening
+
+Closes remaining mechanical audit blind spots so untrusted or agent-authored proof/certificate
+PRs cannot smuggle assumptions past the kernel:
+
+1. **Direct `ConstantInfo` DAG audit in `AxiomAudit.lean` (closing `.opaqueInfo`)**:
+   Upstream `Lean.collectAxioms` does not traverse into `.opaqueInfo` bodies. Extend
+   `#verify_lean_native_axioms` with a direct kernel `ConstantInfo` cone walk rejecting
+   any non-sysroot `.opaqueInfo`, `isPartial`, or `isUnsafe` declaration reachable from
+   registered theorems.
+2. **Statement-Origin Separation in `lean-native optimize`**:
+   Bind Stage-2 `certs/<Stem>Cert.lean` theorem endpoints directly to the compiler's
+   ingested `LNIR0.Decl` / `VeIR` AST (rather than re-rendering `_lnir_ref` / `_lnir_opt`
+   source strings inside the certificate file) so a certificate proof can never shadow or
+   weaken the target obligation.
+3. **Declarative single-guard mutation gate (`scripts/check_guard_mutation.py`)**:
+   Complement hand-written two-sided mutant theorems with a temp-dir single-guard mutation
+   sweep across `LCNFIngest`, `RuntimeAbi`, `VeIRValidator`, and `Lint/TrustedGate` that
+   weakens one fail-closed guard at a time and fails CI unless 100% of mutants are killed
+   by negative refutations.
+
+*Stack boundary*: Out-of-process elaborator sandboxing (`bwrap` / Landlock + seccomp) and
+`lean4export` NDJSON multi-kernel replay (`con-leche`, `nanoda`, `con-ron`, `lean4lean`)
+belong in [`turbo-lean`](https://github.com/Th0rgal/turbo-lean) `pr-verify` so every
+repository in the stack shares a single boundary verifier.
 
 ## Wave 1 — Real-world coverage
 
@@ -56,16 +86,36 @@ Census pre-filter (first rejection per declaration, upper bound):
 
 `Float`/`Float32`, `unsafe`, and `@[extern]` stay on the stock backend.
 
+### Wave 1b — Reduced-Product Abstract-Interpretation PCC (`AiPcc`)
+
+Once slice views and unboxed scalar updates land, eliding redundant `LNIR0.guard` checks,
+slice bounds checks, shift masks (`b &&& 63`), alignment checks, and `LLVMAst` `nuw`/`nsw`
+flags across join-point loops should not require loop unrolling or per-cone SAT calls:
+
+- **4-domain Reduced Product (`LeanNative/Analysis/AiPcc.lean`)**: Combines initializedness,
+  Linux-eBPF-style tristate bitmasks (`Tnum`: known-0 / known-1 bits), `WrappedInterval`,
+  and `StridedCong` (alignment modulo $2^k$) with mutual domain reductions.
+- **Single-pass WTO PCC checker**: An untrusted fixpoint solver proposes abstract invariants
+  at `LNIR0` join-point cutpoints (`jp`/`jmp`); a pure-kernel (`0 ._unsafe_rec`,
+  `0 bv_decide`) post-fixpoint checker along Bourdoncle Weak Topological Orderings (WTO)
+  certifies invariants in linear time and discharges `RefinesOn.guard_intro` obligations.
+
 ## Wave 2 — SIMD and GPU lowering
 
-- `Vec128` / `Vec256` in `LNIR0`, lowered in `LLVMAst`, checked by `VeIR` against the
-  scalar reference.
+- `Vec128` / `Vec256` (`i128` / `i256` / `i512`) in `LNIR0`, lowered in `LLVMAst`, checked
+  by `VeIR` against the scalar reference.
+- **$\mathbb{F}_2$-linear & lane-basis wide-SIMD certificates (`LeanNative/Certs/F2Simd.lean`)**:
+  Full-width `bv_decide` bit-blasting explodes on 128/256/512-bit byte permutes (`vpshufb` /
+  Arm64 `tbl`), carryless polynomial multiplies (`clmul`), and split-nibble $\text{GF}(2^8)$
+  table lookups. Certify uniform-lane and $\mathbb{F}_2$-linear / $\mathbb{F}_2$-bilinear
+  SIMD kernels via `laneW` unit-basis evaluation and GMP-accelerated `Nat.xor` /
+  `Nat.shiftLeft` `rfl` reductions in pure `Init.*` (`0 bv_decide`).
 - `LNIR0 -> PTX 8.0` (`LeanNativeCUDA`) and `LNIR0 -> Metal 3.0` (`LeanNativeMetal`)
   for `map`-shaped loops, with `OmniEval` refinement.
 
 **Acceptance gate.**
 
-1. Each vector op has a `VeIR` agreement theorem against the scalar `evalPrimOp`
+1. Each vector op has a `VeIR` or `F2Simd` agreement theorem against the scalar `evalPrimOp`
    reference, registered in `AxiomAudit`.
 2. Each GPU lowering has a `RefinesOn` theorem for the `map` shape it accepts.
 3. A missing barrier and an out-of-bounds lane each have a mutant refuted against the
@@ -73,22 +123,72 @@ Census pre-filter (first rejection per declaration, upper bound):
 4. Core `LeanNative` imports no GPU module. GPU targets build in Tier-1, and in Tier-0
    only when a PR touches their import cone.
 
-## Wave 3 — Certified search
+## Wave 3 — Certified search & E-Graph Translation Validation
 
-`lean-native optimize` runs one loop:
+`lean-native optimize` runs one deterministic loop wrapped in a witness-size-bounded
+**Checked Producer (`CertifiedGate` + `withFallback`)**:
 
+```text
+e-graph / conjecture  ->  fast-check (<1 ms)  ->  benchmark (N ≥ 11, ≥ 2x A/A, error_count = 0)  ->  pure-kernel DAG / LRAT cert (withFallback)
 ```
-conjecture  ->  fast-check (<1 ms)  ->  benchmark (N ≥ 11, error_count = 0)  ->  proof
-```
+
+- **`CertifiedGate` & `withFallback` (`LeanNative/Transform/CertifiedGate.lean`)**:
+  Untrusted search producers (offline `egglog` / `aegraph` saturation or candidate rewrite
+  generators) emit a candidate plus a bounded witness. `evalGate` rejects oversized witnesses
+  before running the checker, and `withFallback` guarantees total soundness by falling back
+  to the unoptimized `LNIR0` cone whenever a witness fails validation.
+- **Two-Polarity DAG Congruence Checker (`LeanNative/Transform/CongruenceDag.lean`)**:
+  Verifies hash-consed, topologically ordered (`arg < nodeId`) e-graph rewrite traces in
+  $O(|E|)$ time under Alive2 two-polarity refinement (`eqExact` vs. `refines` over
+  `VeIRWord` `.poison`/`.bits`, enforcing `isPoisonMonotone` on `.refines` congruence steps
+  and exact equality on `.symm` / `freeze`) plus contextual `CtxFact` guard discharge —
+  replacing whole-cone `bv_decide` SAT calls with **pure-kernel (`only [propext]`,
+  `0 bv_decide`)** proofs for algebraic and bitwise rewrites.
+- **Kernel-reduction & proof-scaling idioms (`LeanNative/Transform/Firewall.lean`)**:
+  Single-scrutinee `.casesOn` checkers (`0 .match_k` splitter auxiliaries, `0 ._unsafe_rec`),
+  `@Nat.rec` $2^k$ binary-doubling fuel (`runPow2`), `IndexedCut`, and goal-directed
+  `ite_elim_imp` branch eliminators (preventing `whnf` from unfolding expensive guards
+  inside `lnir_wp` and `LeanNativeProofs`).
 
 Search runs on `dgx-spark` and `colab:t4`. First dogfood targets:
 `LeanSys.Hash.xxh64Slice`, `JsonTape`, and the `lean-ui` SDF layout kernel.
 
 **Acceptance gate.**
 
-1. A rewrite lands only as an `@[csimp]` lemma or `certs/*.lean` with `0 sorry`,
-   `0 native_decide`, and no new `TRUSTED.md` entry.
+1. A rewrite lands only as an `@[csimp]` lemma, pure-kernel `CongruenceDag` witness, or
+   `certs/*.lean` certificate with `0 sorry`, `0 native_decide`, and no new `TRUSTED.md`
+   entry.
 2. A rewrite that fails fast-check never reaches benchmarking. One without a
-   benchmark win (N ≥ 11, `error_count = 0`) never reaches proof.
+   benchmark win (N ≥ 11, `ab_gain_permille ≥ 2 * aa_spread_permille`, `error_count = 0`)
+   never reaches proof.
 3. Each dogfood target shows a measured speedup over the stock backend with the
    proof merged.
+
+## Wave 4 (Opt-In Horizon) — Direct ISA Lowering via Checked Register Allocation
+
+`LLVMAst -> clang` remains the default CPU codegen path. If freestanding or ISA-verified
+targets later drop `clang` from the TCB by lowering directly into the existing
+`verification/lnsym-bridge` (Arm64) or `verification/sail-riscv-bridge` (RV64) machine models:
+
+- **Checked Register Allocation (`regalloc2`-style forward symbolic checker)**:
+  Keep graph-coloring / linear-scan heuristics untrusted outside the TCB, and certify each
+  allocated function with a 0-TCB linear forward symbolic checker (`LaneView` GPR/SIMD
+  sub-register clobbers, split `Early`/`Late` def-use aliasing, shrink-wrapped callee-save
+  preservation) packaged as a `CertifiedGate`.
+
+## Explicit Non-Goals (Keeping `LNIR0` Small)
+
+- **No C/Rust raw-pointer provenance or Tree Borrows model**: Lean's Perceus reference-counted
+  `HeapObj` model (`OmniEval` ~110 LOC) rules out raw C/Rust pointer aliasing by construction.
+- **No DWARF / SEH stack-unwinding semantics**: Lean `IO` / `EST` errors are explicit tagged
+  heap values (`mkESTBindCode` in Wave 1), not zero-cost C++/Rust stack unwinding.
+- **No `LNIR0` constructor bloat**: New analyses (`AiPcc`, `CongruenceDag`, `F2Simd`) layer
+  around the existing 12-constructor `LNIR0` and `VeIRWord` semantics without adding new IR
+  constructors.
+
+## Prior Art & Influences
+
+- [`opencompl/veir`](https://github.com/opencompl/veir) & [`opencompl/lean-mlir`](https://github.com/opencompl/lean-mlir) — SSA `VeIRWord` poison semantics and `InstCombine` bisimulation bridge.
+- [`leanprover/LNSym`](https://github.com/leanprover/LNSym) & [`opencompl/sail-riscv-lean`](https://github.com/opencompl/sail-riscv-lean) — Arm64 and RV64 ISA bisimulation bridges.
+- [`google/anneal`](https://github.com/google/anneal) (`MIT OR Apache-2.0 OR BSD-2-Clause`) — `CertifiedGate`/`withFallback` checked producers, two-polarity e-graph DAG congruence validation, `Tnum × WrappedInterval` reduced-product PCC, $\mathbb{F}_2$-linear wide-SIMD basis certificates, `Firewall`/`SpineForce` kernel-reduction idioms, `.opaqueInfo` cone auditing, and single-guard mutation CI.
+- Alive2 (Lopes et al.), Linux eBPF `tnum` (Vishwanathan et al.), Bourdoncle WTO, and Bytecode Alliance `regalloc2` (Fallin).
