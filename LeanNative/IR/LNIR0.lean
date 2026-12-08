@@ -391,6 +391,10 @@ structure Module where
   /-- C-ABI signatures `(symbol, params, ret)` of callees defined outside `decls`: sibling declarations
       left in `stock.o` and imported Lean functions (all `LEAN_EXPORT` in `EmitC` output). -/
   externSigs : List (String × List LNIRType × LNIRType) := []
+  /-- Nullary constant reads `(wrapperSym, cType, cExpr)`: `BuildExe` appends
+      `LEAN_EXPORT cType wrapperSym(void) { return cExpr; }` to `stock.c`, where `cExpr` is the
+      `EmitC.emitLeanFunReference` expression for the constant (a data global or once-cell). -/
+  constReads : List (String × String × String) := []
   deriving Repr, Inhabited, BEq
 
 namespace Module

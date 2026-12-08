@@ -272,6 +272,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Wave1Mutation.unreserved_not_refines
   , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_not_contract
   , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_corrupts_root
+  , ``LeanNative.Transform.optimizeModuleCore_eq
   , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.externShimSym_byteArray_array_validated
   , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteArrayData_not_validated
   , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteUget_extCall_iff

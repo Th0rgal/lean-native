@@ -26,20 +26,28 @@ host CPU hardware.
 
 ### `lean.h` ABI forwarding shim
 
-`runtime/lean_native_rt.c`, 236 lines
+`runtime/lean_native_rt.c`, 380 lines
 
-- **Does:** Exports 39 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
+- **Does:** Exports 165 non-inline C symbols (`lean_native_rt_*`) in 1-to-1 bijection with
   `LeanNative/Backend/RuntimeAbi.lean` forwarding `static inline` helpers from Lean 4's `<lean/lean.h>`
   (scalar boxing/unboxing, reference-count `lean_inc`/`lean_dec`, tagged-scalar-safe exclusivity probe
   `lean_native_rt_is_exclusive_obj`, constructor allocation, Perceus in-place conditional slot reuse
-  `lean_native_rt_reuse_or_alloc_ctor`, `uint8`/`uint16`/`uint32`/`uint64` field getters/setters, and
-  `Nat`/`Array` primitives) so `LLVMAst` modules emitted by `LeanNative.Backend.LLVMLower` link
-  cleanly against Lean's runtime ABI.
+  `lean_native_rt_reuse_or_alloc_ctor`, `uint8`/`uint16`/`uint32`/`uint64` field getters/setters,
+  closures, and `Nat`/`Int`/`String`/`Array`/`ByteArray`/`ST.Ref`/`IO` primitives) so `LLVMAst`
+  modules emitted by `LeanNative.Backend.LLVMLower` link cleanly against Lean's runtime ABI. It
+  declares the prototypes of 11 `libleanshared` exports that `lean.h` does not declare
+  (`lean_byte_array_copy_slice`, `lean_get_stdout`/`stderr`, `lean_io_getenv`, `lean_io_rename`,
+  `lean_io_mono_ms_now`/`nanos_now`, `lean_st_ref_ptr_eq`, `lean_string_to_utf8`,
+  `lean_string_validate_utf8`, `lean_string_from_utf8_unchecked`).
 - **Trusted:**
-  - Each `lean_native_rt_*` C function forwards its `<lean/lean.h>` primitive with identical
-    ownership (borrowed `b_lean_obj_arg` vs. consumed `lean_obj_arg` vs. owned `lean_obj_res`)
-    and matches the closed signature table in `LeanNative/Backend/RuntimeAbi.lean` (checked in CI
-    by `scripts/check_runtime_abi_sync.py`).
+  - Each `lean_native_rt_*` C function forwards its `<lean/lean.h>` primitive unchanged, so
+    ownership is the primitive's own (the `b_lean_obj_arg` / `lean_obj_arg` / `lean_obj_res`
+    spellings are documentation macros for `lean_object *`), and matches the closed signature table
+    in `LeanNative/Backend/RuntimeAbi.lean` (checked in CI by `scripts/check_runtime_abi_sync.py`).
+    The Wave 1 shims' slot types were read from each `@[extern]` declaration's impure signature in
+    the 4.36 toolchain, the same signature `LCNFIngest` lowers the call site from.
+  - The 11 `libleanshared` prototypes match the declarations `EmitC` emits for the same functions
+    (world tokens erased).
   - `lean_native_rt_is_exclusive_obj` checks `!lean_is_scalar(a0) && lean_is_exclusive(a0)` before
     reading `m_rc`, matching `OmniEval`'s `evalPrimOp .isShared` and `evalGuard .isUniqueObj` on
     both heap pointers and tagged scalar immediates.
@@ -50,17 +58,36 @@ host CPU hardware.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 208 lines
+`LeanNative/Driver/Main.lean`, 240 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
-  `build-exe`, `optimize`) and invokes `unsafe Lean.enableInitializersExecution` immediately before
-  running `Lean.Elab.runFrontend` on user `.lean` modules.
+  `build-exe`, `optimize`, `census`) and invokes `unsafe Lean.enableInitializersExecution`
+  immediately before running `Lean.Elab.runFrontend` on user `.lean` modules (again before each
+  Wave 1 row program in `self-test`, because every `importModules` clears the flag).
 - **Trusted:** `Lean.enableInitializersExecution` is Lean 4's standard driver hook enabling builtin
   parser/elaborator initializers when hosting `Lean.Elab.runFrontend` inside a standalone CLI binary.
   Pure compilation passes (`LCNFIngest`, `InlineCases`, `UnboxScalarTuple`, `PerceusReuse`,
   `WordPeephole`, `LLVMLower`, `VeIRValidator`, `FastCheck`, `Lint`) do not use `unsafe` or `partial`.
 - **Not tested:** Elaborating untrusted third-party metaprograms that execute arbitrary `IO` inside
   `initialize` blocks during compilation.
+
+### Nullary constant reads and project FFI calls
+
+`LeanNative/IR/LCNFIngest.lean`, 810 lines\
+`LeanNative/Driver/BuildExe.lean`, 393 lines
+
+- **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
+  `BuildExe.constReadWrappers` appends `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <expr>; }`
+  to `stock.c` for each constant a native declaration reads. An `@[extern]` declared outside the
+  toolchain (`Init`/`Std`/`Lean`/`Lake`) is called directly by its C name.
+- **Trusted:**
+  - `<expr>` is the expression `EmitC.emitLeanFunReference` emits for the constant: the
+    `const lean_object*` of a simple ground value, `lean_<ty>_once(&sym, &sym_once, _init_sym)` for a
+    closed term, and the global `sym` (set by the module initializer) otherwise.
+  - A project FFI function's C signature is its impure signature with erased and world parameters
+    dropped, as in the call `EmitC` emits.
+- **Not tested:** Executing project FFI calls (`lean-sys`, `lean-ui`): `build-exe` does not link
+  project C libraries, so those calls are exercised only by the coverage census.
 
 ## Bitvector SAT + LRAT kernel certificates (`bv_decide`)
 

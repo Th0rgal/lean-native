@@ -5,6 +5,8 @@ import Lean.Compiler.NameMangling
 import Lean.Compiler.ExternAttr
 import Lean.Compiler.ExportAttr
 import Lean.Compiler.ModPkgExt
+import Lean.Compiler.ClosedTermCache
+import Lean.Compiler.LCNF.SimpleGroundExpr
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 
@@ -18,6 +20,9 @@ Deterministic, fuel-bounded (zero `partial`) 1-to-1 lowering from upstream
 - `LetValue.ctor` → `LNIR0.Code.letLit (.imm cidx)` (nullary) or `LNIR0.Code.alloc`
 - `LetValue.reset` + `LetValue.reuse` → `LNIR0.Code.reuse`
 - `LetValue.fap` → scalar `LNIR0.Code.letOp` for primitive word intrinsics, else `LNIR0.Code.call`
+  (toolchain `@[extern]` callees through `lean_native_rt_*` shims, project FFI directly);
+  a nullary non-extern callee is a C data global or once-cell, read through the
+  `__lnir_const_<sym>` wrapper recorded in `Module.constReads`
 - `Code.{inc,dec,del}` → `LNIR0.Code.{rcInc,rcDec}`
 - `Code.cases` → `LNIR0.Code.cases`
 - `Code.{jp,jmp}` → `LNIR0.Code.{jp,jmp}`
@@ -49,6 +54,12 @@ structure CalleeInfo where
   arity    : Nat
   /-- Standard `@[extern]`: call through `lean_native_rt_<sym without "lean_">`. -/
   isExtern : Bool
+  /-- `@[extern]` declared outside the Lean toolchain (`Init`/`Std`/`Lean`/`Lake`): a project FFI
+      symbol exported from C, called directly with its impure signature exactly as `EmitC` calls it.
+      Toolchain externs (often `static inline` in `lean.h`) go through `lean_native_rt_*` shims. -/
+  directExtern : Bool := false
+  /-- Nullary non-extern callee: `(cType, cExpr)` reading the constant as `EmitC` does. -/
+  constRead? : Option (String × String) := none
   deriving Inhabited, Repr
 
 /-- Bidirectional symbol table mapping LCNF `FVarId`s to `LNIR0` `VarId`s and `JoinPointId`s. -/
@@ -247,6 +258,19 @@ def keepArgs : List Bool → List VarId → List VarId
   | true :: ks, a :: as => a :: keepArgs ks as
   | false :: ks, _ :: as => keepArgs ks as
   | _, _ => []
+
+/-- The `stock.c` wrapper reading nullary constant `sym`. -/
+def constReadSym (sym : String) : String := "__lnir_const_" ++ sym
+
+/-- True iff C symbol `sym` is a Lean module initializer or static closed-constant helper. -/
+def isInitOrClosedSym (sym : String) : Bool :=
+  sym.startsWith "initialize_" ||
+  sym.startsWith "runtime_initialize_" ||
+  sym.startsWith "meta_initialize_" ||
+  sym.startsWith "_init_l_" ||
+  sym.startsWith "_init_lp_" ||
+  (sym.splitOn "_closed_").length > 1 ||
+  (sym.splitOn "___init_").length > 1
 
 /-- The `lean_native_rt_*` shim forwarding to the standard `@[extern]` C function `cName`. -/
 def externShimSym (cName : String) : String :=
@@ -534,7 +558,14 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
         | none =>
           match ctx.lookupCallee? fn with
           | some info =>
-            let callSym := if info.isExtern then externShimSym info.sym else info.sym
+            if info.arity == 0 && !info.isExtern then
+              -- A nullary constant is data in `EmitC` output, never a function: read it via its wrapper.
+              let (dst, ctx2) := ctx.allocVar letDecl.fvarId dstTy
+              let (k', ctx3) ← lowerImpureCode fuel ctx2 k
+              .ok (.call dst dstTy (constReadSym info.sym) [] k', ctx3)
+            else
+            let callSym :=
+              if info.isExtern && !info.directExtern then externShimSym info.sym else info.sym
             let (dst, ctx2) := ctx1.allocVar letDecl.fvarId dstTy
             let (k', ctx3) ← lowerImpureCode fuel ctx2 k
             .ok (wrap (.call dst dstTy callSym (keepArgs info.keep argIds) k'), ctx3)
@@ -665,6 +696,40 @@ def collectCalleeNames : Nat → Lean.Compiler.LCNF.Code .impure → List Lean.N
     | .sset _ _ _ _ _ k | .setTag _ _ k => collectCalleeNames fuel k
     | .return _ | .jmp _ _ | .unreach _ => []
 
+/-- C type of a nullary constant of type `ty` (`EmitC` `toCType`). -/
+def constCType? : LNIRType → Option String
+  | .obj => some "lean_object*"
+  | .scalar .i8 => some "uint8_t"
+  | .scalar .i16 => some "uint16_t"
+  | .scalar .i32 => some "uint32_t"
+  | .scalar .i64 => some "uint64_t"
+  | .scalar .usize => some "size_t"
+  | _ => none
+
+/-- `EmitC.closedTermReadOpName` for a closed term of type `ty`. -/
+def closedTermReadOp? : LNIRType → Option String
+  | .obj => some "lean_obj_once"
+  | .scalar .i8 => some "lean_uint8_once"
+  | .scalar .i16 => some "lean_uint16_once"
+  | .scalar .i32 => some "lean_uint32_once"
+  | .scalar .i64 => some "lean_uint64_once"
+  | .scalar .usize => some "lean_usize_once"
+  | _ => none
+
+/-- `(cType, cExpr)` reading nullary constant `fn` with C name `sym`, as `EmitC.emitLeanFunReference`
+    does: a simple ground value is a `const lean_object*`, a closed term is read through its once-cell,
+    and any other constant is the global `sym` set by the module initializer. -/
+def constReadOf? (env : Lean.Environment) (fn : Lean.Name) (sym : String) (retTy : LNIRType) :
+    Option (String × String) := do
+  let cTy ← constCType? retTy
+  if Lean.Compiler.LCNF.isSimpleGroundDecl env fn then
+    return (cTy, s!"((lean_object*)({sym}))")
+  else if Lean.isClosedTermName env fn then
+    let op ← closedTermReadOp? retTy
+    return (cTy, s!"{op}(&{sym}, &{sym}_once, _init_{sym})")
+  else
+    return (cTy, sym)
+
 /-- C-ABI view of callee `fn` (`none` when it has no impure signature or uses `Float`). -/
 def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name) :
     Lean.CoreM (Option CalleeInfo) := do
@@ -685,7 +750,16 @@ def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name)
       else match Lean.getExportNameFor? env fn with
         | some (.str .anonymous s) => s
         | _ => Lean.getSymbolStem env fn
-  return some { sym, keep, params, retTy, arity := sig.params.size, isExtern }
+  let arity := sig.params.size
+  let fromToolchain := match env.getModuleIdxFor? fn with
+    | some idx => [`Init, `Std, `Lean, `Lake].contains (env.header.moduleNames[idx.toNat]!).getRoot
+    | none => false
+  if isExtern && !fromToolchain then
+    return some { sym, keep, params, retTy, arity, isExtern, directExtern := true }
+  if arity == 0 && !isExtern then
+    let some constRead := constReadOf? env fn sym retTy | return none
+    return some { sym, keep, params, retTy, arity, isExtern, constRead? := some constRead }
+  return some { sym, keep, params, retTy, arity, isExtern }
 
 /-- Extract and lower all local impure LCNF declarations in the current `CoreM` environment,
     recording both accepted `LNIR0.Decl`s and explicit per-declaration fallback reasons. -/
@@ -708,15 +782,29 @@ def ingestLocalImpureModule (moduleName : String := "LeanNative.Ingested")
   let mut fallbacks : List (String × String) := []
   for d in impureDecls do
     let sym := mangleDeclName pkgPfx d.name
+    -- `@[extern]` declarations have no Lean body to compile.
+    if let .extern _ := d.value then continue
     if d.params.isEmpty then
-      fallbacks := fallbacks ++ [(sym, "nullary_or_closed_const")]
+      -- Compiler-synthesized ground values and closed terms are data cells, not functions;
+      -- native code reads them through `constReads`, so they are not fallbacks.
+      let synthesized := Lean.Compiler.LCNF.isSimpleGroundDecl env d.name ||
+        Lean.isClosedTermName env d.name || isInitOrClosedSym sym
+      if !synthesized then
+        fallbacks := fallbacks ++ [(sym, "nullary_or_closed_const")]
     else
       match lowerImpureDecl d pkgPfx (callees := callees) with
       | .ok lnDecl => accepted := accepted ++ [lnDecl]
       | .error reason => fallbacks := fallbacks ++ [(sym, reason)]
-  -- Nullary callees are `static` closed terms in `EmitC` output, not callable functions.
+  -- Nullary callees are data in `EmitC` output: they resolve to their `constReadSym` wrapper.
   let externSigs := callees.filterMap fun (_, info) =>
-    if info.isExtern || info.arity == 0 then none else some (info.sym, info.params, info.retTy)
-  return ({ moduleName := moduleName, decls := accepted, externSigs := externSigs }, fallbacks)
+    if info.isExtern then
+      if info.directExtern then some (info.sym, info.params, info.retTy) else none
+    else if info.arity == 0 then
+      if info.constRead?.isSome then some (constReadSym info.sym, [], info.retTy) else none
+    else some (info.sym, info.params, info.retTy)
+  let constReads := callees.filterMap fun (_, info) =>
+    info.constRead?.map fun (cTy, cExpr) => (constReadSym info.sym, cTy, cExpr)
+  return ({ moduleName := moduleName, decls := accepted, externSigs := externSigs,
+            constReads := constReads }, fallbacks)
 
 end LeanNative.IR.LCNFIngest

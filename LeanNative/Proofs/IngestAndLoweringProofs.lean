@@ -86,7 +86,7 @@ theorem absDiffSampleDecl_lowered_nonvacuous :
 
 /-- Pairwise distinctness of all registered `lean_native_rt_*` runtime ABI symbols. -/
 theorem allRuntimeShimAbis_noDup : (allRuntimeShimAbis.map (·.symbol)).Nodup := by
-  decide
+  decide +kernel
 
 /-- Soundness of `validateRuntimeShimCall`: acceptance implies an exact registered ABI entry exists. -/
 theorem validateRuntimeShimCall_sound {sym : String} {argTys : List LLVMType} {retTy : LLVMType}
