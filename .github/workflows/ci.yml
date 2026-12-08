@@ -20,6 +20,13 @@ env:
   TURBO_LEAN_REMOTE_CACHE: ""
   LAKE_ARTIFACT_CACHE: "false"
   TURBO_LEAN_AUDIT_REV: "a49cea4b3c47b8267bcbd844b5f96adfb36f6a70"
+  # Every Lean v4.36 thread reserves a 1 GiB stack and mimalloc a 1 GiB arena,
+  # so an idle `lake`/`lean` carries 5-10 GB of private VmData (RssAnon ~60 MB).
+  # fork() is charged that VmData, giving instant ENOMEM on lean-4vcpu
+  # microVMs. 64 MiB stacks + 64 MiB arena reserve: lake 5.0 -> 2.2 GB,
+  # lean 9.6 -> 1.9 GB; full Tier-0 build verified with no stack overflow.
+  LEAN_STACK_SIZE_KB: "65536"
+  MIMALLOC_ARENA_RESERVE: "64MiB"
 
 jobs:
   # Docs-only fast-pass is folded into classify so a docs-only PR never
@@ -154,6 +161,7 @@ jobs:
               g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
           PY
           LEAN_NUM_THREADS=1 lake env true
+          grep -E '^(MemTotal|MemAvailable|SwapTotal|CommitLimit|Committed_AS):' /proc/meminfo | tr -s ' ' | paste -sd ' '; echo "vm.overcommit_memory=$(cat /proc/sys/vm/overcommit_memory)"
           lake build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}"
           echo "[timing] lake build: $(($(date +%s) - t0))s"
 
