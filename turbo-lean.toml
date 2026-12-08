@@ -40,6 +40,8 @@ protected_paths = [
   "TRUSTED.md",
   "LeanNative/Spec.lean",
   "LeanNative/Spec/**",
+  "LeanNative/Semantics/**",
+  "SPEC_CARDS/**",
   "LeanNative/Proofs/AxiomAudit.lean",
   "runtime/**",
   "c/**",
