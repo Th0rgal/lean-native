@@ -152,6 +152,14 @@ def evalLit : Lit → Val
   | .imm tag => .imm tag
   | .unit => .unit
 
+/-- Deterministic code-pointer tag of C symbol `sym` (`PrimOp.fnAddr`): a fold over its characters,
+    below `2 ^ 62` so it fits a 64-bit closure header word and a tagged immediate. -/
+def fnSymTag (sym : String) : Nat :=
+  (sym.toList.foldl (fun acc c => acc * 131 + c.toNat) 0) % 2 ^ 62
+
+theorem fnSymTag_lt (sym : String) : fnSymTag sym < 2 ^ 62 :=
+  Nat.mod_lt _ (by decide)
+
 def evalPrimOp (op : PrimOp) (args : List Val) (h : Heap) : Option Val :=
   let bVal (c : Bool) (ty : ScalarTy) : Val := .word ty (if c then 1#64 else 0#64)
   match op, args with
@@ -229,6 +237,7 @@ def evalPrimOp (op : PrimOp) (args : List Val) (h : Heap) : Option Val :=
   | .ctorTag, [.imm tag] => some (.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 tag)))
   | .isShared, [.ptr a] => (h.lookup? a).map fun o => bVal (o.rc != 1) .i8
   | .isShared, [.imm _] => some (bVal true .i8)
+  | .fnAddr sym, [] => some (.imm (fnSymTag sym))
   | _, _ => none
 
 def evalGuard (cond : GuardCond) (env : VarEnv) (h : Heap) : Option Bool :=
