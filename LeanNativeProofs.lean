@@ -2,6 +2,7 @@ import LeanNative.Semantics.HeapAndPrim
 import LeanNative.Semantics.OmniEval
 import LeanNative.Semantics.Equiv
 import LeanNative.Semantics.Wave1Specs
+import LeanNative.Proofs.Wave1ClosureLoweringProofs
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
 import LeanNative.Proofs.LLVMAst.SemanticsProofs

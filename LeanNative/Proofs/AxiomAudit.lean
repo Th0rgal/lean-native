@@ -11,6 +11,7 @@ import LeanNative.Proofs.Equivalence.DisposableSpec
 import LeanNative.Proofs.Passes.PassProofsAndMutants
 import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Semantics.Wave1Specs
+import LeanNative.Proofs.Wave1ClosureLoweringProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -170,6 +171,30 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Semantics.Wave1Specs.estBind_decodesHeapResult
   , ``LeanNative.Semantics.Wave1Specs.swallowedErrorBindCode_not_refines
   , ``LeanNative.Semantics.Wave1Specs.replacedErrorBindCode_not_refines
+  , ``LeanNative.Proofs.Wave1Closure.allocClosure_abi
+  , ``LeanNative.Proofs.Wave1Closure.closureSet_abi
+  , ``LeanNative.Proofs.Wave1Closure.applyShims_abi
+  , ``LeanNative.Proofs.Wave1Closure.closureShims_reject_bad_abi
+  , ``LeanNative.Proofs.Wave1Closure.alias_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.pap_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.apply_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_lowered
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_roundtrip
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_needs_target
+  , ``LeanNative.Proofs.Wave1Closure.closureApplyStep_contract
+  , ``LeanNative.Proofs.Wave1Closure.closureDecls_resolve
+  , ``LeanNative.Proofs.Wave1Closure.under_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.exact_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.over_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.exact_runs
+  , ``LeanNative.Proofs.Wave1Closure.under_runs
+  , ``LeanNative.Proofs.Wave1Closure.over_runs
+  , ``LeanNative.Proofs.Wave1Closure.exactObs_closed
+  , ``LeanNative.Proofs.Wave1Closure.omniEval_letOp_inv
+  , ``LeanNative.Proofs.Wave1Closure.omniEval_callExtern_inv
+  , ``LeanNative.Proofs.Wave1Closure.not_applyShim
+  , ``LeanNative.Proofs.Wave1Closure.exactLowered_obs
+  , ``LeanNative.Proofs.Wave1Closure.droppedSet_not_refines
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
