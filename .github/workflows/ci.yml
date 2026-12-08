@@ -21,13 +21,15 @@ env:
   LAKE_ARTIFACT_CACHE: "false"
   TURBO_LEAN_AUDIT_REV: "a49cea4b3c47b8267bcbd844b5f96adfb36f6a70"
   LEAN_NUM_THREADS: "4"
+  MAKEFLAGS: "-j12"
+  CARGO_BUILD_JOBS: "12"
 
 jobs:
   # Docs-only fast-pass. TRUSTED.md is line-locked by `lean-native lint` and is
   # intentionally excluded so a TRUSTED.md edit always falls through to Tier-0.
   changes:
     name: Classify PR paths (docs-only vs Tier-0 vs Tier-1)
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-2vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 2
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
@@ -77,9 +79,9 @@ jobs:
             [ -z "$f" ] && continue
             case "$f" in
               *.md)
-                if [ "$f" = "TRUSTED.md" ]; then
-                  docs_only=false
-                fi
+                case "$f" in
+                  TRUSTED.md|*/TRUSTED.md) docs_only=false ;;
+                esac
                 ;;
               docs/*|SPEC_CARDS/*|logo.svg)
                 ;;
@@ -140,7 +142,7 @@ jobs:
     name: Docs-only fast-pass (<10s)
     needs: changes
     if: needs.changes.outputs.docs_only == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-2vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 2
     steps:
       - name: Docs-only change (no toolchain, no Lean)
@@ -152,7 +154,7 @@ jobs:
     name: Tier-0 Blocking PR Gate (x86_64, <3 min)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Checkout lean-native
@@ -215,15 +217,10 @@ jobs:
         run: |
           set -euo pipefail
           t0=$(date +%s)
-          # Lake 5 (Lean v4.36.0) dropped --jobs and sizes its task pool from
-          # nproc. Report 12 so lean.ci live_resize scales 4 -> 8 -> 16 -> 24
-          # vCPUs instead of freezing at the boot nproc=4.
-          mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
-          chmod +x "$RUNNER_TEMP/bin/nproc"
-          export PATH="$RUNNER_TEMP/bin:$PATH"
-          lake build
-          lake build LeanNativeProofs LeanNativeTests
+          # One Lake invocation so the whole DAG (LeanNative, lean-native,
+          # proofs, tests, and any impacted opt-in libs) is scheduled together.
+          # LEAN_NUM_THREADS=4 keeps 3+ lean subprocesses at 12+ runnable threads
+          # so lean.ci live_resize can scale 4 -> 8 -> 16 -> 24 vCPUs.
           targets=()
           [ "${{ needs.changes.outputs.optin_cuda }}" = "true" ] && targets+=(LeanNativeCUDA)
           [ "${{ needs.changes.outputs.optin_metal }}" = "true" ] && targets+=(LeanNativeMetal)
@@ -231,10 +228,10 @@ jobs:
           [ "${{ needs.changes.outputs.optin_embedded }}" = "true" ] && targets+=(LeanNativeEmbedded)
           if [ "${#targets[@]}" -gt 0 ]; then
             echo "Impacted opt-in targets: ${targets[*]}"
-            lake build "${targets[@]}"
           else
             echo "No opt-in target paths changed; deferring LeanNative{CUDA,Metal,TPU,Embedded} to Tier-1"
           fi
+          lake build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}"
           echo "[timing] lake build: $(($(date +%s) - t0))s"
 
       - name: Run TCB/twins/TRUSTED.md lint, self-tests, FastCheck, and BackendMode checks
@@ -257,7 +254,7 @@ jobs:
           python3 scripts/check_runtime_abi_sync.py
 
       - name: Save Lean toolchain & Lake build cache (cache miss)
-        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && steps.restore-lean-cache.outputs.cache-hit != 'true'
+        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -267,7 +264,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
 
       - name: Save turbo-lean portable CAS (.tlpack) and CLI cache (cache miss)
-        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && steps.restore-tlpack.outputs.cache-hit != 'true'
+        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-tlpack.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -279,7 +276,7 @@ jobs:
     name: Tier-0 turbo-lean audit-spec (cached)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Checkout lean-native
@@ -328,12 +325,8 @@ jobs:
           "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
           "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
           export PATH="$HOME/.elan/bin:$PATH"
-          mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
-          chmod +x "$RUNNER_TEMP/bin/nproc"
-          export PATH="$RUNNER_TEMP/bin:$PATH"
           (cd "$TMP_TL/turbo-lean/lean" && lake build LeanSys LeanNative.Spec)
-          cargo build --release --locked --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
+          cargo build --release --locked --jobs 12 --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
           cp "$TMP_TL/turbo-lean/target/release/turbo-lean" "$HOME/.cache/turbo-lean-audit/turbo-lean"
           chmod +x "$HOME/.cache/turbo-lean-audit/turbo-lean"
 
@@ -344,7 +337,7 @@ jobs:
           "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=700 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('LeanNative audit-spec OK:', d['tight_specs'])"
 
       - name: Save external turbo-lean audit CLI cache (cache miss)
-        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && steps.restore-turbo-audit.outputs.cache-hit != 'true'
+        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-turbo-audit.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -354,8 +347,8 @@ jobs:
   tier1-optin:
     name: Tier-1 Opt-in targets (non-blocking)
     needs: changes
-    if: needs.changes.outputs.tier1 == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.optin_any == 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    if: needs.changes.outputs.tier1 == 'true' && github.event_name != 'pull_request'
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     steps:
@@ -412,10 +405,6 @@ jobs:
             [ "${{ needs.changes.outputs.optin_embedded }}" = "true" ] && targets+=(LeanNativeEmbedded)
           fi
           echo "Tier-1 opt-in targets: ${targets[*]}"
-          mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
-          chmod +x "$RUNNER_TEMP/bin/nproc"
-          export PATH="$RUNNER_TEMP/bin:$PATH"
           lake build "${targets[@]}"
 
       - name: Save Lean toolchain & Lake build cache (cache miss)
@@ -503,12 +492,7 @@ jobs:
       - name: Build LeanNative & Proofs and run Lint + Self-Tests on arm64
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
-          chmod +x "$RUNNER_TEMP/bin/nproc"
-          export PATH="$RUNNER_TEMP/bin:$PATH"
-          lake build
-          lake build LeanNativeProofs LeanNativeTests
+          lake build LeanNative lean-native LeanNativeProofs LeanNativeTests
           ./.lake/build/bin/lean-native lint
           ./.lake/build/bin/lean-native self-test
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid"'
@@ -527,7 +511,7 @@ jobs:
     name: Tier-1 HotPoly optimize sweep (11 runs, non-blocking)
     needs: changes
     if: needs.changes.outputs.tier1 == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.benchmark == 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     steps:
@@ -575,10 +559,6 @@ jobs:
       - name: Build lean-native and run 11-run HotPoly optimize sweep
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bin"
-          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
-          chmod +x "$RUNNER_TEMP/bin/nproc"
-          export PATH="$RUNNER_TEMP/bin:$PATH"
           lake build
           ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
           jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
