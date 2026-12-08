@@ -1,0 +1,291 @@
+import LeanNative.Transform.CongruenceDag
+
+/-!
+# Soundness of `CertifiedGate` and the Two-Polarity DAG Checker
+(`LeanNative.Proofs.Passes.CongruenceDagProofs`)
+
+Pure-kernel proofs, with no SAT or compiled-code evaluation:
+1. `evalGate_sound`, `evalGate_rejects_oversized`, `withFallback_sound`: the gate never trusts the
+   producer; a rejected candidate falls back to the input.
+2. `checkDagStep_sound`, `checkDagTrace_sound`, `dagRewriteGate_sound`: an accepted trace relates
+   the source and target roots at the requested polarity, given the `CtxFact`s.
+3. A multi-step positive trace (masked `shl` freeze elision, `xor_self`, congruence, `add_zero`)
+   certified through `withFallback`, and three refuted mutants (`symm` at `.refines`, `.refines`
+   congruence through `freeze`, oversized witness).
+-/
+
+namespace LeanNative.Proofs.Passes.CongruenceDagProofs
+
+open LeanNative.Backend.TargetIR
+open LeanNative.Backend.VeIRValidator
+open LeanNative.Transform
+open LeanNative.Transform.CongruenceDag
+
+/-! ## `CertifiedGate` -/
+
+theorem evalGate_rejects_oversized {α ω : Type} (g : CertifiedGate α ω) (input cand : α) (w : ω)
+    (h : g.witnessSize w > g.maxWitnessSize) : g.evalGate input w cand = none := by
+  simp [CertifiedGate.evalGate, h]
+
+theorem evalGate_sound {α ω : Type} (g : CertifiedGate α ω) (input cand out : α) (w : ω)
+    (h : g.evalGate input w cand = some out) :
+    out = cand ∧ g.witnessSize w ≤ g.maxWitnessSize ∧ g.check input w cand = true := by
+  unfold CertifiedGate.evalGate at h
+  split at h <;> (try split at h) <;> simp_all [Nat.not_lt]
+
+/-- If `R` is reflexive and every accepted check implies `R`, the gate output is always related. -/
+theorem withFallback_sound {α ω : Type} (g : CertifiedGate α ω) (R : α → α → Prop)
+    (hrefl : ∀ a, R a a) (hcheck : ∀ a w c, g.check a w c = true → R a c) (input cand : α) (w : ω) :
+    R input (g.withFallback input w cand) := by
+  unfold CertifiedGate.withFallback; cases h : g.evalGate input w cand with
+  | none => exact hrefl input
+  | some out => obtain ⟨rfl, -, hc⟩ := evalGate_sound g input cand out w h; exact hcheck _ _ _ hc
+
+/-! ## Evaluation invariants -/
+
+/-- Every DAG value is poison or a clamped word of the DAG's width. -/
+def WordWf (w : IntWidth) : VeIRWord → Prop
+  | .poison => True
+  | .bits w' b => w' = w ∧ clampWidth w b = b
+
+theorem evalOp_wf {env : Nat → VeIRWord} {w : IntWidth} {op : DagOp} {x y : VeIRWord}
+    (hx : WordWf w x) : WordWf w (evalOp env w op x y) := by
+  cases op with
+  | var i => cases h : env i <;> simp [evalOp, evalBin, WordWf, clampWidth, BitVec.and_assoc, h]
+  | const c => simp [evalOp, WordWf, clampWidth, BitVec.and_assoc]
+  | freeze => cases x <;> simp_all [evalOp, evalFreeze, WordWf, clampWidth]
+  | _ => cases x <;> cases y <;> simp only [evalOp, evalBin, evalShl] <;> (try split) <;>
+    simp [WordWf, clampWidth, BitVec.and_assoc]
+
+theorem evalOp_congr {env : Nat → VeIRWord} {w : IntWidth} {op : DagOp} {x y x' y' : VeIRWord}
+    (hx : op.arity < 1 ∨ x = x') (hy : op.arity < 2 ∨ y = y') :
+    evalOp env w op x y = evalOp env w op x' y' := by
+  cases op <;> simp only [DagOp.arity] at hx hy <;> simp_all [evalOp]
+
+theorem evalFrom_lt (env : Nat → VeIRWord) (w : IntWidth) :
+    ∀ (l : List DagNode) (vals : Nat → VeIRWord) (k i : Nat), i < k → evalFrom env w vals k l i = vals i
+  | [], _, _, _, _ => rfl
+  | _ :: rest, _, _, _, h => by
+    simp only [evalFrom]; rw [evalFrom_lt env w rest _ _ _ (by omega)]
+    simp; omega
+
+theorem evalFrom_wf (env : Nat → VeIRWord) (w : IntWidth) :
+    ∀ (l : List DagNode) (vals : Nat → VeIRWord) (k : Nat),
+      (∀ i, WordWf w (vals i)) → ∀ i, WordWf w (evalFrom env w vals k l i)
+  | [], _, _, h => h
+  | _ :: rest, _, _, h => evalFrom_wf env w rest _ _ fun i => by
+    split <;> first | exact evalOp_wf (h _) | exact h i
+
+theorem evalFrom_node (env : Nat → VeIRWord) (w : IntWidth) :
+    ∀ (l : List DagNode) (vals : Nat → VeIRWord) (k j : Nat) (n : DagNode), l[j]? = some n →
+      (n.op.arity < 1 ∨ n.lhs < k + j) → (n.op.arity < 2 ∨ n.rhs < k + j) →
+      evalFrom env w vals k l (k + j) =
+        evalOp env w n.op (evalFrom env w vals k l n.lhs) (evalFrom env w vals k l n.rhs)
+  | [], _, _, _, _, h, _, _ => by simp at h
+  | x :: rest, vals, k, 0, n, h, h1, h2 => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h; subst h
+    simp only [evalFrom, Nat.add_zero]
+    rw [evalFrom_lt env w rest _ _ _ (Nat.lt_succ_self k)]; simp only [↓reduceIte]
+    exact evalOp_congr
+      (h1.imp_right fun h => by rw [evalFrom_lt env w rest _ _ _ (by omega)]; simp; omega)
+      (h2.imp_right fun h => by rw [evalFrom_lt env w rest _ _ _ (by omega)]; simp; omega)
+  | _ :: rest, _, k, j + 1, n, h, h1, h2 => by
+    simp only [evalFrom]; rw [show k + (j + 1) = (k + 1) + j by omega]
+    exact evalFrom_node env w rest _ (k + 1) j n h (by omega) (by omega)
+
+section Dag
+variable {env : Nat → VeIRWord} {dag : Dag}
+
+theorem evalDag_wf (a : Nat) : WordWf dag.width (evalDag env dag a) :=
+  evalFrom_wf env dag.width _ (fun _ => .poison) 0 (fun _ => trivial) a
+
+theorem evalDag_node {a : Nat} {n : DagNode} (h : nodeAt dag a = some n) :
+    evalDag env dag a =
+      evalOp env dag.width n.op (evalDag env dag n.lhs) (evalDag env dag n.rhs) := by
+  simp only [nodeAt, Option.filter_eq_some_iff, Bool.and_eq_true, Bool.or_eq_true,
+    decide_eq_true_eq] at h
+  simpa [evalDag] using evalFrom_node env dag.width dag.nodes.toList (fun _ => .poison) 0 a n
+    (by simpa using h.1) (by omega) (by omega)
+
+theorem evalDag_const {a : Nat} {c : BitVec 64} (h : opAt dag a = some (.const c)) :
+    evalDag env dag a = .bits dag.width (clampWidth dag.width c) := by
+  obtain ⟨n, hn, hop⟩ := Option.map_eq_some_iff.1 h
+  rw [evalDag_node hn, hop]; rfl
+
+/-! ## Polarity algebra -/
+
+theorem polarityRel_refl (p : Polarity) (x : VeIRWord) : polarityRel p x x := by
+  cases p <;> simp [polarityRel, VeIRWord.refines]
+
+theorem polarityRel_mono {p q : Polarity} {x y : VeIRWord} (hle : p.le q = true)
+    (h : polarityRel p x y) : polarityRel q x y := by
+  cases p <;> cases q <;> simp_all [Polarity.le, Polarity.join, polarityRel, VeIRWord.refines]
+
+theorem polarityRel_trans {p q : Polarity} {x y z : VeIRWord} (h1 : polarityRel p x y)
+    (h2 : polarityRel q y z) : polarityRel (p.join q) x z := by
+  cases p <;> cases q <;> simp only [Polarity.join, polarityRel, VeIRWord.refines] at * <;>
+    rcases h1 with h1 | h1 <;> (try rcases h2 with h2 | h2) <;> subst_vars <;> simp
+
+theorem evalOp_refines {w : IntWidth} {op : DagOp} {x y x' y' : VeIRWord}
+    (hm : op.isPoisonMonotone = true) (hx : op.arity < 1 ∨ x.refines x')
+    (hy : op.arity < 2 ∨ y.refines y') : (evalOp env w op x y).refines (evalOp env w op x' y') := by
+  unfold VeIRWord.refines at *
+  cases op <;> simp only [DagOp.isPoisonMonotone, DagOp.arity, evalOp] at hm hx hy ⊢ <;>
+    first
+    | (simp at hm; done)
+    | (simp; done)
+    | (rcases hx with hx | rfl | rfl <;> rcases hy with hy | rfl | rfl <;>
+        first | omega | ((try cases x) <;> (try cases y) <;> simp [evalBin, evalShl]))
+
+/-! ## Step and trace soundness -/
+
+def FactHolds (env : Nat → VeIRWord) (dag : Dag) (f : Fact) : Prop :=
+  polarityRel f.pol (evalDag env dag f.lhs) (evalDag env dag f.rhs)
+
+theorem factAt_sound {facts : Array Fact} {i a b : Nat} {p : Polarity}
+    (hf : ∀ g ∈ facts, FactHolds env dag g) (h : factAt facts i a b p = true) :
+    polarityRel p (evalDag env dag a) (evalDag env dag b) := by
+  unfold factAt at h; split at h
+  · rename_i f hfi; simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨rfl, rfl⟩, hle⟩ := h; exact polarityRel_mono hle (hf f (Array.mem_of_getElem? hfi))
+  · simp at h
+
+theorem nonPoison_bits {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) {x : Nat}
+    (hx : CtxFact.nonPoison x ∈ ctx) : ∃ b, evalDag env dag x = .bits dag.width b ∧
+      clampWidth dag.width b = b := by
+  have hw := evalDag_wf (env := env) (dag := dag) x; have hp := hctx _ hx
+  simp only [CtxFact.Holds] at hp; revert hw hp; cases evalDag env dag x with
+  | poison => simp
+  | bits w b => intro ⟨hw, hb⟩ _; subst hw; exact ⟨b, rfl, hb⟩
+
+theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagStep} {f : Fact}
+    (hctx : ∀ c ∈ ctx, c.Holds env dag) (hfacts : ∀ g ∈ facts, FactHolds env dag g)
+    (h : checkDagStep dag ctx facts s = some f) : FactHolds env dag f := by
+  have mem := fun {i : Nat} {g : Fact} (h : facts[i]? = some g) => hfacts g (Array.mem_of_getElem? h)
+  have wf := fun x => evalDag_wf (env := env) (dag := dag) x
+  have nb := fun {x} (hx : CtxFact.nonPoison x ∈ ctx) => nonPoison_bits hctx hx
+  cases s <;> simp only [checkDagStep] at h <;> repeat' (split at h <;> try (cases h; done))
+  all_goals cases h; unfold FactHolds
+  · exact polarityRel_refl _ _
+  · rename_i hi; exact Eq.symm (mem hi)
+  · rename_i hi _ _ hj he; exact polarityRel_trans (mem hi) (he ▸ mem hj)
+  · -- cong
+    rename_i p a b i j _ na ha _ nb hb hc
+    obtain ⟨hop, hpm, h1, h2⟩ := hc; rw [evalDag_node ha, evalDag_node hb, ← hop]
+    have r1 := h1.imp_right (factAt_sound hfacts ·); have r2 := h2.imp_right (factAt_sound hfacts ·)
+    cases p
+    · exact evalOp_congr r1 r2
+    · exact evalOp_refines (hpm.resolve_left (by simp)) r1 r2
+  · -- add_zero
+    rename_i a _ x z ha hz
+    rw [evalDag_node ha, evalDag_const hz]
+    have := wf x; revert this
+    cases evalDag env dag x <;> simp_all [polarityRel, evalOp, evalBin, WordWf, clampWidth]
+  · -- xor_self
+    rename_i p a b _ x y ha hc; obtain ⟨rfl, hb, hp⟩ := hc
+    rw [evalDag_node ha, evalDag_const hb]
+    rcases hp with rfl | hp
+    · cases evalDag env dag x <;> simp [polarityRel, VeIRWord.refines, evalOp, evalBin, clampWidth]
+    · obtain ⟨b, hx, -⟩ := nb hp
+      cases p <;> simp [hx, polarityRel, VeIRWord.refines, evalOp, evalBin, clampWidth]
+  · -- band_idem
+    rename_i a _ x y ha hxy; subst hxy; rw [evalDag_node ha]
+    have := wf x; revert this
+    cases evalDag env dag x <;> simp_all [polarityRel, evalOp, evalBin, WordWf]
+  · -- shl_masked_nonPoison
+    rename_i a _ s _ ha _ x m hs _ y k hm _ c hk hc
+    obtain ⟨hult, hx, hy⟩ := hc; obtain ⟨⟨bx, ex, -⟩, ⟨b, ey, -⟩⟩ := And.intro (nb hx) (nb hy)
+    rw [evalDag_node ha, evalDag_node hs, evalDag_node hm, evalDag_const hk, ex, ey]
+    simp only [BitVec.ult, clampWidth, BitVec.toNat_and] at hult
+    have hlt : b.toNat &&& (c.toNat &&& (maskWidth dag.width).toNat) &&&
+        (maskWidth dag.width).toNat &&& (maskWidth dag.width).toNat <
+        (widthBound64 dag.width).toNat := Nat.lt_of_le_of_lt (Nat.le_trans
+      Nat.and_le_left (Nat.le_trans Nat.and_le_left Nat.and_le_right)) (of_decide_eq_true hult)
+    simp [polarityRel, evalOp, evalBin, evalShl, evalFreeze, BitVec.ult, clampWidth,
+      BitVec.toNat_and, hlt]
+  · -- freeze_nonPoison
+    rename_i a _ x _ ha hx; obtain ⟨b, ex, -⟩ := nb hx
+    rw [evalDag_node ha, ex]; rfl
+
+theorem runTrace_sound {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) :
+    ∀ (steps : List DagStep) (facts out : Array Fact), (∀ g ∈ facts, FactHolds env dag g) →
+      runTrace dag ctx facts steps = some out → ∀ g ∈ out, FactHolds env dag g
+  | [], _, _, hf, h => by simp only [runTrace, Option.some.injEq] at h; subst h; exact hf
+  | s :: rest, facts, out, hf, h => by
+    obtain ⟨f, hs, hr⟩ := Option.bind_eq_some_iff.1 h
+    exact runTrace_sound hctx rest _ _
+      (fun g hg => (Array.mem_push.1 hg).elim (hf g) (· ▸ checkDagStep_sound hctx hf hs)) hr
+
+theorem checkDagTrace_sound {ctx : List CtxFact} {steps : List DagStep} {p : Polarity}
+    {src tgt : Nat} (hctx : ∀ c ∈ ctx, c.Holds env dag)
+    (h : checkDagTrace dag ctx steps p src tgt = true) :
+    polarityRel p (evalDag env dag src) (evalDag env dag tgt) := by
+  unfold checkDagTrace at h; split at h
+  · exact factAt_sound (runTrace_sound hctx steps #[] _ (by simp) ‹_›) h
+  · simp at h
+
+/-- The gated rewrite is sound whatever the untrusted producer emits. -/
+theorem dagRewriteGate_sound {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag)
+    (p : Polarity) (maxSteps src tgt : Nat) (steps : List DagStep) :
+    polarityRel p (evalDag env dag src)
+      (evalDag env dag ((dagRewriteGate dag ctx p maxSteps).withFallback src steps tgt)) :=
+  withFallback_sound _ (fun a b => polarityRel p (evalDag env dag a) (evalDag env dag b))
+    (fun _ => polarityRel_refl _ _) (fun _ _ _ hc => checkDagTrace_sound hctx hc) src tgt steps
+
+end Dag
+
+/-! ## Concrete positive witness -/
+
+/-- `(freeze (x << (y & 63)) + (x ^ x))` (node 8) and `x << (y & 63)` (node 4), at `i64`. -/
+def demoDag : Dag where
+  width := .i64
+  nodes := #[⟨.var 0, 0, 0⟩, ⟨.var 1, 0, 0⟩, ⟨.const 63, 0, 0⟩, ⟨.band, 1, 2⟩, ⟨.shl, 0, 3⟩,
+    ⟨.freeze, 4, 0⟩, ⟨.bxor, 0, 0⟩, ⟨.const 0, 0, 0⟩, ⟨.add, 5, 6⟩, ⟨.add, 4, 7⟩]
+
+def demoCtx : List CtxFact := [.nonPoison 0, .nonPoison 1]
+
+def demoTrace : List DagStep :=
+  [.shl_masked_nonPoison 5, .xor_self .eqExact 6 7, .cong .eqExact 8 9 0 1, .add_zero 9,
+    .trans 2 3]
+
+/-- The certified rewrite fires through `withFallback`, and is exact for every non-poison `x, y`. -/
+theorem demo_rewrite_certified (env : Nat → VeIRWord)
+    (hctx : ∀ c ∈ demoCtx, c.Holds env demoDag) :
+    (dagRewriteGate demoDag demoCtx .eqExact 8).withFallback 8 demoTrace 4 = 4 ∧
+      evalDag env demoDag 8 = evalDag env demoDag 4 :=
+  ⟨by decide, checkDagTrace_sound (steps := demoTrace) (p := .eqExact) hctx (by decide)⟩
+
+/-- The same `x ^ x ⟶ 0` step is exact only with `nonPoison x`; without it, only `.refines`. -/
+theorem xor_self_needs_ctx :
+    checkDagTrace demoDag [] [.xor_self .refines 6 7] .refines 6 7 = true ∧
+      checkDagTrace demoDag [] [.xor_self .eqExact 6 7] .eqExact 6 7 = false ∧
+      evalDag (fun _ => .poison) demoDag 6 ≠ evalDag (fun _ => .poison) demoDag 7 := by
+  decide
+
+/-! ## Refuted mutants -/
+
+/-- `.symm` is unsound at `.refines`, and the checker rejects it. -/
+theorem symm_refines_unsound :
+    polarityRel .refines .poison (.bits .i64 0#64) ∧
+      ¬ polarityRel .refines (.bits .i64 0#64) .poison ∧
+      checkDagStep demoDag [] #[⟨.refines, 6, 7⟩] (.symm 0) = none := by
+  simp [polarityRel, VeIRWord.refines, checkDagStep]
+
+def freezeDag : Dag where
+  width := .i64
+  nodes := #[⟨.var 0, 0, 0⟩, ⟨.const 7, 0, 0⟩, ⟨.freeze, 0, 0⟩, ⟨.freeze, 1, 0⟩]
+
+/-- `.refines` congruence through `freeze` is unsound, and the checker rejects it. -/
+theorem cong_freeze_refines_unsound :
+    polarityRel .refines .poison (.bits .i64 7#64) ∧
+      ¬ polarityRel .refines (evalFreeze .i64 .poison) (evalFreeze .i64 (.bits .i64 7#64)) ∧
+      checkDagStep freezeDag [] #[⟨.refines, 0, 1⟩] (.cong .refines 2 3 0 0) = none := by
+  refine ⟨?_, ?_, by decide⟩ <;> simp [polarityRel, VeIRWord.refines, evalFreeze]
+
+/-- A valid but oversized trace is rejected before checking, and the source root is kept. -/
+theorem oversized_witness_falls_back :
+    (dagRewriteGate demoDag demoCtx .eqExact 4).evalGate 8 demoTrace 4 = none ∧
+      (dagRewriteGate demoDag demoCtx .eqExact 4).withFallback 8 demoTrace 4 = 8 :=
+  ⟨evalGate_rejects_oversized _ _ _ _ (by decide), by decide⟩
+
+end LeanNative.Proofs.Passes.CongruenceDagProofs
