@@ -123,10 +123,10 @@ jobs:
         run: |
           set -euo pipefail
           t0=$(date +%s)
-          # LEAN_NUM_THREADS is inherited by every child `lean` process, so Lake's
-          # N-job pool is N x N threads (+ N heap reservations) at t=0, before
-          # lean.ci live_resize grows the boot 4-vCPU microVM. 12 -> ENOMEM; keep 4.
-          export LEAN_NUM_THREADS=4
+          # LEAN_NUM_THREADS is inherited by every child `lean` process: N concurrent
+          # proof jobs (each ~1.6 GiB, plus bv_decide/CaDiCaL forks) on an 8 GiB
+          # lean-4vcpu microVM. 4 still hit fork() ENOMEM on cold caches; keep 2.
+          export LEAN_NUM_THREADS=2
           targets=()
           [ "${{ needs.changes.outputs.optin_cuda }}" = "true" ] && targets+=(LeanNativeCUDA)
           [ "${{ needs.changes.outputs.optin_metal }}" = "true" ] && targets+=(LeanNativeMetal)
@@ -137,6 +137,23 @@ jobs:
           else
             echo "No opt-in target paths changed; deferring LeanNative{CUDA,Metal,TPU,Embedded} to Tier-1"
           fi
+          # Clone missing manifest git deps at their pinned rev so Lake never clones
+          # after elaborating lakefile.lean; then load the workspace once in a
+          # short-lived process (`lake env true` caches root + dependency lakefile
+          # .olean configs; `lake check-build` skips deps) so the build parent starts warm.
+          python3 - <<'PY'
+          import json, os, subprocess
+          m = json.load(open('lake-manifest.json'))
+          for p in m['packages']:
+              d = os.path.join(m.get('packagesDir', '.lake/packages'), p['name'].strip('«»'))
+              if p['type'] != 'git' or os.path.isdir(os.path.join(d, '.git')):
+                  continue
+              g = lambda *a: subprocess.run(['git', '-C', d, *a], check=True)
+              os.makedirs(d, exist_ok=True)
+              g('init', '-q'); g('remote', 'add', 'origin', p['url'])
+              g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
+          PY
+          LEAN_NUM_THREADS=1 lake env true
           lake build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}"
           echo "[timing] lake build: $(($(date +%s) - t0))s"
 
@@ -239,7 +256,7 @@ jobs:
           export PATH="$HOME/.elan/bin:$PATH"
           # Unset, Lake reads host hardware_concurrency (96 on lean.ci) inside the
           # 4-vCPU microVM; each child `lean` inherits LEAN_NUM_THREADS (N x N burst).
-          (cd "$TMP_TL/turbo-lean/lean" && LEAN_NUM_THREADS=4 lake build LeanSys LeanNative.Spec)
+          (cd "$TMP_TL/turbo-lean/lean" && LEAN_NUM_THREADS=2 lake build LeanSys LeanNative.Spec)
           cargo build --release --locked --jobs 4 --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
           cp "$TMP_TL/turbo-lean/target/release/turbo-lean" "$HOME/.cache/turbo-lean-audit/turbo-lean"
           chmod +x "$HOME/.cache/turbo-lean-audit/turbo-lean"
@@ -248,7 +265,7 @@ jobs:
         run: |
           set -euo pipefail
           "$HOME/.cache/turbo-lean-audit/turbo-lean" --version
-          LEAN_NUM_THREADS=4 "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=700 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('LeanNative audit-spec OK:', d['tight_specs'])"
+          LEAN_NUM_THREADS=2 "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=700 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('LeanNative audit-spec OK:', d['tight_specs'])"
 
       - name: Save external turbo-lean audit CLI cache (cache miss)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-turbo-audit.outputs.cache-hit != 'true'
@@ -318,10 +335,27 @@ jobs:
           set -euo pipefail
           targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded)
           echo "Tier-1 opt-in targets: ${targets[*]}"
-          # LEAN_NUM_THREADS is inherited by every child `lean` process, so Lake's
-          # N-job pool is N x N threads (+ N heap reservations) at t=0, before
-          # lean.ci live_resize grows the boot 4-vCPU microVM. 12 -> ENOMEM; keep 4.
-          export LEAN_NUM_THREADS=4
+          # LEAN_NUM_THREADS is inherited by every child `lean` process: N concurrent
+          # proof jobs (each ~1.6 GiB, plus bv_decide/CaDiCaL forks) on an 8 GiB
+          # lean-4vcpu microVM. 4 still hit fork() ENOMEM on cold caches; keep 2.
+          export LEAN_NUM_THREADS=2
+          # Clone missing manifest git deps at their pinned rev so Lake never clones
+          # after elaborating lakefile.lean; then load the workspace once in a
+          # short-lived process (`lake env true` caches root + dependency lakefile
+          # .olean configs; `lake check-build` skips deps) so the build parent starts warm.
+          python3 - <<'PY'
+          import json, os, subprocess
+          m = json.load(open('lake-manifest.json'))
+          for p in m['packages']:
+              d = os.path.join(m.get('packagesDir', '.lake/packages'), p['name'].strip('«»'))
+              if p['type'] != 'git' or os.path.isdir(os.path.join(d, '.git')):
+                  continue
+              g = lambda *a: subprocess.run(['git', '-C', d, *a], check=True)
+              os.makedirs(d, exist_ok=True)
+              g('init', '-q'); g('remote', 'add', 'origin', p['url'])
+              g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
+          PY
+          LEAN_NUM_THREADS=1 lake env true
           lake build "${targets[@]}"
 
   tier1-bridges:
@@ -467,7 +501,24 @@ jobs:
         run: |
           set -euo pipefail
           # Unset, Lake sizes from host CPU count inside the 4-vCPU microVM (see tier0).
-          export LEAN_NUM_THREADS=4
+          export LEAN_NUM_THREADS=2
+          # Clone missing manifest git deps at their pinned rev so Lake never clones
+          # after elaborating lakefile.lean; then load the workspace once in a
+          # short-lived process (`lake env true` caches root + dependency lakefile
+          # .olean configs; `lake check-build` skips deps) so the build parent starts warm.
+          python3 - <<'PY'
+          import json, os, subprocess
+          m = json.load(open('lake-manifest.json'))
+          for p in m['packages']:
+              d = os.path.join(m.get('packagesDir', '.lake/packages'), p['name'].strip('«»'))
+              if p['type'] != 'git' or os.path.isdir(os.path.join(d, '.git')):
+                  continue
+              g = lambda *a: subprocess.run(['git', '-C', d, *a], check=True)
+              os.makedirs(d, exist_ok=True)
+              g('init', '-q'); g('remote', 'add', 'origin', p['url'])
+              g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
+          PY
+          LEAN_NUM_THREADS=1 lake env true
           lake build
           ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
           jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
