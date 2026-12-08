@@ -123,14 +123,10 @@ jobs:
         run: |
           set -euo pipefail
           t0=$(date +%s)
-          # Lake 5 sizes its concurrent lean job pool from LEAN_NUM_THREADS.
-          # 12 on lean.ci drives live_resize 4 -> 8 -> 16 -> 24; 4 matches a
-          # 4-vCPU ubuntu-24.04 fallback.
-          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}" = "true" ]; then
-            export LEAN_NUM_THREADS=12
-          else
-            export LEAN_NUM_THREADS=4
-          fi
+          # LEAN_NUM_THREADS is inherited by every child `lean` process, so Lake's
+          # N-job pool is N x N threads (+ N heap reservations) at t=0, before
+          # lean.ci live_resize grows the boot 4-vCPU microVM. 12 -> ENOMEM; keep 4.
+          export LEAN_NUM_THREADS=4
           targets=()
           [ "${{ needs.changes.outputs.optin_cuda }}" = "true" ] && targets+=(LeanNativeCUDA)
           [ "${{ needs.changes.outputs.optin_metal }}" = "true" ] && targets+=(LeanNativeMetal)
@@ -241,8 +237,10 @@ jobs:
           "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
           "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
           export PATH="$HOME/.elan/bin:$PATH"
-          (cd "$TMP_TL/turbo-lean/lean" && lake build LeanSys LeanNative.Spec)
-          cargo build --release --locked --jobs 12 --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
+          # Unset, Lake reads host hardware_concurrency (96 on lean.ci) inside the
+          # 4-vCPU microVM; each child `lean` inherits LEAN_NUM_THREADS (N x N burst).
+          (cd "$TMP_TL/turbo-lean/lean" && LEAN_NUM_THREADS=4 lake build LeanSys LeanNative.Spec)
+          cargo build --release --locked --jobs 4 --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
           cp "$TMP_TL/turbo-lean/target/release/turbo-lean" "$HOME/.cache/turbo-lean-audit/turbo-lean"
           chmod +x "$HOME/.cache/turbo-lean-audit/turbo-lean"
 
@@ -250,7 +248,7 @@ jobs:
         run: |
           set -euo pipefail
           "$HOME/.cache/turbo-lean-audit/turbo-lean" --version
-          "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=700 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('LeanNative audit-spec OK:', d['tight_specs'])"
+          LEAN_NUM_THREADS=4 "$HOME/.cache/turbo-lean-audit/turbo-lean" --json audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNative | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['ok'] and d['vacuous_specs']==0 and d['trivial_specs']==0 and d['tight_specs']==d['total_specs_audited'] and d['total_specs_audited']>=700 and len(d.get('shadowed_constants',[]))==0 and len(d.get('stub_defs',[]))==0, {k:d.get(k) for k in ('ok','total_specs_audited','tight_specs','vacuous_specs','trivial_specs','shadowed_constants','stub_defs')}; print('LeanNative audit-spec OK:', d['tight_specs'])"
 
       - name: Save external turbo-lean audit CLI cache (cache miss)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-turbo-audit.outputs.cache-hit != 'true'
@@ -320,11 +318,10 @@ jobs:
           set -euo pipefail
           targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded)
           echo "Tier-1 opt-in targets: ${targets[*]}"
-          if [ "${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}" = "true" ]; then
-            export LEAN_NUM_THREADS=12
-          else
-            export LEAN_NUM_THREADS=4
-          fi
+          # LEAN_NUM_THREADS is inherited by every child `lean` process, so Lake's
+          # N-job pool is N x N threads (+ N heap reservations) at t=0, before
+          # lean.ci live_resize grows the boot 4-vCPU microVM. 12 -> ENOMEM; keep 4.
+          export LEAN_NUM_THREADS=4
           lake build "${targets[@]}"
 
   tier1-bridges:
@@ -469,6 +466,8 @@ jobs:
       - name: Build lean-native and run 11-run HotPoly optimize sweep
         run: |
           set -euo pipefail
+          # Unset, Lake sizes from host CPU count inside the 4-vCPU microVM (see tier0).
+          export LEAN_NUM_THREADS=4
           lake build
           ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
           jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
