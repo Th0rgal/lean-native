@@ -215,10 +215,15 @@ jobs:
         run: |
           set -euo pipefail
           t0=$(date +%s)
-          # --jobs 12 lets lean.ci live_resize scale 4 -> 8 -> 16 -> 24 vCPUs
-          # instead of freezing at the boot nproc=4.
-          lake build --jobs 12
-          lake build --jobs 12 LeanNativeProofs LeanNativeTests
+          # Lake 5 (Lean v4.36.0) dropped --jobs and sizes its task pool from
+          # nproc. Report 12 so lean.ci live_resize scales 4 -> 8 -> 16 -> 24
+          # vCPUs instead of freezing at the boot nproc=4.
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
+          chmod +x "$RUNNER_TEMP/bin/nproc"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          lake build
+          lake build LeanNativeProofs LeanNativeTests
           targets=()
           [ "${{ needs.changes.outputs.optin_cuda }}" = "true" ] && targets+=(LeanNativeCUDA)
           [ "${{ needs.changes.outputs.optin_metal }}" = "true" ] && targets+=(LeanNativeMetal)
@@ -226,7 +231,7 @@ jobs:
           [ "${{ needs.changes.outputs.optin_embedded }}" = "true" ] && targets+=(LeanNativeEmbedded)
           if [ "${#targets[@]}" -gt 0 ]; then
             echo "Impacted opt-in targets: ${targets[*]}"
-            lake build --jobs 12 "${targets[@]}"
+            lake build "${targets[@]}"
           else
             echo "No opt-in target paths changed; deferring LeanNative{CUDA,Metal,TPU,Embedded} to Tier-1"
           fi
@@ -323,7 +328,11 @@ jobs:
           "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
           "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
           export PATH="$HOME/.elan/bin:$PATH"
-          (cd "$TMP_TL/turbo-lean/lean" && lake build --jobs 12 LeanSys LeanNative.Spec)
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
+          chmod +x "$RUNNER_TEMP/bin/nproc"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          (cd "$TMP_TL/turbo-lean/lean" && lake build LeanSys LeanNative.Spec)
           cargo build --release --locked --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
           cp "$TMP_TL/turbo-lean/target/release/turbo-lean" "$HOME/.cache/turbo-lean-audit/turbo-lean"
           chmod +x "$HOME/.cache/turbo-lean-audit/turbo-lean"
@@ -403,7 +412,11 @@ jobs:
             [ "${{ needs.changes.outputs.optin_embedded }}" = "true" ] && targets+=(LeanNativeEmbedded)
           fi
           echo "Tier-1 opt-in targets: ${targets[*]}"
-          lake build --jobs 12 "${targets[@]}"
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
+          chmod +x "$RUNNER_TEMP/bin/nproc"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          lake build "${targets[@]}"
 
       - name: Save Lean toolchain & Lake build cache (cache miss)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
@@ -490,8 +503,12 @@ jobs:
       - name: Build LeanNative & Proofs and run Lint + Self-Tests on arm64
         run: |
           set -euo pipefail
-          lake build --jobs 12
-          lake build --jobs 12 LeanNativeProofs LeanNativeTests
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
+          chmod +x "$RUNNER_TEMP/bin/nproc"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          lake build
+          lake build LeanNativeProofs LeanNativeTests
           ./.lake/build/bin/lean-native lint
           ./.lake/build/bin/lean-native self-test
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid"'
@@ -558,7 +575,11 @@ jobs:
       - name: Build lean-native and run 11-run HotPoly optimize sweep
         run: |
           set -euo pipefail
-          lake build --jobs 12
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho 12\n' > "$RUNNER_TEMP/bin/nproc"
+          chmod +x "$RUNNER_TEMP/bin/nproc"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          lake build
           ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
           jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
           grep -q "@\[csimp\] theorem hotCone_csimp" /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
