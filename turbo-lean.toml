@@ -20,3 +20,28 @@ forbid_namespaces = [
   "LeanMLIR",
   "LNSym",
 ]
+
+[cache]
+auto_pull = true
+repo = "Th0rgal/lean-native"
+tag = "turbo-lean-cache"
+
+[verify]
+max_mechanical_net_loc = 400
+max_mechanical_files = 12
+protected_paths = [
+  ".github/**",
+  "CODEOWNERS",
+  ".github/CODEOWNERS",
+  "turbo-lean.toml",
+  "lakefile.lean",
+  "lean-toolchain",
+  "lake-manifest.json",
+  "TRUSTED.md",
+  "LeanNative/Spec.lean",
+  "LeanNative/Spec/**",
+  "LeanNative/Proofs/AxiomAudit.lean",
+  "runtime/**",
+  "c/**",
+  "scripts/**",
+]
