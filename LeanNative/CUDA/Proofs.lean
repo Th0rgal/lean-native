@@ -3784,24 +3784,44 @@ theorem readbackLaneOp_lowerLaneOp (elem : ScalarTy) (dec : String → Option Va
   have hd : ∀ v, dec (laneReg v) = some v := hdec
   unfold lowerLaneOp at h
   split at h
-  · simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd]
+  · simp only [Option.some.injEq] at h
+    subst h
+    simp [readbackLaneOp, hd]
   · split at h
-    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · rename_i ht
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [readbackLaneOp, hd, ht]
     · cases h
   · split at h
-    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · rename_i ht
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [readbackLaneOp, hd, ht]
     · cases h
   · split at h
-    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · rename_i ht
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [readbackLaneOp, hd, ht]
     · cases h
   · split at h
-    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · rename_i ht
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [readbackLaneOp, hd, ht]
     · cases h
   · split at h
-    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · rename_i ht
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [readbackLaneOp, hd, ht]
     · cases h
   · split at h
-    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · rename_i ht
+      simp only [Option.some.injEq] at h
+      subst h
+      simp [readbackLaneOp, hd, ht]
     · cases h
   · cases h
 
@@ -3849,7 +3869,7 @@ private theorem readbackLaneBody_aux (elem : ScalarTy) (dec : String → Option 
 /-- **Gate 2 (readback roundtrip).** `readbackLaneBody` inverts `lowerLaneBody`: the PTX
     statement stream the lane lowering emits reads back to exactly the `LNIR0` lane body it
     was emitted from, for any decoder that inverts `laneReg`. This is the PTX-side content
-    that `mapLane_refines` alone did not carry. -/
+    that a `RefinesOn`-only statement cannot carry, since `RefinesOn` relates two `Code`s. -/
 theorem readbackLaneBody_lowerLaneBody (elem : ScalarTy) (dec : String → Option VarId)
     (hdec : IsLaneRegDecoder dec) (body : Code) (st : List PTXStmt) (src : VarId)
     (h : lowerLaneBody elem body = some (st, src)) :
