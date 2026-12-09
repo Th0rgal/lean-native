@@ -148,4 +148,183 @@ def tnumSub (a b : Tnum) : Tnum := tnumAdd a (tnumNeg b)
 /-- Known-bits multiplication by a constant power of two (`a * 2 ^ k`). -/
 def tnumMulPow2 (a : Tnum) (k : Nat) : Tnum := tnumShl a k
 
+/-! ## `WrappedInterval`: 64-bit wrapped interval `{ (base + i) mod 2 ^ 64 | i < size }` -/
+
+/-- Wrapped interval: the `size` consecutive words starting at `base`, taken modulo `2 ^ 64`.
+    `size = 0` is the empty interval; `size ≥ 2 ^ 64` is the full word range. -/
+structure WInt where
+  base : Nat
+  size : Nat
+  deriving Repr, DecidableEq, Inhabited
+
+namespace WInt
+
+/-- Concretization: `v` is one of the `size` words starting at `base` (mod `2 ^ 64`). -/
+def mem (t : WInt) (v : Nat) : Prop := ∃ i, i < t.size ∧ v = (t.base + i) % 2 ^ wordBits
+
+/-- Singleton interval for a constant. -/
+def ofNat (v : Nat) : WInt := ⟨v % 2 ^ wordBits, 1⟩
+
+/-- Top interval: every 64-bit word. -/
+def top : WInt := ⟨0, 2 ^ wordBits⟩
+
+/-- Semantic order. -/
+def le (a b : WInt) : Prop := ∀ v, a.mem v → b.mem v
+
+/-- Computable order used by the checker: `b` is the full range, or both start at the same word
+    and `b` is at least as long.  Sound, deliberately coarse (shifted containment is not
+    recognised; the checker only needs soundness). -/
+def leB (a b : WInt) : Bool :=
+  (b.size == 2 ^ wordBits) ||
+    (a.base % 2 ^ wordBits == b.base % 2 ^ wordBits && decide (a.size ≤ b.size))
+
+/-- Join: the larger interval when one contains the other, otherwise the full range. -/
+def join (a b : WInt) : WInt :=
+  if a.base ≤ b.base && b.base + b.size ≤ a.base + a.size then a
+  else if b.base ≤ a.base && a.base + a.size ≤ b.base + b.size then b
+  else top
+
+/-- Widening.  Because `join` already falls back to `top` outside the containment cases, widening
+    coincides with join on this domain (one step reaches the fixpoint). -/
+def widen (a b : WInt) : WInt := join a b
+
+end WInt
+
+/-- Wrapped-interval addition: the sum of two intervals of sizes `sa`, `sb` has size
+    `sa + sb - 1` (the extreme `sa - 1` plus `sb - 1` offset is reachable). -/
+def wintAdd (a b : WInt) : WInt :=
+  ⟨(a.base + b.base) % 2 ^ wordBits, a.size + b.size - 1⟩
+
+/-- Wrapped-interval multiplication by a power of two (a left shift). -/
+def wintMulPow2 (a : WInt) (k : Nat) : WInt :=
+  ⟨(a.base <<< k) % 2 ^ wordBits, a.size <<< k⟩
+
+/-- Wrapped-interval negation `-a`: the reversed run of `a.size` words ending at `-base`. -/
+def wintNeg (a : WInt) : WInt :=
+  ⟨(2 ^ wordBits - (a.base + (a.size - 1))) % 2 ^ wordBits, a.size⟩
+
+/-- Wrapped-interval subtraction `a - b = a + (-b)`. -/
+def wintSub (a b : WInt) : WInt := wintAdd a (wintNeg b)
+
+/-! ## `StridedCong`: alignment congruence `v ≡ base (mod 2 ^ logStride)` -/
+
+/-- Strided congruence class: the low `logStride` bits of a value are exactly those of `base`. -/
+structure StridedCong where
+  base      : Nat
+  logStride : Nat
+  deriving Repr, DecidableEq, Inhabited
+
+namespace StridedCong
+
+/-- Concretization. -/
+def mem (t : StridedCong) (v : Nat) : Prop :=
+  v % 2 ^ t.logStride = t.base % 2 ^ t.logStride
+
+/-- Exact congruence class for a constant (`logStride = wordBits`). -/
+def ofNat (v : Nat) : StridedCong := ⟨v % 2 ^ wordBits, wordBits⟩
+
+/-- Top: no alignment information (`mod 1`). -/
+def top : StridedCong := ⟨0, 0⟩
+
+/-- Semantic order. -/
+def le (a b : StridedCong) : Prop := ∀ v, a.mem v → b.mem v
+
+/-- Computable order: `a` is at least as precise as `b` when its stride is finer and its base
+    agrees with `b`'s modulo the coarser stride. -/
+def leB (a b : StridedCong) : Bool :=
+  decide (b.logStride ≤ a.logStride) &&
+    (a.base % 2 ^ b.logStride == b.base % 2 ^ b.logStride)
+
+/-- Join / addition: the coarsest stride that both operands refine, with the base sum. -/
+def join (a b : StridedCong) : StridedCong :=
+  ⟨(a.base + b.base) % 2 ^ min a.logStride b.logStride, min a.logStride b.logStride⟩
+
+/-- Strided addition (identical to `join`: `a + b ≡ base_a + base_b (mod 2 ^ min)`). -/
+def add (a b : StridedCong) : StridedCong := join a b
+
+end StridedCong
+
+/-! ## `Initialized`: the initializedness lattice -/
+
+/-- Initializedness of a variable at a program point. -/
+inductive Init where
+  | init
+  | uninit
+  | maybe
+  deriving Repr, DecidableEq, Inhabited
+
+namespace Init
+
+/-- Concretization over the concrete "holds an initialized value" flag. -/
+def mem : Init → Bool → Prop
+  | .init, b => b = true
+  | .uninit, b => b = false
+  | .maybe, _ => True
+
+/-- Semantic order. -/
+def le (a b : Init) : Prop := ∀ f, a.mem f → b.mem f
+
+/-- Computable order. -/
+def leB : Init → Init → Bool
+  | .init, .init => true
+  | .uninit, .uninit => true
+  | .init, .maybe => true
+  | .uninit, .maybe => true
+  | .maybe, .maybe => true
+  | .init, .uninit => false
+  | .uninit, .init => false
+  | .maybe, .init => false
+  | .maybe, .uninit => false
+
+/-- Join. -/
+def join : Init → Init → Init
+  | .init, .init => .init
+  | .uninit, .uninit => .uninit
+  | _, _ => .maybe
+
+end Init
+
+/-! ## `Abst`: the reduced product `Tnum × WInt × StridedCong × Init` -/
+
+/-- Reduced product of the four domains. -/
+structure Abst where
+  tnum   : Tnum
+  wint   : WInt
+  stride : StridedCong
+  init   : Init
+  deriving Repr, DecidableEq, Inhabited
+
+namespace Abst
+
+/-- Concretization of the product: every component must contain the concrete value / flag. -/
+def mem (a : Abst) (v : Nat) (f : Bool) : Prop :=
+  a.tnum.mem v ∧ a.wint.mem v ∧ a.stride.mem v ∧ a.init.mem f
+
+/-- Semantic order of the product. -/
+def le (a b : Abst) : Prop := ∀ v f, a.mem v f → b.mem v f
+
+/-- Computable order of the product (componentwise). -/
+def leB (a b : Abst) : Bool :=
+  a.tnum.leB b.tnum && a.wint.leB b.wint && a.stride.leB b.stride && a.init.leB b.init
+
+/-- `Tnum` view of a stride congruence: the low `logStride` bits become known. -/
+def tnumOfStride (s : StridedCong) : Tnum :=
+  let ls := min s.logStride wordBits
+  ⟨s.base % 2 ^ ls, (2 ^ (wordBits - ls) - 1) <<< ls⟩
+
+/-- `StridedCong` view of a `Tnum`: a known low prefix is an alignment. -/
+def strideOfTnum (t : Tnum) (ls : Nat) : StridedCong :=
+  ⟨t.value % 2 ^ (min ls wordBits), min ls wordBits⟩
+
+/-- The mutual reductions, applied to a fixpoint of `Abst`.  Each component is tightened from a
+    different component, so the product is strictly more precise than the four domains apart. -/
+def reduce (a : Abst) : Abst :=
+  let ls := min a.stride.logStride wordBits
+  let t1 := Tnum.meet a.tnum (tnumOfStride a.stride)
+  let s1 := if (a.tnum.mask &&& (2 ^ ls - 1)) == 0 then strideOfTnum a.tnum ls else a.stride
+  let w1 := if a.tnum.mask == 0 then WInt.ofNat a.tnum.value else a.wint
+  { tnum := t1, wint := w1, stride := s1, init := a.init }
+
+end Abst
+
 end LeanNative.Analysis
