@@ -22,6 +22,7 @@ forbid_namespaces = [
 ]
 
 [cache]
+url = "https://cas.lean.ci"
 auto_pull = true
 repo = "Th0rgal/lean-native"
 tag = "turbo-lean-cache"
