@@ -455,11 +455,12 @@ def mapKernelParams (elem : MSLType) : List MSLParamDecl :=
   , { ty := .ref .constant .uint, name := "n", attr := some (.buffer 2) }
   , { ty := .uint, name := "tid", attr := some .threadPositionInGrid } ]
 
-/-- Lower an `LNIR0` `map`-shaped loop to one Metal 3.0 compute kernel: lane `tid` binds its
-    parameter to `in[tid]`, and under `tid < n` runs the lowered lane body, storing into
-    `out[tid]`. Returns `none` outside the accepted shape (a lane body that is not a
-    straight-line scalar `letOp` chain, more than one parameter, a parameter type that is not
-    the element scalar type, or a variable id outside `v0` … `v63`). -/
+/-- Lower an `LNIR0` `map`-shaped loop to one Metal 3.0 compute kernel. The whole lane runs
+    under `if (tid < n)`: inside the guard lane `tid` binds its parameter to `in[tid]` (so no
+    lane with `tid ≥ n` reads `in`), runs the lowered lane body and stores into `out[tid]`.
+    Returns `none` outside the accepted shape (a lane body that is not a straight-line scalar
+    `letOp` chain, more than one parameter, a parameter type that is not the element scalar
+    type, or a variable id outside `v0` … `v63`). -/
 def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
   match L.params with
   | [p] =>
@@ -471,19 +472,24 @@ def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
             { name := L.name
               params := mapKernelParams mty
               sharedDecls := []
-              body := [ .varDecl mty pn (.index "in" (.var "tid"))
-                      , .ifElse (.lt (.var "tid") (.var "n")) (.ofList stmts) .nil ] }
+              body := [ .ifElse (.lt (.var "tid") (.var "n"))
+                          (.ofList (.varDecl mty pn (.index "in" (.var "tid")) :: stmts)) .nil ] }
         | none => none
       else none
     | _, _, _ => none
   | _ => none
 
-/-- The `LNIR0` lane body a lowered `map` kernel reads back to. The `in[tid]` load is
-    checked structurally; the lane parameter it binds is supplied by the environment. -/
+/-- The `LNIR0` lane body a lowered `map` kernel reads back to. The guarded block must start
+    with the `in[tid]` load; that load is the MSL spelling of the lane-parameter binding, so it
+    is checked structurally and *not* read back as a `letOp`: on the `LNIR0` side the parameter
+    is bound by `bindParamList` (`laneValOf`) or by the `OmniEval` premise, and the read-back is
+    `guard (tid < n) body unreachable` with the load inside the guarded branch. -/
 def mslLaneCode (k : MSLKernelDecl) : Option Code :=
   match k.body with
-  | [ .varDecl _ _ (.index "in" (.var "tid"))
-    , .ifElse (.lt (.var "tid") (.var "n")) blk .nil ] => readbackLane blk.toList
+  | [ .ifElse (.lt (.var "tid") (.var "n")) blk .nil ] =>
+    match blk.toList with
+    | .varDecl _ _ (.index "in" (.var "tid")) :: rest => readbackLane rest
+    | _ => none
   | _ => none
 
 /-- The `LNIR0` lane code a lowered `map` kernel reads back to: the `tid < n` predicate
@@ -496,7 +502,7 @@ def mslMapLaneCode (k : MSLKernelDecl) : Option Code :=
     stores its output lane. -/
 def dropTidGuard (k : MSLKernelDecl) : MSLKernelDecl :=
   match k.body with
-  | [load, .ifElse _ blk .nil] => { k with body := load :: blk.toList }
+  | [.ifElse _ blk .nil] => { k with body := blk.toList }
   | _ => k
 
 /-- The `LNIR0` lane body a kernel whose `tid < n` predicate has been dropped reads back to. -/

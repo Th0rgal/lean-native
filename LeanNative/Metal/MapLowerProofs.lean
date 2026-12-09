@@ -324,6 +324,48 @@ theorem doubleLaneValNoGuard_eq (args : List Val) (h : Heap) :
       | ptr _ => rfl
       | unit => rfl
 
+/-! ## B4: the `in[tid]` load is guarded (real MSL evaluator)
+
+The lowered kernel performs its `in[tid]` load inside `if (tid < n)`. These runs use the
+operational Metal semantics (`initGroupState` + `runGroup`) with an `in` buffer holding exactly
+`n = 2` elements and a 4-lane threadgroup. -/
+
+/-- The pre-fix kernel shape: the `in[tid]` load hoisted above the `tid < n` guard. -/
+def hoistLoad (k : MSLKernelDecl) : MSLKernelDecl :=
+  match k.body with
+  | [.ifElse c blk .nil] =>
+    match blk.toList with
+    | load :: rest => { k with body := [load, .ifElse c (.ofList rest) .nil] }
+    | _ => k
+  | _ => k
+
+/-- One threadgroup of 4 lanes; `in` (buffer 0) holds exactly `n = 2` words, `out` (buffer 1)
+    holds 4 sentinel words, `n` (buffer 2) is `2`. -/
+def guardedLoadGroup (k : MSLKernelDecl) : MSLGroupState :=
+  initGroupState k { x := 4 } { x := 4 } { x := 0 }
+    [ (0, ByteMemory.ofU32Words [1#32, 2#32])
+    , (1, ByteMemory.ofU32Words [9#32, 9#32, 9#32, 9#32]) ]
+    [ (2, ByteMemory.ofU32Words [2#32]) ]
+
+/-- The `out` buffer of a finished threadgroup, or the failing outcome. -/
+def outBufferOf : MSLOutcome MSLGroupState → MSLOutcome (Option ByteMemory)
+  | .ok g => .ok (g.deviceBuffers.lookup 1)
+  | .outOfBoundsLoad s b i => .outOfBoundsLoad s b i
+  | _ => .fuelExhausted
+
+/-- **B4 fixed.** With `in` sized exactly `n`, the lowered kernel runs to completion: lanes
+    `0, 1` store `2 * in[tid]`, lanes `2, 3` leave the sentinel untouched. -/
+theorem doubleKernel_guardedLoad_run :
+    outBufferOf (runGroup 64 (guardedLoadGroup doubleKernel)) =
+      .ok (some (ByteMemory.ofU32Words [2#32, 4#32, 9#32, 9#32])) := by
+  decide +kernel
+
+/-- **B4 mutant refuted.** Hoisting the load above the guard reads `in[2]` past the end of the
+    `n`-element buffer. -/
+theorem hoistLoad_doubleKernel_outOfBounds :
+    runGroup 64 (guardedLoadGroup (hoistLoad doubleKernel)) = .outOfBoundsLoad .device 0 2 := by
+  decide
+
 theorem metalMapLane_eq_refLane (f : List Val → Option Val) (L : MapLaunch) (tid : Nat)
     (h : Heap) :
     metalMapLane doubleKernel doubleParams f L tid h = refLane .map doubleFn L tid h := by
