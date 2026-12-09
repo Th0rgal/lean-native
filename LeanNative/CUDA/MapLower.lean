@@ -352,6 +352,61 @@ def cudaMapLane (pred : MapLaunch → Nat → Bool) (f : List Val → Option Val
     else none
   else some h
 
+/-- Concrete decoder for the lane registers the lowering emits: strip the `"%r"` prefix and
+    read the remaining decimal digits. `IsLaneRegDecoder laneRegDec` is discharged in
+    `LeanNative/CUDA/Proofs.lean`, so the readback roundtrip needs no decoder hypothesis. -/
+def laneRegDec (s : String) : Option VarId :=
+  match s.toList with
+  | '%' :: 'r' :: cs => (String.ofList cs).toNat?
+  | _ => none
+
+/-- The `LNIR0` lane bodies the lowering accepts, as an inductive predicate. `Code` itself is a
+    nested inductive (through `Alt Code`), so the `OmniEval` agreement below is proved by
+    induction on this predicate rather than on `Code`. -/
+inductive MapLaneBody : Code → Prop
+  | ret (x : VarId) : MapLaneBody (.ret x)
+  | letOp (dst : VarId) (s : ScalarTy) (op : PrimOp) (args : List VarId) (k : Code)
+      (hk : MapLaneBody k) : MapLaneBody (.letOp dst (.scalar s) op args k)
+
+/-- Total evaluator for the straight-line lane bodies the lowering accepts. -/
+def evalLaneCode : Code → VarEnv → Heap → Option Val
+  | .ret x, env, _ => env.lookup? x
+  | .letOp dst _ op args k, env, h => do
+    let argVals ← args.mapM env.lookup?
+    let v ← evalPrimOp op argVals h
+    evalLaneCode k (env.bind dst v) h
+  | _, _, _ => none
+
+/-- The value the read-back of an emitted PTX lane statement stream stores for argument list
+    `args`. This is the lane-level meaning of the emitted PTX: it evaluates the `LNIR0` code
+    that `readbackLaneBody` recovers from the emitted instructions. -/
+def ptxLaneVal (s : MapShape) (dec : String → Option VarId) (st : List PTXStmt) (src : VarId)
+    (params : List Param) (args : List Val) (h : Heap) : Option Val := do
+  let lane ← readbackLaneBody s.elem dec src st
+  let env ← bindParamList params args []
+  evalLaneCode lane env h
+
+/-- The guarded `LNIR0` lane code a lowered `map` kernel's lane stream reads back to: the
+    read-back lane body under the `tid < n` predicate, with `.unreachable` on the `false`
+    branch. -/
+def ptxMapLaneCode (s : MapShape) (dec : String → Option VarId) (st : List PTXStmt) (src : VarId)
+    (tidVar nVar : VarId) : Code :=
+  .guard (.wordUlt .i64 tidVar nVar) (laneCode s.elem dec src st) .unreachable
+
+/-- Admitted lane configurations for the guard-true refinement: `tid` and `n` are bound `i64`
+    words and the lane is predicated (`tid < n`). -/
+def mapLaneAdmittedLt (tidVar nVar : VarId) : List Addr → VarEnv → Heap → Prop :=
+  fun _ env _ => ∃ t n, env.lookup? tidVar = some (.word .i64 t) ∧
+    env.lookup? nVar = some (.word .i64 n) ∧
+    (ScalarTy.i64.clamp t).ult (ScalarTy.i64.clamp n) = true
+
+/-- The `map` lane candidate **derived from the emitted PTX**: lane `tid` runs the read-back of
+    the lowered kernel's lane statement stream on its arguments and writes output lane `tid`,
+    predicated on `tid < n`. Unlike `cudaMapLane`, this relation reads the lowered stream. -/
+def ptxMapLane (s : MapShape) (dec : String → Option VarId) (st : List PTXStmt) (src : VarId)
+    (params : List Param) : (List Val → Option Val) → MapLaunch → Nat → Heap → Option Heap :=
+  fun _ L tid h => refLane .map (fun args => ptxLaneVal s dec st src params args h) L tid h
+
 /-- The workgroup scratch trace the lowered kernel's `mapTileStage` issues for a workgroup of
     `lanes` lanes: in epoch 0 lane `t` publishes slot `t`; after `bar.sync 0` (epoch 1) lane
     `t` reloads its own slot and the halo slot `t + 1` (clamped to `t` on the top lane).

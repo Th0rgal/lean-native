@@ -3932,6 +3932,117 @@ theorem laneStream_refines (s : MapShape) (dec : String → Option VarId)
     (fun _ env _ ⟨_, _, hT, hN⟩ => by simp [evalGuard, hT, hN, scalarTy_beq_self])
     (RefinesOn.refl _ _ _)
 
+/-! ### 3b. Concrete lane-register decoder (no hypothesis needed) -/
+
+/-- **Gate 2 (concrete decoder).** `laneRegDec` inverts `laneReg` on every lane register the
+    lowering emits, so the readback roundtrip below is unconditional: no `IsLaneRegDecoder`
+    hypothesis is left open. -/
+theorem laneRegDec_laneReg : IsLaneRegDecoder laneRegDec := by
+  intro v
+  have hl : (laneReg v).toList = '%' :: 'r' :: Nat.toDigits 10 v := by
+    simp [laneReg, toString, Nat.toList_repr]
+  rw [laneRegDec, hl]
+  exact Nat.toNat?_repr v
+
+/-- **Gate 2 (readback, one instruction — unconditional).** -/
+theorem readbackLaneOp_laneRegDec (elem : ScalarTy)
+    (dst : VarId) (op : PrimOp) (args : List VarId) (ins : PTXInstr)
+    (h : lowerLaneOp elem dst op args = some ins) :
+    readbackLaneOp elem laneRegDec ins = some (dst, op, args) :=
+  readbackLaneOp_lowerLaneOp elem laneRegDec laneRegDec_laneReg dst op args ins h
+
+/-- **Gate 2 (readback roundtrip — unconditional).** The PTX statement stream the lane lowering
+    emits reads back to exactly the `LNIR0` lane body it was emitted from. -/
+theorem readbackLaneBody_laneRegDec (elem : ScalarTy) (body : Code)
+    (st : List PTXStmt) (src : VarId) (h : lowerLaneBody elem body = some (st, src)) :
+    readbackLaneBody elem laneRegDec src st = some body :=
+  readbackLaneBody_lowerLaneBody elem laneRegDec laneRegDec_laneReg body st src h
+
+/-- **Gate 2 (read-back lane code — unconditional).** -/
+theorem lowerMapKernel_laneCode_laneRegDec (s : MapShape) (st : List PTXStmt) (src : VarId)
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) :
+    laneCode s.elem laneRegDec src st = s.body :=
+  lowerMapKernel_laneCode_eq s laneRegDec laneRegDec_laneReg st src hLane
+
+/-! ### 3c. Lane-level `OmniEval` agreement (the PTX-side semantic bridge) -/
+
+/-- **Gate 2 (lane evaluator agrees with `OmniEval`).** Whatever `OmniEval` proves about an
+    accepted lane body, the lane evaluator computes — proved by induction on `MapLaneBody`
+    (`Code` is nested, so `induction` on it is unavailable). This is the lane-level route: it
+    never reduces the whole kernel, so it needs no recursion-depth escalation. -/
+theorem evalLaneCode_of_omniEval {prog : ProgEnv} {env : VarEnv} {h : Heap} {c : Code}
+    {r : Val} (hc : MapLaneBody c)
+    (hEval : OmniEval prog env [] h c (fun r' h' => r' = r ∧ h' = h)) :
+    evalLaneCode c env h = some r := by
+  induction hc generalizing env r with
+  | ret x =>
+    cases hEval with
+    | ret hx _ hQ =>
+      obtain ⟨rfl, _⟩ := hQ
+      simp [evalLaneCode, hx]
+  | letOp dst s op args k _ ih =>
+    cases hEval with
+    | letOp hArgs hOp hK =>
+      simp [evalLaneCode, hArgs, hOp, ih hK]
+
+/-- **Gate 2 (PTX lane value).** The value the read-back of the emitted PTX lane stream stores
+    is exactly the function the source lane body computes. -/
+theorem ptxLaneVal_eq_of_laneBodyComputes {prog : ProgEnv} {s : MapShape}
+    {st : List PTXStmt} {src : VarId} {f : List Val → Option Val} {h : Heap} {args : List Val}
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) (hBody : MapLaneBody s.body)
+    (hC : LaneBodyComputes prog s.params s.body f h [args]) :
+    ptxLaneVal s laneRegDec st src s.params args h = f args := by
+  obtain ⟨r, env, hF, _, hBind, hEval⟩ := hC args (List.mem_singleton_self args)
+  rw [hF]
+  simp [ptxLaneVal, readbackLaneBody_laneRegDec s.elem s.body st src hLane,
+    hBind, evalLaneCode_of_omniEval hBody hEval]
+
+/-- Pointwise form of `ptxLaneVal_eq_of_laneBodyComputes`. -/
+theorem ptxLaneVal_eq_f {prog : ProgEnv} {s : MapShape} {st : List PTXStmt} {src : VarId}
+    {f : List Val → Option Val} {h : Heap} (hLane : lowerLaneBody s.elem s.body = some (st, src))
+    (hBody : MapLaneBody s.body)
+    (hC : ∀ args, LaneBodyComputes prog s.params s.body f h [args]) (args : List Val) :
+    ptxLaneVal s laneRegDec st src s.params args h = f args :=
+  ptxLaneVal_eq_of_laneBodyComputes hLane hBody (hC args)
+
+/-- The `tid < n` predicate of the lowered kernel is `true` on every admitted configuration. -/
+theorem evalGuard_tid_lt {tidVar nVar : VarId} {env : VarEnv} {h : Heap} {t n : BitVec 64}
+    (ht : env.lookup? tidVar = some (.word .i64 t))
+    (hn : env.lookup? nVar = some (.word .i64 n))
+    (hlt : (ScalarTy.i64.clamp t).ult (ScalarTy.i64.clamp n) = true) :
+    evalGuard (.wordUlt .i64 tidVar nVar) env h = some true := by
+  simp [evalGuard, ht, hn, hlt, scalarTy_beq_self]
+
+/-- **Gate 2 (kernel-tied read-back).** For a lowered `map` kernel, the lane stream is a
+    contiguous window of the emitted body **and** the guarded code it reads back to is the
+    guarded source lane body. -/
+theorem ptxMapLaneCode_lowerMapKernel {s : MapShape} {name : String} {lanes : Nat}
+    {k : PTXKernel} {st : List PTXStmt} {src : VarId} (tidVar nVar : VarId)
+    (hLower : lowerMapKernel name lanes s = some k)
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) :
+    k.body = mapPrologue ++ mapLoadIn (mapPTXType s.elem) (s.params.head!.id) ++
+      mapTileStage (mapPTXType s.elem) lanes (s.params.head!.id) ++ st ++
+      mapStoreOut (mapPTXType s.elem) src ++ [.instr none .ret] ∧
+    ptxMapLaneCode s laneRegDec st src tidVar nVar =
+      .guard (.wordUlt .i64 tidVar nVar) s.body .unreachable := by
+  refine ⟨lowerMapKernel_body_contains_lane s name lanes k st src hLower hLane, ?_⟩
+  simp [ptxMapLaneCode, lowerMapKernel_laneCode_laneRegDec s st src hLane]
+
+/-- **Gate 2 (refinement against the kernel-tied read-back).** Every observation of the source
+    lane body of a lowered `map` kernel is also an observation of the `LNIR0` code the emitted
+    PTX lane stream reads back to, on every admitted lane configuration. Discharged with
+    `OmniEval.guardTrue`, not with `RefinesOn.refl`. -/
+theorem ptxMapLane_refines {prog : ProgEnv} {s : MapShape} {name : String} {lanes : Nat}
+    {k : PTXKernel} {st : List PTXStmt} {src : VarId} (tidVar nVar : VarId)
+    (hLower : lowerMapKernel name lanes s = some k)
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) :
+    RefinesOn prog prog (mapLaneAdmittedLt tidVar nVar) s.body
+      (ptxMapLaneCode s laneRegDec st src tidVar nVar) := by
+  rw [(ptxMapLaneCode_lowerMapKernel tidVar nVar hLower hLane).2]
+  intro roots env h Q hAdm _ hEval
+  obtain ⟨t, n, hT, hN, hlt⟩ := hAdm
+  exact .guardTrue (evalGuard_tid_lt hT hN hlt) hEval
+
 /-- **Gate 1 (candidate relation).** The lowered lane with the `tid < n` predicate *is* the
     frozen reference lane: the candidate relation `cudaMapLane cudaLanePred` agrees with
     `refLane .map` on every lane and every heap. -/
@@ -3939,6 +4050,24 @@ theorem cudaMapLane_eq_refLane (f : List Val → Option Val) (L : MapLaunch) :
     cudaMapLane cudaLanePred f L = refLane .map f L := by
   funext tid h
   simp [cudaMapLane, cudaLanePred, refLane]
+
+/-- **Candidate relation tied to the emitted PTX.** `ptxMapLane` — the candidate built from the
+    read-back of the lowered kernel's lane stream — is the abstract `cudaMapLane cudaLanePred`
+    whenever the source lane body computes `f`. This is the theorem that makes the `map`-lane
+    candidate relation read the kernel. -/
+theorem ptxMapLane_eq_cudaMapLane {prog : ProgEnv} {s : MapShape} {st : List PTXStmt}
+    {src : VarId} {f : List Val → Option Val} {h : Heap}
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) (hBody : MapLaneBody s.body)
+    (hC : ∀ args, LaneBodyComputes prog s.params s.body f h [args])
+    (L : MapLaunch) (tid : Nat) :
+    ptxMapLane s laneRegDec st src s.params f L tid h = cudaMapLane cudaLanePred f L tid h := by
+  have hfun : (fun args => ptxLaneVal s laneRegDec st src s.params args h) = f := by
+    funext args
+    exact ptxLaneVal_eq_f hLane hBody hC args
+  show refLane .map (fun args => ptxLaneVal s laneRegDec st src s.params args h) L tid h =
+    cudaMapLane cudaLanePred f L tid h
+  rw [hfun]
+  exact (congrFun (congrFun (cudaMapLane_eq_refLane f L) tid) h).symm
 
 /-- **Gate 1 (positive witness).** Running the candidate lane in *any* lane order over the
     frozen `gpuHeap` yields the frozen result `[2, 4, 9, 9]`: the `n = 2` tail is untouched. -/
