@@ -411,9 +411,9 @@ structure CEnv where
 
 namespace CEnv
 
-/-- Assign a constant (always initialized). -/
+/-- Assign a constant (always initialized, clamped to a 64-bit word). -/
 def setVal (σ : CEnv) (x : Nat) (v : Nat) : CEnv :=
-  { val := fun y => if y = x then v else σ.val y
+  { val := fun y => if y = x then v % 2 ^ wordBits else σ.val y
     init := fun y => if y = x then true else σ.init y }
 
 /-- Assign the result of a binary word operation. -/
@@ -423,7 +423,7 @@ def setBin (σ : CEnv) (dst : Nat) (op : Nat → Nat → Nat) (a b : Nat) : CEnv
 
 /-- Assign the result of a binary word operation with a constant right operand. -/
 def setBinConst (σ : CEnv) (dst : Nat) (op : Nat → Nat → Nat) (a k : Nat) : CEnv :=
-  { val := fun y => if y = dst then op (σ.val a) k else σ.val y
+  { val := fun y => if y = dst then op (σ.val a) (k % 2 ^ wordBits) else σ.val y
     init := fun y => if y = dst then σ.init a else σ.init y }
 
 end CEnv
@@ -432,6 +432,10 @@ namespace AEnv
 
 /-- Concretization: every variable's product value contains the concrete word and flag. -/
 def mem (ρ : AEnv) (σ : CEnv) : Prop := ∀ x, (ρ x).mem (σ.val x) (σ.init x)
+
+/-- Concretization restricted to the first `n` variables (what the checker actually verifies). -/
+def memN (n : Nat) (ρ : AEnv) (σ : CEnv) : Prop :=
+  ∀ x, x < n → (ρ x).mem (σ.val x) (σ.init x)
 
 /-- Semantic order. -/
 def le (ρ σ : AEnv) : Prop := ∀ x, (ρ x).le (σ x)
@@ -489,6 +493,142 @@ def checkB : AGuard → AEnv → Bool
   | .always, _ => true
   | .ltConst x k, ρ => decide (tnumMax (ρ x).tnum < k)
 
+/-- Variables a guard reads must be inside the checked range. -/
+def wf (n : Nat) : AGuard → Bool
+  | .always => true
+  | .ltConst x _ => decide (x < n)
+
 end AGuard
+
+/-! ## The checked mini-IR: instructions, blocks, control-flow graph -/
+
+/-- The instructions the checker transfers (a `LNIR0` `letOp` / `letLit` subset). -/
+inductive Instr where
+  | const (dst v : Nat)
+  | band (dst a b : Nat)
+  | bandConst (dst a k : Nat)
+  | add (dst a b : Nat)
+  | sub (dst a b : Nat)
+  deriving Repr, DecidableEq, Inhabited
+
+namespace Instr
+
+/-- Abstract transfer. -/
+def transfer : Instr → AEnv → AEnv
+  | .const dst v, ρ => AEnv.const ρ dst v
+  | .band dst a b, ρ => AEnv.band ρ dst a b
+  | .bandConst dst a k, ρ => AEnv.bandConst ρ dst a k
+  | .add dst a b, ρ => AEnv.add ρ dst a b
+  | .sub dst a b, ρ => AEnv.sub ρ dst a b
+
+/-- Concrete transfer. -/
+def exec : Instr → CEnv → CEnv
+  | .const dst v, σ => CEnv.setVal σ dst v
+  | .band dst a b, σ => CEnv.setBin σ dst wand a b
+  | .bandConst dst a k, σ => CEnv.setBinConst σ dst wand a k
+  | .add dst a b, σ => CEnv.setBin σ dst wadd a b
+  | .sub dst a b, σ => CEnv.setBin σ dst wsub a b
+
+/-- Every variable an instruction touches is inside the checked range. -/
+def wf (n : Nat) : Instr → Bool
+  | .const dst _ => decide (dst < n)
+  | .band dst a b => decide (dst < n) && decide (a < n) && decide (b < n)
+  | .bandConst dst a _ => decide (dst < n) && decide (a < n)
+  | .add dst a b => decide (dst < n) && decide (a < n) && decide (b < n)
+  | .sub dst a b => decide (dst < n) && decide (a < n) && decide (b < n)
+
+end Instr
+
+/-- A basic block: straight-line instructions followed by the guard to discharge. -/
+structure Block where
+  instrs : List Instr
+  guard? : Option AGuard
+  deriving Repr, DecidableEq, Inhabited
+
+namespace Block
+
+/-- Abstract transfer of a whole block. -/
+def transfer (b : Block) (ρ : AEnv) : AEnv := b.instrs.foldl (fun ρ i => Instr.transfer i ρ) ρ
+
+/-- Concrete execution of a whole block. -/
+def exec (b : Block) (σ : CEnv) : CEnv := b.instrs.foldl (fun σ i => Instr.exec i σ) σ
+
+/-- Well-formedness: every instruction stays inside the checked range. -/
+def wf (n : Nat) (b : Block) : Bool := b.instrs.all (Instr.wf n)
+
+/-- Well-formedness of the block's guard. -/
+def guardWf (n : Nat) (b : Block) : Bool :=
+  match b.guard? with
+  | none => true
+  | some gd => gd.wf n
+
+end Block
+
+/-- Control-flow graph: blocks and successor lists indexed by vertex id. -/
+structure Cfg where
+  blocks : Nat → Block
+  succ : Nat → List Nat
+  entry : Nat
+  nv : Nat
+
+/-- Invariant map: one abstract environment per vertex. -/
+abbrev Inv := Nat → AEnv
+
+/-- The post-fixpoint condition the checker verifies: the entry invariant covers the initial
+    environment, and every vertex's invariant covers the transfer of each of its predecessors. -/
+def postFixB (g : Cfg) (n : Nat) (I : Inv) (init : AEnv) : Bool :=
+  init.leB n (I g.entry) &&
+    (List.range g.nv).all fun w =>
+      (g.blocks w).wf n && (g.blocks w).guardWf n &&
+        (g.succ w).all fun v => (Block.transfer (g.blocks w) (I w)).leB n (I v)
+
+/-- One Bourdoncle pass over a vertex order: each visited vertex absorbs the transfer of its
+    own invariant. -/
+def pass (g : Cfg) (order : List Nat) (I : Inv) : Inv :=
+  order.foldl (fun I v => fun u =>
+    if u = v then AEnv.join (I u) (Block.transfer (g.blocks v) (I v)) else I u) I
+
+/-- Iterate the pass, stopping as soon as the candidate verifies as a post-fixpoint. -/
+def iterate (g : Cfg) (n : Nat) (order : List Nat) (init : AEnv) : Nat → Inv → Inv
+  | 0, I => I
+  | k + 1, I =>
+    let I' := pass g order I
+    if postFixB g n I' init then I' else iterate g n order init k I'
+
+/-- The checker: iterate to a candidate invariant map, then verify it. -/
+def check (g : Cfg) (n : Nat) (order : List Nat) (fuel : Nat) (init : AEnv) : Option Inv :=
+  let I := iterate g n order init fuel (fun _ => init)
+  if postFixB g n I init then some I else none
+
+/-- The guard of a block is discharged when the invariant of its *post* state proves it. -/
+def guardOkB (g : Cfg) (I : Inv) (v : Nat) : Bool :=
+  match (g.blocks v).guard? with
+  | none => true
+  | some gd => gd.checkB (Block.transfer (g.blocks v) (I v))
+
+/-- The full PCC verdict: a verified post-fixpoint that discharges every block guard. -/
+def checkAll (g : Cfg) (n : Nat) (order : List Nat) (fuel : Nat) (init : AEnv) : Bool :=
+  match check g n order fuel init with
+  | some I => (List.range g.nv).all fun v => guardOkB g I v
+  | none => false
+
+/-- Concrete reachability: the entry state, and one block step along a CFG edge. -/
+inductive Reach (g : Cfg) (σ0 : CEnv) : Nat → CEnv → Prop where
+  | entry : Reach g σ0 g.entry σ0
+  | step {w v : Nat} {σ : CEnv} :
+      Reach g σ0 w σ → w < g.nv → v ∈ g.succ w → Reach g σ0 v (Block.exec (g.blocks w) σ)
+
+/-! ## Positive witness: the `LNIR0` shift mask `b &&& 63` -/
+
+/-- Two-vertex program: `x := b &&& 63` guarded by `x < 64`, then a sink block. -/
+def witnessCfg : Cfg :=
+  { nv := 2
+    entry := 0
+    blocks := fun v =>
+      if v = 0 then
+        { instrs := [.bandConst 1 0 63], guard? := some (.ltConst 1 64) }
+      else
+        { instrs := [], guard? := none }
+    succ := fun v => if v = 0 then [1] else [] }
 
 end LeanNative.Analysis

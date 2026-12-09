@@ -682,13 +682,21 @@ theorem Abst.join_sound {a b : Abst} {v : Nat} {f : Bool} (h : a.mem v f ∨ b.m
 
 /-! ## Environment transfers -/
 
-theorem AEnv.const_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst v : Nat)
-    (hv : v < 2 ^ wordBits) : (ρ.const dst v).mem (σ.setVal dst v) := by
+theorem Abst.mem_ofConst' (v : Nat) : (Abst.ofConst v).mem (v % 2 ^ wordBits) true := by
+  refine ⟨Nat.mod_lt _ (Nat.two_pow_pos _), ?_, ?_, ?_, rfl⟩
+  · intro i _ _
+    rfl
+  · refine ⟨0, by simp [Abst.ofConst, WInt.ofNat], ?_⟩
+    simp [Abst.ofConst, WInt.ofNat]
+  · simp only [Abst.ofConst, StridedCong.ofNat, StridedCong.mem, Nat.mod_mod]
+
+theorem AEnv.const_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst v : Nat) :
+    (ρ.const dst v).mem (σ.setVal dst v) := by
   intro x
   by_cases hx : x = dst
   · subst hx
     simp only [AEnv.const, AEnv.set, CEnv.setVal, ↓reduceIte]
-    exact Abst.mem_ofConst hv
+    exact Abst.mem_ofConst' v
   · simp only [AEnv.const, AEnv.set, CEnv.setVal, hx, ↓reduceIte]
     exact h x
 
@@ -702,13 +710,13 @@ theorem AEnv.band_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst a b : Nat) 
   · simp only [AEnv.band, AEnv.set, CEnv.setBin, hx, ↓reduceIte]
     exact h x
 
-theorem AEnv.bandConst_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst a k : Nat)
-    (hk : k < 2 ^ wordBits) : (ρ.bandConst dst a k).mem (σ.setBinConst dst wand a k) := by
+theorem AEnv.bandConst_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst a k : Nat) :
+    (ρ.bandConst dst a k).mem (σ.setBinConst dst wand a k) := by
   intro x
   by_cases hx : x = dst
   · subst hx
     simp only [AEnv.bandConst, AEnv.set, CEnv.setBinConst, ↓reduceIte]
-    have hb := Abst.band_sound (h a) (Abst.mem_ofConst hk)
+    have hb := Abst.band_sound (h a) (Abst.mem_ofConst' k)
     simpa only [Bool.and_true] using hb
   · simp only [AEnv.bandConst, AEnv.set, CEnv.setBinConst, hx, ↓reduceIte]
     exact h x
@@ -785,5 +793,181 @@ theorem mutant_wint_leB_swapped : ¬ (∀ a b : WInt, b.leB a = true → a.le b)
   have hi0 : i = 0 := by omega
   subst hi0
   simp [wordBits] at heq
+
+
+/-! ## Bounded transfer soundness (what the checker verifies) -/
+
+theorem AEnv.const_soundN {n : Nat} {ρ : AEnv} {σ : CEnv} (h : ρ.memN n σ) (dst v : Nat)
+    (hd : dst < n) : (ρ.const dst v).memN n (σ.setVal dst v) := by
+  intro x hx
+  by_cases hx' : x = dst
+  · subst hx'
+    simp only [AEnv.const, AEnv.set, CEnv.setVal, ↓reduceIte]
+    exact Abst.mem_ofConst' v
+  · simp only [AEnv.const, AEnv.set, CEnv.setVal, hx', ↓reduceIte]
+    exact h x hx
+
+theorem AEnv.band_soundN {n : Nat} {ρ : AEnv} {σ : CEnv} (h : ρ.memN n σ) (dst a b : Nat)
+    (hd : dst < n) (ha : a < n) (hb : b < n) :
+    (ρ.band dst a b).memN n (σ.setBin dst wand a b) := by
+  intro x hx
+  by_cases hx' : x = dst
+  · subst hx'
+    simp only [AEnv.band, AEnv.set, CEnv.setBin, ↓reduceIte]
+    exact Abst.band_sound (h a ha) (h b hb)
+  · simp only [AEnv.band, AEnv.set, CEnv.setBin, hx', ↓reduceIte]
+    exact h x hx
+
+theorem AEnv.bandConst_soundN {n : Nat} {ρ : AEnv} {σ : CEnv} (h : ρ.memN n σ) (dst a k : Nat)
+    (hd : dst < n) (ha : a < n) :
+    (ρ.bandConst dst a k).memN n (σ.setBinConst dst wand a k) := by
+  intro x hx
+  by_cases hx' : x = dst
+  · subst hx'
+    simp only [AEnv.bandConst, AEnv.set, CEnv.setBinConst, ↓reduceIte]
+    have hb := Abst.band_sound (h a ha) (Abst.mem_ofConst' k)
+    simpa only [Bool.and_true] using hb
+  · simp only [AEnv.bandConst, AEnv.set, CEnv.setBinConst, hx', ↓reduceIte]
+    exact h x hx
+
+theorem AEnv.add_soundN {n : Nat} {ρ : AEnv} {σ : CEnv} (h : ρ.memN n σ) (dst a b : Nat)
+    (hd : dst < n) (ha : a < n) (hb : b < n) :
+    (ρ.add dst a b).memN n (σ.setBin dst wadd a b) := by
+  intro x hx
+  by_cases hx' : x = dst
+  · subst hx'
+    simp only [AEnv.add, AEnv.set, CEnv.setBin, ↓reduceIte]
+    exact Abst.add_sound (h a ha) (h b hb)
+  · simp only [AEnv.add, AEnv.set, CEnv.setBin, hx', ↓reduceIte]
+    exact h x hx
+
+theorem AEnv.sub_soundN {n : Nat} {ρ : AEnv} {σ : CEnv} (h : ρ.memN n σ) (dst a b : Nat)
+    (hd : dst < n) (ha : a < n) (hb : b < n) :
+    (ρ.sub dst a b).memN n (σ.setBin dst wsub a b) := by
+  intro x hx
+  by_cases hx' : x = dst
+  · subst hx'
+    simp only [AEnv.sub, AEnv.set, CEnv.setBin, ↓reduceIte]
+    exact Abst.sub_sound (h a ha) (h b hb)
+  · simp only [AEnv.sub, AEnv.set, CEnv.setBin, hx', ↓reduceIte]
+    exact h x hx
+
+theorem Instr.transfer_soundN {n : Nat} {i : Instr} {ρ : AEnv} {σ : CEnv}
+    (h : ρ.memN n σ) (hw : Instr.wf n i = true) :
+    (Instr.transfer i ρ).memN n (Instr.exec i σ) := by
+  cases i with
+  | const dst v =>
+    simp only [Instr.wf, decide_eq_true_eq] at hw
+    exact AEnv.const_soundN h dst v hw
+  | band dst a b =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hw
+    exact AEnv.band_soundN h dst a b hw.1.1 hw.1.2 hw.2
+  | bandConst dst a k =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hw
+    exact AEnv.bandConst_soundN h dst a k hw.1 hw.2
+  | add dst a b =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hw
+    exact AEnv.add_soundN h dst a b hw.1.1 hw.1.2 hw.2
+  | sub dst a b =>
+    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hw
+    exact AEnv.sub_soundN h dst a b hw.1.1 hw.1.2 hw.2
+
+theorem foldl_transfer_soundN {n : Nat} {l : List Instr} {ρ : AEnv} {σ : CEnv}
+    (h : ρ.memN n σ) (hw : l.all (Instr.wf n) = true) :
+    (l.foldl (fun ρ i => Instr.transfer i ρ) ρ).memN n
+      (l.foldl (fun σ i => Instr.exec i σ) σ) := by
+  induction l generalizing ρ σ with
+  | nil => exact h
+  | cons i l ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at hw
+    exact ih (Instr.transfer_soundN h hw.1) hw.2
+
+theorem Block.transfer_soundN {n : Nat} {b : Block} {ρ : AEnv} {σ : CEnv}
+    (h : ρ.memN n σ) (hw : b.wf n = true) : (b.transfer ρ).memN n (b.exec σ) := by
+  unfold Block.transfer Block.exec
+  unfold Block.wf at hw
+  exact foldl_transfer_soundN h hw
+
+/-! ## The Bourdoncle WTO post-fixpoint checker -/
+
+theorem postFixB_sound {g : Cfg} {n : Nat} {I : Inv} {init : AEnv}
+    (h : postFixB g n I init = true) :
+    (∀ x, x < n → (init x).le (I g.entry x)) ∧
+      (∀ w, w < g.nv → (g.blocks w).wf n = true ∧ (g.blocks w).guardWf n = true) ∧
+      (∀ w v, w < g.nv → v ∈ g.succ w → ∀ x, x < n →
+        (Block.transfer (g.blocks w) (I w) x).le (I v x)) := by
+  unfold postFixB at h
+  rw [Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨hinit, hall⟩ := h
+  refine ⟨fun x hx => AEnv.leB_sound hinit hx, ?_, ?_⟩
+  · intro w hw
+    have hw' := hall w (List.mem_range.mpr hw)
+    simp only [Bool.and_eq_true] at hw'
+    exact ⟨hw'.1.1, hw'.1.2⟩
+  · intro w v hw hv x hx
+    have hw' := hall w (List.mem_range.mpr hw)
+    simp only [Bool.and_eq_true, List.all_eq_true] at hw'
+    exact AEnv.leB_sound (hw'.2 v hv) hx
+
+/-- A verified post-fixpoint is an inductive invariant: every reachable state is covered. -/
+theorem Reach_mem_of_postFix {g : Cfg} {n : Nat} {I : Inv} {init : AEnv} {σ0 : CEnv}
+    (hI : postFixB g n I init = true) (h0 : init.memN n σ0) :
+    ∀ {v : Nat} {σ : CEnv}, Reach g σ0 v σ → (I v).memN n σ := by
+  obtain ⟨hinit, hwf, hstep⟩ := postFixB_sound hI
+  intro v σ hr
+  induction hr with
+  | entry =>
+    intro x hx
+    exact (hinit x hx) (σ0.val x) (σ0.init x) (h0 x hx)
+  | step _ hw hv ih =>
+    intro x hx
+    have ht := Block.transfer_soundN ih (hwf _ hw).1
+    exact (hstep _ _ hw hv x hx) _ _ (ht x hx)
+
+theorem check_sound {g : Cfg} {n fuel : Nat} {order : List Nat} {init : AEnv} {I : Inv}
+    (h : check g n order fuel init = some I) : postFixB g n I init = true := by
+  unfold check at h
+  dsimp only at h
+  split at h
+  · rename_i hp
+    cases h
+    exact hp
+  · contradiction
+
+theorem AGuard.checkB_soundN {gd : AGuard} {ρ : AEnv} {σ : CEnv} {n : Nat}
+    (h : gd.checkB ρ = true) (hm : ρ.memN n σ) (hw : gd.wf n = true) : gd.holds σ := by
+  cases gd with
+  | always => trivial
+  | ltConst x k =>
+    simp only [AGuard.checkB, decide_eq_true_eq] at h
+    simp only [AGuard.wf, decide_eq_true_eq] at hw
+    exact Nat.lt_of_le_of_lt (tnumMax_mem_le (hm x hw).2.1 (hm x hw).1) h
+
+/-- A discharged block guard holds in the post-state of every reachable execution. -/
+theorem guardOkB_sound {g : Cfg} {I : Inv} {v n : Nat} {σ : CEnv}
+    (h : guardOkB g I v = true) (hm : (I v).memN n σ) (hw : (g.blocks v).wf n = true)
+    (hg : (g.blocks v).guardWf n = true) :
+    ∀ gd, (g.blocks v).guard? = some gd → gd.holds (Block.exec (g.blocks v) σ) := by
+  intro gd hgd
+  unfold guardOkB at h
+  rw [hgd] at h
+  unfold Block.guardWf at hg
+  rw [hgd] at hg
+  exact AGuard.checkB_soundN h (Block.transfer_soundN hm hw) hg
+
+theorem checkAll_sound {g : Cfg} {n fuel : Nat} {order : List Nat} {init : AEnv}
+    (h : checkAll g n order fuel init = true) :
+    ∃ I, check g n order fuel init = some I ∧ postFixB g n I init = true ∧
+      ∀ v, v < g.nv → guardOkB g I v = true := by
+  unfold checkAll at h
+  cases hc : check g n order fuel init with
+  | none => simp [hc] at h
+  | some I =>
+    simp only [hc] at h
+    rw [List.all_eq_true] at h
+    exact ⟨I, rfl, check_sound hc, fun v hv => h v (List.mem_range.mpr hv)⟩
+
+/-- Positive witness: the checker verifies `x := b &&& 63` guarded by `x < 64`. -/
+theorem witness_shiftMask : checkAll witnessCfg 2 [0, 1] 3 AEnv.top = true := by decide
 
 end LeanNative.Proofs.Passes
