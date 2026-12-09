@@ -1,4 +1,5 @@
 import LeanNative.CUDA.Eval
+import LeanNative.CUDA.MapLower
 import Std.Data.String.ToNat
 
 /-!
@@ -3742,5 +3743,140 @@ theorem ptx_cta_barrier_gen_write_visible
   · have hFr : cand.fr er.eventId ew.eventId :=
       Or.inr ⟨hNoRf, er, ew, hFindR, hFindW, hRdR, hWrW, hSameLoc, hNeId⟩
     exact False.elim (hCons.coh_rw hFr hHb)
+
+/-! ## 5. Wave 2 GPU lowering (`LNIR0 -> PTX 8.0`) — `map`-shaped loops -/
+
+section Wave2MapLowering
+
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+open LeanNative.Semantics
+open LeanNative.Semantics.Wave2Specs
+
+/-- The frozen `map (x ↦ x + x)` shape, as a `MapShape`. -/
+def doubleShape : MapShape := { elem := .i32, params := doubleParams, body := doubleBody }
+
+/-- **Gate 1 (candidate relation).** The lowered lane with the `tid < n` predicate *is* the
+    frozen reference lane: the candidate relation `cudaMapLane cudaLanePred` agrees with
+    `refLane .map` on every lane and every heap. -/
+theorem cudaMapLane_eq_refLane (f : List Val → Option Val) (L : MapLaunch) :
+    cudaMapLane cudaLanePred f L = refLane .map f L := by
+  funext tid h
+  simp [cudaMapLane, cudaLanePred, refLane]
+
+/-- **Gate 1 (positive witness).** Running the candidate lane in *any* lane order over the
+    frozen `gpuHeap` yields the frozen result `[2, 4, 9, 9]`: the `n = 2` tail is untouched. -/
+theorem cudaMapLane_map_anyOrder (σ : List Nat) (hσ : σ.Perm (List.range mapLaunch.grid)) :
+    runLanes (cudaMapLane cudaLanePred doubleFn mapLaunch) σ gpuHeap =
+      some (afterOut [w32 2, w32 4, w32 9, w32 9]) := by
+  rw [cudaMapLane_eq_refLane]
+  exact runLanes_anyOrder (refLane_commute _ _ _ (by decide)) (by decide) hσ
+
+/-- **Gate 3b (mutant behaviour).** Dropping the `tid < n` predicate (`cudaLanePredOob`,
+    which admits every `tid < L.grid`) makes lanes `2` and `3` write past `n = 2`. -/
+theorem cudaMapLaneOob_clobbersTail :
+    runLanes (cudaMapLane cudaLanePredOob doubleFn mapLaunch) [0, 1, 2, 3] gpuHeap =
+      some (afterOut [w32 2, w32 4, w32 6, w32 8]) := by
+  decide
+
+/-- **Gate 3b (mutant refuted).** The out-of-bounds lane predicate does *not* satisfy the
+    frozen `gpuKernelContract` for the `map` stencil: it clobbers the output tail. -/
+theorem cudaMapLaneOob_not_contract :
+    ¬ gpuKernelContract .map laneProg doubleParams doubleBody (cudaMapLane cudaLanePredOob) := by
+  intro hC
+  obtain ⟨h', hRun, _, outO, outO', _, hOut, hOut', _, _, hTail, _⟩ :=
+    hC doubleFn gpuHeap mapLaunch [0, 1, 2, 3] gpuHeap_pre.1 gpuMap_allOrdersPosWitness.1
+      (List.Perm.refl _)
+  rw [cudaMapLaneOob_clobbersTail] at hRun
+  cases hRun
+  rw [show gpuHeap.lookup? mapLaunch.outAddr = some (outCell [w32 0, w32 0, w32 9, w32 9]) by decide]
+    at hOut
+  cases hOut
+  rw [show (afterOut [w32 2, w32 4, w32 6, w32 8]).lookup? mapLaunch.outAddr =
+      some (outCell [w32 2, w32 4, w32 6, w32 8]) by decide] at hOut'
+  cases hOut'
+  have hT := hTail 2 (by decide)
+  revert hT
+  decide
+
+/-- **Gate 3a (mutant trace).** The scratch trace of the barrier-less tile schedule is a
+    legal interleaving of `cudaTileAccesses false 2`: every lane stores before it loads. -/
+theorem cudaTileNoBarrier_perm : List.Perm
+    [⟨0, 0, 0, true⟩, ⟨0, 0, 0, false⟩, ⟨0, 0, 1, false⟩,
+     ⟨1, 0, 1, true⟩, ⟨1, 0, 1, false⟩, ⟨1, 0, 1, false⟩]
+    (cudaTileAccesses false 2) := by
+  decide
+
+/-- **Gate 3a (mutant trace).** On that legal interleaving the barrier-less schedule reads a
+    stale `.unit` for lane `0`'s halo slot: the `bar.sync` is load-bearing, not decorative. -/
+theorem cudaTileNoBarrier_readsStale : runShared w32 [.unit, .unit]
+    [⟨0, 0, 0, true⟩, ⟨0, 0, 0, false⟩, ⟨0, 0, 1, false⟩,
+     ⟨1, 0, 1, true⟩, ⟨1, 0, 1, false⟩, ⟨1, 0, 1, false⟩] =
+    ([w32 0, w32 1], [(0, w32 0), (0, .unit), (1, w32 1), (1, w32 1)]) := by
+  decide
+
+/-- **Gate 3a (mutant refuted).** The barrier-less tile schedule does *not* satisfy the frozen
+    `barrierEpochContract`: lane `1`'s store of slot `1` and lane `0`'s halo read of slot `1`
+    conflict inside epoch `0`. -/
+theorem cudaTileNoBarrier_not_contract : ¬ barrierEpochContract (cudaTileAccesses false) := by
+  intro hC
+  exact hC 2 ⟨1, 0, 1, true⟩ (by decide) ⟨0, 0, 1, false⟩ (by decide)
+    ⟨by decide, rfl, Or.inl rfl⟩ rfl
+
+/-- Environments where the lane guard `tid < n` is well-defined: both operands are bound
+    `i64` words, so `evalGuard` cannot fail. -/
+def mapLaneAdmitted (tidVar nVar : VarId) : List Addr → VarEnv → Heap → Prop :=
+  fun _ env _ => ∃ tv nv, env.lookup? tidVar = some (.word .i64 tv) ∧
+                            env.lookup? nVar = some (.word .i64 nv)
+
+/-- The lane code a lowered PTX `map` kernel runs: the `LNIR0` lane body wrapped in the
+    `tid < n` guard that the emitted `@%p0` predicate implements. -/
+def mapLaneCode (s : MapShape) (tidVar nVar : VarId) : Code :=
+  .guard (.wordUlt .i64 tidVar nVar) s.body s.body
+
+/-- **Gate 2 (refinement).** The `tid < n` predicate the lowering emits as `@%p0` is a
+    zero-rollback guard: on every admitted environment the guarded lane code refines the
+    unguarded `LNIR0` lane body, with no rollback on the `false` branch. Discharged with
+    `RefinesOn.guard_intro`; the PTX side of the obligation is pinned by
+    `lowerMapKernel_double_shape` and `mapPrologue_laneGuard`. -/
+theorem mapLane_refines (s : MapShape) (tidVar nVar : VarId) :
+    RefinesOn laneProg laneProg (mapLaneAdmitted tidVar nVar)
+      s.body (mapLaneCode s tidVar nVar) :=
+  RefinesOn.guard_intro
+    (fun _ env _ ⟨_, _, hT, hN⟩ => by simp [evalGuard, hT, hN, scalarTy_beq_self])
+    (RefinesOn.refl _ _ _)
+
+/-- The emitted prologue binds `%rd3 := %tid.x` and sets `%p0 := %rd3 < %rd2` (`%rd2` is the
+    `n` parameter), so `@%p0` is exactly the `tid < n` guard of `mapLane_refines`. -/
+theorem mapPrologue_laneGuard :
+    mapPrologue[3]? = some (.instr none (.mov .u64 "%rd3" (.sreg .tidX))) ∧
+    mapPrologue[4]? = some (.instr none (.setp .lt .u64 mapLaneGuard.predReg (.reg "%rd3") (.reg "%rd2"))) := by
+  decide
+
+/-- **Gate 1 (emitted PTX).** For the frozen `map (x ↦ x + x)` shape the lowering emits exactly
+    the expected kernel: prologue, global load into the shared tile, `bar.sync 0` + halo read,
+    the predicated `add.u32` lane body, and the predicated global store. -/
+theorem lowerMapKernel_double_shape : lowerMapKernel "map_double" 4 doubleShape =
+    some { name := "map_double"
+           params := [{ ty := .u64, name := "in_ptr" }, { ty := .u64, name := "out_ptr" },
+                     { ty := .u64, name := "n" }]
+           sharedDecls := [{ align := 4, elemTy := .u32, name := "tile", count := 4 }]
+           regDecls := [{ ty := .u64, prefixName := "%rd", count := 16 },
+                        { ty := .pred, prefixName := "%p", count := 2 },
+                        { ty := .u32, prefixName := "%r", count := 2 },
+                        { ty := .u32, prefixName := "%rh", count := 0 }]
+           body := mapPrologue ++ mapLoadIn .u32 0 ++ mapTileStage .u32 4 0 ++
+             [.instr (some mapLaneGuard) (.add .none .u32 "%r1" (.reg "%r0") (.reg "%r0"))] ++
+             mapStoreOut .u32 1 ++ [.instr none .ret] } := by
+  decide
+
+/-- **Gate 1 (rejection).** Any shape the frozen `mapShapeOk` rejects lowers to `none`:
+    the lowering never emits PTX for a shape it does not accept. -/
+theorem lowerMapKernel_none_of_rejected (name : String) (lanes : Nat) (s : MapShape)
+    (h : mapShapeOk s = false) : lowerMapKernel name lanes s = none := by
+  simp [lowerMapKernel, h]
+
+end Wave2MapLowering
+
 
 end LeanNative.CUDA
