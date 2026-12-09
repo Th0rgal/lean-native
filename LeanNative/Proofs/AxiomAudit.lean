@@ -33,6 +33,11 @@ and two-sided mutant theorems, enforcing:
 - `0 Lean.trustCompiler`
 - Disjoint accounting between pure-kernel theorems (`only [propext, Classical.choice, Quot.sound]`)
   and `bv_decide` LRAT-certificate theorems (`._native.bv_decide.ax_*`, line-locked in `TRUSTED.md`).
+- A direct `ConstantInfo` cone walk over every constant reachable from the registered theorems,
+  traversing into the kernel-checked witnesses of hidden-body constants (which the axiom collector
+  skips): axiom-grade declarations are screened against the registered allowlists wherever they
+  are reached, and u-flagged or p-flagged declarations outside the toolchain boundary
+  (`sysrootRoots`) are rejected; the walk fails closed on budget exhaustion.
 -/
 
 namespace LeanNative.Proofs
@@ -451,6 +456,82 @@ def isAllowedBvDecideAxiom (ax : Name) : Bool :=
   allowedPureAxioms.contains ax ||
   ((ax.toString.splitOn "._native.bv_decide.").length > 1)
 
+/-- Module roots shipped with the toolchain distribution. Constants defined in these modules are
+accepted at the boundary and not traversed into; everything else (this repository's own modules,
+and locally elaborated constants, whose module index is `none`) is walked and screened. -/
+def sysrootRoots : List Name := [`Init, `Lean, `Std, `Lake]
+
+/-- The defining module of a constant, when it was imported. -/
+def moduleOf? (env : Environment) (n : Name) : Option Name :=
+  match env.getModuleIdxFor? n with
+  | some idx => env.header.moduleNames[idx]?
+  | none => none
+
+/-- A constant sits inside the toolchain boundary when its defining module's root is one of
+`sysrootRoots`. A locally elaborated constant is outside the boundary. -/
+def isSysrootConst (env : Environment) (n : Name) : Bool :=
+  match moduleOf? env n with
+  | some m => sysrootRoots.contains m.getRoot
+  | none => false
+
+/-- Flag screening for a constant outside the toolchain boundary: declarations the kernel admits
+without a checked witness for their equations must not be reachable from a registered theorem. -/
+def screenFlagged (ci : ConstantInfo) : Option String :=
+  if ci.isUnsafe then some "u-flagged declaration"
+  else if ci.isPartial then some "p-flagged declaration"
+  else none
+
+/-- Axiom-grade screening, applied wherever a constant is reached — including inside the
+kernel-checked witnesses of hidden-body constants, which the axiom collector does not traverse.
+Only the registered pure axioms and the LRAT certificate pattern are admitted. -/
+def screenAxiomGrade (ci : ConstantInfo) : Option String :=
+  match ci with
+  | .axiomInfo v =>
+    if allowedPureAxioms.contains v.name || isAllowedBvDecideAxiom v.name then none
+    else some "unregistered axiom-grade declaration"
+  | _ => none
+
+/-- Fueled worklist walk over every constant reachable from the worklist through types and values
+(values read with hidden bodies included — the edge the axiom collector skips). Toolchain-boundary
+constants are classified and not entered; budget exhaustion is itself a reported violation. -/
+def coneViolations (env : Environment) :
+    Nat → List Name → NameSet → List (Name × String) → List (Name × String)
+  | 0, worklist, _, acc =>
+    if worklist.isEmpty then acc.reverse
+    else ((`fuel, "walk budget exhausted with constants left to screen") :: acc).reverse
+  | _ + 1, [], _, acc => acc.reverse
+  | fuel + 1, n :: rest, visited, acc =>
+    if visited.contains n then
+      coneViolations env fuel rest visited acc
+    else
+      let visited := visited.insert n
+      match env.find? n with
+      | none => coneViolations env fuel rest visited ((n, "no declaration found") :: acc)
+      | some ci =>
+        match screenAxiomGrade ci with
+        | some reason => coneViolations env fuel rest visited ((n, reason) :: acc)
+        | none =>
+          if isSysrootConst env n then
+            coneViolations env fuel rest visited acc
+          else
+            match screenFlagged ci with
+            | some reason => coneViolations env fuel rest visited ((n, reason) :: acc)
+            | none =>
+              let fromType := ci.type.getUsedConstants.toList
+              let fromValue :=
+                match ci.value? (allowOpaque := true) with
+                | some v => v.getUsedConstants.toList
+                | none => []
+              coneViolations env fuel (fromType ++ fromValue ++ rest) visited acc
+
+/-- Audit the full reachable-constant graph of `roots`, sharing one visited set across roots. -/
+def auditCone (env : Environment) (roots : List Name) : List (Name × String) :=
+  coneViolations env 1000000 roots {} []
+
+/-- Render cone violations for the audit error message. -/
+def renderConeViolations (vs : List (Name × String)) : String :=
+  String.intercalate ", " (vs.map fun p => s!"{p.1} ({p.2})")
+
 elab "#verify_lean_native_axioms" : command => do
   let env ← getEnv
   let mut seen : List Name := []
@@ -474,7 +555,10 @@ elab "#verify_lean_native_axioms" : command => do
     for ax in axs do
       if !isAllowedBvDecideAxiom ax then
         throwError "[AxiomAudit] bv_decide theorem {thm} depends on forbidden axiom {ax}"
-  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems + {bvDecideTheorems.length} bv_decide-LRAT theorems (0 sorryAx, 0 native_decide, 0 trustCompiler)"
+  let coneVs := auditCone env (pureKernelTheorems ++ bvDecideTheorems)
+  unless coneVs.isEmpty do
+    throwError "[AxiomAudit] cone audit rejected {coneVs.length} reachable constant(s): {renderConeViolations coneVs}"
+  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems + {bvDecideTheorems.length} bv_decide-LRAT theorems (0 sorryAx, 0 native_decide, 0 trustCompiler) + cone audit over the reachable constant graph"
 
 #verify_lean_native_axioms
 

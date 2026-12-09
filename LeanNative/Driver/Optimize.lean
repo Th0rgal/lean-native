@@ -423,6 +423,47 @@ def renderBitVecCertBody? (c : Code) (decls : List Decl := []) : Option (List St
   let (steps, retV) ← renderBitVecCertSteps? decls 64 "" c
   some (steps ++ [s!"  {retV}"])
 
+/-- Lowercase hex rendering of a structural fingerprint. -/
+def hexOfUInt64 (n : UInt64) : String :=
+  String.mk (Nat.toDigits 16 n.toNat)
+
+/-- The Stage-1/Stage-2 identifier a declaration's cones are emitted under. -/
+def cleanNameOf (d : Decl) : String :=
+  let rawClean := if d.name.startsWith "l_" then (d.name.drop 2).toString else d.name
+  String.intercalate "_" ((rawClean.split (· == '.')).toList.map (·.toString))
+
+/-- Canonical Stage-2 certificate section for one cone, rendered FROM the compiler's ingested
+`LNIR0.Decl` pair. The leading fingerprint line binds the section to the ingested terms'
+structural hashes (the same values the run receipt records per cone), so a certificate file
+whose endpoints drift from the ingested declarations is detectable byte-for-byte. Returns
+`none` exactly when either endpoint body has no `BitVec 64` rendering. -/
+def renderCertEndpoints (dRef dOpt : Decl) (refDecls optDecls : List Decl) :
+    Option (List String) := do
+  let bvRefLines ← renderBitVecCertBody? dRef.body refDecls
+  let bvOptLines ← renderBitVecCertBody? dOpt.body optDecls
+  let cleanName := cleanNameOf dRef
+  let pArgs := String.intercalate " " (dRef.params.map fun p => s!"v_{p.id}")
+  let bvDecls := String.intercalate " " (dRef.params.map fun p => s!"(v_{p.id} : BitVec 64)")
+  some [
+    s!"-- lnir_decl_fingerprints ref={hexOfUInt64 dRef.structuralHash} opt={hexOfUInt64 dOpt.structuralHash}",
+    s!"private def {cleanName}_lnir_ref {bvDecls} : BitVec 64 :=",
+    String.intercalate "\n" bvRefLines,
+    "",
+    s!"private def {cleanName}_lnir_opt {bvDecls} : BitVec 64 :=",
+    String.intercalate "\n" bvOptLines,
+    "",
+    s!"private theorem {cleanName}_lnir_veir_cert {bvDecls} :",
+    s!"    {cleanName}_lnir_ref {pArgs} =",
+    s!"    {cleanName}_lnir_opt {pArgs} := by",
+    s!"  dsimp only [{cleanName}_lnir_ref, {cleanName}_lnir_opt]",
+    "  bv_decide",
+    ""
+  ]
+
+/-- `true` when `sect` occurs verbatim inside `text` (the repository's substring idiom). -/
+def containsSection (text : String) (sect : String) : Bool :=
+  (text.splitOn sect).length > 1
+
 /-- Emit Stage-1 pure-Lean C-FFI-free `@[csimp]` module (`0` compiler deps, verifiable by stock `lake build`)
     and Stage-2/3 `certs/` Lake package with `private theorem` `bv_decide` certificates, returning
     `(stage1Path, stage2Path, certifiedDeclNames)`. -/
@@ -463,17 +504,17 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
   ]
   let mut certifiedNames : List String := []
 
+  let mut certSections : List (String × String) := []
+
   for (dRef, dOpt, fc) in checkedTriples do
     if coneCertEligible dRef dOpt fc then
       match renderPureLeanBody? dRef.body refDecls, renderPureLeanBody? dOpt.body optDecls,
-            renderBitVecCertBody? dRef.body refDecls, renderBitVecCertBody? dOpt.body optDecls with
-      | some refLines, some optLines, some bvRefLines, some bvOptLines =>
+            renderCertEndpoints dRef dOpt refDecls optDecls with
+      | some refLines, some optLines, some certSection =>
         let pDecls := String.intercalate " " (dRef.params.map fun p => s!"(v_{p.id} : UInt64)")
-        let pArgs := String.intercalate " " (dRef.params.map fun p => s!"v_{p.id}")
-        let bvDecls := String.intercalate " " (dRef.params.map fun p => s!"(v_{p.id} : BitVec 64)")
-        let rawClean := if dRef.name.startsWith "l_" then (dRef.name.drop 2).toString else dRef.name
-        let cleanName := String.intercalate "_" ((rawClean.split (· == '.')).toList.map (·.toString))
+        let cleanName := cleanNameOf dRef
         certifiedNames := certifiedNames ++ [dRef.name]
+        certSections := certSections ++ [(cleanName, String.intercalate "\n" certSection)]
         stage1Blocks := stage1Blocks ++ [
           s!"def {cleanName}_ref {pDecls} : UInt64 :=",
           String.intercalate "\n" refLines,
@@ -489,21 +530,8 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
             s!"  funext {extVars}\n  dsimp only [{cleanName}_ref, {cleanName}_opt]\n  bv_decide",
           ""
         ]
-        stage2Blocks := stage2Blocks ++ [
-          s!"private def {cleanName}_lnir_ref {bvDecls} : BitVec 64 :=",
-          String.intercalate "\n" bvRefLines,
-          "",
-          s!"private def {cleanName}_lnir_opt {bvDecls} : BitVec 64 :=",
-          String.intercalate "\n" bvOptLines,
-          "",
-          s!"private theorem {cleanName}_lnir_veir_cert {bvDecls} :",
-          s!"    {cleanName}_lnir_ref {pArgs} =",
-          s!"    {cleanName}_lnir_opt {pArgs} := by",
-          s!"  dsimp only [{cleanName}_lnir_ref, {cleanName}_lnir_opt]",
-          "  bv_decide",
-          ""
-        ]
-      | _, _, _, _ => pure ()
+        stage2Blocks := stage2Blocks ++ certSection
+      | _, _, _ => pure ()
 
   let anyEligible := checkedTriples.any fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
   if anyEligible && certifiedNames.isEmpty then
@@ -512,8 +540,27 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
   stage1Blocks := stage1Blocks ++ [s!"end {stem}Optimized\n"]
   stage2Blocks := stage2Blocks ++ [s!"end {stem}Certs\n"]
 
+  -- Statement-origin binding, pre-write: a certificate file already on disk whose fingerprint
+  -- lines differ from the canonical render of the ingested declarations is refused, never
+  -- silently replaced or trusted.
+  if ← stage2CertPath.pathExists then
+    let existing ← IO.FS.readFile stage2CertPath
+    for (cleanName, sect) in certSections do
+      let fpLine := (sect.splitOn "\n").headD ""
+      if containsSection existing s!"{cleanName}_lnir_ref" && !containsSection existing fpLine then
+        throw <| IO.userError
+          s!"[lean-native optimize] fail-closed: existing certificate for `{cleanName}` does not match the ingested declaration fingerprints"
+
   IO.FS.writeFile stage1Path (String.intercalate "\n" stage1Blocks)
   IO.FS.writeFile stage2CertPath (String.intercalate "\n" stage2Blocks)
+
+  -- Statement-origin binding, post-write: the file on disk must contain every cone's canonical
+  -- section exactly as rendered from the ingested declarations.
+  let written ← IO.FS.readFile stage2CertPath
+  for (cleanName, sect) in certSections do
+    unless containsSection written sect do
+      throw <| IO.userError
+        s!"[lean-native optimize] fail-closed: certificate endpoints for `{cleanName}` do not match the canonical render of the ingested declarations"
   IO.FS.writeFile (certsDir / "lean-toolchain") "leanprover/lean4:v4.36.0\n"
   IO.FS.writeFile (certsDir / "Certs.lean") s!"import Certs.{stem}Cert\n"
   IO.FS.writeFile (certsDir / "lakefile.lean")
