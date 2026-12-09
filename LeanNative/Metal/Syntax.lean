@@ -11,8 +11,8 @@ expressions (including short-circuit `&&` / `||`), statements (including thread-
 arrays and `atomic_exchange_explicit`), kernel/helper declarations, and struct definitions.
 
 The final section adds the Wave 2 `LNIR0 -> Metal 3.0` lowering of `map`-shaped loops: the
-accepted lane shape, the emitted kernel, its read-back as `LNIR0`, and the barrier-epoch
-scratch trace of a staged stencil kernel.
+accepted lane shape, the emitted kernel, its read-back as `LNIR0`, and a staged left-stencil
+kernel with threadgroup scratch and one barrier.
 -/
 
 namespace LeanNative.Metal
@@ -551,27 +551,66 @@ def mslLaneVal (k : MSLKernelDecl) (params : List Param) (args : List Val) (h : 
 
 /-! ### Staged stencil kernel: threadgroup scratch and barrier epochs -/
 
-/-- An `LNIR0` left-stencil loop lowered to a staged Metal kernel: lane `tid` stages `in[tid]`
-    into threadgroup scratch slot `lid`, barriers, and then reads its own slot and its
-    neighbour's (`lid + 1`, clamped to the last lane) to store `out[tid]`. -/
+/-- An `LNIR0` left-stencil loop (`Stencil.left`: lane `i` combines `in[i - 1]` and `in[i]`, so
+    lane `0` reads `in[0]` twice) lowered to a staged Metal kernel: lane `tid` stages `in[tid]`
+    into threadgroup scratch slot `lid`, barriers, and then adds its left neighbour's value to
+    its own slot. The left neighbour of a lane with `lid ≥ 1` is scratch slot `lid - 1`, which
+    lane `lid - 1` (global index `tid - 1 < n`) stored before the barrier; lane `lid = 0` has no
+    left neighbour in its threadgroup and reads `in[tid - 1]` (`in[0]` when `tid = 0`) from
+    device memory. -/
 structure StagedStencil where
   name  : String
   elem  : ScalarTy
   deriving Repr, Inhabited
 
+/-- Parameters of a lowered staged-stencil kernel. -/
+def stagedStencilParams (mty : MSLType) : List MSLParamDecl :=
+  [ { ty := .pointer .device true mty, name := "in", attr := some (.buffer 0) }
+  , { ty := .pointer .device false mty, name := "out", attr := some (.buffer 1) }
+  , { ty := .ref .constant .uint, name := "n", attr := some (.buffer 2) }
+  , { ty := .uint, name := "tid", attr := some .threadPositionInGrid }
+  , { ty := .uint, name := "lid", attr := some .threadPositionInThreadgroup }
+  , { ty := .uint, name := "tgs", attr := some .threadsPerThreadgroup } ]
+
+/-- The left operand of lane `tid`: `scratch[lid - 1]` inside the threadgroup, and
+    `in[tid - 1]` (clamped to `in[0]`) for the threadgroup's first lane. -/
+def stagedLeftOperand : MSLExpr :=
+  .select (.eq (.var "lid") (.immU64 0#64))
+    (.index "in" (.select (.eq (.var "tid") (.immU64 0#64)) (.immU64 0#64)
+      (.sub (.var "tid") (.immU64 1#64))))
+    (.index "scratch" (.sub (.var "lid") (.immU64 1#64)))
+
 /-- Lower a staged left-stencil loop to one Metal 3.0 compute kernel with a `threadgroup`
-    scratch array and one `threadgroup_barrier`. -/
+    scratch array and one `threadgroup_barrier`:
+    `if (tid < n) scratch[lid] = in[tid]; barrier;
+     if (tid < n) out[tid] = (lid == 0 ? in[tid == 0 ? 0 : tid - 1] : scratch[lid - 1])
+                              + scratch[lid];`.
+    Every scratch slot a lane loads was stored by a lane of the same threadgroup before the
+    barrier. `i1` and `usize` elements are rejected (`lowerScalarTy`). -/
 def lowerStagedStencilKernel (S : StagedStencil) : Option MSLKernelDecl :=
   match lowerScalarTy S.elem with
   | some mty => some
       { name := S.name
-        params :=
-          [ { ty := .pointer .device true mty, name := "in", attr := some (.buffer 0) }
-          , { ty := .pointer .device false mty, name := "out", attr := some (.buffer 1) }
-          , { ty := .ref .constant .uint, name := "n", attr := some (.buffer 2) }
-          , { ty := .uint, name := "tid", attr := some .threadPositionInGrid }
-          , { ty := .uint, name := "lid", attr := some .threadPositionInThreadgroup }
-          , { ty := .uint, name := "tgs", attr := some .threadsPerThreadgroup } ]
+        params := stagedStencilParams mty
+        sharedDecls := [{ elemTy := mty, name := "scratch", count := 1024 }]
+        body :=
+          [ .ifElse (.lt (.var "tid") (.var "n"))
+              (.ofList [ .indexAssign "scratch" (.var "lid") (.index "in" (.var "tid")) ]) .nil
+          , .threadgroupBarrier
+          , .ifElse (.lt (.var "tid") (.var "n"))
+              (.ofList
+                [ .indexAssign "out" (.var "tid")
+                    (.add stagedLeftOperand (.index "scratch" (.var "lid"))) ]) .nil ] }
+  | none => none
+
+/-- The pre-fix staged kernel (B7 mutant): it adds the *right* neighbour's slot
+    (`lid + 1`, clamped to `tgs - 1`), which is not `Stencil.left`, and the last lane of a
+    partially filled threadgroup reads a slot no lane stored. -/
+def rightStencilKernel (S : StagedStencil) : Option MSLKernelDecl :=
+  match lowerScalarTy S.elem with
+  | some mty => some
+      { name := S.name
+        params := stagedStencilParams mty
         sharedDecls := [{ elemTy := mty, name := "scratch", count := 1024 }]
         body :=
           [ .ifElse (.lt (.var "tid") (.var "n"))

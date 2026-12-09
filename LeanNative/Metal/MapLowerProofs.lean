@@ -10,8 +10,11 @@ Kernel-checked theorems for the `LNIR0 -> Metal 3.0` lowering of `map`-shaped lo
 1. the lowering round-trips (`readbackLane_lowerLaneBody`, `mslLaneCode_lowerMapKernel`);
 2. the `OmniEval` lane refinement (`evalLaneCode_of_omniEval`, `mslLaneVal_eq_of_laneBodyComputes`);
 3. the roadmap Gate 2 `RefinesOn` theorem (`metalMapLane_refines`);
-4. the two refuted mutants (`metalMapLaneOob_not_contract`, `stagedStencilNoBarrier_not_contract`);
-5. the reachable positive traces (`metalMapLane_traces`);
+4. the refuted mutants (`metalMapLaneOob_not_contract`, `stagedStencilNoBarrier_not_contract`,
+   `rightKernel_not_loadsPublished`);
+5. the staged left stencil on the real evaluator (`mslScratchTrace_stagedKernel`,
+   `stagedStencil_barrierEpochContract`, `stagedKernel_run`, `stagedKernel_twoGroups_run`) and
+   the reachable positive traces (`metalMapLane_traces`);
 6. the printer correspondence (`mslTextBarrierCount_eq_of_clean`,
    `mslTextBarrierCount_stagedKernel`, `mslTextBarrierCount_dropBarriers_stagedKernel`).
 -/
@@ -588,7 +591,12 @@ theorem metalMapLaneOob_not_contract :
   revert hT
   decide
 
-/-! ### 5. The barrier mutant -/
+/-! ### 5. The staged left stencil and its barrier (B7)
+
+`lowerStagedStencilKernel` emits a genuine `Stencil.left` kernel. Its scratch trace is not
+assumed: `mslScratchTrace` runs the real kernel lane by lane through `execNonBarrierStmt`,
+advances the epoch at each uniform `threadgroup_barrier`, and keeps the accesses to the
+`threadgroup` array `scratch` (lane = `thread_position_in_threadgroup`). -/
 
 /-- A concrete lowered staged-stencil kernel. -/
 def stagedStencil : StagedStencil := { name := "stencil", elem := .i32 }
@@ -599,53 +607,194 @@ def stagedKernel : MSLKernelDecl :=
 theorem stagedStencil_lowers : lowerStagedStencilKernel stagedStencil = some stagedKernel := by
   decide
 
-/-- The scratch trace a staged-stencil kernel issues: lane `t` stores slot `t` in epoch `0`,
-    then loads its neighbour's slot in the epoch after the kernel's barriers. -/
-def mslScratchTrace (k : MSLKernelDecl) (lanes : Nat) : List SharedAccess :=
-  (List.range lanes).map (fun t => ⟨t, 0, t, true⟩) ++
-  (List.range lanes).map (fun t =>
-    ⟨t, mslBarrierCount k, if t + 1 < lanes then t + 1 else t, false⟩)
+/-- The pre-fix right-neighbour kernel, kept as the B7 mutant. -/
+def rightKernel : MSLKernelDecl :=
+  (rightStencilKernel stagedStencil).getD { name := "stencil", params := [], body := [] }
 
-theorem mslScratchTrace_eq (k : MSLKernelDecl) (b : Nat) (hb : mslBarrierCount k = b)
-    (lanes : Nat) :
-    mslScratchTrace k lanes =
-      (List.range lanes).map (fun t => ⟨t, 0, t, true⟩) ++
-      (List.range lanes).map (fun t => ⟨t, b, if t + 1 < lanes then t + 1 else t, false⟩) := by
-  simp only [mslScratchTrace, hb]
+/-- `i1` stencils are rejected (`lowerScalarTy .i1 = none`). -/
+theorem lowerStagedStencilKernel_i1 (name : String) :
+    lowerStagedStencilKernel { name, elem := .i1 } = none := rfl
 
-/-- The lowered staged-stencil kernel's scratch trace satisfies `barrierEpochContract`. -/
+/-- Run one lane through `execNonBarrierStmt` until it halts or parks on a barrier,
+    collecting the accesses each statement records. -/
+def laneScratchSteps : Nat → MSLGroupState → MSLThreadState → List MSLAccess →
+    Option (MSLThreadState × MSLGroupState × List MSLAccess)
+  | 0, _, _, _ => none
+  | f + 1, g, th, acc =>
+    match th.stmts with
+    | [] => some (th, g, acc)
+    | .threadgroupBarrier :: _ => some (th, g, acc)
+    | stmt :: rest =>
+      match execNonBarrierStmt { g with epochLog := [] } th stmt rest with
+      | .ok (th', g') => laneScratchSteps f g' th' (acc ++ g'.epochLog.reverse)
+      | _ => none
+
+/-- Run every lane of the group through one barrier phase, in lane order. -/
+def phaseScratchRun (g : MSLGroupState) : List MSLThreadState →
+    Option (List MSLThreadState × MSLGroupState × List MSLAccess)
+  | [] => some ([], g, [])
+  | th :: rest =>
+    match laneScratchSteps 32 g th [] with
+    | some (th', g', l) =>
+      match phaseScratchRun g' rest with
+      | some (ths, g'', l') => some (th' :: ths, g'', l ++ l')
+      | none => none
+    | none => none
+
+/-- The `scratch` accesses of an access log, tagged with barrier epoch `epoch`. -/
+def scratchAccesses (epoch : Nat) (log : List MSLAccess) : List SharedAccess :=
+  log.filterMap fun a =>
+    if a.target = .threadgroupArr "scratch" then
+      some { tid := a.tid.x, epoch, slot := a.addr / a.width, write := a.isWrite }
+    else none
+
+/-- Run a group phase by phase; every uniform barrier starts a new epoch. -/
+def groupScratchTrace : Nat → Nat → MSLGroupState → Option (List SharedAccess)
+  | 0, _, _ => none
+  | f + 1, epoch, g =>
+    match phaseScratchRun g g.threads with
+    | some (ths, g', log) =>
+      if ths.all (·.stmts.isEmpty) then some (scratchAccesses epoch log)
+      else if ths.all threadAtBarrier then
+        (scratchAccesses epoch log ++ ·) <$>
+          groupScratchTrace f (epoch + 1)
+            { g' with threads := ths.map advanceBarrierThread, epochLog := [] }
+      else none
+    | none => none
+
+/-- One threadgroup of `lanes` lanes over `n` elements; `in` has exactly `n` elements
+    (one when `n = 0`), `in[i] = i + 1`, and `out` holds the sentinel `9`. -/
+def stencilGroup (k : MSLKernelDecl) (n lanes : Nat) : MSLGroupState :=
+  initGroupState k { x := lanes } { x := lanes } { x := 0 }
+    [ (0, ByteMemory.ofU32Words ((List.range (max n 1)).map fun i => BitVec.ofNat 32 (i + 1)))
+    , (1, ByteMemory.ofU32Words (List.replicate lanes 9#32)) ]
+    [ (2, ByteMemory.ofU32Words [BitVec.ofNat 32 n]) ]
+
+/-- The scratch trace kernel `k` issues on one threadgroup of `lanes` lanes over `n`
+    elements, derived by running the kernel (`[]` if the run does not finish). -/
+def mslScratchTrace (k : MSLKernelDecl) (n lanes : Nat) : List SharedAccess :=
+  (groupScratchTrace 4 0 (stencilGroup k n lanes)).getD []
+
+/-- Left exchange over `m` active lanes: lane `t` stores slot `t` in epoch `0`; in epoch `1`
+    lane `0` loads its own slot and lane `t ≥ 1` loads slot `t - 1` and then slot `t`. -/
+def leftExchange (m : Nat) : List SharedAccess :=
+  (List.range m).map (fun t => ⟨t, 0, t, true⟩) ++
+  (List.range m).flatMap (fun t =>
+    if t = 0 then [⟨0, 1, 0, false⟩] else [⟨t, 1, t - 1, false⟩, ⟨t, 1, t, false⟩])
+
+/-- **Derived trace.** For every `n, lanes ≤ 8` the real kernel's scratch trace is the left
+    exchange over its `min n lanes` active lanes. (Checked by kernel evaluation over that
+    range; the equality for unbounded `n` and `lanes` is not proved.) -/
+theorem mslScratchTrace_stagedKernel :
+    ∀ n < 9, ∀ lanes < 9, mslScratchTrace stagedKernel n lanes = leftExchange (min n lanes) := by
+  decide +kernel
+
+theorem mem_leftExchange {m tid epoch slot : Nat} {write : Bool}
+    (h : (⟨tid, epoch, slot, write⟩ : SharedAccess) ∈ leftExchange m) :
+    (write = true ∧ epoch = 0 ∧ tid < m ∧ slot = tid) ∨
+      (write = false ∧ epoch = 1 ∧ tid < m ∧ (slot = tid ∨ slot + 1 = tid)) := by
+  simp only [leftExchange, List.mem_append, List.mem_map, List.mem_range, List.mem_flatMap] at h
+  rcases h with ⟨t, ht, h⟩ | ⟨t, ht, h⟩
+  · simp only [SharedAccess.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+    exact Or.inl ⟨rfl, rfl, ht, rfl⟩
+  · split at h
+    · subst t
+      simp only [List.mem_singleton, SharedAccess.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+      exact Or.inr ⟨rfl, rfl, ht, Or.inl rfl⟩
+    · simp only [List.mem_cons, SharedAccess.mk.injEq, List.not_mem_nil,
+        or_false] at h
+      rcases h with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
+      · exact Or.inr ⟨rfl, rfl, ht, Or.inr (by omega)⟩
+      · exact Or.inr ⟨rfl, rfl, ht, Or.inl rfl⟩
+
+/-- The left exchange separates every pair of conflicting accesses by the barrier. -/
+theorem leftExchange_barrierEpochContract (n : Nat) :
+    barrierEpochContract (fun lanes => leftExchange (min n lanes)) := by
+  intro lanes ⟨t1, e1, s1, w1⟩ ha ⟨t2, e2, s2, w2⟩ hb ⟨hTid, hSlot, hW⟩
+  simp only at hTid hSlot hW ⊢
+  rcases mem_leftExchange ha with ⟨rfl, rfl, _, rfl⟩ | ⟨rfl, rfl, _, _⟩ <;>
+    rcases mem_leftExchange hb with ⟨rfl, rfl, _, rfl⟩ | ⟨rfl, rfl, _, _⟩
+  · exact absurd hSlot hTid
+  · decide
+  · decide
+  · simp at hW
+
+/-- Every scratch load reads a slot some lane stored in an earlier epoch. -/
+def LoadsPublished (σ : List SharedAccess) : Prop :=
+  ∀ a ∈ σ, a.write = false → ∃ b ∈ σ, b.write = true ∧ b.slot = a.slot ∧ b.epoch < a.epoch
+
+theorem leftExchange_loadsPublished (m : Nat) : LoadsPublished (leftExchange m) := by
+  intro ⟨t, e, s, w⟩ ha hw
+  simp only at hw
+  rcases mem_leftExchange ha with ⟨rfl, _⟩ | ⟨_, rfl, ht, hs⟩
+  · simp at hw
+  · refine ⟨⟨s, 0, s, true⟩, ?_, rfl, rfl, Nat.zero_lt_one⟩
+    simp only [leftExchange, List.mem_append, List.mem_map, List.mem_range]
+    exact Or.inl ⟨s, by omega, rfl⟩
+
+/-- **B7 fixed.** On every derived trace (`n, lanes ≤ 8`) conflicting scratch accesses lie
+    in different barrier epochs and every scratch load reads a slot stored before the
+    barrier. -/
 theorem stagedStencil_barrierEpochContract :
-    barrierEpochContract (mslScratchTrace stagedKernel) := by
-  have hEq : mslScratchTrace stagedKernel = neighborExchange true := by
-    funext lanes
-    rw [mslScratchTrace_eq stagedKernel 1 (by decide) lanes]
-    rfl
-  rw [hEq]
-  exact neighborExchange_barrier_contract
+    ∀ n < 9, ∀ lanes < 9,
+      (∀ a ∈ mslScratchTrace stagedKernel n lanes, ∀ b ∈ mslScratchTrace stagedKernel n lanes,
+        Conflict a b → a.epoch ≠ b.epoch) ∧
+      LoadsPublished (mslScratchTrace stagedKernel n lanes) := by
+  intro n hn lanes hl
+  rw [mslScratchTrace_stagedKernel n hn lanes hl]
+  exact ⟨leftExchange_barrierEpochContract n lanes, leftExchange_loadsPublished _⟩
 
-/-- **Mutant 1 (missing barrier).** Dropping the kernel's `threadgroup_barrier` breaks
-    `barrierEpochContract`: lane `1`'s store and lane `0`'s load of slot `1` share an
-    epoch. -/
+/-- **Missing-barrier mutant.** Without the barrier every access is in epoch `0`; lane `0`'s
+    store of slot `0` and lane `1`'s load of it share that epoch. -/
 theorem stagedStencilNoBarrier_not_contract :
-    ¬ barrierEpochContract (mslScratchTrace (dropBarriers stagedKernel)) := by
+    ¬ barrierEpochContract (mslScratchTrace (dropBarriers stagedKernel) 2) := by
   intro hC
-  have hEq : mslScratchTrace (dropBarriers stagedKernel) = missingBarrierMutant := by
-    funext lanes
-    rw [mslScratchTrace_eq (dropBarriers stagedKernel) 0 (by decide) lanes]
-    rfl
-  rw [hEq] at hC
-  exact missingBarrierMutant_not_contract hC
+  exact hC 2 ⟨0, 0, 0, true⟩ (by decide +kernel) ⟨1, 0, 0, false⟩ (by decide +kernel)
+    ⟨by decide, rfl, Or.inl rfl⟩ rfl
 
-/-- Without the barrier, the interleaving `[store 0, load 0, store 1, load 1]` is a valid
-    order of the mutant kernel's scratch accesses, and lane `0` loads slot `1` before lane
-    `1` stores it: it reads the stale `.unit`, not `w32 1`. -/
-theorem stagedStencilNoBarrier_readsStale :
-    List.Perm [⟨0, 0, 0, true⟩, ⟨0, 0, 1, false⟩, ⟨1, 0, 1, true⟩, ⟨1, 0, 1, false⟩]
-      (mslScratchTrace (dropBarriers stagedKernel) 2) ∧
-    runShared w32 [.unit, .unit]
-        [⟨0, 0, 0, true⟩, ⟨0, 0, 1, false⟩, ⟨1, 0, 1, true⟩, ⟨1, 0, 1, false⟩] =
-      ([w32 0, w32 1], [(0, .unit), (1, w32 1)]) := by
-  constructor <;> decide
+/-- On the real evaluator the missing-barrier mutant traps with a `threadgroup` data race. -/
+theorem stagedStencilNoBarrier_dataRace :
+    runGroup 64 (stencilGroup (dropBarriers stagedKernel) 2 2) = .dataRace .threadgroup 0 := by
+  decide +kernel
+
+/-- **Right-neighbour mutant.** With `n = 3` on four lanes the pre-fix kernel's lane `2`
+    loads scratch slot `3`, which no lane stores. -/
+theorem rightKernel_not_loadsPublished :
+    ¬ LoadsPublished (mslScratchTrace rightKernel 3 4) := by
+  unfold LoadsPublished
+  decide +kernel
+
+/-- **B7 fixed, end to end.** One threadgroup of four lanes over `n = 3`, `in = [1, 2, 3]`
+    (exactly `n` elements): `out = [1+1, 1+2, 2+3, 9]` — the frozen `Stencil.left` result
+    (`gpuStencil_allOrdersPosWitness`). -/
+theorem stagedKernel_run :
+    outBufferOf (runGroup 64 (stencilGroup stagedKernel 3 4)) =
+      .ok (some (ByteMemory.ofU32Words [2#32, 3#32, 5#32, 9#32])) := by
+  decide +kernel
+
+/-- The right-neighbour mutant stores `[3, 5, 3, 9]` on the same launch. -/
+theorem rightKernel_run :
+    outBufferOf (runGroup 64 (stencilGroup rightKernel 3 4)) =
+      .ok (some (ByteMemory.ofU32Words [3#32, 5#32, 3#32, 9#32])) := by
+  decide +kernel
+
+/-- Threadgroup `gid` of two lanes over `n = 4`, `in = [1, 2, 3, 4]`; `out` starts at `9`. -/
+def pairedGroupLaunch (k : MSLKernelDecl) (gid : Nat) (out : List (BitVec 32)) : MSLGroupState :=
+  initGroupState k { x := 4 } { x := 2 } { x := gid }
+    [ (0, ByteMemory.ofU32Words [1#32, 2#32, 3#32, 4#32]), (1, ByteMemory.ofU32Words out) ]
+    [ (2, ByteMemory.ofU32Words [4#32]) ]
+
+/-- **Across threadgroups.** Two groups of two lanes over `n = 4`: group `0` stores
+    `[2, 3]`, then group `1`'s first lane reads `in[1]` from device memory (its left
+    neighbour lives in group `0`) and the out buffer is `[2, 3, 5, 7]`. -/
+theorem stagedKernel_twoGroups_run :
+    outBufferOf (runGroup 64 (pairedGroupLaunch stagedKernel 0 [9#32, 9#32, 9#32, 9#32])) =
+        .ok (some (ByteMemory.ofU32Words [2#32, 3#32, 9#32, 9#32])) ∧
+    outBufferOf (runGroup 64 (pairedGroupLaunch stagedKernel 1 [2#32, 3#32, 9#32, 9#32])) =
+        .ok (some (ByteMemory.ofU32Words [2#32, 3#32, 5#32, 7#32])) := by
+  constructor <;> decide +kernel
 
 /-! ### 6. Reachable positive traces -/
 
