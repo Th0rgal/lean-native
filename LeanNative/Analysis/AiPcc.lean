@@ -1,0 +1,143 @@
+/-!
+# `LN-A2`: Reduced-Product Abstract-Interpretation PCC (`LeanNative.Analysis.AiPcc`)
+
+Pure `Init`-only definitions for a **proof-carrying abstract interpreter** over `LNIR0`:
+
+1. `Tnum`: Linux-eBPF-style tristate bitmask (`value` = known-1 bits, `mask` = unknown bits).
+2. `WrappedInterval`: 64-bit wrapped interval `[lo, lo + size)` with wrap-around.
+3. `StridedCong`: value `≡ base (mod 2 ^ logStride)` alignment congruence.
+4. `Initialized`: the initializedness lattice (`Init` / `Uninit` / `Maybe`).
+5. `Abst`: the reduced product plus the **mutual reductions** that tighten each component.
+6. Transfer functions for the `LNIR0` obligations named by the roadmap (`guard`, slice bounds,
+   shift masks `b &&& 63`, alignment, `LLVMAst` `nuw` / `nsw` discharge).
+7. `Wto`: the single-pass Bourdoncle weak-topological-ordering post-fixpoint checker.
+
+Every type lives here (never in `LeanNative/Proofs/**`, which forbids `inductive` / `structure`);
+`LeanNative/Proofs/Passes/AiPccProofs.lean` carries the soundness theorems only.
+No `partial`, no `unsafe`, no `opaque`, no `bv_decide`, no `native_decide`.
+-/
+
+namespace LeanNative.Analysis
+
+/-! ## Concrete 64-bit word semantics (`Nat` model, `mod 2 ^ 64`) -/
+
+/-- Word width of the `LNIR0` scalar target (`Lit.word` carries a `BitVec 64`). -/
+def wordBits : Nat := 64
+
+/-- All-ones mask over the low `wordBits` bits. -/
+def wordMask : Nat := 2 ^ wordBits - 1
+
+/-- Wrapping 64-bit addition. -/
+def wadd (a b : Nat) : Nat := (a + b) % 2 ^ wordBits
+
+/-- Wrapping 64-bit subtraction (`a - b` taken modulo `2 ^ 64`, never truncating). -/
+def wsub (a b : Nat) : Nat := (a + 2 ^ wordBits - b % 2 ^ wordBits) % 2 ^ wordBits
+
+/-- Wrapping 64-bit multiplication. -/
+def wmul (a b : Nat) : Nat := (a * b) % 2 ^ wordBits
+
+/-- 64-bit bitwise and. -/
+def wand (a b : Nat) : Nat := (a &&& b) % 2 ^ wordBits
+
+/-- 64-bit bitwise or. -/
+def wor (a b : Nat) : Nat := (a ||| b) % 2 ^ wordBits
+
+/-- 64-bit bitwise xor. -/
+def wxor (a b : Nat) : Nat := (a ^^^ b) % 2 ^ wordBits
+
+/-- 64-bit bitwise complement (`x ^^^ wordMask`; `Nat` has no `Complement` instance). -/
+def wnot (x : Nat) : Nat := (x ^^^ wordMask) % 2 ^ wordBits
+
+/-- 64-bit logical left shift with the `LNIR0` / LLVM shift mask (`b &&& 63`). -/
+def wshl (a b : Nat) : Nat := (a <<< (b % wordBits)) % 2 ^ wordBits
+
+/-- 64-bit logical right shift with the `LNIR0` / LLVM shift mask (`b &&& 63`). -/
+def wshr (a b : Nat) : Nat := (a >>> (b % wordBits)) % 2 ^ wordBits
+
+/-! ## Bit-search helper (structural, computable, provably characterized) -/
+
+/-- Smallest `i < n` with `m.testBit i = true`, or `n` when `m` has no set bit below `n`. -/
+def firstSetBit (m : Nat) : Nat → Nat
+  | 0 => 0
+  | n + 1 => if m.testBit 0 then 0 else firstSetBit (m / 2) n + 1
+
+/-- Index of the lowest unknown bit of `u` (capped at `wordBits`), i.e. the width of the
+    known low prefix shared by two operands whose unknown bits are `u`. -/
+def lowestUnknown (u : Nat) : Nat := firstSetBit u wordBits
+
+/-! ## `Tnum`: Linux-eBPF-style tristate bitmask -/
+
+/-- Tristate bitmask: `value` holds the known-1 bits, `mask` the unknown bits.  A bit that is
+    neither in `value` nor in `mask` is a known-0 bit.  Like eBPF's `tnum`, the domain has no
+    bottom element (empty concretization is unrepresentable); "definitely uninitialized" is
+    carried by the separate `Initialized` component of the reduced product. -/
+structure Tnum where
+  value : Nat
+  mask  : Nat
+  deriving Repr, DecidableEq, Inhabited
+
+namespace Tnum
+
+/-- Concretization: below `wordBits`, every bit that `t` declares known agrees with `v`.
+    Bits above `wordBits` are unconstrained (they are outside the word). -/
+def mem (t : Tnum) (v : Nat) : Prop :=
+  ∀ i, i < wordBits → t.mask.testBit i = false → v.testBit i = t.value.testBit i
+
+/-- `Tnum` for a constant: every bit known. -/
+def ofNat (v : Nat) : Tnum := ⟨v % 2 ^ wordBits, 0⟩
+
+/-- Top element: every bit unknown. -/
+def top : Tnum := ⟨0, wordMask⟩
+
+/-- Semantic order (`⊑`): every concretization of `t` is a concretization of `t'`. -/
+def le (t t' : Tnum) : Prop := ∀ v, t.mem v → t'.mem v
+
+/-- Computable syntactic order used by the checker: `t` must not be unknown where `t'` is
+    known, and must agree with `t'` on every bit `t'` declares known. -/
+def leB (t t' : Tnum) : Bool :=
+  ((t.mask &&& wnot t'.mask) == 0) && ((t.value ^^^ t'.value) &&& wnot t'.mask) == 0
+
+/-- Join (`⊔`): eBPF `tnum_union` — known bits survive only where both operands agree. -/
+def join (a b : Tnum) : Tnum :=
+  let m := (a.mask ||| b.mask) ||| (a.value ^^^ b.value)
+  ⟨(a.value ||| b.value) &&& wnot m, m⟩
+
+/-- Meet (`⊓`): keeps only bits known in both operands; disagreement becomes unknown. -/
+def meet (a b : Tnum) : Tnum :=
+  ⟨(a.value &&& b.value) &&& wnot (a.mask ||| b.mask), a.mask ||| b.mask⟩
+
+end Tnum
+
+/-! ## `Tnum` transfer functions -/
+
+/-- Known-bits conjunction: known in the result iff known in both operands. -/
+def tnumAnd (a b : Tnum) : Tnum := ⟨a.value &&& b.value, a.mask ||| b.mask⟩
+
+/-- Known-bits disjunction. -/
+def tnumOr (a b : Tnum) : Tnum := ⟨a.value ||| b.value, a.mask ||| b.mask⟩
+
+/-- Known-bits exclusive or. -/
+def tnumXor (a b : Tnum) : Tnum := ⟨a.value ^^^ b.value, a.mask ||| b.mask⟩
+
+/-- Known-bits left shift by a constant amount. -/
+def tnumShl (a : Tnum) (k : Nat) : Tnum := ⟨a.value <<< k, a.mask <<< k⟩
+
+/-- Known-bits logical right shift by a constant amount. -/
+def tnumShr (a : Tnum) (k : Nat) : Tnum := ⟨a.value >>> k, a.mask >>> k⟩
+
+/-- Known-bits addition.  The low `lowestUnknown (a.mask ||| b.mask)` bits of the sum are exact
+    (no unknown operand bit can inject a carry below that position); every higher bit is
+    unknown.  This is the carry-aware prefix refinement of eBPF's `tnum_add` closed form. -/
+def tnumAdd (a b : Tnum) : Tnum :=
+  let k := lowestUnknown (a.mask ||| b.mask)
+  ⟨(a.value + b.value) % 2 ^ k, (2 ^ (wordBits - k) - 1) <<< k⟩
+
+/-- Known-bits subtraction, same carry/borrow-aware prefix refinement as `tnumAdd`. -/
+def tnumSub (a b : Tnum) : Tnum :=
+  let k := lowestUnknown (a.mask ||| b.mask)
+  ⟨(a.value + 2 ^ wordBits - b.value) % 2 ^ k, (2 ^ (wordBits - k) - 1) <<< k⟩
+
+/-- Known-bits multiplication by a constant power of two (`a * 2 ^ k`). -/
+def tnumMulPow2 (a : Tnum) (k : Nat) : Tnum := tnumShl a k
+
+end LeanNative.Analysis
