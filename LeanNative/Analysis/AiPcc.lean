@@ -113,8 +113,11 @@ end Tnum
 
 /-! ## `Tnum` transfer functions -/
 
-/-- Known-bits conjunction: known in the result iff known in both operands. -/
-def tnumAnd (a b : Tnum) : Tnum := ⟨a.value &&& b.value, a.mask ||| b.mask⟩
+/-- Known-bits conjunction.  A result bit stays unknown only when it is unknown in an operand
+    *and* neither operand already pins it to zero, so `b &&& 63` is known to be below `64`. -/
+def tnumAnd (a b : Tnum) : Tnum :=
+  ⟨a.value &&& b.value,
+   (a.mask ||| b.mask) &&& (a.value ||| a.mask) &&& (b.value ||| b.mask)⟩
 
 /-- Known-bits disjunction. -/
 def tnumOr (a b : Tnum) : Tnum := ⟨a.value ||| b.value, a.mask ||| b.mask⟩
@@ -242,6 +245,18 @@ def join (a b : StridedCong) : StridedCong :=
 /-- Strided addition (identical to `join`: `a + b ≡ base_a + base_b (mod 2 ^ min)`). -/
 def add (a b : StridedCong) : StridedCong := join a b
 
+/-- Strided addition clamped to `wordBits`, so the result is always a representable congruence
+    (the product never has to carry a stride wider than a word). -/
+def addW (a b : StridedCong) : StridedCong :=
+  let m := min (min a.logStride b.logStride) wordBits
+  ⟨(a.base + b.base) % 2 ^ m, m⟩
+
+/-- Least congruence class containing both operands: the finer of the two strides when the two
+    bases agree modulo it, and `top` otherwise. -/
+def hull (a b : StridedCong) : StridedCong :=
+  let m := min a.logStride b.logStride
+  if a.base % 2 ^ m == b.base % 2 ^ m then ⟨a.base % 2 ^ m, m⟩ else StridedCong.top
+
 end StridedCong
 
 /-! ## `Initialized`: the initializedness lattice -/
@@ -327,5 +342,153 @@ def reduce (a : Abst) : Abst :=
   { tnum := t1, wint := w1, stride := s1, init := a.init }
 
 end Abst
+
+/-! ## Reduced-product transfers -/
+
+/-- Largest word a `Tnum` can represent: its known-1 bits with every unknown bit set. -/
+def tnumMax (t : Tnum) : Nat := t.value ||| t.mask
+
+namespace WInt
+
+/-- Interval covering every concretization of a `Tnum` (`[0, tnumMax + 1)`). -/
+def ofTnum (t : Tnum) : WInt := ⟨0, tnumMax t + 1⟩
+
+end WInt
+
+namespace Abst
+
+/-- Top of the product: every 64-bit word, no alignment, maybe-initialized. -/
+def top : Abst :=
+  { tnum := Tnum.top, wint := WInt.top, stride := StridedCong.top, init := .maybe }
+
+/-- Singleton product for a 64-bit constant. -/
+def ofConst (v : Nat) : Abst :=
+  { tnum := Tnum.ofNat v, wint := WInt.ofNat v, stride := StridedCong.ofNat v, init := .init }
+
+/-- Bitwise conjunction of two products. -/
+def band (a b : Abst) : Abst :=
+  { tnum := tnumAnd a.tnum b.tnum
+    wint := WInt.ofTnum (tnumAnd a.tnum b.tnum)
+    stride := StridedCong.top
+    init := Init.join a.init b.init }
+
+/-- Wrapping addition of two products. -/
+def add (a b : Abst) : Abst :=
+  { tnum := tnumAdd a.tnum b.tnum
+    wint := wintAdd a.wint b.wint
+    stride := StridedCong.addW a.stride b.stride
+    init := Init.join a.init b.init }
+
+/-- Wrapping subtraction of two products (the interval component stays at `top`: the wrapped
+    difference of two intervals is only exact when the subtrahend is known not to wrap). -/
+def sub (a b : Abst) : Abst :=
+  { tnum := tnumSub a.tnum b.tnum
+    wint := WInt.top
+    stride := StridedCong.top
+    init := Init.join a.init b.init }
+
+/-- Join of the computable order (componentwise). -/
+def join (a b : Abst) : Abst :=
+  { tnum := Tnum.join a.tnum b.tnum
+    wint := WInt.join a.wint b.wint
+    stride := StridedCong.hull a.stride b.stride
+    init := Init.join a.init b.init }
+
+/-- Widening: intervals widen, the other components join. -/
+def widen (a b : Abst) : Abst := join a b
+
+end Abst
+
+/-! ## Abstract environments -/
+
+/-- Abstract environment: one product value per variable. -/
+abbrev AEnv := Nat → Abst
+
+/-- Concrete environment: a 64-bit word and an initializedness flag per variable. -/
+structure CEnv where
+  val : Nat → Nat
+  init : Nat → Bool
+
+namespace CEnv
+
+/-- Assign a constant (always initialized). -/
+def setVal (σ : CEnv) (x : Nat) (v : Nat) : CEnv :=
+  { val := fun y => if y = x then v else σ.val y
+    init := fun y => if y = x then true else σ.init y }
+
+/-- Assign the result of a binary word operation. -/
+def setBin (σ : CEnv) (dst : Nat) (op : Nat → Nat → Nat) (a b : Nat) : CEnv :=
+  { val := fun y => if y = dst then op (σ.val a) (σ.val b) else σ.val y
+    init := fun y => if y = dst then σ.init a && σ.init b else σ.init y }
+
+/-- Assign the result of a binary word operation with a constant right operand. -/
+def setBinConst (σ : CEnv) (dst : Nat) (op : Nat → Nat → Nat) (a k : Nat) : CEnv :=
+  { val := fun y => if y = dst then op (σ.val a) k else σ.val y
+    init := fun y => if y = dst then σ.init a else σ.init y }
+
+end CEnv
+
+namespace AEnv
+
+/-- Concretization: every variable's product value contains the concrete word and flag. -/
+def mem (ρ : AEnv) (σ : CEnv) : Prop := ∀ x, (ρ x).mem (σ.val x) (σ.init x)
+
+/-- Semantic order. -/
+def le (ρ σ : AEnv) : Prop := ∀ x, (ρ x).le (σ x)
+
+/-- Computable order over the first `n` variables. -/
+def leB (n : Nat) (ρ σ : AEnv) : Bool := (List.range n).all fun x => (ρ x).leB (σ x)
+
+/-- Point update. -/
+def set (ρ : AEnv) (x : Nat) (a : Abst) : AEnv := fun y => if y = x then a else ρ y
+
+/-- Top environment. -/
+def top : AEnv := fun _ => Abst.top
+
+/-- `dst := v`. -/
+def const (ρ : AEnv) (dst v : Nat) : AEnv := ρ.set dst (Abst.ofConst v)
+
+/-- `dst := a &&& b`. -/
+def band (ρ : AEnv) (dst a b : Nat) : AEnv := ρ.set dst (Abst.band (ρ a) (ρ b))
+
+/-- `dst := a + b`. -/
+def add (ρ : AEnv) (dst a b : Nat) : AEnv := ρ.set dst (Abst.add (ρ a) (ρ b))
+
+/-- `dst := a - b`. -/
+def sub (ρ : AEnv) (dst a b : Nat) : AEnv := ρ.set dst (Abst.sub (ρ a) (ρ b))
+
+/-- `dst := a &&& k` for a constant mask `k` (the `LNIR0` shift mask `b &&& 63`). -/
+def bandConst (ρ : AEnv) (dst a k : Nat) : AEnv := ρ.set dst (Abst.band (ρ a) (Abst.ofConst k))
+
+/-- Pointwise join. -/
+def join (ρ σ : AEnv) : AEnv := fun x => Abst.join (ρ x) (σ x)
+
+/-- Pointwise widening. -/
+def widen (ρ σ : AEnv) : AEnv := fun x => Abst.widen (ρ x) (σ x)
+
+end AEnv
+
+/-! ## Abstract guards -/
+
+/-- The `LNIR0.guard` obligations this checker discharges: constants, and upper bounds on a
+    variable (shift masks `b &&& 63` and slice bounds). -/
+inductive AGuard where
+  | always
+  | ltConst (x k : Nat)
+  deriving Repr, DecidableEq, Inhabited
+
+namespace AGuard
+
+/-- Concrete meaning of a guard. -/
+def holds : AGuard → CEnv → Prop
+  | .always, _ => True
+  | .ltConst x k, σ => σ.val x < k
+
+/-- Computable check of a guard against an abstract environment. -/
+def checkB : AGuard → AEnv → Bool
+  | .always, _ => true
+  | .ltConst x k, ρ => decide (tnumMax (ρ x).tnum < k)
+
+end AGuard
 
 end LeanNative.Analysis

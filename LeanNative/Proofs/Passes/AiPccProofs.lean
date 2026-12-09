@@ -77,7 +77,9 @@ theorem tnumAnd_sound {a b : Tnum} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
     Nat.testBit_and, Nat.testBit_or] at hm ⊢
   have ha' : a.mask.testBit i = false → v.testBit i = a.value.testBit i := ha i hi
   have hb' : b.mask.testBit i = false → w.testBit i = b.value.testBit i := hb i hi
-  cases ha1 : a.mask.testBit i <;> cases hb1 : b.mask.testBit i <;> simp_all
+  cases hx : (a.mask.testBit i || b.mask.testBit i) <;>
+    cases hy : (a.value.testBit i || a.mask.testBit i) <;>
+    cases hz : (b.value.testBit i || b.mask.testBit i) <;> simp_all
 
 theorem tnumOr_sound {a b : Tnum} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
     (tnumOr a b).mem (wor v w) := by
@@ -87,7 +89,9 @@ theorem tnumOr_sound {a b : Tnum} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
     Nat.testBit_or] at hm ⊢
   have ha' : a.mask.testBit i = false → v.testBit i = a.value.testBit i := ha i hi
   have hb' : b.mask.testBit i = false → w.testBit i = b.value.testBit i := hb i hi
-  cases ha1 : a.mask.testBit i <;> cases hb1 : b.mask.testBit i <;> simp_all
+  cases hx : (a.mask.testBit i || b.mask.testBit i) <;>
+    cases hy : (a.value.testBit i || a.mask.testBit i) <;>
+    cases hz : (b.value.testBit i || b.mask.testBit i) <;> simp_all
 
 theorem tnumXor_sound {a b : Tnum} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
     (tnumXor a b).mem (wxor v w) := by
@@ -97,7 +101,9 @@ theorem tnumXor_sound {a b : Tnum} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
     Nat.testBit_or, Nat.testBit_xor] at hm ⊢
   have ha' : a.mask.testBit i = false → v.testBit i = a.value.testBit i := ha i hi
   have hb' : b.mask.testBit i = false → w.testBit i = b.value.testBit i := hb i hi
-  cases ha1 : a.mask.testBit i <;> cases hb1 : b.mask.testBit i <;> simp_all
+  cases hx : (a.mask.testBit i || b.mask.testBit i) <;>
+    cases hy : (a.value.testBit i || a.mask.testBit i) <;>
+    cases hz : (b.value.testBit i || b.mask.testBit i) <;> simp_all
 
 theorem tnumShl_sound {a : Tnum} {v : Nat} (k : Nat) (ha : a.mem v) :
     (tnumShl a k).mem (v <<< k) := by
@@ -517,5 +523,267 @@ theorem Abst.le_refl (a : Abst) : a.le a := fun _ _ h => h
 
 theorem Abst.le_trans {a b c : Abst} (h1 : a.le b) (h2 : b.le c) : a.le c :=
   fun v f hv => h2 v f (h1 v f hv)
+
+
+/-! ## `tnumMax`: the largest word a `Tnum` can represent -/
+
+theorem testBit_le_of_and_eq {x k : Nat} (h : x &&& k = x) {i : Nat} (hi : x.testBit i = true) :
+    k.testBit i = true := by
+  have h' := congrArg (fun n => n.testBit i) h
+  rw [Nat.testBit_and, hi, Bool.true_and] at h'
+  exact h'
+
+theorem le_of_and_eq {x k : Nat} (h : x &&& k = x) : x ≤ k :=
+  Nat.le_of_testBit fun _ hi => testBit_le_of_and_eq h hi
+
+theorem or_le_of_and_eq {x y k : Nat} (hx : x &&& k = x) (hy : y &&& k = y) : x ||| y ≤ k := by
+  refine Nat.le_of_testBit fun i hi => ?_
+  rw [Nat.testBit_or] at hi
+  rcases Bool.or_eq_true_iff.mp hi with h1 | h2
+  · exact testBit_le_of_and_eq hx h1
+  · exact testBit_le_of_and_eq hy h2
+
+/-- Every concretization of `t` is at most `tnumMax t`. -/
+theorem tnumMax_mem_le {t : Tnum} {v : Nat} (h : t.mem v) (hv : v < 2 ^ wordBits) :
+    v ≤ tnumMax t := by
+  refine Nat.le_of_testBit fun i hi => ?_
+  show (t.value ||| t.mask).testBit i = true
+  rw [Nat.testBit_or]
+  by_cases hlt : i < wordBits
+  · cases hmb : t.mask.testBit i
+    · have hv' := h i hlt hmb
+      rw [hi] at hv'
+      simp only [Bool.or_false]
+      exact hv'.symm
+    · simp only [Bool.or_true]
+  · have hlt' : v < 2 ^ i :=
+      Nat.lt_of_lt_of_le hv (Nat.pow_le_pow_right (by decide) (by omega))
+    rw [Nat.testBit_lt_two_pow hlt'] at hi
+    exact absurd hi Bool.false_ne_true
+
+/-- The precise `tnumAnd` against a constant keeps the result below that constant. -/
+theorem tnumMax_tnumAnd_ofNat_le {a : Tnum} {k : Nat} (hk : k < 2 ^ wordBits) :
+    tnumMax (tnumAnd a (Tnum.ofNat k)) ≤ k := by
+  have hk' : Tnum.ofNat k = ⟨k, 0⟩ := by simp [Tnum.ofNat, Nat.mod_eq_of_lt hk]
+  unfold tnumMax
+  simp only [tnumAnd, hk', Nat.or_zero]
+  apply or_le_of_and_eq
+  · rw [Nat.and_assoc, Nat.and_self]
+  · rw [Nat.and_assoc, Nat.and_self]
+
+theorem WInt.mem_ofTnum {t : Tnum} {v : Nat} (h : t.mem v) (hv : v < 2 ^ wordBits) :
+    (WInt.ofTnum t).mem v := by
+  have hle := tnumMax_mem_le h hv
+  refine ⟨v, ?_, ?_⟩
+  · simp only [WInt.ofTnum]
+    omega
+  · simp only [WInt.ofTnum, Nat.zero_add, Nat.mod_eq_of_lt hv]
+
+/-! ## Reduced-product transfers -/
+
+theorem StridedCong.hull_sound {a b : StridedCong} {v : Nat} (h : a.mem v ∨ b.mem v) :
+    (StridedCong.hull a b).mem v := by
+  simp only [StridedCong.hull]
+  split
+  · rename_i hbase
+    simp only [beq_iff_eq] at hbase
+    unfold StridedCong.mem at h ⊢
+    simp only
+    have hda : 2 ^ min a.logStride b.logStride ∣ 2 ^ a.logStride :=
+      Nat.pow_dvd_pow 2 (Nat.min_le_left _ _)
+    have hdb : 2 ^ min a.logStride b.logStride ∣ 2 ^ b.logStride :=
+      Nat.pow_dvd_pow 2 (Nat.min_le_right _ _)
+    rcases h with ha | hb
+    · rw [← Nat.mod_mod_of_dvd v hda, ha, Nat.mod_mod_of_dvd a.base hda]
+      simp only [Nat.mod_mod]
+    · rw [← Nat.mod_mod_of_dvd v hdb, hb, Nat.mod_mod_of_dvd b.base hdb, ← hbase]
+      simp only [Nat.mod_mod]
+  · simp [StridedCong.top, StridedCong.mem, Nat.mod_one]
+
+theorem StridedCong.addW_sound {a b : StridedCong} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
+    (StridedCong.addW a b).mem (wadd v w) := by
+  have h := StridedCong.add_sound ha hb
+  unfold StridedCong.mem at h ⊢
+  simp only [StridedCong.add, StridedCong.join] at h
+  simp only [StridedCong.addW]
+  have hm1 : min (min a.logStride b.logStride) wordBits ≤ min a.logStride b.logStride :=
+    Nat.min_le_left _ _
+  have hm2 : min (min a.logStride b.logStride) wordBits ≤ wordBits := Nat.min_le_right _ _
+  have hd1 : 2 ^ min (min a.logStride b.logStride) wordBits ∣ 2 ^ min a.logStride b.logStride :=
+    Nat.pow_dvd_pow 2 hm1
+  have hd2 : 2 ^ min (min a.logStride b.logStride) wordBits ∣ 2 ^ wordBits :=
+    Nat.pow_dvd_pow 2 hm2
+  calc wadd v w % 2 ^ min (min a.logStride b.logStride) wordBits
+      = (v + w) % 2 ^ min (min a.logStride b.logStride) wordBits := by
+        unfold wadd
+        exact Nat.mod_mod_of_dvd _ hd2
+    _ = ((v + w) % 2 ^ min a.logStride b.logStride) %
+          2 ^ min (min a.logStride b.logStride) wordBits := (Nat.mod_mod_of_dvd _ hd1).symm
+    _ = (((a.base + b.base) % 2 ^ min a.logStride b.logStride) %
+          2 ^ min a.logStride b.logStride) %
+          2 ^ min (min a.logStride b.logStride) wordBits := by rw [h]
+    _ = ((a.base + b.base) % 2 ^ min a.logStride b.logStride) %
+          2 ^ min (min a.logStride b.logStride) wordBits := Nat.mod_mod_of_dvd _ hd1
+    _ = (a.base + b.base) % 2 ^ min (min a.logStride b.logStride) wordBits :=
+        Nat.mod_mod_of_dvd _ hd1
+    _ = ((a.base + b.base) % 2 ^ min (min a.logStride b.logStride) wordBits) %
+          2 ^ min (min a.logStride b.logStride) wordBits := (Nat.mod_mod _ _).symm
+
+theorem Init.join_sound_and {a b : Init} {f g : Bool} (ha : a.mem f) (hb : b.mem g) :
+    (Init.join a b).mem (f && g) := by
+  cases a <;> cases b <;> simp_all [Init.join, Init.mem]
+
+theorem Abst.mem_top {v : Nat} {f : Bool} (hv : v < 2 ^ wordBits) : Abst.top.mem v f := by
+  refine ⟨hv, ?_, WInt.mem_top hv, ?_, trivial⟩
+  · intro i hi hm
+    simp [Abst.top, Tnum.top, wordMask, Nat.testBit_two_pow_sub_one, hi] at hm
+  · simp [Abst.top, StridedCong.top, StridedCong.mem, Nat.mod_one]
+
+theorem Abst.mem_ofConst {v : Nat} (hv : v < 2 ^ wordBits) : (Abst.ofConst v).mem v true := by
+  refine ⟨hv, ?_, WInt.mem_ofNat hv, ?_, rfl⟩
+  · exact Tnum.mem_ofNat v
+  · simp only [Abst.ofConst, StridedCong.ofNat, StridedCong.mem, Nat.mod_mod]
+
+theorem Abst.band_sound {a b : Abst} {v w : Nat} {f g : Bool} (ha : a.mem v f) (hb : b.mem w g) :
+    (Abst.band a b).mem (wand v w) (f && g) := by
+  obtain ⟨_, hta, _, _, hia⟩ := ha
+  obtain ⟨_, htb, _, _, hib⟩ := hb
+  have hw : wand v w < 2 ^ wordBits := Nat.mod_lt _ (Nat.two_pow_pos _)
+  refine ⟨hw, tnumAnd_sound hta htb, ?_, ?_, Init.join_sound_and hia hib⟩
+  · exact WInt.mem_ofTnum (tnumAnd_sound hta htb) hw
+  · simp [Abst.band, StridedCong.top, StridedCong.mem, Nat.mod_one]
+
+theorem Abst.add_sound {a b : Abst} {v w : Nat} {f g : Bool} (ha : a.mem v f) (hb : b.mem w g) :
+    (Abst.add a b).mem (wadd v w) (f && g) := by
+  obtain ⟨_, hta, hwa, hsa, hia⟩ := ha
+  obtain ⟨_, htb, hwb, hsb, hib⟩ := hb
+  refine ⟨Nat.mod_lt _ (Nat.two_pow_pos _), tnumAdd_sound hta htb, ?_, ?_,
+    Init.join_sound_and hia hib⟩
+  · exact wintAdd_sound hwa hwb
+  · exact StridedCong.addW_sound hsa hsb
+
+theorem Abst.sub_sound {a b : Abst} {v w : Nat} {f g : Bool} (ha : a.mem v f) (hb : b.mem w g) :
+    (Abst.sub a b).mem (wsub v w) (f && g) := by
+  obtain ⟨_, hta, _, _, hia⟩ := ha
+  obtain ⟨_, htb, _, _, hib⟩ := hb
+  have hw : wsub v w < 2 ^ wordBits := Nat.mod_lt _ (Nat.two_pow_pos _)
+  refine ⟨hw, tnumSub_sound hta htb, WInt.mem_top hw, ?_, Init.join_sound_and hia hib⟩
+  · simp [Abst.sub, StridedCong.top, StridedCong.mem, Nat.mod_one]
+
+theorem Abst.join_sound {a b : Abst} {v : Nat} {f : Bool} (h : a.mem v f ∨ b.mem v f) :
+    (Abst.join a b).mem v f := by
+  rcases h with ha | hb
+  · obtain ⟨hv, ht, hw, hs, hi⟩ := ha
+    exact ⟨hv, Tnum.join_sound (Or.inl ht), WInt.join_sound (Or.inl hw),
+      StridedCong.hull_sound (Or.inl hs), Init.join_sound (Or.inl hi)⟩
+  · obtain ⟨hv, ht, hw, hs, hi⟩ := hb
+    exact ⟨hv, Tnum.join_sound (Or.inr ht), WInt.join_sound (Or.inr hw),
+      StridedCong.hull_sound (Or.inr hs), Init.join_sound (Or.inr hi)⟩
+
+/-! ## Environment transfers -/
+
+theorem AEnv.const_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst v : Nat)
+    (hv : v < 2 ^ wordBits) : (ρ.const dst v).mem (σ.setVal dst v) := by
+  intro x
+  by_cases hx : x = dst
+  · subst hx
+    simp only [AEnv.const, AEnv.set, CEnv.setVal, ↓reduceIte]
+    exact Abst.mem_ofConst hv
+  · simp only [AEnv.const, AEnv.set, CEnv.setVal, hx, ↓reduceIte]
+    exact h x
+
+theorem AEnv.band_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst a b : Nat) :
+    (ρ.band dst a b).mem (σ.setBin dst wand a b) := by
+  intro x
+  by_cases hx : x = dst
+  · subst hx
+    simp only [AEnv.band, AEnv.set, CEnv.setBin, ↓reduceIte]
+    exact Abst.band_sound (h a) (h b)
+  · simp only [AEnv.band, AEnv.set, CEnv.setBin, hx, ↓reduceIte]
+    exact h x
+
+theorem AEnv.bandConst_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst a k : Nat)
+    (hk : k < 2 ^ wordBits) : (ρ.bandConst dst a k).mem (σ.setBinConst dst wand a k) := by
+  intro x
+  by_cases hx : x = dst
+  · subst hx
+    simp only [AEnv.bandConst, AEnv.set, CEnv.setBinConst, ↓reduceIte]
+    have hb := Abst.band_sound (h a) (Abst.mem_ofConst hk)
+    simpa only [Bool.and_true] using hb
+  · simp only [AEnv.bandConst, AEnv.set, CEnv.setBinConst, hx, ↓reduceIte]
+    exact h x
+
+theorem AEnv.add_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst a b : Nat) :
+    (ρ.add dst a b).mem (σ.setBin dst wadd a b) := by
+  intro x
+  by_cases hx : x = dst
+  · subst hx
+    simp only [AEnv.add, AEnv.set, CEnv.setBin, ↓reduceIte]
+    exact Abst.add_sound (h a) (h b)
+  · simp only [AEnv.add, AEnv.set, CEnv.setBin, hx, ↓reduceIte]
+    exact h x
+
+theorem AEnv.sub_sound {ρ : AEnv} {σ : CEnv} (h : ρ.mem σ) (dst a b : Nat) :
+    (ρ.sub dst a b).mem (σ.setBin dst wsub a b) := by
+  intro x
+  by_cases hx : x = dst
+  · subst hx
+    simp only [AEnv.sub, AEnv.set, CEnv.setBin, ↓reduceIte]
+    exact Abst.sub_sound (h a) (h b)
+  · simp only [AEnv.sub, AEnv.set, CEnv.setBin, hx, ↓reduceIte]
+    exact h x
+
+/-- The computable environment order is sound for the semantic one. -/
+theorem AEnv.leB_sound {n : Nat} {ρ σ : AEnv} (h : ρ.leB n σ = true) {x : Nat} (hx : x < n) :
+    (ρ x).le (σ x) := by
+  unfold AEnv.leB at h
+  rw [List.all_eq_true] at h
+  exact Abst.leB_sound (h x (List.mem_range.mpr hx))
+
+/-! ## Abstract guards -/
+
+theorem AGuard.checkB_sound {g : AGuard} {ρ : AEnv} {σ : CEnv} (h : g.checkB ρ = true)
+    (hm : ρ.mem σ) : g.holds σ := by
+  cases g with
+  | always => trivial
+  | ltConst x k =>
+    simp only [AGuard.checkB, decide_eq_true_eq] at h
+    have hx := hm x
+    exact Nat.lt_of_le_of_lt (tnumMax_mem_le hx.2.1 hx.1) h
+
+/-- Positive witness: after `dst := b &&& 63` the checker discharges `dst < 64`. -/
+theorem shiftMask_witness (ρ : AEnv) (b dst : Nat) :
+    (AGuard.ltConst dst 64).checkB (ρ.bandConst dst b 63) = true := by
+  simp only [AGuard.checkB, AEnv.bandConst, AEnv.set, ↓reduceIte, decide_eq_true_eq,
+    Abst.band, Abst.ofConst]
+  exact Nat.lt_of_le_of_lt (tnumMax_tnumAnd_ofNat_le (by decide)) (by decide)
+
+/-! ## Refuted mutants -/
+
+/-- Mutant: claiming the shift-mask bound is `62` instead of `63` is refuted. -/
+theorem mutant_and_bound_too_tight :
+    ¬ (∀ a : Tnum, tnumMax (tnumAnd a (Tnum.ofNat 63)) ≤ 62) := by
+  intro h
+  have := h ⟨0, 63⟩
+  revert this
+  decide
+
+/-- Mutant: an unclamped `Tnum.ofNat` is refuted by `v = 2 ^ 64`. -/
+theorem mutant_ofNat_unclamped : ¬ (∀ v : Nat, (Tnum.ofNat v).value = v) := by
+  intro h
+  have := h (2 ^ wordBits)
+  simp only [Tnum.ofNat, Nat.mod_self] at this
+  exact absurd this (by decide)
+
+/-- Mutant: the `WInt` order is not symmetric. -/
+theorem mutant_wint_leB_swapped : ¬ (∀ a b : WInt, b.leB a = true → a.le b) := by
+  intro h
+  have hle := h ⟨0, 2⟩ ⟨0, 1⟩ (by decide)
+  have hm : (WInt.mk 0 2).mem 1 := ⟨1, by decide, by decide⟩
+  rcases hle 1 hm with ⟨i, hi, heq⟩
+  simp at hi
+  have hi0 : i = 0 := by omega
+  subst hi0
+  simp [wordBits] at heq
 
 end LeanNative.Proofs.Passes
