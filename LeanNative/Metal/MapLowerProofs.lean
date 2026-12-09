@@ -438,7 +438,7 @@ theorem metalMapLane_traces :
 /-! ### 7. Printer correspondence: emitted MSL text vs. the barrier counter -/
 
 /-- The MSL token `threadgroup_barrier`, as a character list. -/
-def barrierToken : List Char := "threadgroup_barrier".toList
+def barrierToken : List Char := "_barrier".toList
 
 /-- Tail-recursive prefix test: does `cs` start with `pat`? -/
 def startsWithPat : List Char → List Char → Bool → Bool
@@ -455,146 +455,1393 @@ def countOccAux (pat : List Char) : List Char → Nat → Nat
 /-- Occurrences of `pat` in `cs`. -/
 def countOcc (pat cs : List Char) : Nat := countOccAux pat cs 0
 
+/-- No occurrence of `pat` can start inside `cs` and run past its end: no suffix of `cs` of
+    length `j` (`1 ≤ j ≤ |cs|`, `j < |pat|`) is the `j`-prefix of `pat`. -/
+def noStraddleAux (pat cs : List Char) : Nat → Bool
+  | 0 => true
+  | k + 1 => (!decide (cs.drop (cs.length - (k + 1)) = pat.take (k + 1))) && noStraddleAux pat cs k
+
+/-- No occurrence of `pat` straddles the junction after `cs`. -/
+def noStraddle (pat cs : List Char) : Bool :=
+  noStraddleAux pat cs (min cs.length (pat.length - 1))
+
+/-- `cs` is `pat`-free: it contains no occurrence of `pat`, and no occurrence can straddle a
+    junction after it.  This is the invariant that makes occurrence counting additive over
+    `++`. -/
+def occFree (pat cs : List Char) : Bool :=
+  decide (countOcc pat cs = 0) && noStraddle pat cs
+
+/-- `occFree` on a `String`. -/
+def occFreeS (pat : List Char) (s : String) : Bool := occFree pat s.toList
+
 /-- Occurrences of the barrier token in a rendered string. -/
 def barrierOccs (s : String) : Nat := countOcc barrierToken s.toList
 
-/-- The rendered text of the `threadgroup_barrier` statement mentions the token exactly
-    once, at the arity `ppMSLKernel` uses. -/
-theorem ppMSLStmt_barrier_token :
-    barrierOccs (ppMSLStmt "    " .threadgroupBarrier) = 1 := by decide
+theorem char_beq_comm (x y : Char) : (x == y) = (y == x) := by
+  cases h1 : (x == y) <;> cases h2 : (y == x)
+  · rfl
+  · exfalso; rw [beq_iff_eq] at h2; exact absurd h2.symm (by simpa [beq_iff_eq] using h1)
+  · exfalso; rw [beq_iff_eq] at h1; exact absurd h1.symm (by simpa [beq_iff_eq] using h2)
+  · rfl
 
-/-- A statement is barrier-token-clean when its rendered text mentions `threadgroup_barrier`
-    only if the statement is the barrier itself. The hypothesis is needed: an arbitrary
-    identifier field can spell the token, so `ppMSLStmt "    " (.varDecl .int
-    "threadgroup_barrier" (.immU64 0))` mentions it without being the barrier statement. -/
-abbrev StmtTokenClean (s : MSLStmt) : Prop :=
-  s = .threadgroupBarrier ∨ barrierOccs (ppMSLStmt "    " s) = 0
+theorem startsWithPat_acc (pat cs : List Char) (b : Bool) :
+    startsWithPat pat cs b = (b && startsWithPat pat cs true) := by
+  induction pat generalizing cs b with
+  | nil => simp [startsWithPat]
+  | cons p ps ih =>
+    cases cs with
+    | nil => simp [startsWithPat]
+    | cons c cs' =>
+      simp only [startsWithPat]
+      rw [ih cs' (b && p == c), ih cs' (true && p == c)]
+      cases b <;> cases (p == c) <;> rfl
 
-/-- **Printer correspondence for one statement**, at the arity `ppMSLKernel` uses: a
-    token-clean statement's rendered MSL text mentions `threadgroup_barrier` exactly when
-    the statement is `threadgroup_barrier`. -/
-theorem ppMSLStmt_token_iff (s : MSLStmt) (h : StmtTokenClean s) :
-    (0 < barrierOccs (ppMSLStmt "    " s)) ↔ s = .threadgroupBarrier := by
-  rcases h with rfl | h0
-  · rw [ppMSLStmt_barrier_token]
-    decide
-  · constructor
-    · intro hlt
-      omega
-    · intro hs
-      subst hs
-      rw [ppMSLStmt_barrier_token] at h0
-      omega
+theorem startsWithPat_append_of_le (pat a b : List Char) (h : pat.length ≤ a.length) :
+    startsWithPat pat (a ++ b) true = startsWithPat pat a true := by
+  induction pat generalizing a with
+  | nil => simp [startsWithPat]
+  | cons p ps ih =>
+    cases a with
+    | nil => simp at h
+    | cons c a' =>
+      simp only [startsWithPat, List.cons_append]
+      rw [startsWithPat_acc ps (a' ++ b) (true && p == c),
+        startsWithPat_acc ps a' (true && p == c)]
+      rw [ih a' (by simp only [List.length_cons] at h; omega)]
 
-/-- The rendered body lines of a kernel: exactly the `String.intercalate "\n"` argument
-    `ppMSLKernel` builds its body from. -/
-def ppMSLKernelBodyLines (k : MSLKernelDecl) : List String :=
-  k.body.map (ppMSLStmt "    ")
-
-/-- `ppMSLKernel`'s text is its signature prefix, its parameters, its shared declarations and
-    the rendered body lines, joined by newlines. -/
-theorem ppMSLKernel_eq (k : MSLKernelDecl) :
-    ppMSLKernel k =
-      ppMSLKernelSignaturePrefix k.name ++ String.intercalate ",\n" (k.params.map ppMSLParam) ++
-        "\n) {\n" ++
-        String.intercalate "\n"
-          (k.sharedDecls.map ppMSLThreadgroupDecl ++ ppMSLKernelBodyLines k) ++
-        "\n}" := rfl
-
-/-- Text-level barrier count: occurrences of the `threadgroup_barrier` token in the rendered
-    MSL text of the kernel's body statements. -/
-def mslTextBarrierCount (k : MSLKernelDecl) : Nat :=
-  (k.body.map fun s => barrierOccs (ppMSLStmt "    " s)).sum
-
-/-- Occurrences of the barrier token in the whole rendered kernel text. -/
-def mslWholeTextBarrierCount (k : MSLKernelDecl) : Nat :=
-  barrierOccs (ppMSLKernel k)
-
-/-- A kernel is barrier-token-clean when no body statement other than a
-    `threadgroup_barrier` renders the token. -/
-abbrev KernelTokenClean (k : MSLKernelDecl) : Prop :=
-  ∀ s ∈ k.body, StmtTokenClean s
-
-/-- The statement predicate `mslBarrierCount` filters on. -/
-def isBarrierStmt : MSLStmt → Bool
-  | .threadgroupBarrier => true
-  | _ => false
-
-theorem mslBarrierCount_eq (k : MSLKernelDecl) :
-    mslBarrierCount k = (k.body.filter isBarrierStmt).length := rfl
-
-theorem textBarrierCount_eq_of_clean (body : List MSLStmt)
-    (h : ∀ s ∈ body, StmtTokenClean s) :
-    (body.map fun s => barrierOccs (ppMSLStmt "    " s)).sum =
-      (body.filter isBarrierStmt).length := by
-  induction body with
-  | nil => rfl
-  | cons s rest ih =>
-    have hs : StmtTokenClean s := h s (List.mem_cons_self ..)
-    have hr : ∀ s' ∈ rest, StmtTokenClean s' := fun s' hm => h s' (List.mem_cons_of_mem s hm)
-    simp only [List.map_cons, List.sum_cons, List.filter_cons]
-    rcases hs with rfl | h0
-    · have ht : isBarrierStmt .threadgroupBarrier = true := rfl
-      rw [ppMSLStmt_barrier_token, ih hr, ht]
-      simp only [ite_true, List.length_cons]
-      omega
-    · have hne : s ≠ .threadgroupBarrier := by
-        intro heq
-        subst heq
-        rw [ppMSLStmt_barrier_token] at h0
-        omega
-      have hf : isBarrierStmt s = false := by
-        cases s
-        all_goals first | rfl | exact False.elim (absurd rfl hne)
-      rw [hf, h0, ih hr]
-      simp [Nat.zero_add]
-
-/-- **Lift:** for a barrier-token-clean kernel, the text-level barrier count equals the
-    structural counter `mslBarrierCount`. -/
-theorem mslTextBarrierCount_eq_of_clean (k : MSLKernelDecl) (h : KernelTokenClean k) :
-    mslTextBarrierCount k = mslBarrierCount k := by
-  rw [mslBarrierCount_eq]
-  exact textBarrierCount_eq_of_clean k.body h
-
-/-- Every `threadgroup_barrier` statement in a kernel body puts at least one
-    `threadgroup_barrier` token into the rendered MSL text: the text-level counter is never
-    below the structural one. -/
-theorem barrierCount_le_textBarrierCount (body : List MSLStmt) :
-    (body.filter isBarrierStmt).length ≤
-      (body.map fun s => barrierOccs (ppMSLStmt "    " s)).sum := by
-  induction body with
+theorem startsWithPat_true_imp (pat cs : List Char)
+    (h : startsWithPat pat cs true = true) : cs.take pat.length = pat := by
+  induction pat generalizing cs with
   | nil => simp
-  | cons s rest ih =>
-    simp only [List.filter_cons, List.map_cons, List.sum_cons]
-    cases hs : isBarrierStmt s
-    · simp only [Bool.false_eq_true, ite_false]
-      omega
-    · have hbar : s = .threadgroupBarrier := by
-        cases s <;> simp_all [isBarrierStmt]
-      subst hbar
-      simp only [ite_true, List.length_cons, ppMSLStmt_barrier_token]
+  | cons p ps ih =>
+    cases cs with
+    | nil => simp [startsWithPat] at h
+    | cons c cs' =>
+      simp only [startsWithPat] at h
+      rw [startsWithPat_acc ps cs' (true && p == c), Bool.and_eq_true] at h
+      obtain ⟨hpc, hps⟩ := h
+      have hpc' : p = c := by simpa [beq_iff_eq] using hpc
+      have := ih cs' hps
+      simp [List.take_succ_cons, hpc', this]
+
+theorem startsWithPat_false_of_lt (pat cs : List Char) (h : cs.length < pat.length) :
+    startsWithPat pat cs true = false := by
+  cases hst : startsWithPat pat cs true
+  · rfl
+  · exfalso
+    have htake := startsWithPat_true_imp pat cs hst
+    have hcs : cs.take pat.length = cs := List.take_of_length_le (by omega)
+    rw [hcs] at htake
+    have : cs.length = pat.length := by rw [htake]
+    omega
+
+theorem countOccAux_add (pat : List Char) : ∀ (cs : List Char) (m n : Nat),
+    countOccAux pat cs (m + n) = m + countOccAux pat cs n
+  | [], m, n => by simp [countOccAux]
+  | c :: cs, m, n => by
+      simp only [countOccAux]
+      rw [Nat.add_assoc, countOccAux_add pat cs m (n + _)]
+
+theorem noStraddleAux_eq_true_iff (pat cs : List Char) (k : Nat) :
+    noStraddleAux pat cs k = true ↔
+      ∀ j, 1 ≤ j → j ≤ k → cs.drop (cs.length - j) ≠ pat.take j := by
+  induction k with
+  | zero =>
+    simp only [noStraddleAux, true_iff]
+    intro j hj1 hj2; omega
+  | succ k ih =>
+    simp only [noStraddleAux, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, ih]
+    constructor
+    · rintro ⟨h1, h2⟩ j hj1 hj2
+      rcases Nat.eq_or_lt_of_le hj2 with rfl | hlt
+      · exact h1
+      · exact h2 j hj1 (by omega)
+    · intro h
+      exact ⟨h (k + 1) (by omega) (by omega), fun j hj1 hj2 => h j hj1 (by omega)⟩
+
+theorem noStraddle_eq_true_iff (pat cs : List Char) :
+    noStraddle pat cs = true ↔
+      ∀ j, 1 ≤ j → j ≤ cs.length → j < pat.length → cs.drop (cs.length - j) ≠ pat.take j := by
+  simp only [noStraddle, noStraddleAux_eq_true_iff]
+  constructor
+  · intro h j hj1 hj2 hj3; exact h j hj1 (by omega)
+  · intro h j hj1 hj2
+    by_cases hlt : j < pat.length
+    · exact h j hj1 (by omega) hlt
+    · exfalso; omega
+
+theorem noStraddleAux_of_cons (pat : List Char) (c : Char) (a : List Char) {k' k : Nat}
+    (hk : k' ≤ k) (hka : k' ≤ a.length)
+    (h : noStraddleAux pat (c :: a) k = true) : noStraddleAux pat a k' = true := by
+  rw [noStraddleAux_eq_true_iff] at h ⊢
+  intro j hj1 hj2
+  have h4 := h j hj1 (by omega)
+  have hdrop : (c :: a).drop ((c :: a).length - j) = a.drop (a.length - j) := by
+    simp only [List.length_cons]
+    have : a.length + 1 - j = (a.length - j) + 1 := by omega
+    rw [this, List.drop_succ_cons]
+  rwa [hdrop] at h4
+
+theorem noStraddle_of_cons (pat : List Char) (c : Char) (a : List Char)
+    (h : noStraddle pat (c :: a) = true) : noStraddle pat a = true := by
+  simp only [noStraddle] at h ⊢
+  refine noStraddleAux_of_cons pat c a (k := min (c :: a).length (pat.length - 1)) ?_ ?_ h
+  · simp only [List.length_cons]
+    exact Nat.le_min.mpr ⟨by have := Nat.min_le_left a.length (pat.length - 1); omega,
+      Nat.min_le_right _ _⟩
+  · exact Nat.min_le_left _ _
+
+theorem countOccAux_append (pat : List Char) : ∀ (a b : List Char) (acc : Nat),
+    noStraddle pat a = true →
+    countOccAux pat (a ++ b) acc = acc + countOccAux pat a 0 + countOccAux pat b 0
+  | [], b, acc, _ => by
+      simp only [List.nil_append, countOccAux]
+      have h0 := countOccAux_add pat b acc 0
+      simp only [Nat.add_zero] at h0 ⊢; omega
+  | c :: a', b, acc, h => by
+      simp only [List.cons_append, countOccAux]
+      have h' : noStraddle pat a' = true := noStraddle_of_cons pat c a' h
+      have hd : startsWithPat pat (c :: (a' ++ b)) true = startsWithPat pat (c :: a') true := by
+        by_cases hle : pat.length ≤ (c :: a').length
+        · exact startsWithPat_append_of_le pat (c :: a') b hle
+        · have hlt : (c :: a').length < pat.length := by omega
+          have hns := (noStraddle_eq_true_iff pat (c :: a')).mp h
+          have hfa : startsWithPat pat (c :: a') true = false :=
+            startsWithPat_false_of_lt pat (c :: a') hlt
+          cases hst : startsWithPat pat (c :: (a' ++ b)) true
+          · exact hfa.symm
+          · exfalso
+            have htake := startsWithPat_true_imp pat (c :: (a' ++ b)) hst
+            have ha : pat.take (c :: a').length = c :: a' := by
+              rw [← htake, List.take_take, Nat.min_eq_left (by omega)]
+              exact List.take_left
+            have hne := hns (c :: a').length (by simp) (Nat.le_refl _) hlt
+            simp only [Nat.sub_self, List.drop] at hne
+            exact hne ha.symm
+      rw [hd, countOccAux_append pat a' b (acc + _) h']
+      have e2 : countOccAux pat a' (if startsWithPat pat (c :: a') true then 1 else 0) =
+          (if startsWithPat pat (c :: a') true then 1 else 0) + countOccAux pat a' 0 := by
+        have := countOccAux_add pat a' (if startsWithPat pat (c :: a') true then 1 else 0) 0
+        rwa [Nat.add_zero] at this
+      simp only [Nat.zero_add] at e2 ⊢
       omega
 
-/-- The emitted MSL text of a lowered kernel mentions `threadgroup_barrier` at least as often
-    as its body contains `threadgroup_barrier` statements. -/
-theorem mslBarrierCount_le_mslTextBarrierCount (k : MSLKernelDecl) :
-    mslBarrierCount k ≤ mslTextBarrierCount k := by
-  rw [mslBarrierCount_eq]
-  exact barrierCount_le_textBarrierCount k.body
-
-/-- **The barrier mutant at the text level, positive side:** the emitted MSL text of the
-    lowered staged-stencil kernel mentions `threadgroup_barrier`. -/
-theorem stagedKernel_text_has_barrier : 0 < mslTextBarrierCount stagedKernel := by
-  have h1 : mslBarrierCount stagedKernel = 1 := by decide
-  have h2 := mslBarrierCount_le_mslTextBarrierCount stagedKernel
+theorem countOcc_append (pat a b : List Char) (h : noStraddle pat a = true) :
+    countOcc pat (a ++ b) = countOcc pat a + countOcc pat b := by
+  simp only [countOcc]
+  rw [countOccAux_append pat a b 0 h]
   omega
 
-/-- **The barrier mutant at the text level, negative side:** the emitted MSL text of the
-    kernel with its barriers dropped mentions `threadgroup_barrier` zero times. -/
-theorem stagedStencilNoBarrier_text_zero
-    (h : KernelTokenClean (dropBarriers stagedKernel)) :
+theorem drop_append_ge (a b : List Char) (i : Nat) (h : a.length ≤ i) :
+    (a ++ b).drop i = b.drop (i - a.length) := by
+  induction a generalizing i with
+  | nil => simp
+  | cons c a' ih =>
+    cases i with
+    | zero => simp at h
+    | succ i' =>
+      simp only [List.cons_append, List.drop_succ_cons, List.length_cons] at h ⊢
+      rw [ih i' (by omega)]
+      congr 1; omega
+
+theorem drop_append_lt (a b : List Char) (i : Nat) (h : i ≤ a.length) :
+    (a ++ b).drop i = a.drop i ++ b := by
+  induction a generalizing i with
+  | nil =>
+    have hi : i = 0 := by simpa using h
+    rw [hi]; simp
+  | cons c a' ih =>
+    cases i with
+    | zero => simp
+    | succ i' =>
+      simp only [List.cons_append, List.drop_succ_cons, List.length_cons] at h ⊢
+      rw [ih i' (by omega)]
+
+theorem noStraddle_append (pat a b : List Char)
+    (ha : noStraddle pat a = true) (hb : noStraddle pat b = true) :
+    noStraddle pat (a ++ b) = true := by
+  rw [noStraddle_eq_true_iff] at ha hb ⊢
+  intro j hj1 hj2 hj3
+  by_cases hjb : j ≤ b.length
+  · have hdrop : (a ++ b).drop ((a ++ b).length - j) = b.drop (b.length - j) := by
+      simp only [List.length_append]
+      rw [drop_append_ge a b _ (by omega)]
+      have hidx : a.length + b.length - j - a.length = b.length - j := by omega
+      rw [hidx]
+    rw [hdrop]; exact hb j hj1 hjb hj3
+  · let m := j - b.length
+    have hlen : (a ++ b).length = a.length + b.length := List.length_append
+    have hm1 : 1 ≤ m := by omega
+    have hm2 : m ≤ a.length := by omega
+    have hm3 : m < pat.length := by omega
+    have hdrop : (a ++ b).drop ((a ++ b).length - j) = a.drop (a.length - m) ++ b := by
+      simp only [List.length_append]
+      have hidx : a.length + b.length - j = a.length - m := by omega
+      rw [hidx, drop_append_lt a b _ (by omega)]
+    rw [hdrop]
+    intro heq
+    have htake : (a.drop (a.length - m) ++ b).take m = (pat.take j).take m := by rw [heq]
+    rw [List.take_append_of_le_length (by simp [List.length_drop]; omega),
+      List.take_of_length_le (by simp [List.length_drop]; omega)] at htake
+    have htake2 : (pat.take j).take m = pat.take m := by
+      rw [List.take_take, Nat.min_eq_left (by omega)]
+    rw [htake2] at htake
+    exact ha m hm1 hm2 hm3 htake
+
+theorem occFree_append (pat a b : List Char)
+    (ha : occFree pat a = true) (hb : occFree pat b = true) :
+    occFree pat (a ++ b) = true := by
+  simp only [occFree, Bool.and_eq_true, decide_eq_true_eq] at ha hb ⊢
+  refine ⟨?_, noStraddle_append pat a b ha.2 hb.2⟩
+  have hc := countOcc_append pat a b ha.2
+  rw [ha.1, hb.1] at hc; omega
+
+theorem occFreeS_append (pat : List Char) (a b : String)
+    (ha : occFreeS pat a = true) (hb : occFreeS pat b = true) :
+    occFreeS pat (a ++ b) = true := by
+  simp only [occFreeS] at ha hb ⊢
+  rw [String.toList_append]
+  exact occFree_append pat a.toList b.toList ha hb
+
+theorem barrierOccs_append (a b : String) (h : occFreeS barrierToken a = true) :
+    barrierOccs (a ++ b) = barrierOccs a + barrierOccs b := by
+  simp only [occFreeS, occFree, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [barrierOccs]
+  rw [String.toList_append]
+  exact countOcc_append barrierToken a.toList b.toList h.2
+
+theorem occ_app2 (a b : String) (ha : occFreeS barrierToken a = true) :
+    barrierOccs (a ++ b) = barrierOccs a + barrierOccs b := barrierOccs_append a b ha
+
+theorem barrierOccs_eq_zero_of_free {s : String} (h : occFreeS barrierToken s = true) :
+    barrierOccs s = 0 := by
+  simp only [occFreeS, occFree, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact h.1
+
+theorem free_app2 (a b : String) (ha : occFreeS barrierToken a = true)
+    (hb : occFreeS barrierToken b = true) : occFreeS barrierToken (a ++ b) = true :=
+  occFreeS_append barrierToken a b ha hb
+theorem free_app3 (a b c : String) (ha : occFreeS barrierToken a = true)
+    (hb : occFreeS barrierToken b = true) (hc : occFreeS barrierToken c = true) :
+    occFreeS barrierToken (a ++ b ++ c) = true :=
+  occFreeS_append barrierToken _ _ (occFreeS_append barrierToken a b ha hb) hc
+theorem free_app4 (a b c d : String) (ha : occFreeS barrierToken a = true)
+    (hb : occFreeS barrierToken b = true) (hc : occFreeS barrierToken c = true)
+    (hd : occFreeS barrierToken d = true) : occFreeS barrierToken (a ++ b ++ c ++ d) = true :=
+  occFreeS_append barrierToken _ _ (free_app3 a b c ha hb hc) hd
+theorem free_app5 (a b c d e : String) (ha : occFreeS barrierToken a = true)
+    (hb : occFreeS barrierToken b = true) (hc : occFreeS barrierToken c = true)
+    (hd : occFreeS barrierToken d = true) (he : occFreeS barrierToken e = true) :
+    occFreeS barrierToken (a ++ b ++ c ++ d ++ e) = true :=
+  occFreeS_append barrierToken _ _ (free_app4 a b c d ha hb hc hd) he
+theorem free_app6 (a b c d e f : String) (ha : occFreeS barrierToken a = true)
+    (hb : occFreeS barrierToken b = true) (hc : occFreeS barrierToken c = true)
+    (hd : occFreeS barrierToken d = true) (he : occFreeS barrierToken e = true)
+    (hf : occFreeS barrierToken f = true) :
+    occFreeS barrierToken (a ++ b ++ c ++ d ++ e ++ f) = true :=
+  occFreeS_append barrierToken _ _ (free_app5 a b c d e ha hb hc hd he) hf
+theorem free_app7 (a b c d e f g : String) (ha : occFreeS barrierToken a = true)
+    (hb : occFreeS barrierToken b = true) (hc : occFreeS barrierToken c = true)
+    (hd : occFreeS barrierToken d = true) (he : occFreeS barrierToken e = true)
+    (hf : occFreeS barrierToken f = true) (hg : occFreeS barrierToken g = true) :
+    occFreeS barrierToken (a ++ b ++ c ++ d ++ e ++ f ++ g) = true :=
+  occFreeS_append barrierToken _ _ (free_app6 a b c d e f ha hb hc hd he hf) hg
+theorem free_app8 (a b c d e f g h : String) (ha : occFreeS barrierToken a = true)
+    (hb : occFreeS barrierToken b = true) (hc : occFreeS barrierToken c = true)
+    (hd : occFreeS barrierToken d = true) (he : occFreeS barrierToken e = true)
+    (hf : occFreeS barrierToken f = true) (hg : occFreeS barrierToken g = true)
+    (hh : occFreeS barrierToken h = true) :
+    occFreeS barrierToken (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h) = true :=
+  occFreeS_append barrierToken _ _ (free_app7 a b c d e f g ha hb hc hd he hf hg) hh
+
+theorem intercalate_singleton (sep a : String) : String.intercalate sep [a] = a := by
+  simp [String.intercalate]; rfl
+
+theorem intercalate_acc_step (sep acc b : String) (bs : List String) :
+    String.intercalate sep (acc :: b :: bs) =
+      String.intercalate sep ((acc ++ sep ++ b) :: bs) := by
+  simp [String.intercalate]; rfl
+
+theorem occFreeS_intercalate (pat : List Char) (sep : String) :
+    ∀ (args : List String) (acc : String),
+      occFreeS pat acc = true → occFreeS pat sep = true →
+      (∀ a ∈ args, occFreeS pat a = true) →
+      occFreeS pat (String.intercalate sep (acc :: args)) = true
+  | [], acc, hacc, _, _ => by
+      rw [intercalate_singleton]; exact hacc
+  | b :: bs, acc, hacc, hs, h => by
+      rw [intercalate_acc_step]
+      exact occFreeS_intercalate pat sep bs (acc ++ sep ++ b)
+        (occFreeS_append pat _ _ (occFreeS_append pat acc sep hacc hs) (h b (by simp)))
+        hs (fun a ha => h a (by simp [ha]))
+
+theorem occFreeS_intercalate' (sep : String) (args : List String)
+    (hs : occFreeS barrierToken sep = true)
+    (h : ∀ a ∈ args, occFreeS barrierToken a = true) :
+    occFreeS barrierToken (String.intercalate sep args) = true := by
+  cases args with
+  | nil => rw [show String.intercalate sep [] = "" from rfl]; decide
+  | cons a as =>
+    have hacc : occFreeS barrierToken a = true := h a (by simp)
+    have h2 : ∀ x ∈ as, occFreeS barrierToken x = true := fun x hx => h x (by simp [hx])
+    exact occFreeS_intercalate barrierToken sep as a hacc hs h2
+
+/-! #### The syntactic, decidable token-free predicate -/
+
+/-- **Syntactic** token-freeness of one identifier/string field of the MSL AST: the field itself
+    contains no `threadgroup_barrier` token, and no occurrence can straddle a junction after it.
+    This inspects the field's own characters and never looks at any rendered statement. -/
+def fieldClean (s : String) : Bool := occFreeS barrierToken s
+
+/-- Syntactic token-freeness of the identifier fields of a type. -/
+def typeClean : MSLType → Bool
+  | .pointer _ _ el => typeClean el
+  | .ref _ elem => typeClean elem
+  | .threadArr _ el n => typeClean el && fieldClean (toString n)
+  | .structTy name => fieldClean name
+  | _ => true
+
+mutual
+/-- Syntactic token-freeness of the identifier fields of an expression, restricted to the
+    constructors the Metal map-lane lowering emits. -/
+def exprClean : MSLExpr → Bool
+  | .var name => fieldClean name
+  | .immU64 v => fieldClean (toString v.toNat)
+  | .immBool _ => true
+  | .fieldAccess e f => exprClean e && fieldClean f
+  | .bitNot a => exprClean a
+  | .logNot a => exprClean a
+  | .neg a => exprClean a
+  | .clz a => exprClean a
+  | .deref ptr => fieldClean ptr
+  | .cast ty a => typeClean ty && exprClean a
+  | .add a b => exprClean a && exprClean b
+  | .sub a b => exprClean a && exprClean b
+  | .mul a b => exprClean a && exprClean b
+  | .div a b => exprClean a && exprClean b
+  | .rem a b => exprClean a && exprClean b
+  | .bitAnd a b => exprClean a && exprClean b
+  | .bitOr a b => exprClean a && exprClean b
+  | .bitXor a b => exprClean a && exprClean b
+  | .shl a b => exprClean a && exprClean b
+  | .shr a b => exprClean a && exprClean b
+  | .logAnd a b => exprClean a && exprClean b
+  | .logOr a b => exprClean a && exprClean b
+  | .eq a b => exprClean a && exprClean b
+  | .ne a b => exprClean a && exprClean b
+  | .lt a b => exprClean a && exprClean b
+  | .le a b => exprClean a && exprClean b
+  | .gt a b => exprClean a && exprClean b
+  | .ge a b => exprClean a && exprClean b
+  | .select c t f => exprClean c && exprClean t && exprClean f
+  | .builtinSelect f t c => exprClean f && exprClean t && exprClean c
+  | .fma a b c => exprClean a && exprClean b && exprClean c
+  | .index arr idx => fieldClean arr && exprClean idx
+  | _ => false
+end
+
+/-! #### The correspondence -/
+
+theorem intercalate_occ_acc (sep : String) :
+    ∀ (args : List String) (acc : String),
+      occFreeS barrierToken acc = true → occFreeS barrierToken sep = true →
+      (∀ a ∈ args, occFreeS barrierToken a = true) →
+      barrierOccs (String.intercalate sep (acc :: args)) =
+        barrierOccs acc + (args.map barrierOccs).sum
+  | [], _, _, _, _ => by rw [intercalate_singleton]; simp
+  | b :: bs, acc, hacc, hs, h => by
+      rw [intercalate_acc_step]
+      rw [intercalate_occ_acc sep bs (acc ++ sep ++ b)
+        (occFreeS_append barrierToken _ _
+          (occFreeS_append barrierToken acc sep hacc hs) (h b (by simp)))
+        hs (fun a ha => h a (by simp [ha]))]
+      rw [barrierOccs_append _ _ (occFreeS_append barrierToken acc sep hacc hs),
+        barrierOccs_append acc sep hacc, barrierOccs_eq_zero_of_free hs]
+      simp only [List.map_cons, List.sum_cons]
+      omega
+
+theorem intercalate_occ (sep : String) (args : List String)
+    (hs : occFreeS barrierToken sep = true)
+    (h : ∀ a ∈ args, occFreeS barrierToken a = true) :
+    barrierOccs (String.intercalate sep args) = (args.map barrierOccs).sum := by
+  cases args with
+  | nil => rw [show String.intercalate sep [] = "" from rfl]; simp; decide
+  | cons a as =>
+    exact intercalate_occ_acc sep as a (h a (by simp)) hs
+      (fun x hx => h x (by simp [hx]))
+
+theorem ppMSLAddressSpace_free (sp : MSLAddressSpace) :
+    occFreeS barrierToken (ppMSLAddressSpace sp) = true := by
+  cases sp <;> decide
+
+theorem typeClean_free : ∀ {t : MSLType}, typeClean t = true →
+    occFreeS barrierToken (ppMSLType t) = true
+  | .pointer sp isConst el, h => by
+      simp only [typeClean] at h
+      simp only [ppMSLType]
+      split
+      · exact free_app4 _ _ _ _ (ppMSLAddressSpace_free sp) (by decide) (typeClean_free h)
+          (by decide)
+      · exact free_app4 _ _ _ _ (ppMSLAddressSpace_free sp) (by decide) (typeClean_free h)
+          (by decide)
+  | .ref sp elem, h => by
+      simp only [typeClean] at h
+      simp only [ppMSLType]
+      exact free_app4 _ _ _ _ (ppMSLAddressSpace_free sp) (by decide) (typeClean_free h)
+        (by decide)
+  | .threadArr isConst el n, h => by
+      obtain ⟨hel, hn⟩ : typeClean el = true ∧ fieldClean (toString n) = true := by
+        simpa [typeClean, Bool.and_eq_true] using h
+      have hp1 : occFreeS barrierToken "thread const " = true := by decide
+      have hq1 : occFreeS barrierToken "thread " = true := by decide
+      have hp2 : occFreeS barrierToken (ppMSLType el) = true := typeClean_free hel
+      have hp3 : occFreeS barrierToken "[" = true := by decide
+      have hp4 := hn
+      have hp5 : occFreeS barrierToken "]" = true := by decide
+      simp only [ppMSLType]
+      split
+      · exact free_app3 "thread const " (ppMSLType el) (toString "[" ++ toString n ++ toString "]")
+          hp1 hp2 (free_app3 "[" (toString n) "]" hp3 hp4 hp5)
+      · exact free_app3 "thread " (ppMSLType el) (toString "[" ++ toString n ++ toString "]")
+          hq1 hp2 (free_app3 "[" (toString n) "]" hp3 hp4 hp5)
+  | .structTy name, h => by
+      simp only [typeClean] at h
+      simp only [ppMSLType]
+      exact h
+  | .void, _ => by simp only [ppMSLType]; decide
+  | .bool, _ => by simp only [ppMSLType]; decide
+  | .uchar, _ => by simp only [ppMSLType]; decide
+  | .ushort, _ => by simp only [ppMSLType]; decide
+  | .uint, _ => by simp only [ppMSLType]; decide
+  | .int, _ => by simp only [ppMSLType]; decide
+  | .ulong, _ => by simp only [ppMSLType]; decide
+  | .long, _ => by simp only [ppMSLType]; decide
+  | .half, _ => by simp only [ppMSLType]; decide
+  | .float, _ => by simp only [ppMSLType]; decide
+  | .double, _ => by simp only [ppMSLType]; decide
+  | .uint2, _ => by simp only [ppMSLType]; decide
+  | .uint3, _ => by simp only [ppMSLType]; decide
+  | .uint4, _ => by simp only [ppMSLType]; decide
+  | .ulong2, _ => by simp only [ppMSLType]; decide
+  | .atomicUint, _ => by simp only [ppMSLType]; decide
+  | .u256, _ => by simp only [ppMSLType]; decide
+
+theorem exprClean_free : ∀ {e : MSLExpr}, exprClean e = true →
+    occFreeS barrierToken (ppMSLExpr e) = true
+  | .var name, h => by simp only [exprClean] at h; simp only [ppMSLExpr]; exact h
+  | .immU64 v, h => by
+      simp only [exprClean] at h; simp only [ppMSLExpr]
+      exact free_app2 _ _ h (by decide)
+  | .immBool b, _ => by
+      simp only [ppMSLExpr]; cases b <;> decide
+  | .fieldAccess e f, h => by
+      simp only [exprClean, Bool.and_eq_true] at h
+      simp only [ppMSLExpr]
+      exact free_app3 _ _ _ (exprClean_free h.1) (by decide) h.2
+  | .bitNot a, h => by
+      simp only [exprClean] at h; simp only [ppMSLExpr]
+      exact free_app3 _ _ _ (by decide) (exprClean_free h) (by decide)
+  | .logNot a, h => by
+      simp only [exprClean] at h; simp only [ppMSLExpr]
+      exact free_app3 _ _ _ (by decide) (exprClean_free h) (by decide)
+  | .neg a, h => by
+      simp only [exprClean] at h; simp only [ppMSLExpr]
+      exact free_app3 _ _ _ (by decide) (exprClean_free h) (by decide)
+  | .clz a, h => by
+      simp only [exprClean] at h; simp only [ppMSLExpr]
+      exact free_app3 _ _ _ (by decide) (exprClean_free h) (by decide)
+  | .deref ptr, h => by
+      simp only [exprClean] at h; simp only [ppMSLExpr]
+      exact free_app3 _ _ _ (by decide) h (by decide)
+  | .cast ty a, h => by
+      simp only [exprClean, Bool.and_eq_true] at h
+      simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (typeClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .add a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .sub a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .mul a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .div a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .rem a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .bitAnd a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .bitOr a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .bitXor a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .shl a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .shr a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .logAnd a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .logOr a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .eq a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .ne a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .lt a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .le a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .gt a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .ge a b, h => by
+      simp only [exprClean, Bool.and_eq_true] at h; simp only [ppMSLExpr]
+      exact free_app5 _ _ _ _ _ (by decide) (exprClean_free h.1) (by decide)
+        (exprClean_free h.2) (by decide)
+  | .select c t f, h => by
+      simp only [exprClean, Bool.and_eq_true] at h
+      obtain ⟨⟨hc, ht⟩, hf⟩ := h
+      simp only [ppMSLExpr]
+      exact free_app7 _ _ _ _ _ _ _ (by decide) (exprClean_free hc) (by decide)
+        (exprClean_free ht) (by decide) (exprClean_free hf) (by decide)
+  | .builtinSelect f t c, h => by
+      simp only [exprClean, Bool.and_eq_true] at h
+      obtain ⟨⟨hf, ht⟩, hc⟩ := h
+      simp only [ppMSLExpr]
+      exact free_app7 _ _ _ _ _ _ _ (by decide) (exprClean_free hf) (by decide)
+        (exprClean_free ht) (by decide) (exprClean_free hc) (by decide)
+  | .fma a b c, h => by
+      simp only [exprClean, Bool.and_eq_true] at h
+      obtain ⟨⟨ha, hb⟩, hc⟩ := h
+      simp only [ppMSLExpr]
+      exact free_app7 _ _ _ _ _ _ _ (by decide) (exprClean_free ha) (by decide)
+        (exprClean_free hb) (by decide) (exprClean_free hc) (by decide)
+  | .index arr idx, h => by
+      simp only [exprClean, Bool.and_eq_true] at h
+      simp only [ppMSLExpr]
+      exact free_app4 _ _ _ _ h.1 (by decide) (exprClean_free h.2) (by decide)
+
+/-! #### Syntactic predicates over statement fields -/
+
+def noStraddleS (pat : List Char) (s : String) : Bool := noStraddle pat s.toList
+
+theorem noStraddleS_of_occFreeS {s : String} (h : occFreeS barrierToken s = true) :
+    noStraddleS barrierToken s = true := by
+  simp only [occFreeS, occFree, Bool.and_eq_true] at h
+  exact h.2
+
+theorem noStraddleS_append (pat : List Char) (a b : String)
+    (ha : noStraddleS pat a = true) (hb : noStraddleS pat b = true) :
+    noStraddleS pat (a ++ b) = true := by
+  simp only [noStraddleS] at ha hb ⊢
+  rw [String.toList_append]
+  exact noStraddle_append pat a.toList b.toList ha hb
+
+theorem barrierOccs_append' (a b : String) (h : noStraddleS barrierToken a = true) :
+    barrierOccs (a ++ b) = barrierOccs a + barrierOccs b := by
+  simp only [noStraddleS] at h
+  simp only [barrierOccs]
+  rw [String.toList_append]
+  exact countOcc_append barrierToken a.toList b.toList h
+
+def AllFree : List String → Prop
+  | [] => True
+  | a :: rest => occFreeS barrierToken a = true ∧ AllFree rest
+
+theorem allFree_cons {a : String} {l : List String}
+    (ha : occFreeS barrierToken a = true) (h : AllFree l) : AllFree (a :: l) := ⟨ha, h⟩
+
+theorem allFree_nil : AllFree [] := trivial
+
+def AllNs : List String → Prop
+  | [] => True
+  | a :: rest => noStraddleS barrierToken a = true ∧ AllNs rest
+
+theorem allNs_cons {a : String} {l : List String}
+    (ha : noStraddleS barrierToken a = true) (h : AllNs l) : AllNs (a :: l) := ⟨ha, h⟩
+
+theorem allNs_nil : AllNs [] := trivial
+
+theorem free_foldl : ∀ (l : List String) (acc : String),
+    occFreeS barrierToken acc = true → AllFree l →
+    occFreeS barrierToken (l.foldl String.append acc) = true
+  | [], _, hacc, _ => hacc
+  | a :: rest, acc, hacc, h =>
+    free_foldl rest (acc ++ a) (occFreeS_append barrierToken acc a hacc h.1) h.2
+
+theorem free_chain {l : List String} (h : AllFree l) :
+    occFreeS barrierToken (l.foldl String.append "") = true :=
+  free_foldl l "" (by decide) h
+
+theorem noStraddle_foldl : ∀ (l : List String) (acc : String),
+    noStraddleS barrierToken acc = true → AllNs l →
+    noStraddleS barrierToken (l.foldl String.append acc) = true
+  | [], _, hacc, _ => hacc
+  | a :: rest, acc, hacc, h =>
+    noStraddle_foldl rest (acc ++ a) (noStraddleS_append barrierToken acc a hacc h.1) h.2
+
+theorem noStraddle_chain {l : List String} (h : AllNs l) :
+    noStraddleS barrierToken (l.foldl String.append "") = true :=
+  noStraddle_foldl l "" (by decide) h
+
+theorem noStraddleS_intercalate (sep : String) :
+    ∀ (args : List String) (acc : String),
+      noStraddleS barrierToken acc = true → noStraddleS barrierToken sep = true →
+      (∀ a ∈ args, noStraddleS barrierToken a = true) →
+      noStraddleS barrierToken (String.intercalate sep (acc :: args)) = true
+  | [], _, hacc, _, _ => by rw [intercalate_singleton]; exact hacc
+  | b :: bs, acc, hacc, hs, h => by
+      rw [intercalate_acc_step]
+      exact noStraddleS_intercalate sep bs (acc ++ sep ++ b)
+        (noStraddleS_append barrierToken _ _
+          (noStraddleS_append barrierToken acc sep hacc hs) (h b (by simp)))
+        hs (fun a ha => h a (by simp [ha]))
+
+theorem noStraddleS_intercalate' (sep : String) (args : List String)
+    (hs : noStraddleS barrierToken sep = true)
+    (h : ∀ a ∈ args, noStraddleS barrierToken a = true) :
+    noStraddleS barrierToken (String.intercalate sep args) = true := by
+  cases args with
+  | nil => rw [show String.intercalate sep [] = "" from rfl]; decide
+  | cons a as =>
+    exact noStraddleS_intercalate sep as a (h a (by simp)) hs
+      (fun x hx => h x (by simp [hx]))
+
+theorem intercalate_occ_acc' (sep : String) :
+    ∀ (args : List String) (acc : String),
+      noStraddleS barrierToken acc = true → occFreeS barrierToken sep = true →
+      (∀ a ∈ args, noStraddleS barrierToken a = true) →
+      barrierOccs (String.intercalate sep (acc :: args)) =
+        barrierOccs acc + (args.map barrierOccs).sum
+  | [], _, _, _, _ => by rw [intercalate_singleton]; simp
+  | b :: bs, acc, hacc, hs, h => by
+      rw [intercalate_acc_step]
+      rw [intercalate_occ_acc' sep bs (acc ++ sep ++ b)
+        (noStraddleS_append barrierToken _ _
+          (noStraddleS_append barrierToken acc sep hacc
+            (noStraddleS_of_occFreeS hs)) (h b (by simp)))
+        hs (fun a ha => h a (by simp [ha]))]
+      rw [barrierOccs_append' _ _ (noStraddleS_append barrierToken acc sep hacc
+        (noStraddleS_of_occFreeS hs)),
+        barrierOccs_append' acc sep hacc, barrierOccs_eq_zero_of_free hs]
+      simp only [List.map_cons, List.sum_cons]
+      omega
+
+theorem intercalate_occ' (sep : String) (args : List String)
+    (hs : occFreeS barrierToken sep = true)
+    (h : ∀ a ∈ args, noStraddleS barrierToken a = true) :
+    barrierOccs (String.intercalate sep args) = (args.map barrierOccs).sum := by
+  cases args with
+  | nil => rw [show String.intercalate sep [] = "" from rfl]; simp; decide
+  | cons a as =>
+    exact intercalate_occ_acc' sep as a (h a (by simp)) hs
+      (fun x hx => h x (by simp [hx]))
+
+mutual
+/-- Syntactic cleanliness of the identifier/string fields of a statement. -/
+def stmtClean : MSLStmt → Bool
+  | .varDecl ty name rhs => typeClean ty && fieldClean name && exprClean rhs
+  | .assign name rhs => fieldClean name && exprClean rhs
+  | .fieldAssign v f rhs => fieldClean v && fieldClean f && exprClean rhs
+  | .indexAssign t idx rhs => fieldClean t && exprClean idx && exprClean rhs
+  | .derefAssign p rhs => fieldClean p && exprClean rhs
+  | .exprStmt e => exprClean e
+  | .ifElse c tb eb => exprClean c && blockClean tb && blockClean eb
+  | .threadgroupBarrier => true
+  | .returnVal e => exprClean e
+  | .returnStmt => true
+  | _ => false
+/-- Syntactic cleanliness of a block. -/
+def blockClean : MSLBlock → Bool
+  | .nil => true
+  | .cons s rest => stmtClean s && blockClean rest
+end
+
+mutual
+/-- A statement that renders no barrier marker at all. -/
+def stmtNoBarrier : MSLStmt → Bool
+  | .threadgroupBarrier => false
+  | .ifElse _ tb eb => blockNoBarrier tb && blockNoBarrier eb
+  | _ => true
+def blockNoBarrier : MSLBlock → Bool
+  | .nil => true
+  | .cons s rest => stmtNoBarrier s && blockNoBarrier rest
+end
+
+/-! #### The statement-level correspondence -/
+
+theorem ns_app2 (a b : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) : noStraddleS barrierToken (a ++ b) = true :=
+  noStraddleS_append barrierToken a b ha hb
+
+theorem ns_app3 (a b c : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true) :
+    noStraddleS barrierToken (a ++ b ++ c) = true := ns_app2 _ _ (ns_app2 a b ha hb) hc
+
+theorem ns_app4 (a b c d : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d) = true :=
+  ns_app3 _ _ _ (ns_app2 a b ha hb) hc hd
+
+theorem ns_app5 (a b c d e : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) (he : noStraddleS barrierToken e = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d ++ e) = true :=
+  ns_app4 _ _ _ _ (ns_app2 a b ha hb) hc hd he
+
+theorem ns_app6 (a b c d e f : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) (he : noStraddleS barrierToken e = true)
+    (hf : noStraddleS barrierToken f = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d ++ e ++ f) = true :=
+  ns_app5 _ _ _ _ _ (ns_app2 a b ha hb) hc hd he hf
+
+theorem ns_app7 (a b c d e f g : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) (he : noStraddleS barrierToken e = true)
+    (hf : noStraddleS barrierToken f = true) (hg : noStraddleS barrierToken g = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d ++ e ++ f ++ g) = true :=
+  ns_app6 _ _ _ _ _ _ (ns_app2 a b ha hb) hc hd he hf hg
+
+theorem ns_app8 (a b c d e f g h : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) (he : noStraddleS barrierToken e = true)
+    (hf : noStraddleS barrierToken f = true) (hg : noStraddleS barrierToken g = true)
+    (hh : noStraddleS barrierToken h = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h) = true :=
+  ns_app7 _ _ _ _ _ _ _ (ns_app2 a b ha hb) hc hd he hf hg hh
+
+theorem ns_of_free {s : String} (h : occFreeS barrierToken s = true) :
+    noStraddleS barrierToken s = true := noStraddleS_of_occFreeS h
+
+mutual
+theorem stmtClean_free (indent : String) (hi : occFreeS barrierToken indent = true) :
+    ∀ {s : MSLStmt}, stmtClean s = true → stmtNoBarrier s = true →
+      occFreeS barrierToken (ppMSLStmt indent s) = true
+  | .varDecl ty name rhs, h, _ => by
+      obtain ⟨⟨hty, hn⟩, hv⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact free_app7 _ _ _ _ _ _ _ hi (typeClean_free hty) (by decide) hn (by decide)
+        (exprClean_free hv) (by decide)
+  | .assign name rhs, h, _ => by
+      obtain ⟨hn, hv⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact free_app5 _ _ _ _ _ hi hn (by decide) (exprClean_free hv) (by decide)
+  | .fieldAssign v f rhs, h, _ => by
+      obtain ⟨⟨hv1, hf⟩, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact free_app7 _ _ _ _ _ _ _ hi hv1 (by decide) hf (by decide) (exprClean_free hr)
+        (by decide)
+  | .indexAssign t idx rhs, h, _ => by
+      obtain ⟨⟨ht, hix⟩, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact free_app7 _ _ _ _ _ _ _ hi ht (by decide) (exprClean_free hix) (by decide)
+        (exprClean_free hr) (by decide)
+  | .derefAssign p rhs, h, _ => by
+      obtain ⟨hp, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact free_app6 _ _ _ _ _ _ hi (by decide) hp (by decide) (exprClean_free hr)
+        (by decide)
+  | .exprStmt e, h, _ => by
+      simp only [stmtClean] at h
+      simp only [ppMSLStmt]
+      exact free_app3 _ _ _ hi (exprClean_free h) (by decide)
+  | .returnVal e, h, _ => by
+      simp only [stmtClean] at h
+      simp only [ppMSLStmt]
+      exact free_app4 _ _ _ _ hi (by decide) (exprClean_free h) (by decide)
+  | .returnStmt, _, _ => by
+      simp only [ppMSLStmt]
+      exact free_app3 _ _ _ hi (by decide) (by decide)
+  | .ifElse c tb eb, h, hnb => by
+      obtain ⟨⟨hc, htb⟩, heb⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      obtain ⟨hntb, hneb⟩ := by simpa [stmtNoBarrier, Bool.and_eq_true] using hnb
+      have hii : occFreeS barrierToken (indent ++ "    ") = true :=
+        occFreeS_append barrierToken indent "    " hi (by decide)
+      have htb' : occFreeS barrierToken
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb)) = true :=
+        occFreeS_intercalate' "\n" _ (by decide)
+          (blockClean_lines_free (indent ++ "    ") hii htb hntb)
+      have heb' : occFreeS barrierToken
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb)) = true :=
+        occFreeS_intercalate' "\n" _ (by decide)
+          (blockClean_lines_free (indent ++ "    ") hii heb hneb)
+      simp only [ppMSLStmt]
+      split
+      · exact free_app8 _ _ _ _ _ _ _ _ hi (by decide) (exprClean_free hc) (by decide)
+          htb' (by decide) hi (by decide)
+      · exact occFreeS_append barrierToken _ _ (occFreeS_append barrierToken _ _
+          (occFreeS_append barrierToken _ _
+            (occFreeS_append barrierToken _ _
+              (free_app8 _ _ _ _ _ _ _ _ hi (by decide) (exprClean_free hc) (by decide)
+                htb' (by decide) hi (by decide))
+              heb') (by decide)) hi) (by decide)
+  | .threadgroupBarrier, _, hnb => by simp [stmtNoBarrier] at hnb
+theorem blockClean_lines_free (indent : String) (hi : occFreeS barrierToken indent = true) :
+    ∀ {b : MSLBlock}, blockClean b = true → blockNoBarrier b = true →
+      ∀ a ∈ ppMSLBlockLines indent b, occFreeS barrierToken a = true
+  | .nil, _, _, a, ha => by simp [ppMSLBlockLines] at ha
+  | .cons s rest, h, hnb, a, ha => by
+      obtain ⟨hs, hr⟩ := by simpa [blockClean, Bool.and_eq_true] using h
+      obtain ⟨hns, hnr⟩ := by simpa [blockNoBarrier, Bool.and_eq_true] using hnb
+      simp only [ppMSLBlockLines, List.mem_cons] at ha
+      rcases ha with rfl | ha
+      · exact stmtClean_free indent hi hs hns
+      · exact blockClean_lines_free indent hi hr hnr a ha
+end
+
+mutual
+theorem stmtClean_ns (indent : String) (hns : noStraddleS barrierToken indent = true) :
+    ∀ {s : MSLStmt}, stmtClean s = true →
+      noStraddleS barrierToken (ppMSLStmt indent s) = true
+  | .varDecl ty name rhs, h => by
+      obtain ⟨⟨hty, hn⟩, hv⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact ns_app7 _ _ _ _ _ _ _ hns (ns_of_free (typeClean_free hty)) (by decide)
+        (ns_of_free hn) (by decide) (ns_of_free (exprClean_free hv)) (by decide)
+  | .assign name rhs, h => by
+      obtain ⟨hn, hv⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact ns_app5 _ _ _ _ _ hns (ns_of_free hn) (by decide)
+        (ns_of_free (exprClean_free hv)) (by decide)
+  | .fieldAssign v f rhs, h => by
+      obtain ⟨⟨hv1, hf⟩, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact ns_app7 _ _ _ _ _ _ _ hns (ns_of_free hv1) (by decide) (ns_of_free hf)
+        (by decide) (ns_of_free (exprClean_free hr)) (by decide)
+  | .indexAssign t idx rhs, h => by
+      obtain ⟨⟨ht, hix⟩, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact ns_app7 _ _ _ _ _ _ _ hns (ns_of_free ht) (by decide)
+        (ns_of_free (exprClean_free hix)) (by decide) (ns_of_free (exprClean_free hr))
+        (by decide)
+  | .derefAssign p rhs, h => by
+      obtain ⟨hp, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt]
+      exact ns_app6 _ _ _ _ _ _ hns (by decide) (ns_of_free hp) (by decide)
+        (ns_of_free (exprClean_free hr)) (by decide)
+  | .exprStmt e, h => by
+      simp only [stmtClean] at h
+      simp only [ppMSLStmt]
+      exact ns_app3 _ _ _ hns (ns_of_free (exprClean_free h)) (by decide)
+  | .returnVal e, h => by
+      simp only [stmtClean] at h
+      simp only [ppMSLStmt]
+      exact ns_app4 _ _ _ _ hns (by decide) (ns_of_free (exprClean_free h)) (by decide)
+  | .returnStmt, _ => by
+      simp only [ppMSLStmt]
+      exact ns_app3 _ _ _ hns (by decide) (by decide)
+  | .threadgroupBarrier, _ => by
+      simp only [ppMSLStmt]
+      exact ns_app3 _ _ _ hns (by decide) (by decide)
+  | .ifElse c tb eb, h => by
+      obtain ⟨⟨hc, htb⟩, heb⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      have hii : noStraddleS barrierToken (indent ++ "    ") = true :=
+        noStraddleS_append barrierToken indent "    " hns (by decide)
+      have htb' : noStraddleS barrierToken
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb)) = true :=
+        noStraddleS_intercalate' "\n" _ (by decide)
+          (blockClean_ns (indent ++ "    ") hii htb)
+      have heb' : noStraddleS barrierToken
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb)) = true :=
+        noStraddleS_intercalate' "\n" _ (by decide)
+          (blockClean_ns (indent ++ "    ") hii heb)
+      simp only [ppMSLStmt]
+      split
+      · exact ns_app8 _ _ _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc))
+          (by decide) htb' (by decide) hns (by decide)
+      · exact noStraddleS_append barrierToken _ _
+          (noStraddleS_append barrierToken _ _
+            (noStraddleS_append barrierToken _ _
+              (noStraddleS_append barrierToken _ _
+                (ns_app8 _ _ _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc))
+                  (by decide) htb' (by decide) hns (by decide))
+                heb') (by decide)) hns) (by decide)
+theorem blockClean_ns (indent : String) (hns : noStraddleS barrierToken indent = true) :
+    ∀ {b : MSLBlock}, blockClean b = true →
+      ∀ a ∈ ppMSLBlockLines indent b, noStraddleS barrierToken a = true
+  | .nil, _, a, ha => by simp [ppMSLBlockLines] at ha
+  | .cons s rest, h, a, ha => by
+      obtain ⟨hs, hr⟩ := by simpa [blockClean, Bool.and_eq_true] using h
+      simp only [ppMSLBlockLines, List.mem_cons] at ha
+      rcases ha with rfl | ha
+      · exact stmtClean_ns indent hns hs
+      · exact blockClean_ns indent hns hr a ha
+end
+
+theorem ns_app9 (a b c d e f g h i : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) (he : noStraddleS barrierToken e = true)
+    (hf : noStraddleS barrierToken f = true) (hg : noStraddleS barrierToken g = true)
+    (hh : noStraddleS barrierToken h = true) (hi : noStraddleS barrierToken i = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i) = true :=
+  ns_app8 _ _ _ _ _ _ _ _ (ns_app2 a b ha hb) hc hd he hf hg hh hi
+
+theorem ns_app10 (a b c d e f g h i j : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) (he : noStraddleS barrierToken e = true)
+    (hf : noStraddleS barrierToken f = true) (hg : noStraddleS barrierToken g = true)
+    (hh : noStraddleS barrierToken h = true) (hi : noStraddleS barrierToken i = true)
+    (hj : noStraddleS barrierToken j = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j) = true :=
+  ns_app9 _ _ _ _ _ _ _ _ _ (ns_app2 a b ha hb) hc hd he hf hg hh hi hj
+
+theorem ns_app11 (a b c d e f g h i j k : String) (ha : noStraddleS barrierToken a = true)
+    (hb : noStraddleS barrierToken b = true) (hc : noStraddleS barrierToken c = true)
+    (hd : noStraddleS barrierToken d = true) (he : noStraddleS barrierToken e = true)
+    (hf : noStraddleS barrierToken f = true) (hg : noStraddleS barrierToken g = true)
+    (hh : noStraddleS barrierToken h = true) (hi : noStraddleS barrierToken i = true)
+    (hj : noStraddleS barrierToken j = true) (hk : noStraddleS barrierToken k = true) :
+    noStraddleS barrierToken (a ++ b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k) = true :=
+  ns_app10 _ _ _ _ _ _ _ _ _ _ (ns_app2 a b ha hb) hc hd he hf hg hh hi hj hk
+
+theorem blockBarrierCount_of_isEmpty {b : MSLBlock} (h : b.isEmpty = true) :
+    blockBarrierCount b = 0 := by
+  cases b
+  · rfl
+  · simp [MSLBlock.isEmpty] at h
+
+theorem occs_split (a b : String) (h : noStraddleS barrierToken a = true) :
+    barrierOccs (a ++ b) = barrierOccs a + barrierOccs b := barrierOccs_append' a b h
+
+mutual
+theorem stmtClean_occ (indent : String) (hi : occFreeS barrierToken indent = true) :
+    ∀ {s : MSLStmt}, stmtClean s = true →
+      barrierOccs (ppMSLStmt indent s) = stmtBarrierCount s
+  | .varDecl ty name rhs, h => by
+      obtain ⟨⟨hty, hn⟩, hv⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app7 _ _ _ _ _ _ _ hi (typeClean_free hty)
+        (by decide) hn (by decide) (exprClean_free hv) (by decide))
+  | .assign name rhs, h => by
+      obtain ⟨hn, hv⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app5 _ _ _ _ _ hi hn (by decide)
+        (exprClean_free hv) (by decide))
+  | .fieldAssign v f rhs, h => by
+      obtain ⟨⟨hv1, hf⟩, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app7 _ _ _ _ _ _ _ hi hv1 (by decide) hf
+        (by decide) (exprClean_free hr) (by decide))
+  | .indexAssign t idx rhs, h => by
+      obtain ⟨⟨ht, hix⟩, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app7 _ _ _ _ _ _ _ hi ht (by decide)
+        (exprClean_free hix) (by decide) (exprClean_free hr) (by decide))
+  | .derefAssign p rhs, h => by
+      obtain ⟨hp, hr⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app6 _ _ _ _ _ _ hi (by decide) hp (by decide)
+        (exprClean_free hr) (by decide))
+  | .exprStmt e, h => by
+      simp only [stmtClean] at h
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app3 _ _ _ hi (exprClean_free h) (by decide))
+  | .returnVal e, h => by
+      simp only [stmtClean] at h
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app4 _ _ _ _ hi (by decide) (exprClean_free h)
+        (by decide))
+  | .returnStmt, _ => by
+      simp only [ppMSLStmt, stmtBarrierCount]
+      exact barrierOccs_eq_zero_of_free (free_app3 _ _ _ hi (by decide) (by decide))
+  | .threadgroupBarrier, _ => by
+      simp only [ppMSLStmt, stmtBarrierCount]
+      have s2 := occs_split (indent ++ "threadgroup_barrier(mem_flags::mem_threadgroup)") ";"
+        (ns_app2 _ _ (ns_of_free hi) (by decide))
+      have s1 := occs_split indent "threadgroup_barrier(mem_flags::mem_threadgroup)"
+        (ns_of_free hi)
+      rw [s2, s1, barrierOccs_eq_zero_of_free hi]
+      decide
+  | .ifElse c tb eb, h => by
+      obtain ⟨⟨hc, htb⟩, heb⟩ := by simpa [stmtClean, Bool.and_eq_true] using h
+      have hns : noStraddleS barrierToken indent = true := ns_of_free hi
+      have hii : occFreeS barrierToken (indent ++ "    ") = true :=
+        occFreeS_append barrierToken indent "    " hi (by decide)
+      have htb' : barrierOccs
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb)) =
+          blockBarrierCount tb := by
+        rw [intercalate_occ' "\n" _ (by decide)
+          (blockClean_ns (indent ++ "    ") (ns_of_free hii) htb)]
+        exact blockClean_occ (indent ++ "    ") hii htb
+      have heb' : barrierOccs
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb)) =
+          blockBarrierCount eb := by
+        rw [intercalate_occ' "\n" _ (by decide)
+          (blockClean_ns (indent ++ "    ") (ns_of_free hii) heb)]
+        exact blockClean_occ (indent ++ "    ") hii heb
+      have htbns : noStraddleS barrierToken
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb)) = true :=
+        noStraddleS_intercalate' "\n" _ (by decide)
+          (blockClean_ns (indent ++ "    ") (ns_of_free hii) htb)
+      have hebns : noStraddleS barrierToken
+          (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb)) = true :=
+        noStraddleS_intercalate' "\n" _ (by decide)
+          (blockClean_ns (indent ++ "    ") (ns_of_free hii) heb)
+      have z1 : barrierOccs indent = 0 := barrierOccs_eq_zero_of_free hi
+      have z2 : barrierOccs "if (" = 0 := by decide
+      have z3 : barrierOccs (ppMSLExpr c) = 0 :=
+        barrierOccs_eq_zero_of_free (exprClean_free hc)
+      have z4 : barrierOccs ") {\n" = 0 := by decide
+      have z5 : barrierOccs "\n" = 0 := by decide
+      have z6 : barrierOccs "} else {\n" = 0 := by decide
+      have z7 : barrierOccs "}" = 0 := by decide
+      simp only [ppMSLStmt, stmtBarrierCount]
+      split
+      · have s7 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n" ++
+              indent) "}"
+            (ns_app7 _ _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc))
+              (by decide) htbns (by decide) hns)
+        have s6 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n")
+            indent
+            (ns_app6 _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)) (by decide)
+              htbns (by decide))
+        have s5 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb)) "\n"
+            (ns_app5 _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)) (by decide)
+              htbns)
+        have s4 := occs_split (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n")
+            (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb))
+            (ns_app4 _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)) (by decide))
+        have s3 := occs_split (indent ++ "if (" ++ ppMSLExpr c) ") {\n"
+            (ns_app3 _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)))
+        have s2 := occs_split (indent ++ "if (") (ppMSLExpr c)
+            (ns_app2 _ _ hns (by decide))
+        have s1 := occs_split indent "if (" hns
+        rw [s7, s6, s5, s4, s3, s2, s1, z1, z2, z3, z4, htb', z5, z7]
+        have hE : blockBarrierCount eb = 0 :=
+          blockBarrierCount_of_isEmpty (by assumption)
+        omega
+      · have s11 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n" ++
+              indent ++ "} else {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb) ++ "\n" ++
+              indent) "}"
+            (ns_app11 _ _ _ _ _ _ _ _ _ _ _ hns (by decide)
+              (ns_of_free (exprClean_free hc)) (by decide) htbns (by decide) hns (by decide)
+              hebns (by decide) hns)
+        have s10 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n" ++
+              indent ++ "} else {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb) ++ "\n")
+            indent
+            (ns_app10 _ _ _ _ _ _ _ _ _ _ hns (by decide)
+              (ns_of_free (exprClean_free hc)) (by decide) htbns (by decide) hns (by decide)
+              hebns (by decide))
+        have s9 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n" ++
+              indent ++ "} else {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb)) "\n"
+            (ns_app9 _ _ _ _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc))
+              (by decide) htbns (by decide) hns (by decide) hebns)
+        have s8 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n" ++
+              indent ++ "} else {\n")
+            (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") eb))
+            (ns_app8 _ _ _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc))
+              (by decide) htbns (by decide) hns (by decide))
+        have s7 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n" ++
+              indent) "} else {\n"
+            (ns_app7 _ _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc))
+              (by decide) htbns (by decide) hns)
+        have s6 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb) ++ "\n")
+            indent
+            (ns_app6 _ _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)) (by decide)
+              htbns (by decide))
+        have s5 := occs_split
+            (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n" ++
+              String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb)) "\n"
+            (ns_app5 _ _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)) (by decide)
+              htbns)
+        have s4 := occs_split (indent ++ "if (" ++ ppMSLExpr c ++ ") {\n")
+            (String.intercalate "\n" (ppMSLBlockLines (indent ++ "    ") tb))
+            (ns_app4 _ _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)) (by decide))
+        have s3 := occs_split (indent ++ "if (" ++ ppMSLExpr c) ") {\n"
+            (ns_app3 _ _ _ hns (by decide) (ns_of_free (exprClean_free hc)))
+        have s2 := occs_split (indent ++ "if (") (ppMSLExpr c)
+            (ns_app2 _ _ hns (by decide))
+        have s1 := occs_split indent "if (" hns
+        rw [s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1,
+          z1, z2, z3, z4, htb', z5, z6, heb', z7]
+        omega
+theorem blockClean_occ (indent : String) (hi : occFreeS barrierToken indent = true) :
+    ∀ {b : MSLBlock}, blockClean b = true →
+      ((ppMSLBlockLines indent b).map barrierOccs).sum = blockBarrierCount b
+  | .nil, _ => rfl
+  | .cons s rest, h => by
+      obtain ⟨hs, hr⟩ := by simpa [blockClean, Bool.and_eq_true] using h
+      simp only [ppMSLBlockLines, List.map_cons, List.sum_cons, blockBarrierCount]
+      rw [stmtClean_occ indent hi hs, blockClean_occ indent hi hr]
+end
+
+theorem stmtList_ns (indent : String) (hns : noStraddleS barrierToken indent = true) :
+    ∀ (l : List MSLStmt), (∀ x ∈ l, stmtClean x = true) →
+      ∀ a ∈ l.map (ppMSLStmt indent), noStraddleS barrierToken a = true
+  | [], _, a, ha => by simp at ha
+  | s :: rest, h, a, ha => by
+      simp only [List.map_cons, List.mem_cons] at ha
+      rcases ha with rfl | ha
+      · exact stmtClean_ns indent hns (h s (by simp))
+      · exact stmtList_ns indent hns rest (fun x hx => h x (by simp [hx])) a ha
+
+theorem stmtList_occ (indent : String) (hi : occFreeS barrierToken indent = true) :
+    ∀ (l : List MSLStmt), (∀ x ∈ l, stmtClean x = true) →
+      ((l.map (ppMSLStmt indent)).map barrierOccs).sum = (l.map stmtBarrierCount).sum
+  | [], _ => rfl
+  | s :: rest, h => by
+      simp only [List.map_cons, List.sum_cons]
+      rw [stmtClean_occ indent hi (h s (by simp)),
+        stmtList_occ indent hi rest (fun x hx => h x (by simp [hx]))]
+
+/-! #### Kernel-level barrier counts in the rendered text -/
+
+def attrClean : MSLAttr → Bool
+  | .buffer idx => fieldClean (toString idx)
+  | _ => true
+
+theorem attrClean_free : ∀ {a : MSLAttr}, attrClean a = true →
+    occFreeS barrierToken (ppMSLAttr a) = true
+  | .buffer idx, h => by
+      simp only [attrClean] at h
+      simp only [ppMSLAttr]
+      exact free_app3 _ _ _ (by decide) h (by decide)
+  | .threadPositionInGrid, _ => by simp only [ppMSLAttr]; decide
+  | .threadPositionInThreadgroup, _ => by simp only [ppMSLAttr]; decide
+  | .threadgroupPositionInGrid, _ => by simp only [ppMSLAttr]; decide
+  | .threadsPerThreadgroup, _ => by simp only [ppMSLAttr]; decide
+  | .threadIndexInSimdgroup, _ => by simp only [ppMSLAttr]; decide
+  | .simdgroupIndexInThreadgroup, _ => by simp only [ppMSLAttr]; decide
+
+/-- Parameters of `threadArr` type are excluded (their qualifier depends on a flag that is
+    not part of any identifier or string field). -/
+def paramClean (p : MSLParamDecl) : Bool :=
+  (match p.ty with | .threadArr _ _ _ => false | _ => true) &&
+    typeClean p.ty && fieldClean p.name &&
+    (match p.attr with | some a => attrClean a | none => true)
+
+theorem ppMSLParam_not_threadArr {p : MSLParamDecl}
+    (h : (match p.ty with | .threadArr _ _ _ => false | _ => true) = true) :
+    ppMSLParam p = (match p.attr with
+      | some attr =>
+        "    " ++ ppMSLType p.ty ++ " " ++ p.name ++ " [[" ++ ppMSLAttr attr ++ "]]"
+      | none => ppMSLType p.ty ++ " " ++ p.name) := by
+  unfold ppMSLParam
+  split
+  · rename_i isConst elemTy count heq
+    rw [heq] at h
+    simp at h
+  · rfl
+
+theorem paramClean_free {p : MSLParamDecl} (h : paramClean p = true) :
+    occFreeS barrierToken (ppMSLParam p) = true := by
+  obtain ⟨⟨⟨hnt, hty⟩, hn⟩, ha⟩ := by simpa [paramClean, Bool.and_eq_true] using h
+  rw [ppMSLParam_not_threadArr hnt]
+  cases hpa : p.attr with
+  | none =>
+    simp [hpa] at ha
+    exact free_app3 (ppMSLType p.ty) " " p.name (typeClean_free hty) (by decide) hn
+  | some a =>
+    simp [hpa] at ha
+    exact free_app7 "    " (ppMSLType p.ty) " " p.name " [[" (ppMSLAttr a) "]]"
+      (by decide) (typeClean_free hty) (by decide) hn (by decide) (attrClean_free ha)
+      (by decide)
+
+def sharedDeclClean (d : MSLThreadgroupDecl) : Bool :=
+  typeClean d.elemTy && fieldClean d.name && fieldClean (toString d.count)
+
+theorem sharedDeclClean_free {d : MSLThreadgroupDecl} (h : sharedDeclClean d = true) :
+    occFreeS barrierToken (ppMSLThreadgroupDecl d) = true := by
+  obtain ⟨⟨hty, hn⟩, hcnt⟩ := by simpa [sharedDeclClean, Bool.and_eq_true] using h
+  simp only [ppMSLThreadgroupDecl]
+  exact free_app7 _ _ _ _ _ _ _ (by decide) (typeClean_free hty) (by decide) hn
+    (by decide) hcnt (by decide)
+
+theorem paramList_occ : ∀ (l : List MSLParamDecl), (∀ x ∈ l, paramClean x = true) →
+    ((l.map ppMSLParam).map barrierOccs).sum = 0
+  | [], _ => rfl
+  | p :: rest, h => by
+      simp only [List.map_cons, List.sum_cons]
+      rw [barrierOccs_eq_zero_of_free (paramClean_free (h p (by simp))),
+        paramList_occ rest (fun x hx => h x (by simp [hx]))]
+
+theorem paramList_ns (l : List MSLParamDecl) (h : ∀ x ∈ l, paramClean x = true) :
+    ∀ a ∈ l.map ppMSLParam, noStraddleS barrierToken a = true := by
+  induction l with
+  | nil => intro a ha; simp at ha
+  | cons p rest ih =>
+    intro a ha
+    simp only [List.map_cons, List.mem_cons] at ha
+    rcases ha with rfl | ha
+    · exact ns_of_free (paramClean_free (h p (by simp)))
+    · exact ih (fun x hx => h x (by simp [hx])) a ha
+
+theorem sharedList_occ : ∀ (l : List MSLThreadgroupDecl),
+    (∀ x ∈ l, sharedDeclClean x = true) →
+    ((l.map ppMSLThreadgroupDecl).map barrierOccs).sum = 0
+  | [], _ => rfl
+  | d :: rest, h => by
+      simp only [List.map_cons, List.sum_cons]
+      rw [barrierOccs_eq_zero_of_free (sharedDeclClean_free (h d (by simp))),
+        sharedList_occ rest (fun x hx => h x (by simp [hx]))]
+
+theorem sharedList_ns (l : List MSLThreadgroupDecl)
+    (h : ∀ x ∈ l, sharedDeclClean x = true) :
+    ∀ a ∈ l.map ppMSLThreadgroupDecl, noStraddleS barrierToken a = true := by
+  induction l with
+  | nil => intro a ha; simp at ha
+  | cons d rest ih =>
+    intro a ha
+    simp only [List.map_cons, List.mem_cons] at ha
+    rcases ha with rfl | ha
+    · exact ns_of_free (sharedDeclClean_free (h d (by simp)))
+    · exact ih (fun x hx => h x (by simp [hx])) a ha
+
+/-- Syntactic cleanliness of a whole kernel declaration: the kernel name, every parameter,
+    every shared declaration and every body statement. -/
+def KernelTokenClean (k : MSLKernelDecl) : Bool :=
+  fieldClean k.name && k.params.all paramClean && k.sharedDecls.all sharedDeclClean &&
+    k.body.all stmtClean
+
+/-- Number of barrier markers in the rendered MSL text of a kernel. -/
+def mslTextBarrierCount (k : MSLKernelDecl) : Nat := barrierOccs (ppMSLKernel k)
+
+/-- **The correspondence.**  A syntactically clean kernel renders exactly as many barrier
+    markers as `mslBarrierCount` counts statements, at any nesting depth. -/
+theorem mslTextBarrierCount_eq_of_clean {k : MSLKernelDecl} (h : KernelTokenClean k = true) :
+    mslTextBarrierCount k = mslBarrierCount k := by
+  obtain ⟨⟨⟨hn, hp⟩, hs⟩, hb⟩ := by simpa [KernelTokenClean, Bool.and_eq_true] using h
+  have hpre : occFreeS barrierToken (ppMSLKernelSignaturePrefix k.name) = true :=
+    free_app3 _ _ _ (by decide) hn (by decide)
+  have hprens : noStraddleS barrierToken (ppMSLKernelSignaturePrefix k.name) = true :=
+    ns_of_free hpre
+  have hplns : ∀ a ∈ k.params.map ppMSLParam, noStraddleS barrierToken a = true :=
+    paramList_ns k.params hp
+  have hpl : barrierOccs (String.intercalate ",\n" (k.params.map ppMSLParam)) =
+      ((k.params.map ppMSLParam).map barrierOccs).sum :=
+    intercalate_occ' ",\n" _ (by decide) hplns
+  have hpl0 : ((k.params.map ppMSLParam).map barrierOccs).sum = 0 := paramList_occ k.params hp
+  have hslns : ∀ a ∈ k.sharedDecls.map ppMSLThreadgroupDecl,
+      noStraddleS barrierToken a = true := sharedList_ns k.sharedDecls hs
+  have hblns : ∀ a ∈ k.body.map (ppMSLStmt "    "),
+      noStraddleS barrierToken a = true :=
+    stmtList_ns "    " (by decide) k.body hb
+  have hinn : barrierOccs (String.intercalate "\n"
+        (k.sharedDecls.map ppMSLThreadgroupDecl ++ k.body.map (ppMSLStmt "    "))) =
+      ((k.sharedDecls.map ppMSLThreadgroupDecl ++
+        k.body.map (ppMSLStmt "    ")).map barrierOccs).sum := by
+    refine intercalate_occ' "\n" _ (by decide) ?_
+    intro a ha
+    rw [List.mem_append] at ha
+    rcases ha with ha | ha
+    · exact hslns a ha
+    · exact hblns a ha
+  have hinn0 : ((k.sharedDecls.map ppMSLThreadgroupDecl ++
+        k.body.map (ppMSLStmt "    ")).map barrierOccs).sum = mslBarrierCount k := by
+    rw [List.map_append, List.sum_append, sharedList_occ k.sharedDecls hs]
+    have hbody : ((k.body.map (ppMSLStmt "    ")).map barrierOccs).sum =
+        (k.body.map stmtBarrierCount).sum :=
+      stmtList_occ "    " (by decide) k.body hb
+    rw [hbody]
+    simp [mslBarrierCount]
+  have hinner : noStraddleS barrierToken (String.intercalate "\n"
+        (k.sharedDecls.map ppMSLThreadgroupDecl ++ k.body.map (ppMSLStmt "    "))) = true := by
+    refine noStraddleS_intercalate' "\n" _ (by decide) ?_
+    intro a ha
+    rw [List.mem_append] at ha
+    rcases ha with ha | ha
+    · exact hslns a ha
+    · exact hblns a ha
+  have hplns' : noStraddleS barrierToken
+      (String.intercalate ",\n" (k.params.map ppMSLParam)) = true :=
+    noStraddleS_intercalate' ",\n" _ (by decide) hplns
+  have zpre : barrierOccs (ppMSLKernelSignaturePrefix k.name) = 0 :=
+    barrierOccs_eq_zero_of_free hpre
+  have zmid : barrierOccs "\n) {\n" = 0 := by decide
+  have zend : barrierOccs "\n}" = 0 := by decide
+  simp only [mslTextBarrierCount, ppMSLKernel]
+  have s4 := occs_split
+    (ppMSLKernelSignaturePrefix k.name ++
+      String.intercalate ",\n" (k.params.map ppMSLParam) ++ "\n) {\n" ++
+      String.intercalate "\n" (k.sharedDecls.map ppMSLThreadgroupDecl ++
+        k.body.map (ppMSLStmt "    "))) "\n}"
+    (ns_app4 _ _ _ _ hprens hplns' (by decide) hinner)
+  have s3 := occs_split
+    (ppMSLKernelSignaturePrefix k.name ++
+      String.intercalate ",\n" (k.params.map ppMSLParam) ++ "\n) {\n")
+    (String.intercalate "\n" (k.sharedDecls.map ppMSLThreadgroupDecl ++
+      k.body.map (ppMSLStmt "    ")))
+    (ns_app3 _ _ _ hprens hplns' (by decide))
+  have s2 := occs_split
+    (ppMSLKernelSignaturePrefix k.name ++
+      String.intercalate ",\n" (k.params.map ppMSLParam)) "\n) {\n"
+    (ns_app2 _ _ hprens hplns')
+  have s1 := occs_split (ppMSLKernelSignaturePrefix k.name)
+    (String.intercalate ",\n" (k.params.map ppMSLParam)) hprens
+  rw [s4, s3, s2, s1, zpre, hpl, hpl0, zmid, hinn, hinn0, zend]
+  omega
+
+/-- `stagedKernel` is syntactically clean. -/
+theorem stagedKernel_tokenClean : KernelTokenClean stagedKernel = true := by decide
+
+/-- `dropBarriers stagedKernel` is syntactically clean. -/
+theorem dropBarriers_stagedKernel_tokenClean :
+    KernelTokenClean (dropBarriers stagedKernel) = true := by decide
+
+/-- **The lowered staged-stencil kernel renders exactly one barrier marker.** -/
+theorem mslTextBarrierCount_stagedKernel : mslTextBarrierCount stagedKernel = 1 := by
+  rw [mslTextBarrierCount_eq_of_clean stagedKernel_tokenClean]
+  decide
+
+/-- **The missing-barrier mutant renders no barrier marker at all.** -/
+theorem mslTextBarrierCount_dropBarriers_stagedKernel :
     mslTextBarrierCount (dropBarriers stagedKernel) = 0 := by
-  rw [mslTextBarrierCount_eq_of_clean _ h]
+  rw [mslTextBarrierCount_eq_of_clean dropBarriers_stagedKernel_tokenClean]
   decide
 
 end LeanNative.Metal

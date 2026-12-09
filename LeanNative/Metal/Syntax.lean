@@ -564,12 +564,47 @@ def lowerStagedStencilKernel (S : StagedStencil) : Option MSLKernelDecl :=
                           (.sub (.var "tgs") (.immU64 1#64))))) ]) .nil ] }
   | none => none
 
-/-- Number of `threadgroup_barrier` statements a kernel issues. -/
-def mslBarrierCount (k : MSLKernelDecl) : Nat :=
-  (k.body.filter fun s => match s with | .threadgroupBarrier => true | _ => false).length
+mutual
+/-- Number of `threadgroup_barrier` statements a statement issues, **including the ones nested
+    in `ifElse` / `forLoop` / `whileLoop` branches**. -/
+def stmtBarrierCount : MSLStmt → Nat
+  | .ifElse _ tb eb  => blockBarrierCount tb + blockBarrierCount eb
+  | .forLoop _ _ _ _ _ b => blockBarrierCount b
+  | .whileLoop _ b   => blockBarrierCount b
+  | .threadgroupBarrier => 1
+  | _ => 0
 
-/-- Drop every `threadgroup_barrier` statement of a kernel (the missing-barrier mutant). -/
+/-- Number of `threadgroup_barrier` statements a block issues, including nested branches. -/
+def blockBarrierCount : MSLBlock → Nat
+  | .nil => 0
+  | .cons s rest => stmtBarrierCount s + blockBarrierCount rest
+end
+
+/-- Number of `threadgroup_barrier` statements a kernel issues, at any nesting depth. -/
+def mslBarrierCount (k : MSLKernelDecl) : Nat :=
+  (k.body.map stmtBarrierCount).sum
+
+mutual
+/-- Drop every `threadgroup_barrier` statement nested inside a statement's branches. -/
+def dropStmtBarriers : MSLStmt → MSLStmt
+  | .ifElse c tb eb  => .ifElse c (dropBlockBarriers tb) (dropBlockBarriers eb)
+  | .forLoop a b c d e bl => .forLoop a b c d e (dropBlockBarriers bl)
+  | .whileLoop c bl  => .whileLoop c (dropBlockBarriers bl)
+  | s => s
+
+/-- Drop every `threadgroup_barrier` statement of a block, at any nesting depth. -/
+def dropBlockBarriers : MSLBlock → MSLBlock
+  | .nil => .nil
+  | .cons s rest =>
+    if s = .threadgroupBarrier then dropBlockBarriers rest
+    else .cons (dropStmtBarriers s) (dropBlockBarriers rest)
+end
+
+/-- Drop every `threadgroup_barrier` statement of a kernel (the missing-barrier mutant), at any
+    nesting depth. -/
 def dropBarriers (k : MSLKernelDecl) : MSLKernelDecl :=
-  { k with body := k.body.filter fun s => match s with | .threadgroupBarrier => false | _ => true }
+  { k with body := (k.body.filter fun s => match s with
+      | .threadgroupBarrier => false
+      | _ => true).map dropStmtBarriers }
 
 end LeanNative.Metal
