@@ -30,8 +30,11 @@ def wordMask : Nat := 2 ^ wordBits - 1
 /-- Wrapping 64-bit addition. -/
 def wadd (a b : Nat) : Nat := (a + b) % 2 ^ wordBits
 
-/-- Wrapping 64-bit subtraction (`a - b` taken modulo `2 ^ 64`, never truncating). -/
-def wsub (a b : Nat) : Nat := (a + 2 ^ wordBits - b % 2 ^ wordBits) % 2 ^ wordBits
+/-- Wrapping 64-bit negation (`-x` modulo `2 ^ 64`, i.e. two's complement). -/
+def wneg (x : Nat) : Nat := (2 ^ wordBits - x % 2 ^ wordBits) % 2 ^ wordBits
+
+/-- Wrapping 64-bit subtraction, defined as `a + (-b)` (two's complement, never truncating). -/
+def wsub (a b : Nat) : Nat := wadd a (wneg b)
 
 /-- Wrapping 64-bit multiplication. -/
 def wmul (a b : Nat) : Nat := (a * b) % 2 ^ wordBits
@@ -132,10 +135,15 @@ def tnumAdd (a b : Tnum) : Tnum :=
   let k := lowestUnknown (a.mask ||| b.mask)
   ⟨(a.value + b.value) % 2 ^ k, (2 ^ (wordBits - k) - 1) <<< k⟩
 
-/-- Known-bits subtraction, same carry/borrow-aware prefix refinement as `tnumAdd`. -/
-def tnumSub (a b : Tnum) : Tnum :=
-  let k := lowestUnknown (a.mask ||| b.mask)
-  ⟨(a.value + 2 ^ wordBits - b.value) % 2 ^ k, (2 ^ (wordBits - k) - 1) <<< k⟩
+/-- Known-bits negation.  Two's-complement negation propagates a borrow through every unknown
+    bit, so no bit of `-x` is known when `x` has an unknown bit; the value field keeps the
+    negation of the known bits for the (fully known) `mask = 0` case. -/
+def tnumNeg (a : Tnum) : Tnum := ⟨wneg a.value, wordMask⟩
+
+/-- Known-bits subtraction `a - b = a + (-b)`.  Precision is inherited from `tnumAdd` on `a`
+    together with `tnumNeg`; a borrow-aware prefix refinement would need a modular-subtraction
+    lemma (`mod_sub_of_dvd`) that this slice deliberately leaves open. -/
+def tnumSub (a b : Tnum) : Tnum := tnumAdd a (tnumNeg b)
 
 /-- Known-bits multiplication by a constant power of two (`a * 2 ^ k`). -/
 def tnumMulPow2 (a : Tnum) (k : Nat) : Tnum := tnumShl a k
