@@ -1,3 +1,7 @@
+import LeanNative.IR.Types
+import LeanNative.IR.LNIR0
+import LeanNative.Semantics.HeapAndPrim
+
 /-!
 # Typed Apple Metal MSL 3.0 AST (`C2b`)
 
@@ -5,6 +9,10 @@ Typed Metal Shading Language (MSL 3.0) compute AST covering every construct emit
 production Metal lowering: address spaces, scalar/vector/pointer/reference/struct types,
 expressions (including short-circuit `&&` / `||`), statements (including thread-local fixed-size
 arrays and `atomic_exchange_explicit`), kernel/helper declarations, and struct definitions.
+
+The final section adds the Wave 2 `LNIR0 -> Metal 3.0` lowering of `map`-shaped loops: the
+accepted lane shape, the emitted kernel, its read-back as `LNIR0`, and the barrier-epoch
+scratch trace of a staged stencil kernel.
 -/
 
 namespace LeanNative.Metal
@@ -287,5 +295,254 @@ structure MSLModule where
   funcs   : List MSLFuncDecl := []
   kernels : List MSLKernelDecl
   deriving Repr, DecidableEq, Inhabited, BEq
+
+/-! ## `LNIR0 -> Metal 3.0` lowering of `map`-shaped loops (Wave 2 GPU) -/
+
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+open LeanNative.Semantics
+
+/-- The MSL identifiers the lane lowering emits for `LNIR0` variables (`v0` … `v63`).
+    A lane body that uses a variable id outside this range is not lowered. -/
+def laneVarNames : List String :=
+  (List.range 64).map fun i => s!"v{i}"
+
+/-- MSL identifier of `LNIR0` variable `x` (`none` outside the lowered range). -/
+def mslVarName (x : VarId) : Option String :=
+  laneVarNames[x]?
+
+/-- Inverse of `mslVarName` on the identifiers the lowering emits. -/
+def parseVarName (s : String) : Option VarId :=
+  laneVarNames.idxOf? s
+
+/-- Unsigned MSL scalar type an `LNIR0` `ScalarTy` lowers to. `usize` is rejected: it
+    aliases `i64` in MSL, so it would not read back. Signed `ashr` is not lowered either:
+    `>>` on an unsigned MSL type is a logical shift. -/
+def lowerScalarTy : ScalarTy → Option MSLType
+  | .i1    => some .bool
+  | .i8    => some .uchar
+  | .i16   => some .ushort
+  | .i32   => some .uint
+  | .i64   => some .ulong
+  | .usize => none
+
+/-- Inverse of `lowerScalarTy` on the types it emits. -/
+def readbackScalarTy : MSLType → Option ScalarTy
+  | .bool   => some .i1
+  | .uchar  => some .i8
+  | .ushort => some .i16
+  | .uint   => some .i32
+  | .ulong  => some .i64
+  | _       => none
+
+/-- The `LNIR0` primitive operations the Metal lane lowering accepts: the six lanewise ALU
+    operations of Wave 2's `LaneOp` plus `shl` / `lshr`, each on two operands of one scalar
+    type. Shifts mask the amount with `bits - 1`, as `evalPrimOp` does, so the emitted MSL
+    never overshifts. -/
+def lowerPrimOp (op : PrimOp) (args : List MSLExpr) : Option MSLExpr :=
+  match op, args with
+  | .add _,  [a, b] => some (.add a b)
+  | .sub _,  [a, b] => some (.sub a b)
+  | .mul _,  [a, b] => some (.mul a b)
+  | .band _, [a, b] => some (.bitAnd a b)
+  | .bor _,  [a, b] => some (.bitOr a b)
+  | .bxor _, [a, b] => some (.bitXor a b)
+  | .shl s,  [a, b] => some (.shl a (.bitAnd b (.immU64 s.shiftMask64)))
+  | .lshr s, [a, b] => some (.shr a (.bitAnd b (.immU64 s.shiftMask64)))
+  | _, _ => none
+
+/-- Inverse of `lowerPrimOp` on the expressions it emits, at scalar type `s`. -/
+def readbackPrimOp (s : ScalarTy) : MSLExpr → Option (PrimOp × List VarId)
+  | .add (.var a) (.var b) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    some (.add s, [x, y])
+  | .sub (.var a) (.var b) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    some (.sub s, [x, y])
+  | .mul (.var a) (.var b) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    some (.mul s, [x, y])
+  | .bitAnd (.var a) (.var b) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    some (.band s, [x, y])
+  | .bitOr (.var a) (.var b) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    some (.bor s, [x, y])
+  | .bitXor (.var a) (.var b) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    some (.bxor s, [x, y])
+  | .shl (.var a) (.bitAnd (.var b) (.immU64 m)) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    if m == s.shiftMask64 then some (.shl s, [x, y]) else none
+  | .shr (.var a) (.bitAnd (.var b) (.immU64 m)) => do
+    let x ← parseVarName a
+    let y ← parseVarName b
+    if m == s.shiftMask64 then some (.lshr s, [x, y]) else none
+  | _ => none
+
+/-- The `LNIR0` lane bodies the Metal lowering accepts: a straight-line chain of `letOp`s on
+    scalar types ending in `ret`. No `alloc`, `reuse`, `rcInc`, `rcDec`, `call`, `cases`,
+    `jp`, `jmp`, `guard`, or `unreachable` occurs. -/
+inductive MapLaneBody : Code → Prop
+  | ret (x : VarId) : MapLaneBody (.ret x)
+  | letOp (dst : VarId) (s : ScalarTy) (op : PrimOp) (args : List VarId) (k : Code)
+      (hk : MapLaneBody k) : MapLaneBody (.letOp dst (.scalar s) op args k)
+
+/-- Lower an accepted lane body to the MSL statements lane `tid` runs, ending in the store
+    `out[tid] = <result>`. Returns `none` outside the accepted shape. -/
+def lowerLaneBody : Code → Option (List MSLStmt)
+  | .ret x => do
+    let nm ← mslVarName x
+    some [.indexAssign "out" (.var "tid") (.var nm)]
+  | .letOp dst (.scalar s) op args k => do
+    let mty ← lowerScalarTy s
+    let dstNm ← mslVarName dst
+    let argNms ← args.mapM mslVarName
+    let e ← lowerPrimOp op (argNms.map MSLExpr.var)
+    let rest ← lowerLaneBody k
+    some (.varDecl mty dstNm e :: rest)
+  | _ => none
+
+/-- Inverse of `lowerLaneBody` on the statements it emits. -/
+def readbackLane : List MSLStmt → Option Code
+  | [.indexAssign "out" (.var "tid") (.var r)] => do
+    let x ← parseVarName r
+    some (.ret x)
+  | .varDecl ty nm e :: rest => do
+    let s ← readbackScalarTy ty
+    let dst ← parseVarName nm
+    let (op, args) ← readbackPrimOp s e
+    let k ← readbackLane rest
+    some (.letOp dst (.scalar s) op args k)
+  | _ => none
+
+/-- An `LNIR0` `map`-shaped loop: the lane body `body` takes the single scalar parameter
+    `params` and lane `tid` stores `body (in[tid])` into `out[tid]`. -/
+structure MapLoop where
+  name   : String
+  params : List Param
+  body   : Code
+  elem   : ScalarTy
+  deriving Repr, Inhabited
+
+/-- `LNIR0` variable the kernel's `[[thread_position_in_grid]]` parameter reads back to. -/
+def mslTidVar : VarId := 64
+
+/-- `LNIR0` variable the kernel's `n` uniform reads back to. -/
+def mslLenVar : VarId := 65
+
+/-- MSL parameter list of a lowered `map` kernel. -/
+def mapKernelParams (elem : MSLType) : List MSLParamDecl :=
+  [ { ty := .pointer .device true elem, name := "in", attr := some (.buffer 0) }
+  , { ty := .pointer .device false elem, name := "out", attr := some (.buffer 1) }
+  , { ty := .ref .constant .uint, name := "n", attr := some (.buffer 2) }
+  , { ty := .uint, name := "tid", attr := some .threadPositionInGrid } ]
+
+/-- Lower an `LNIR0` `map`-shaped loop to one Metal 3.0 compute kernel: lane `tid` binds its
+    parameter to `in[tid]`, and under `tid < n` runs the lowered lane body, storing into
+    `out[tid]`. Returns `none` outside the accepted shape (a lane body that is not a
+    straight-line scalar `letOp` chain, more than one parameter, a parameter type that is not
+    the element scalar type, or a variable id outside `v0` … `v63`). -/
+def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
+  match L.params with
+  | [p] =>
+    match mslVarName p.id, p.ty, lowerScalarTy L.elem with
+    | some pn, .scalar s, some mty =>
+      if s == L.elem then
+        match lowerLaneBody L.body with
+        | some stmts => some
+            { name := L.name
+              params := mapKernelParams mty
+              sharedDecls := []
+              body := [ .varDecl mty pn (.index "in" (.var "tid"))
+                      , .ifElse (.lt (.var "tid") (.deref "n")) (.ofList stmts) .nil ] }
+        | none => none
+      else none
+    | _, _, _ => none
+  | _ => none
+
+/-- The `LNIR0` lane code a lowered `map` kernel reads back to: the `tid < n` predicate
+    becomes an `LNIR0` `guard` with an empty (`unreachable`) fallback, and the kernel's
+    statements become the lane body. The `in[tid]` load is checked structurally; the lane
+    parameter it binds is supplied by the environment. -/
+def mslMapLaneCode (k : MSLKernelDecl) : Option Code :=
+  match k.body with
+  | [ .varDecl _ _ (.index "in" (.var "tid"))
+    , .ifElse (.lt (.var "tid") (.deref "n")) blk .nil ] => do
+    let lane ← readbackLane blk.toList
+    some (.guard (.wordUlt .i32 mslTidVar mslLenVar) lane .unreachable)
+  | _ => none
+
+/-- Total evaluator for the straight-line lane bodies the Metal lowering accepts. -/
+def evalLaneCode : Code → VarEnv → Heap → Option Val
+  | .ret x, env, _ => env.lookup? x
+  | .letOp dst _ op args k, env, h => do
+    let argVals ← args.mapM env.lookup?
+    let v ← evalPrimOp op argVals h
+    evalLaneCode k (env.bind dst v) h
+  | _, _, _ => none
+
+/-- The value a lowered `map` kernel's lane stores for argument list `args`: the kernel's
+    read-back lane code run on `bindParamList params args []`. -/
+def mslLaneVal (k : MSLKernelDecl) (params : List Param) (args : List Val) (h : Heap) :
+    Option Val :=
+  match mslMapLaneCode k with
+  | some (.guard _ lane _) => do
+    let env ← bindParamList params args []
+    evalLaneCode lane env h
+  | _ => none
+
+/-! ### Staged stencil kernel: threadgroup scratch and barrier epochs -/
+
+/-- An `LNIR0` left-stencil loop lowered to a staged Metal kernel: lane `tid` stages `in[tid]`
+    into threadgroup scratch slot `lid`, barriers, and then reads its own slot and its
+    neighbour's (`lid + 1`, clamped to the last lane) to store `out[tid]`. -/
+structure StagedStencil where
+  name  : String
+  elem  : ScalarTy
+  deriving Repr, Inhabited
+
+/-- Lower a staged left-stencil loop to one Metal 3.0 compute kernel with a `threadgroup`
+    scratch array and one `threadgroup_barrier`. -/
+def lowerStagedStencilKernel (S : StagedStencil) : Option MSLKernelDecl :=
+  match lowerScalarTy S.elem with
+  | some mty => some
+      { name := S.name
+        params :=
+          [ { ty := .pointer .device true mty, name := "in", attr := some (.buffer 0) }
+          , { ty := .pointer .device false mty, name := "out", attr := some (.buffer 1) }
+          , { ty := .ref .constant .uint, name := "n", attr := some (.buffer 2) }
+          , { ty := .uint, name := "tid", attr := some .threadPositionInGrid }
+          , { ty := .uint, name := "lid", attr := some .threadPositionInThreadgroup }
+          , { ty := .uint, name := "tgs", attr := some .threadsPerThreadgroup } ]
+        sharedDecls := [{ elemTy := mty, name := "scratch", count := 1024 }]
+        body :=
+          [ .ifElse (.lt (.var "tid") (.deref "n"))
+              (.ofList [ .indexAssign "scratch" (.var "lid") (.index "in" (.var "tid")) ]) .nil
+          , .threadgroupBarrier
+          , .ifElse (.lt (.var "tid") (.deref "n"))
+              (.ofList
+                [ .indexAssign "out" (.var "tid")
+                    (.add (.index "scratch" (.var "lid"))
+                      (.index "scratch"
+                        (.select (.lt (.add (.var "lid") (.immU64 1#64)) (.var "tgs"))
+                          (.add (.var "lid") (.immU64 1#64))
+                          (.sub (.var "tgs") (.immU64 1#64))))) ]) .nil ] }
+  | none => none
+
+/-- Number of `threadgroup_barrier` statements a kernel issues. -/
+def mslBarrierCount (k : MSLKernelDecl) : Nat :=
+  (k.body.filter fun s => match s with | .threadgroupBarrier => true | _ => false).length
+
+/-- Drop every `threadgroup_barrier` statement of a kernel (the missing-barrier mutant). -/
+def dropBarriers (k : MSLKernelDecl) : MSLKernelDecl :=
+  { k with body := k.body.filter fun s => match s with | .threadgroupBarrier => false | _ => true }
 
 end LeanNative.Metal
