@@ -135,7 +135,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@b058245639dd8546e6a8cae2a40fa85fe1e6e05a
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@8b9ba3006cd2c6ebc7571bc4274d254ee0d52362
 
       - name: Pull rolling turbo-lean-cache Pre-Release (read-only)
         env:
@@ -148,12 +148,16 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GITHUB_REPO: ${{ github.repository }}
           IS_FORK: ${{ github.event.repository.fork }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
           mkdir -p "$TURBO_LEAN_HOME"
           TRUST_DOMAIN="untrusted"
           if [ "$IS_FORK" = "false" ] && [ "$GITHUB_REPO" = "Th0rgal/lean-native" ] && [ "$EVENT_NAME" = "push" ] && [ "$GITHUB_REF_FULL" = "refs/heads/${DEFAULT_BRANCH}" ]; then
+            TRUST_DOMAIN="trusted"
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$GITHUB_REPO" = "Th0rgal/lean-native" ] && [ "$PR_HEAD_REPO" = "Th0rgal/lean-native" ]; then
             TRUST_DOMAIN="trusted"
           fi
           "$CLIENT" --no-daemon --no-telemetry --json cache pull --project-dir . --tag turbo-lean-cache --trust-domain "$TRUST_DOMAIN" \
@@ -582,7 +586,7 @@ jobs:
       contents: write
       id-token: write
     runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout lean-native
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -603,11 +607,17 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
 
       - name: Restore external turbo-lean CLI cache
+        id: restore-turbo-audit
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cache/turbo-lean-audit
           key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-audit-${{ env.TURBO_LEAN_AUDIT_REV }}
+
+      # The ~900 MB `.lake` cache saves can LRU-evict the ~9 MB CLI cache; rebuild it on a miss.
+      - name: Install Rust toolchain (turbo-lean CLI cache miss)
+        if: steps.restore-turbo-audit.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
 
       - name: Setup Lean 4 toolchain
         run: |
@@ -623,9 +633,37 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@b058245639dd8546e6a8cae2a40fa85fe1e6e05a
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@8b9ba3006cd2c6ebc7571bc4274d254ee0d52362
 
-      - name: Seed CAS & push rolling turbo-lean-cache Pre-Release (main push only)
+      - name: Build pinned Th0rgal/turbo-lean CLI (cache miss)
+        if: steps.restore-turbo-audit.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          TL_BIN="$HOME/.cache/turbo-lean-audit/turbo-lean"
+          if [ -x "$TL_BIN" ]; then exit 0; fi
+          if ! command -v clang >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends build-essential clang pkg-config curl git
+          fi
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --retry 5 --retry-all-errors -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          mkdir -p "$HOME/.cache/turbo-lean-audit"
+          TMP_TL="$(mktemp -d)"
+          trap 'rm -rf "$TMP_TL"' EXIT
+          git clone --filter=blob:none --no-checkout https://github.com/Th0rgal/turbo-lean.git "$TMP_TL/turbo-lean"
+          git -C "$TMP_TL/turbo-lean" checkout "${TURBO_LEAN_AUDIT_REV}"
+          TOOLCHAIN="$(tr -d '[:space:]' < "$TMP_TL/turbo-lean/lean/lean-toolchain")"
+          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
+          # `turbo-lean/lean/lean-toolchain` selects its toolchain; the elan default stays lean-native's.
+          (cd "$TMP_TL/turbo-lean/lean" && LEAN_NUM_THREADS=2 "$HOME/.elan/bin/lake" build LeanSys)
+          cargo build --release --locked --jobs 4 --manifest-path "$TMP_TL/turbo-lean/Cargo.toml" --bin turbo-lean
+          cp "$TMP_TL/turbo-lean/target/release/turbo-lean" "$TL_BIN"
+          chmod +x "$TL_BIN"
+
+      - name: Build trusted Lean targets
+        id: producer
         env:
           CLIENT: ${{ steps.cas-client.outputs.binary }}
           LEANCI_CACHE_PROXY_URL: https://cas.lean.ci
@@ -643,15 +681,40 @@ jobs:
           mkdir -p "$TURBO_LEAN_HOME"
           TL_BIN="$HOME/.cache/turbo-lean-audit/turbo-lean"
           if [ ! -x "$TL_BIN" ]; then
-            echo "ERROR: expected cached turbo-lean binary at $TL_BIN" >&2
+            echo "ERROR: turbo-lean binary missing at $TL_BIN after restore and rebuild" >&2
             exit 1
           fi
+          echo "binary=$TL_BIN" >> "$GITHUB_OUTPUT"
           "$TL_BIN" --no-daemon --no-telemetry --json hydrate-traces --project-dir . || true
           "$TL_BIN" --no-daemon --no-telemetry --json seed-oleans --project-dir . || true
           "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native LeanNativeProofs LeanNativeTests --project-dir . --trust-domain trusted
           "$TL_BIN" --no-daemon --no-telemetry --json gc --max-reclaimable-bytes 2147483648 || true
-          "$CLIENT" --no-daemon cache scope --repo "$GITHUB_REPOSITORY" --project-dir . --out "$RUNNER_TEMP/lean-native-scope.json"
-          "$CLIENT" --no-daemon --no-telemetry --json cache push --scope "$RUNNER_TEMP/lean-native-scope.json" --project-dir . --tag turbo-lean-cache --keep 5
+      - name: Export the original verifier's build targets
+        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@b5db2bf2d3f0855ab23ec9a8fecb1ab4fd7a4c98
+        env:
+          TURBO_LEAN_HOME: ${{ runner.temp }}/turbo-lean-home
+        with:
+          producer: ${{ steps.producer.outputs.binary }}
+          project-dir: .
+          targets: |
+            LeanNative
+            lean-native
+            LeanNativeProofs
+            LeanNativeTests
+          stage-dir: ${{ runner.temp }}/lean-native-stage
+
+      - name: Publish and restore the exact commit
+        env:
+          CLIENT: ${{ steps.cas-client.outputs.binary }}
+          LEANCI_CACHE_PROXY_URL: https://cas.lean.ci
+          LEANCI_CACHE_PROXY_TOKEN: ""
+          TURBO_LEAN_REMOTE_TOKEN: ""
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          export TURBO_LEAN_HOME="$(mktemp -d "$RUNNER_TEMP/lean-native-publish.XXXXXX")"
+          "$CLIENT" --no-daemon --json import "$RUNNER_TEMP/lean-native-stage/cache.tlpack" --allow-unattested-trusted
+          "$CLIENT" --no-daemon --no-telemetry --json cache push --scope "$RUNNER_TEMP/lean-native-stage/scope.json" --project-dir . --tag turbo-lean-cache --keep 5
 
           export TURBO_LEAN_HOME="$(mktemp -d "$RUNNER_TEMP/lean-native-verify.XXXXXX")"
           "$CLIENT" --no-daemon --json cache pull --url https://cas.lean.ci --repo Th0rgal/lean-native --branch main --project-dir . --trust-domain untrusted |

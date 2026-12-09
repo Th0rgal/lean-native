@@ -54,16 +54,11 @@ theorem lowerModuleChecked_parse_pp {m : LNIR0.Module} {arch : TargetArch} {llMo
     (h : lowerModuleChecked m arch = some llMod) :
     parseModule (PP.ppModule llMod) = some llMod := by
   unfold lowerModuleChecked at h
-  split at h
-  · exact nomatch h
-  · simp only [bind, Option.bind] at h
-    split at h
-    · exact nomatch h
-    · dsimp only at h
-      split at h
-      · exact nomatch h
-      · dsimp only at h
-        exact verifyModuleRoundtrip_parse_pp h
+  cases hA : assembleModule m arch with
+  | none => simp [hA] at h
+  | some mm =>
+    simp only [hA, Option.bind_some] at h
+    exact verifyModuleRoundtrip_parse_pp h
 
 theorem lowerDeclChecked_parse_pp {d : LNIR0.Decl} {arch : TargetArch} {llMod : LLVMModule}
     (h : lowerDeclChecked d arch = some llMod) :
@@ -91,7 +86,7 @@ theorem absDiffSampleDecl_lowered_nonvacuous :
 
 /-- Pairwise distinctness of all registered `lean_native_rt_*` runtime ABI symbols. -/
 theorem allRuntimeShimAbis_noDup : (allRuntimeShimAbis.map (·.symbol)).Nodup := by
-  decide
+  decide +kernel
 
 /-- Soundness of `validateRuntimeShimCall`: acceptance implies an exact registered ABI entry exists. -/
 theorem validateRuntimeShimCall_sound {sym : String} {argTys : List LLVMType} {retTy : LLVMType}

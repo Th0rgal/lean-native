@@ -25,7 +25,7 @@ def positionalInput? (args : List String) : Option String :=
     | [] => none
     | "-o" :: _ :: rest | "--backend" :: _ :: rest | "--backend-receipt" :: _ :: rest
     | "--arch" :: _ :: rest | "--lto" :: _ :: rest | "--opt" :: _ :: rest
-    | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest =>
+    | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest | "--module" :: _ :: rest =>
       go rest
     | tok :: rest =>
       if tok.startsWith "-" then go rest else some tok
@@ -42,6 +42,28 @@ def sampleScalarDecl : LNIR0.Decl := {
           (.letOp 5 (.scalar .i64) (.select .i64) [2, 3, 4]
             (.ret 5))))
 }
+
+/-- Build each Wave 1 row program with `--backend=hybrid` in `workDir`, run it, and check its output,
+    fallbacks and emitted runtime calls against `Wave1Rows`. -/
+def runWave1Rows (workDir : System.FilePath) : IO Bool := do
+  let mut ok := true
+  for row in Wave1Rows.all do
+    let src := (workDir / s!"{row.name}.lean").toString
+    let bin := (workDir / s!"{row.name}.bin").toString
+    IO.FS.writeFile src row.source
+    -- Each `importModules` clears the flag, so enable it again before every elaboration.
+    unsafe Lean.enableInitializersExecution
+    let (mod, recp, stockC) ← classifyAndEmitSource src .hybrid TargetArch.hostDefault "off"
+    let (_, llPath, _) ← buildExecutableFromClassified mod recp stockC bin TargetArch.hostDefault "-O2" "off"
+    let ll ← IO.FS.readFile llPath
+    let out ← IO.Process.output { cmd := bin, args := #[] }
+    let badFallbacks := recp.fallbackDecls.filter fun n =>
+      n != "_lean_main" && !row.allowedFallbacks.contains n
+    let missingCalls := row.requiredCalls.filter fun c => (ll.splitOn s!"@{c}(").length < 2
+    if out.exitCode != 0 || out.stdout != row.expected || !badFallbacks.isEmpty || !missingCalls.isEmpty then
+      IO.eprintln s!"[self-test] FAIL {row.name} ({row.description}): stdout={out.stdout.quote} fallbacks={badFallbacks} missing calls={missingCalls}"
+      ok := false
+  return ok
 
 def runSelfTest : IO UInt32 := do
   -- 1. LNIR0 -> LLVMAst lowering & roundtrip check
@@ -103,11 +125,12 @@ def runSelfTest : IO UInt32 := do
         !hybRec.fullyProvedClosure
       if !passed then
         IO.eprintln s!"[self-test] FAIL: hyb={runOut.stdout.quote} sentinel={sentinelOut.stdout.quote} rec={hybRec.toJson}"
-      pure passed
+      let rowsOk ← runWave1Rows workDir
+      pure (passed && rowsOk)
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()
   if !ok then return 1
-  IO.println "[lean-native v2] self-test PASSED (LNIR0 -> LLVMAst roundtrip, FastCheck, BackendMode hybrid ELF link)"
+  IO.println "[lean-native v2] self-test PASSED (LNIR0 -> LLVMAst roundtrip, FastCheck, BackendMode hybrid ELF link, Wave 1 rows R1-R4)"
   return 0
 
 def printUsage : IO Unit := do
@@ -118,6 +141,7 @@ def printUsage : IO Unit := do
   IO.println "  optimize <file.lean> [--out-dir <dir>] [--runs <N>] [--json]"
   IO.println "  backend-plan [<file.lean>] [--backend=lnir|lake-llvm|hybrid] [--lto=off|thin]"
   IO.println "  emit-llvm [<file.lean>] [-o <out.ll>] [--arch <target>]"
+  IO.println "  census <file.lean> --module <Mod.Name> [--roundtrip]   (run from the built project's root)"
   IO.println "  lint [--fix] [--json]"
   IO.println "  fast-check [--json]"
   IO.println "  self-test"
@@ -150,6 +174,14 @@ def runMain (args : List String) : IO UInt32 := do
         let recp ← IO.ofExcept (planBackendDispatch mode "LNIR0.Sample" [summary] lto)
         IO.println recp.toJson
         return 0
+    | "census" :: rest =>
+      let some srcPath := positionalInput? rest
+        | IO.eprintln "[lean-native] census requires a <file.lean> input"; return 1
+      let modStr := findFlagVal rest "--module" "Main"
+      let modName := (modStr.splitOn ".").foldl (fun n s => Lean.Name.mkStr n s) Lean.Name.anonymous
+      let roundtrip := rest.contains "--roundtrip"
+      IO.println (← LeanNative.Driver.Census.runCensus srcPath modName roundtrip).compress
+      return 0
     | "emit-llvm" :: rest =>
       let archStr := findFlagVal rest "--arch" ""
       let arch := (TargetArch.parse? archStr).getD TargetArch.hostDefault
