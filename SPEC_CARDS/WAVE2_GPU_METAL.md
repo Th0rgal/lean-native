@@ -1,7 +1,7 @@
 # Spec Card — Wave 2 GPU Lowering: Metal Half
 
 - **Repository**: `Th0rgal/lean-native`
-- **Base Commit**: `f58e638` (PR #24 base, `origin/main`)
+- **Base Commit**: `a7b0a170` (PR #24 base, `origin/main`; rebased from `f58e638`)
 - **Track**: `feat/wave2-gpu-metal`
 - **Covered files**: `LeanNative/Metal/Syntax.lean`, `LeanNative/Metal/MapLowerProofs.lean`
   (built by `LeanNativeMetal`; `LeanNative/Proofs/AxiomAudit.lean` is **not** touched, so
@@ -180,7 +180,7 @@
     grids, multiple workgroups, atomics and simdgroup collectives; `Float` lanes;
     PTX (`LeanNative/CUDA`) and the `Vec128` / `Vec256` SIMD half.
 
-## Sites at `f58e638` + this branch
+## Sites at `a7b0a170` + this branch
 
 | Obligation | Where it lives | Today |
 | :--- | :--- | :--- |
