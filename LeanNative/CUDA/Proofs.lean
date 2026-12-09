@@ -3756,6 +3756,162 @@ open LeanNative.Semantics.Wave2Specs
 /-- The frozen `map (x ↦ x + x)` shape, as a `MapShape`. -/
 def doubleShape : MapShape := { elem := .i32, params := doubleParams, body := doubleBody }
 
+/-- Structural size of an `LNIR0` `Code`, for the readback roundtrip induction (`Code` is a
+    nested inductive through `Alt Code`, so `induction` on it is unavailable). -/
+def codeSize : Code → Nat
+  | .letLit _ _ _ k => codeSize k + 1
+  | .letOp _ _ _ _ k => codeSize k + 1
+  | .alloc _ _ _ _ k => codeSize k + 1
+  | .reuse _ _ _ _ _ k => codeSize k + 1
+  | .rcInc _ _ k => codeSize k + 1
+  | .rcDec _ _ k => codeSize k + 1
+  | .call _ _ _ _ k => codeSize k + 1
+  | .cases _ _ _ => 0
+  | .jp _ _ b k => codeSize b + codeSize k + 1
+  | .jmp _ _ => 0
+  | .guard _ f r => codeSize f + codeSize r + 1
+  | .ret _ => 0
+  | .unreachable => 0
+
+/-- **Gate 2 (readback, one instruction).** `readbackLaneOp` inverts `lowerLaneOp`: every
+    instruction the lane lowering emits reads back to the `LNIR0` `letOp` components it was
+    emitted from, for any decoder that inverts `laneReg`. -/
+theorem readbackLaneOp_lowerLaneOp (elem : ScalarTy) (dec : String → Option VarId)
+    (hdec : IsLaneRegDecoder dec)
+    (dst : VarId) (op : PrimOp) (args : List VarId) (ins : PTXInstr)
+    (h : lowerLaneOp elem dst op args = some ins) :
+    readbackLaneOp elem dec ins = some (dst, op, args) := by
+  have hd : ∀ v, dec (laneReg v) = some v := hdec
+  unfold lowerLaneOp at h
+  split at h
+  · simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd]
+  · split at h
+    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · cases h
+  · split at h
+    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · cases h
+  · split at h
+    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · cases h
+  · split at h
+    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · cases h
+  · split at h
+    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · cases h
+  · split at h
+    · rename_i ht; simp only [Option.some.injEq] at h; subst h; simp [readbackLaneOp, hd, ht]
+    · cases h
+  · cases h
+
+/-- Size-indexed form of `readbackLaneBody_lowerLaneBody`. -/
+private theorem readbackLaneBody_aux (elem : ScalarTy) (dec : String → Option VarId)
+    (hdec : IsLaneRegDecoder dec) :
+    ∀ (n : Nat) (body : Code), codeSize body = n → ∀ (st : List PTXStmt) (src : VarId),
+      lowerLaneBody elem body = some (st, src) → readbackLaneBody elem dec src st = some body := by
+  intro n
+  induction n with
+  | zero =>
+    intro body hn st src h
+    cases body with
+    | ret s =>
+      simp only [lowerLaneBody, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      rfl
+    | letOp _ _ _ _ _ => dsimp [codeSize] at hn; omega
+    | _ => simp [lowerLaneBody] at h
+  | succ m ih =>
+    intro body hn st src h
+    cases body with
+    | letOp dst ty op args k =>
+      cases ty with
+      | scalar t =>
+        simp only [lowerLaneBody] at h
+        by_cases ht : t = elem
+        · simp [ht] at h
+          split at h
+          · next ins rest src' hOp hRest =>
+            simp only [Option.some.injEq, Prod.mk.injEq] at h
+            rcases h with ⟨rfl, rfl⟩
+            have hk : codeSize k = m := by simp [codeSize] at hn; omega
+            simp only [readbackLaneBody]
+            rw [readbackLaneOp_lowerLaneOp elem dec hdec dst op args ins hOp,
+              ih k hk rest src' hRest]
+            simp [ht]
+          · cases h
+        · simp [ht] at h
+      | obj => simp [lowerLaneBody] at h
+      | unit => simp [lowerLaneBody] at h
+    | ret s => dsimp [codeSize] at hn; omega
+    | _ => simp [lowerLaneBody] at h
+
+/-- **Gate 2 (readback roundtrip).** `readbackLaneBody` inverts `lowerLaneBody`: the PTX
+    statement stream the lane lowering emits reads back to exactly the `LNIR0` lane body it
+    was emitted from, for any decoder that inverts `laneReg`. This is the PTX-side content
+    that `mapLane_refines` alone did not carry. -/
+theorem readbackLaneBody_lowerLaneBody (elem : ScalarTy) (dec : String → Option VarId)
+    (hdec : IsLaneRegDecoder dec) (body : Code) (st : List PTXStmt) (src : VarId)
+    (h : lowerLaneBody elem body = some (st, src)) :
+    readbackLaneBody elem dec src st = some body :=
+  readbackLaneBody_aux elem dec hdec (codeSize body) body rfl st src h
+
+/-- **Gate 2 (kernel body decomposition).** The body of a lowered kernel is exactly the
+    prologue, the global load, the shared-tile stage, the lane statement stream
+    `lowerLaneBody` produced, the global store and `ret`: the lane stream is a contiguous
+    window of the emitted PTX. -/
+theorem lowerMapKernel_body_contains_lane (s : MapShape) (name : String) (lanes : Nat)
+    (k : PTXKernel) (st : List PTXStmt) (src : VarId)
+    (hLower : lowerMapKernel name lanes s = some k)
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) :
+    k.body = mapPrologue ++ mapLoadIn (mapPTXType s.elem) (s.params.head!.id) ++
+      mapTileStage (mapPTXType s.elem) lanes (s.params.head!.id) ++ st ++
+      mapStoreOut (mapPTXType s.elem) src ++ [.instr none .ret] := by
+  simp only [lowerMapKernel] at hLower
+  split at hLower
+  · cases hLower
+  · rw [hLane] at hLower
+    dsimp at hLower
+    cases hLower
+    rfl
+
+/-- **Gate 2 (read-back lane code).** The `LNIR0` code the lowered PTX lane stream denotes
+    is exactly the admitted lane body. -/
+theorem lowerMapKernel_laneCode_eq (s : MapShape) (dec : String → Option VarId)
+    (hdec : IsLaneRegDecoder dec) (st : List PTXStmt) (src : VarId)
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) :
+    laneCode s.elem dec src st = s.body := by
+  simp [laneCode, readbackLaneBody_lowerLaneBody s.elem dec hdec s.body st src hLane]
+
+/-- Environments where the lane guard `tid < n` is well-defined: both operands are bound
+    `i64` words, so `evalGuard` cannot fail. -/
+def mapLaneAdmitted (tidVar nVar : VarId) : List Addr → VarEnv → Heap → Prop :=
+  fun _ env _ => ∃ tv nv, env.lookup? tidVar = some (.word .i64 tv) ∧
+                            env.lookup? nVar = some (.word .i64 nv)
+
+/-- **Gate 2 (refinement).** The lane code read back out of the lowered PTX lane stream,
+    wrapped in the `tid < n` guard its `@%p0` predicate implements, refines the unguarded
+    `LNIR0` lane body with zero rollback. Discharged with `RefinesOn.guard_intro`.
+
+    The `RefinesOn` obligation here is an *equality*: by `lowerMapKernel_laneCode_eq` the
+    read-back lane code and `s.body` are provably the same `Code`, so the `hFast` premise of
+    `guard_intro` is `RefinesOn.refl` after rewriting. The PTX-side content of Gate 2 is
+    therefore `readbackLaneOp_lowerLaneOp` + `readbackLaneBody_lowerLaneBody` +
+    `lowerMapKernel_body_contains_lane`; this theorem adds only the zero-rollback guard
+    obligation. There is no stronger `RefinesOn` statement available: `RefinesOn` relates
+    two `Code`s, and the read-back is equal to the reference, not merely related to it. -/
+theorem laneStream_refines (s : MapShape) (dec : String → Option VarId)
+    (hdec : IsLaneRegDecoder dec) (st : List PTXStmt) (src : VarId) (tidVar nVar : VarId)
+    (hLane : lowerLaneBody s.elem s.body = some (st, src)) :
+    RefinesOn laneProg laneProg (mapLaneAdmitted tidVar nVar)
+      s.body
+      (.guard (.wordUlt .i64 tidVar nVar)
+        (laneCode s.elem dec src st) (laneCode s.elem dec src st)) := by
+  rw [lowerMapKernel_laneCode_eq s dec hdec st src hLane]
+  exact RefinesOn.guard_intro
+    (fun _ env _ ⟨_, _, hT, hN⟩ => by simp [evalGuard, hT, hN, scalarTy_beq_self])
+    (RefinesOn.refl _ _ _)
+
 /-- **Gate 1 (candidate relation).** The lowered lane with the `tid < n` predicate *is* the
     frozen reference lane: the candidate relation `cudaMapLane cudaLanePred` agrees with
     `refLane .map` on every lane and every heap. -/
@@ -3823,34 +3979,46 @@ theorem cudaTileNoBarrier_not_contract : ¬ barrierEpochContract (cudaTileAccess
   exact hC 2 ⟨1, 0, 1, true⟩ (by decide) ⟨0, 0, 1, false⟩ (by decide)
     ⟨by decide, rfl, Or.inl rfl⟩ rfl
 
-/-- Environments where the lane guard `tid < n` is well-defined: both operands are bound
-    `i64` words, so `evalGuard` cannot fail. -/
-def mapLaneAdmitted (tidVar nVar : VarId) : List Addr → VarEnv → Heap → Prop :=
-  fun _ env _ => ∃ tv nv, env.lookup? tidVar = some (.word .i64 tv) ∧
-                            env.lookup? nVar = some (.word .i64 nv)
+/-- Epoch / write shape of every access the barrier-ful tile schedule issues: a store is
+    epoch `0` at its own slot, every load is epoch `1` and never writes. -/
+theorem tileAccess_shape (lanes : Nat) (a : SharedAccess)
+    (ha : a ∈ cudaTileAccesses true lanes) :
+    (a.epoch = 0 ∧ a.write = true ∧ a.slot = a.tid) ∨ (a.epoch = 1 ∧ a.write = false) := by
+  unfold cudaTileAccesses at ha
+  rcases List.mem_append.mp ha with h | h
+  · rcases List.mem_append.mp h with h | h
+    · rw [List.mem_map] at h
+      rcases h with ⟨t, _, heq⟩
+      subst heq; left; simp
+    · rw [List.mem_map] at h
+      rcases h with ⟨t, _, heq⟩
+      subst heq; right; simp
+  · rw [List.mem_map] at h
+    rcases h with ⟨t, _, heq⟩
+    subst heq; right; simp
 
-/-- The lane code a lowered PTX `map` kernel runs: the `LNIR0` lane body wrapped in the
-    `tid < n` guard that the emitted `@%p0` predicate implements. -/
-def mapLaneCode (s : MapShape) (tidVar nVar : VarId) : Code :=
-  .guard (.wordUlt .i64 tidVar nVar) s.body s.body
-
-/-- **Gate 2 (refinement).** The `tid < n` predicate the lowering emits as `@%p0` is a
-    zero-rollback guard: on every admitted environment the guarded lane code refines the
-    unguarded `LNIR0` lane body, with no rollback on the `false` branch. Discharged with
-    `RefinesOn.guard_intro`; the PTX side of the obligation is pinned by
-    `lowerMapKernel_double_shape` and `mapPrologue_laneGuard`. -/
-theorem mapLane_refines (s : MapShape) (tidVar nVar : VarId) :
-    RefinesOn laneProg laneProg (mapLaneAdmitted tidVar nVar)
-      s.body (mapLaneCode s tidVar nVar) :=
-  RefinesOn.guard_intro
-    (fun _ env _ ⟨_, _, hT, hN⟩ => by simp [evalGuard, hT, hN, scalarTy_beq_self])
-    (RefinesOn.refl _ _ _)
+/-- **Gate 3a (positive direction).** The barrier-ful tile schedule *does* satisfy the frozen
+    `barrierEpochContract`, for every `lanes`: a conflicting pair is always a store in epoch
+    `0` against a load in epoch `1`, or two stores at the same slot (hence the same lane), or
+    two loads (which do not conflict). -/
+theorem cudaTileBarrier_contract : barrierEpochContract (cudaTileAccesses true) := by
+  intro lanes a ha b hb ⟨hTid, hSlot, hW⟩
+  have hA := tileAccess_shape lanes a ha
+  have hB := tileAccess_shape lanes b hb
+  rcases hA with ⟨hAe, hAw, hAs⟩ | ⟨hAe, hAw⟩
+  · rcases hB with ⟨hBe, _, hBs⟩ | ⟨hBe, _⟩
+    · exact absurd (hAs.symm.trans (hSlot.trans hBs)) hTid
+    · rw [hAe, hBe]; decide
+  · rcases hB with ⟨hBe, _, _⟩ | ⟨hBe, hBw⟩
+    · rw [hAe, hBe]; decide
+    · rw [hAw, hBw] at hW; simp at hW
 
 /-- The emitted prologue binds `%rd3 := %tid.x` and sets `%p0 := %rd3 < %rd2` (`%rd2` is the
-    `n` parameter), so `@%p0` is exactly the `tid < n` guard of `mapLane_refines`. -/
+    `n` parameter), so `@%p0` is exactly the `tid < n` guard of `laneStream_refines`. -/
 theorem mapPrologue_laneGuard :
     mapPrologue[3]? = some (.instr none (.mov .u64 "%rd3" (.sreg .tidX))) ∧
-    mapPrologue[4]? = some (.instr none (.setp .lt .u64 mapLaneGuard.predReg (.reg "%rd3") (.reg "%rd2"))) := by
+    mapPrologue[4]? = some (.instr none
+      (.setp .lt .u64 mapLaneGuard.predReg (.reg "%rd3") (.reg "%rd2"))) := by
   decide
 
 /-- **Gate 1 (emitted PTX).** For the frozen `map (x ↦ x + x)` shape the lowering emits exactly

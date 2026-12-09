@@ -1,9 +1,10 @@
 import LeanNative.CUDA.Syntax
+import LeanNative.Semantics.Wave2Specs
 
 /-!
 # Wave 2 GPU lowering: `LNIR0 -> PTX 8.0` for `map`-shaped loops (`LeanNative.CUDA.MapLower`)
 
-`lowerMapKernel name lanes s` turns one admitted `MapShape` (`LeanNative.CUDA.Syntax`) into a
+`lowerMapKernel name lanes s` turns one admitted `MapShape` (section `Wave2Map` below) into a
 PTX 8.0 `.visible .entry` kernel for a workgroup of `lanes` lanes:
 
 ```
@@ -39,6 +40,69 @@ Every memory access and every lane-body instruction carries the `@%p0` predicate
 touching the output cell. `bar.sync 0` is deliberately unpredicated so every lane of the
 workgroup reaches it, which is what `barrierEpochContract` needs.
 -/
+
+/-! ## The accepted `map` shape -/
+
+/-! ## 5. Wave 2 `LNIR0 -> PTX 8.0` `map` lowering: the accepted shape -/
+
+section Wave2Map
+
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+
+/-- Element types the Wave 2 CUDA `map` lowering accepts. PTX `add` / `sub` / `mul` on
+    `.u32` / `.u64` wrap at the register width exactly as `ScalarTy.clamp` masks an
+    `i32` / `i64` `Val.word`, so the lowered lane computes the `evalPrimOp` reference.
+    `i1`, `i8`, `i16` and `usize` are rejected: PTX has no 1/8/16-bit `add`, and `usize`
+    is a platform-dependent alias this lowering does not commit to. -/
+def mapElemOk : ScalarTy → Bool
+  | .i32 | .i64 => true
+  | _ => false
+
+/-- The `PrimOp`s the Wave 2 CUDA `map` lowering accepts at element type `elem`:
+    the wrapping ALU and bitwise operations whose PTX form agrees with `evalPrimOp`.
+    Division, remainder, shifts, comparisons, casts, `select`, box/unbox and every
+    heap-reading projection are rejected. -/
+def mapOpOk (elem : ScalarTy) : PrimOp → Bool
+  | .copy => true
+  | .add t | .sub t | .mul t | .band t | .bor t | .bxor t => t == elem
+  | _ => false
+
+/-- The `map` shape the Wave 2 CUDA lowering accepts. `params` is the lane body's
+    parameter list, `body` its `LNIR0` `Code`, `elem` the element type of the input
+    and output cells. -/
+structure MapShape where
+  elem   : ScalarTy
+  params : List Param
+  body   : Code
+  deriving Repr, Inhabited
+
+/-- Lane-body acceptance: a straight-line chain of scalar `letOp`s, each of the element
+    type, each with an operation `mapOpOk elem` accepts, each reading only variables
+    already bound (parameters or earlier destinations), terminated by `.ret` of a bound
+    variable. `letLit`, `alloc`, `reuse`, `rcInc`, `rcDec`, `call`, `cases`, `jp`,
+    `jmp`, `guard` and `unreachable` are all rejected. -/
+def mapBodyOk (elem : ScalarTy) (bound : List VarId) : Code → Bool
+  | .letOp dst (.scalar t) op args k =>
+    t == elem && mapOpOk elem op && args.all (fun a => bound.contains a) &&
+      mapBodyOk elem (dst :: bound) k
+  | .ret src => bound.contains src
+  | _ => false
+
+/-- The precise `map` shape this Wave 2 CUDA lowering accepts: an `i32` or `i64`
+    element type, exactly one scalar parameter of that type, and a `mapBodyOk` lane
+    body. Every other `LNIR0` loop is rejected by `lowerMapKernel = none`. -/
+def mapShapeOk (s : MapShape) : Bool :=
+  mapElemOk s.elem && s.params.length == 1 &&
+    s.params.all (fun p => p.ty == .scalar s.elem) &&
+    mapBodyOk s.elem (s.params.map (·.id)) s.body
+
+/-- One past the largest `VarId` a `mapBodyOk` lane body binds, for `.reg` sizing. -/
+def mapBodyVars : Code → Nat
+  | .letOp dst _ _ _ k => Nat.max (dst + 1) (mapBodyVars k)
+  | _ => 0
+
+end Wave2Map
 
 namespace LeanNative.CUDA
 
@@ -76,40 +140,121 @@ def mapHaloGuard : PTXPredGuard := { predReg := "%p1", negated := false }
     `mapOpOk` rejects and for every wrong arity, so `lowerMapKernel` is total on rejection. -/
 def lowerLaneOp (elem : ScalarTy) (dst : VarId) (op : PrimOp) (args : List VarId) :
     Option PTXInstr :=
-  let ty := mapPTXType elem
-  let bt := mapBitType elem
   match op, args with
-  | .copy, [a] => some (.mov ty (laneReg dst) (.reg (laneReg a)))
+  | .copy, [a] => some (.mov (mapPTXType elem) (laneReg dst) (.reg (laneReg a)))
   | .add t, [a, b] =>
-    if t == elem then some (.add .none ty (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
+    if t = elem then
+      some (.add .none (mapPTXType elem) (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
     else none
   | .sub t, [a, b] =>
-    if t == elem then some (.sub ty (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
+    if t = elem then
+      some (.sub (mapPTXType elem) (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
     else none
   | .mul t, [a, b] =>
-    if t == elem then some (.mul .lo ty (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
+    if t = elem then
+      some (.mul .lo (mapPTXType elem) (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
     else none
   | .band t, [a, b] =>
-    if t == elem then some (.bitAnd bt (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
+    if t = elem then
+      some (.bitAnd (mapBitType elem) (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
     else none
   | .bor t, [a, b] =>
-    if t == elem then some (.bitOr bt (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
+    if t = elem then
+      some (.bitOr (mapBitType elem) (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
     else none
   | .bxor t, [a, b] =>
-    if t == elem then some (.bitXor bt (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
+    if t = elem then
+      some (.bitXor (mapBitType elem) (laneReg dst) (.reg (laneReg a)) (.reg (laneReg b)))
     else none
   | _, _ => none
 
 /-- Lower the admitted lane body to predicated PTX statements, returning the variable the
     body returns. -/
 def lowerLaneBody (elem : ScalarTy) : Code → Option (List PTXStmt × VarId)
-  | .letOp dst (.scalar t) op args k => do
-    if t != elem then none
-    let ins ← lowerLaneOp elem dst op args
-    let (rest, src) ← lowerLaneBody elem k
-    pure (.instr (some mapLaneGuard) ins :: rest, src)
+  | .letOp dst (.scalar t) op args k =>
+    if t ≠ elem then none
+    else match lowerLaneOp elem dst op args, lowerLaneBody elem k with
+      | some ins, some (rest, src) => some (.instr (some mapLaneGuard) ins :: rest, src)
+      | _, _ => none
   | .ret src => some ([], src)
   | _ => none
+
+/-! ### PTX -> `LNIR0` readback (inverse of `lowerLaneOp` / `lowerLaneBody`) -/
+
+/-- A PTX register-name decoder is a left inverse of `laneReg` on lane registers. The
+    emitted PTX names lane registers `"%r" ++ toString v`; decoding them needs
+    `String.toNat? (toString v) = some v`, which Lean 4.36 core does not provide, so the
+    roundtrip theorems take the decoder as a parameter and assume only this property. -/
+def IsLaneRegDecoder (dec : String → Option VarId) : Prop :=
+  ∀ v, dec (laneReg v) = some v
+
+/-- Read one lowered lane instruction back into the `LNIR0` `letOp` components it denotes:
+    destination `VarId`, `PrimOp` and argument `VarId`s. `none` for every instruction shape
+    the lane lowering does not emit. -/
+def readbackLaneOp (elem : ScalarTy) (dec : String → Option VarId) (ins : PTXInstr) :
+    Option (VarId × PrimOp × List VarId) :=
+  match ins with
+  | .mov t dst (.reg a) =>
+    if t = mapPTXType elem then
+      match dec dst, dec a with
+      | some d, some x => some (d, .copy, [x])
+      | _, _ => none
+    else none
+  | .add _ t dst (.reg a) (.reg b) =>
+    if t = mapPTXType elem then
+      match dec dst, dec a, dec b with
+      | some d, some x, some y => some (d, .add elem, [x, y])
+      | _, _, _ => none
+    else none
+  | .sub t dst (.reg a) (.reg b) =>
+    if t = mapPTXType elem then
+      match dec dst, dec a, dec b with
+      | some d, some x, some y => some (d, .sub elem, [x, y])
+      | _, _, _ => none
+    else none
+  | .mul _ t dst (.reg a) (.reg b) =>
+    if t = mapPTXType elem then
+      match dec dst, dec a, dec b with
+      | some d, some x, some y => some (d, .mul elem, [x, y])
+      | _, _, _ => none
+    else none
+  | .bitAnd t dst (.reg a) (.reg b) =>
+    if t = mapBitType elem then
+      match dec dst, dec a, dec b with
+      | some d, some x, some y => some (d, .band elem, [x, y])
+      | _, _, _ => none
+    else none
+  | .bitOr t dst (.reg a) (.reg b) =>
+    if t = mapBitType elem then
+      match dec dst, dec a, dec b with
+      | some d, some x, some y => some (d, .bor elem, [x, y])
+      | _, _, _ => none
+    else none
+  | .bitXor t dst (.reg a) (.reg b) =>
+    if t = mapBitType elem then
+      match dec dst, dec a, dec b with
+      | some d, some x, some y => some (d, .bxor elem, [x, y])
+      | _, _, _ => none
+    else none
+  | _ => none
+
+/-- Read a lowered lane statement stream back into the `LNIR0` lane body it denotes.
+    `src` is the variable `lowerLaneBody` returns: the lowered stream carries the `letOp`
+    chain only, and the kernel's `st.global` stores `laneReg src`. -/
+def readbackLaneBody (elem : ScalarTy) (dec : String → Option VarId) (src : VarId) :
+    List PTXStmt → Option Code
+  | [] => some (.ret src)
+  | .instr _ ins :: rest =>
+    match readbackLaneOp elem dec ins, readbackLaneBody elem dec src rest with
+    | some (dst, op, args), some k => some (.letOp dst (.scalar elem) op args k)
+    | _, _ => none
+  | _ => none
+
+/-- The `LNIR0` lane code a lowered PTX lane stream denotes, with `none` readback mapped to
+    `.unreachable` so it can appear in a `Code` position. -/
+def laneCode (elem : ScalarTy) (dec : String → Option VarId) (src : VarId) (st : List PTXStmt) :
+    Code :=
+  (readbackLaneBody elem dec src st).getD .unreachable
 
 /-- The unpredicated prologue: read the three `.param`s and compute the `tid < n` predicate. -/
 def mapPrologue : List PTXStmt :=
@@ -154,26 +299,27 @@ def mapStoreOut (ty : PTXType) (src : VarId) : List PTXStmt :=
 /-- Lower one admitted `MapShape` to a PTX 8.0 `.visible .entry` kernel for a workgroup of
     `lanes` lanes. `none` whenever `mapShapeOk` rejects the shape, so the lowering is total
     and explicit about its domain. -/
-def lowerMapKernel (name : String) (lanes : Nat) (s : MapShape) : Option PTXKernel := do
+def lowerMapKernel (name : String) (lanes : Nat) (s : MapShape) : Option PTXKernel :=
   if !mapShapeOk s then none
-  let p := s.params.head!
-  let ty := mapPTXType s.elem
-  let (bodyStmts, src) ← lowerLaneBody s.elem s.body
-  let laneRegs := Nat.max (mapBodyVars s.body) (p.id + 1)
-  pure
-    { name := name
-      params :=
-        [ { ty := .u64, name := mapInParam }
-        , { ty := .u64, name := mapOutParam }
-        , { ty := .u64, name := mapCountParam } ]
-      sharedDecls := [{ align := ty.byteWidth, elemTy := ty, name := mapTileSym, count := lanes }]
-      regDecls :=
-        [ { ty := .u64, prefixName := "%rd", count := 16 }
-        , { ty := .pred, prefixName := "%p", count := 2 }
-        , { ty := ty, prefixName := "%r", count := laneRegs }
-        , { ty := ty, prefixName := "%rh", count := 0 } ]
-      body := mapPrologue ++ mapLoadIn ty p.id ++ mapTileStage ty lanes p.id ++ bodyStmts ++
-        mapStoreOut ty src ++ [.instr none .ret] }
+  else match lowerLaneBody s.elem s.body with
+    | none => none
+    | some (bodyStmts, src) =>
+      let p := s.params.head!
+      let ty := mapPTXType s.elem
+      some
+        { name := name
+          params :=
+            [ { ty := .u64, name := mapInParam }
+            , { ty := .u64, name := mapOutParam }
+            , { ty := .u64, name := mapCountParam } ]
+          sharedDecls := [{ align := ty.byteWidth, elemTy := ty, name := mapTileSym, count := lanes }]
+          regDecls :=
+            [ { ty := .u64, prefixName := "%rd", count := 16 }
+            , { ty := .pred, prefixName := "%p", count := 2 }
+            , { ty := ty, prefixName := "%r", count := Nat.max (mapBodyVars s.body) (p.id + 1) }
+            , { ty := ty, prefixName := "%rh", count := 0 } ]
+          body := mapPrologue ++ mapLoadIn ty p.id ++ mapTileStage ty lanes p.id ++ bodyStmts ++
+            mapStoreOut ty src ++ [.instr none .ret] }
 
 /-! ### The Wave 2 CUDA candidate relation -/
 
