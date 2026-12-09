@@ -1,4 +1,5 @@
 import LeanNative.Metal.Syntax
+import LeanNative.Metal.Eval
 import LeanNative.Semantics.Wave2Specs
 
 /-!
@@ -10,7 +11,9 @@ Kernel-checked theorems for the `LNIR0 -> Metal 3.0` lowering of `map`-shaped lo
 2. the `OmniEval` lane refinement (`evalLaneCode_of_omniEval`, `mslLaneVal_eq_of_laneBodyComputes`);
 3. the roadmap Gate 2 `RefinesOn` theorem (`metalMapLane_refines`);
 4. the two refuted mutants (`metalMapLaneOob_not_contract`, `stagedStencilNoBarrier_not_contract`);
-5. the reachable positive traces (`metalMapLane_traces`).
+5. the reachable positive traces (`metalMapLane_traces`);
+6. the printer correspondence (`ppMSLStmt_token_iff`, `mslTextBarrierCount_eq_of_clean`,
+   `stagedStencilNoBarrier_text`).
 -/
 
 namespace LeanNative.Metal
@@ -429,6 +432,169 @@ theorem metalMapLane_traces :
       some (afterOut [w32 2, w32 4, w32 9, w32 9]) ∧
     runLanes (metalMapLane doubleKernel doubleParams doubleFn stencilLaunch) [0, 1, 2] gpuHeap =
       some (afterOut [w32 2, w32 4, w32 6, w32 9]) := by
+  decide
+
+
+/-! ### 7. Printer correspondence: emitted MSL text vs. the barrier counter -/
+
+/-- The MSL token `threadgroup_barrier`, as a character list. -/
+def barrierToken : List Char := "threadgroup_barrier".toList
+
+/-- Tail-recursive prefix test: does `cs` start with `pat`? -/
+def startsWithPat : List Char → List Char → Bool → Bool
+  | [], _, acc => acc
+  | _ :: _, [], _ => false
+  | p :: ps, c :: cs', acc => startsWithPat ps cs' (acc && p == c)
+
+/-- Tail-recursive occurrence counter: occurrences of `pat` in `cs`, scanning every position
+    (overlapping occurrences count). -/
+def countOccAux (pat : List Char) : List Char → Nat → Nat
+  | [], acc => acc
+  | c :: cs, acc => countOccAux pat cs (acc + if startsWithPat pat (c :: cs) true then 1 else 0)
+
+/-- Occurrences of `pat` in `cs`. -/
+def countOcc (pat cs : List Char) : Nat := countOccAux pat cs 0
+
+/-- Occurrences of the barrier token in a rendered string. -/
+def barrierOccs (s : String) : Nat := countOcc barrierToken s.toList
+
+/-- The rendered text of the `threadgroup_barrier` statement mentions the token exactly
+    once, at the arity `ppMSLKernel` uses. -/
+theorem ppMSLStmt_barrier_token :
+    barrierOccs (ppMSLStmt "    " .threadgroupBarrier) = 1 := by decide
+
+/-- A statement is barrier-token-clean when its rendered text mentions `threadgroup_barrier`
+    only if the statement is the barrier itself. The hypothesis is needed: an arbitrary
+    identifier field can spell the token, so `ppMSLStmt "    " (.varDecl .int
+    "threadgroup_barrier" (.immU64 0))` mentions it without being the barrier statement. -/
+abbrev StmtTokenClean (s : MSLStmt) : Prop :=
+  s = .threadgroupBarrier ∨ barrierOccs (ppMSLStmt "    " s) = 0
+
+/-- **Printer correspondence for one statement**, at the arity `ppMSLKernel` uses: a
+    token-clean statement's rendered MSL text mentions `threadgroup_barrier` exactly when
+    the statement is `threadgroup_barrier`. -/
+theorem ppMSLStmt_token_iff (s : MSLStmt) (h : StmtTokenClean s) :
+    (0 < barrierOccs (ppMSLStmt "    " s)) ↔ s = .threadgroupBarrier := by
+  rcases h with rfl | h0
+  · rw [ppMSLStmt_barrier_token]
+    decide
+  · constructor
+    · intro hlt
+      omega
+    · intro hs
+      subst hs
+      rw [ppMSLStmt_barrier_token] at h0
+      omega
+
+/-- The rendered body lines of a kernel: exactly the `String.intercalate "\n"` argument
+    `ppMSLKernel` builds its body from. -/
+def ppMSLKernelBodyLines (k : MSLKernelDecl) : List String :=
+  k.body.map (ppMSLStmt "    ")
+
+/-- `ppMSLKernel`'s text is its signature prefix, its parameters, its shared declarations and
+    the rendered body lines, joined by newlines. -/
+theorem ppMSLKernel_eq (k : MSLKernelDecl) :
+    ppMSLKernel k =
+      ppMSLKernelSignaturePrefix k.name ++ String.intercalate ",\n" (k.params.map ppMSLParam) ++
+        "\n) {\n" ++
+        String.intercalate "\n"
+          (k.sharedDecls.map ppMSLThreadgroupDecl ++ ppMSLKernelBodyLines k) ++
+        "\n}" := rfl
+
+/-- Text-level barrier count: occurrences of the `threadgroup_barrier` token in the rendered
+    MSL text of the kernel's body statements. -/
+def mslTextBarrierCount (k : MSLKernelDecl) : Nat :=
+  (k.body.map fun s => barrierOccs (ppMSLStmt "    " s)).sum
+
+/-- Occurrences of the barrier token in the whole rendered kernel text. -/
+def mslWholeTextBarrierCount (k : MSLKernelDecl) : Nat :=
+  barrierOccs (ppMSLKernel k)
+
+/-- A kernel is barrier-token-clean when no body statement other than a
+    `threadgroup_barrier` renders the token. -/
+abbrev KernelTokenClean (k : MSLKernelDecl) : Prop :=
+  ∀ s ∈ k.body, StmtTokenClean s
+
+/-- The statement predicate `mslBarrierCount` filters on. -/
+def isBarrierStmt : MSLStmt → Bool
+  | .threadgroupBarrier => true
+  | _ => false
+
+theorem mslBarrierCount_eq (k : MSLKernelDecl) :
+    mslBarrierCount k = (k.body.filter isBarrierStmt).length := rfl
+
+theorem textBarrierCount_eq_of_clean (body : List MSLStmt)
+    (h : ∀ s ∈ body, StmtTokenClean s) :
+    (body.map fun s => barrierOccs (ppMSLStmt "    " s)).sum =
+      (body.filter isBarrierStmt).length := by
+  induction body with
+  | nil => rfl
+  | cons s rest ih =>
+    have hs : StmtTokenClean s := h s (List.mem_cons_self ..)
+    have hr : ∀ s' ∈ rest, StmtTokenClean s' := fun s' hm => h s' (List.mem_cons_of_mem s hm)
+    simp only [List.map_cons, List.sum_cons, List.filter_cons]
+    rcases hs with rfl | h0
+    · have ht : isBarrierStmt .threadgroupBarrier = true := rfl
+      rw [ppMSLStmt_barrier_token, ih hr, ht]
+      simp only [ite_true, List.length_cons]
+      omega
+    · have hne : s ≠ .threadgroupBarrier := by
+        intro heq
+        subst heq
+        rw [ppMSLStmt_barrier_token] at h0
+        omega
+      have hf : isBarrierStmt s = false := by
+        cases s
+        all_goals first | rfl | exact False.elim (absurd rfl hne)
+      rw [hf, h0, ih hr]
+      simp [Nat.zero_add]
+
+/-- **Lift:** for a barrier-token-clean kernel, the text-level barrier count equals the
+    structural counter `mslBarrierCount`. -/
+theorem mslTextBarrierCount_eq_of_clean (k : MSLKernelDecl) (h : KernelTokenClean k) :
+    mslTextBarrierCount k = mslBarrierCount k := by
+  rw [mslBarrierCount_eq]
+  exact textBarrierCount_eq_of_clean k.body h
+
+/-- Every `threadgroup_barrier` statement in a kernel body puts at least one
+    `threadgroup_barrier` token into the rendered MSL text: the text-level counter is never
+    below the structural one. -/
+theorem barrierCount_le_textBarrierCount (body : List MSLStmt) :
+    (body.filter isBarrierStmt).length ≤
+      (body.map fun s => barrierOccs (ppMSLStmt "    " s)).sum := by
+  induction body with
+  | nil => simp
+  | cons s rest ih =>
+    simp only [List.filter_cons, List.map_cons, List.sum_cons]
+    cases hs : isBarrierStmt s
+    · simp only [Bool.false_eq_true, ite_false]
+      omega
+    · have hbar : s = .threadgroupBarrier := by
+        cases s <;> simp_all [isBarrierStmt]
+      subst hbar
+      simp only [ite_true, List.length_cons, ppMSLStmt_barrier_token]
+      omega
+
+/-- The emitted MSL text of a lowered kernel mentions `threadgroup_barrier` at least as often
+    as its body contains `threadgroup_barrier` statements. -/
+theorem mslBarrierCount_le_mslTextBarrierCount (k : MSLKernelDecl) :
+    mslBarrierCount k ≤ mslTextBarrierCount k := by
+  rw [mslBarrierCount_eq]
+  exact barrierCount_le_textBarrierCount k.body
+
+/-- **The barrier mutant at the text level, positive side:** the emitted MSL text of the
+    lowered staged-stencil kernel mentions `threadgroup_barrier`. -/
+theorem stagedKernel_text_has_barrier : 0 < mslTextBarrierCount stagedKernel := by
+  have h1 : mslBarrierCount stagedKernel = 1 := by decide
+  have h2 := mslBarrierCount_le_mslTextBarrierCount stagedKernel
+  omega
+
+/-- **The barrier mutant at the text level, negative side:** the emitted MSL text of the
+    kernel with its barriers dropped mentions `threadgroup_barrier` zero times. -/
+theorem stagedStencilNoBarrier_text_zero
+    (h : KernelTokenClean (dropBarriers stagedKernel)) :
+    mslTextBarrierCount (dropBarriers stagedKernel) = 0 := by
+  rw [mslTextBarrierCount_eq_of_clean _ h]
   decide
 
 end LeanNative.Metal
