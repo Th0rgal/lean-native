@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'LeanNative/Metal/**'
       - 'scripts/metal-smoke/**'
       - '.github/workflows/metal-device-smoke.yml'
 
