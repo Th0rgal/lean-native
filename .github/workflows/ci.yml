@@ -135,7 +135,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@087cde5ec7db9d75be3067a0c88d9d12aeb7f31b
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@b058245639dd8546e6a8cae2a40fa85fe1e6e05a
 
       - name: Pull rolling turbo-lean-cache Pre-Release (read-only)
         env:
@@ -623,7 +623,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@087cde5ec7db9d75be3067a0c88d9d12aeb7f31b
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@b058245639dd8546e6a8cae2a40fa85fe1e6e05a
 
       - name: Seed CAS & push rolling turbo-lean-cache Pre-Release (main push only)
         env:
