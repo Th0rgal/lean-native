@@ -1,7 +1,7 @@
 # Spec Card — Wave 2 GPU Lowering: Metal Half
 
 - **Repository**: `Th0rgal/lean-native`
-- **Base Commit**: `cd53b31` (`origin/main`)
+- **Base Commit**: `f58e638` (PR #24 base, `origin/main`)
 - **Track**: `feat/wave2-gpu-metal`
 - **Covered files**: `LeanNative/Metal/Syntax.lean`, `LeanNative/Metal/MapLowerProofs.lean`
   (built by `LeanNativeMetal`; `LeanNative/Proofs/AxiomAudit.lean` is **not** touched, so
@@ -30,44 +30,62 @@
 - **Requirement mapping:**
   - **Gate 1 (lowering round-trip)** -> `laneVarNames` / `mslVarName` / `parseVarName`
     (`Syntax.lean:307-315`, a finite `v0…v63` name table — a `toString` / `toNat?`
-    round-trip has no lemma in Lean 4.36), `laneVarNames_roundtrip` (`:25`),
-    `mslVarName_lt` (`:29`), `parseVarName_mslVarName` (`:34`),
-    `readbackScalarTy_lowerScalarTy` (`:42`), `readbackPrimOp_lowerPrimOp` (`:46`),
-    `readbackLane_store` (`:59`), `readbackLane_varDecl` (`:66`),
-    `readbackLane_lowerLaneBody` (`:83`), `MSLBlock.toList_ofList` (`:130`),
-    `mslLaneCode_lowerMapKernel` (`:136`), `mslMapLaneCode_lowerMapKernel` (`:171`).
+    round-trip has no lemma in Lean 4.36), `laneVarNames_roundtrip` (`:28`),
+    `mslVarName_lt` (`:32`), `parseVarName_mslVarName` (`:37`),
+    `readbackScalarTy_lowerScalarTy` (`:45`), `readbackPrimOp_lowerPrimOp` (`:52`),
+    `readbackLane_store` (`:65`), `readbackLane_varDecl` (`:72`),
+    `readbackLane_lowerLaneBody` (`:89`), `MSLBlock.toList_ofList` (`:136`),
+    `mslLaneCode_lowerMapKernel` (`:142`), `mslMapLaneCode_lowerMapKernel` (`:177`).
   - **Gate 1 (`OmniEval` refinement)** -> `evalLaneCode` (`Syntax.lean:509`),
-    `evalLaneCode_of_omniEval` (`:182`, induction on `MapLaneBody`: whatever `OmniEval`
+    `evalLaneCode_of_omniEval` (`:188`, induction on `MapLaneBody`: whatever `OmniEval`
     proves about an accepted lane body, `evalLaneCode` computes),
     `laneValOf` / `mslLaneVal` (`Syntax.lean:518-525`),
-    `mslLaneVal_eq_of_laneBodyComputes` (`:199`, a lowered kernel's lane computes exactly
+    `mslLaneVal_eq_of_laneBodyComputes` (`:205`, a lowered kernel's lane computes exactly
     the `f` its source lane body computes).
-  - **Gate 2 (`RefinesOn`)** -> `mapLaneAdmitted` (`:215`, `tid` and `n` bound to `i32`
-    words with `tid < n`), `evalGuard_tid_lt` (`:221`), `mapLaneCodeOf` (`:230`),
-    `metalMapLane_refines` (`:235`).
-  - **Gate 3 (mutants)** -> `dropBarriers` / `mslBarrierCount` (`Syntax.lean:568-572`),
-    `mslScratchTrace` (`:376`), `mslScratchTrace_eq` (`:381`),
-    `stagedStencil_barrierEpochContract` (`:389`),
-    `stagedStencilNoBarrier_not_contract` (`:401`),
-    `stagedStencilNoBarrier_readsStale` (`:414`); `dropTidGuard` /
+  - **Gate 2 (`RefinesOn`)** -> `mapLaneAdmitted` (`:221`, `tid` and `n` bound to `i32`
+    words with `tid < n`), `evalGuard_tid_lt` (`:227`), `mapLaneCodeOf` (`:236`),
+    `metalMapLane_refines` (`:241`).
+  - **Gate 3 (mutants)** -> recursive `stmtBarrierCount` / `blockBarrierCount` /
+    `mslBarrierCount` / `dropStmtBarriers` / `dropBlockBarriers` / `dropBarriers`
+    (`Syntax.lean:570-609`, the counters recurse through `ifElse` / `forLoop` / `whileLoop`
+    and `dropBarriers` drops barriers at any nesting depth), `mslScratchTrace` (`:382`),
+    `mslScratchTrace_eq` (`:387`), `stagedStencil_barrierEpochContract` (`:395`),
+    `stagedStencilNoBarrier_not_contract` (`:407`),
+    `stagedStencilNoBarrier_readsStale` (`:420`); `dropTidGuard` /
     `mslLaneCodeNoGuard` (`Syntax.lean:497-503`), `metalMapLane` / `metalMapLaneOob`
-    (`:258`, `:263`), `metalMapLane_eq_refLane` (`:321`),
-    `metalMapLaneOob_eq_mutant` (`:326`), `metalMapLaneOob_clobbersTail` (`:332`),
-    `metalMapLaneOob_not_contract` (`:344`).
-  - **Emitted-text barrier count** -> `barrierToken` / `startsWithPat` / `countOccAux` /
-    `countOcc` / `barrierOccs` (`:434-451`), `ppMSLStmt_barrier_token` (`:456`),
-    `StmtTokenClean` / `ppMSLStmt_token_iff` (`:459-473`), `ppMSLKernelBodyLines` /
-    `ppMSLKernel_eq` (`:476-502`), `mslTextBarrierCount` / `mslWholeTextBarrierCount`
-    (`:506`, `:510`), `isBarrierStmt` / `mslBarrierCount_eq` (`:519`, `:523`),
-    `textBarrierCount_eq_of_clean` (`:526`), `mslTextBarrierCount_eq_of_clean` (`:554`),
-    `barrierCount_le_textBarrierCount` (`:562`),
-    `mslBarrierCount_le_mslTextBarrierCount` (`:580`),
-    `stagedKernel_text_has_barrier` (`:587`), `stagedStencilNoBarrier_text_zero` (`:594`).
-  - **Positive traces** -> `doubleLoop` / `doubleKernel` / `doubleStmts` (`:270-276`),
-    `doubleLoop_lowers` (`:278`), `doubleBody_lowers` (`:280`),
-    `doubleBody_accepted` (`:282`), `doubleLaneCode` (`:285`),
-    `doubleLaneCodeNoGuard` (`:287`), `doubleLaneVal_eq` (`:290`),
-    `doubleLaneValNoGuard_eq` (`:305`), `metalMapLane_traces` (`:424`).
+    (`:264`, `:269`), `metalMapLane_eq_refLane` (`:327`),
+    `metalMapLaneOob_eq_mutant` (`:332`), `metalMapLaneOob_clobbersTail` (`:338`),
+    `metalMapLaneOob_not_contract` (`:350`).
+  - **Emitted-text barrier count** -> `barrierToken` (`:441`), `startsWithPat` (`:444`),
+    `countOccAux` (`:451`), `countOcc` (`:456`), `occFreeS` (`:475`), `barrierOccs` (`:478`),
+    `countOcc_append` (`:629`), `barrierOccs_append` (`:706`),
+    `occFreeS_intercalate` (`:765`), `occFreeS_intercalate'` (`:778`),
+    `intercalate_occ` (`:863`), `noStraddleS` (`:1058`), `barrierOccs_append'` (`:1072`),
+    `noStraddleS_intercalate` (`:1119`), `noStraddleS_intercalate'` (`:1132`),
+    `intercalate_occ'` (`:1162`), `fieldClean` (`:794`), `typeClean` (`:797`),
+    `exprClean` (`:807`), `stmtClean` / `blockClean` (`:1174`, `:1187`),
+    `stmtNoBarrier` / `blockNoBarrier` (`:1194`, `:1198`),
+    `typeClean_free` (`:877`), `exprClean_free` (`:929`),
+    `stmtClean_free` / `blockClean_lines_free` (`:1251`, `:1313`),
+    `stmtClean_ns` / `blockClean_ns` (`:1327`, `:1393`),
+    `stmtClean_occ` / `blockClean_occ` (`:1441`, `:1613`),
+    `stmtList_ns` / `stmtList_occ` (`:1623`, `:1633`),
+    `attrClean` / `attrClean_free` (`:1644`, `:1648`),
+    `paramClean` / `paramClean_free` (`:1663`, `:1681`),
+    `sharedDeclClean` / `sharedDeclClean_free` (`:1695`, `:1698`),
+    `paramList_occ` / `paramList_ns` (`:1705`, `:1713`),
+    `sharedList_occ` / `sharedList_ns` (`:1724`, `:1733`),
+    `KernelTokenClean` (`:1747`), `mslTextBarrierCount` (`:1752`),
+    `mslTextBarrierCount_eq_of_clean` (`:1756`),
+    `stagedKernel_tokenClean` (`:1830`),
+    `dropBarriers_stagedKernel_tokenClean` (`:1833`),
+    `mslTextBarrierCount_stagedKernel` (`:1837`),
+    `mslTextBarrierCount_dropBarriers_stagedKernel` (`:1842`).
+  - **Positive traces** -> `doubleLoop` / `doubleKernel` / `doubleStmts` (`:276-282`),
+    `doubleLoop_lowers` (`:284`), `doubleBody_lowers` (`:286`),
+    `doubleBody_accepted` (`:288`), `doubleLaneCode` (`:291`),
+    `doubleLaneCodeNoGuard` (`:293`), `doubleLaneVal_eq` (`:296`),
+    `doubleLaneValNoGuard_eq` (`:311`), `metalMapLane_traces` (`:430`).
 
 - **Gate 2 statement (`metalMapLane_refines`):**
   `RefinesOn prog prog mapLaneAdmitted L.body (mapLaneCodeOf k)` for every `MapLoop` `L`
@@ -87,6 +105,9 @@
     `barrierEpochContract`.
   - `metalMapLane_eq_refLane`: the lowered kernel's lane is definitionally the reference
     lane of `Wave2Specs` on the benchmark body.
+  - `mslTextBarrierCount_stagedKernel` / `mslTextBarrierCount_dropBarriers_stagedKernel`:
+    `mslTextBarrierCount stagedKernel = 1` and
+    `mslTextBarrierCount (dropBarriers stagedKernel) = 0`, both **unconditional**.
 
 - **Epistemic boundary:**
   - **Proved (`kernel-checked`, `0 sorry`, `0 native_decide`, `0 bv_decide`):** every
@@ -111,13 +132,26 @@
       refutation.
     - `mslScratchTrace` is the trace the lowered kernel's *structure* issues. The emitted MSL
       text is tied to it at the printer's own arity, not by parsing a file:
-      `ppMSLStmt_barrier_token` (a barrier statement renders `threadgroup_barrier` exactly
-      once), `mslBarrierCount_le_mslTextBarrierCount` (unconditional: the emitted text of any
-      kernel mentions the token at least as often as its body contains barrier statements) and
-      `mslTextBarrierCount_eq_of_clean` (equality for a barrier-token-clean kernel). The
-      equality direction needs `KernelTokenClean`, which is a genuine hypothesis: arbitrary
-      identifier strings reach the emitted text verbatim, so a `varDecl` named
-      `threadgroup_barrier` would mention the token without being a barrier.
+      `mslTextBarrierCount_eq_of_clean` proves `mslTextBarrierCount k = mslBarrierCount k`
+      for every kernel with `KernelTokenClean k = true`, where `mslTextBarrierCount` counts
+      markers in `ppMSLKernel k` and `mslBarrierCount` counts barrier statements in
+      `k.body`. `KernelTokenClean` is a genuine hypothesis: arbitrary identifier strings
+      reach the emitted text verbatim, so a `varDecl` whose name contains the marker would
+      mention it without being a barrier. `fieldClean` (`:794`) is exactly that exclusion.
+    - **The counted marker is `barrierToken = "_barrier".toList` (`:441`), not the full MSL
+      keyword `threadgroup_barrier`.** `noStraddle` refuses a left argument that ends in a
+      proper prefix of the token, and `ppMSLAddressSpace .threadgroup` / `.thread` are such
+      prefixes, so counting the full keyword would make `KernelTokenClean` unsatisfiable for
+      every kernel that declares a threadgroup address space. A barrier statement still
+      renders the full keyword and therefore contributes exactly one marker.
+    - **`stmtClean` is a scope restriction, not a proof gap.** `forLoop`, `whileLoop`,
+      `.structLit`, `.call`, `.immF16` / `.immF32` / `.immF64`, `.arrayDecl`, `.callAssign`,
+      atomics and simd ops return `false`, as do parameters of `.threadArr` type (their
+      qualifier depends on a flag that is not an identifier or string field). Kernels using
+      them are outside the correspondence. `stagedKernel` and `dropBarriers stagedKernel`
+      are both proved clean by `decide` (`stagedKernel_tokenClean`,
+      `dropBarriers_stagedKernel_tokenClean`), which is what makes the two concrete
+      text-count theorems unconditional.
     - `AxiomAudit.lean` is outside this change's footprint, so `pureKernelTheorems` does
       not list these theorems and the CI `audit-spec` policy is not applied to them.
   - **Outside scope:** lane bodies that allocate, call externals, branch, or have more than
@@ -125,13 +159,13 @@
     grids, multiple workgroups, atomics and simdgroup collectives; `Float` lanes;
     PTX (`LeanNative/CUDA`) and the `Vec128` / `Vec256` SIMD half.
 
-## Sites at `cd53b31` + this branch
+## Sites at `f58e638` + this branch
 
 | Obligation | Where it lives | Today |
 | :--- | :--- | :--- |
 | `LNIR0 -> Metal 3.0` `map` loops | `lowerMapKernel` (`Syntax.lean:463`) | `mslMapLaneCode_lowerMapKernel` |
 | lane body -> MSL statements | `lowerLaneBody` (`Syntax.lean:401`) | proved: `readbackLane_lowerLaneBody` |
 | `OmniEval` -> lane evaluator | `evalLaneCode` (`Syntax.lean:509`) | proved: `evalLaneCode_of_omniEval` |
-| gate 2 `RefinesOn` | `mapLaneCodeOf` (`MapLowerProofs.lean:230`) | proved: `metalMapLane_refines` |
-| `barrierEpochContract` | `threadgroupBarrier` (`Syntax.lean:206`) | `stagedStencil_barrierEpochContract` |
-| `gpuKernelContract` | `metalMapLane` (`MapLowerProofs.lean:258`) | traces + mutants only; no general theorem |
+| gate 2 `RefinesOn` | `mapLaneCodeOf` (`MapLowerProofs.lean:236`) | proved: `metalMapLane_refines` |
+| `barrierEpochContract` | `threadgroupBarrier` (`Syntax.lean:214`) | `stagedStencil_barrierEpochContract` |
+| `gpuKernelContract` | `metalMapLane` (`MapLowerProofs.lean:264`) | traces + mutants only; no general theorem |
