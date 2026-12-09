@@ -319,7 +319,7 @@ def parseVarName (s : String) : Option VarId :=
     aliases `i64` in MSL, so it would not read back. Signed `ashr` is not lowered either:
     `>>` on an unsigned MSL type is a logical shift. -/
 def lowerScalarTy : ScalarTy → Option MSLType
-  | .i1    => some .bool
+  | .i1    => none
   | .i8    => some .uchar
   | .i16   => some .ushort
   | .i32   => some .uint
@@ -328,7 +328,6 @@ def lowerScalarTy : ScalarTy → Option MSLType
 
 /-- Inverse of `lowerScalarTy` on the types it emits. -/
 def readbackScalarTy : MSLType → Option ScalarTy
-  | .bool   => some .i1
   | .uchar  => some .i8
   | .ushort => some .i16
   | .uint   => some .i32
