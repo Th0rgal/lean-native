@@ -117,4 +117,78 @@ def hasAbi (sym : String) (ps : List LLVMType) (r : LLVMType) : Bool :=
 #guard LeanNative.Driver.Wave1Rows.all.map (·.name) == ["R1", "R2", "R3", "R4"]
 #guard LeanNative.Driver.Wave1Rows.all.all fun r => r.expected.endsWith "\n" && !r.requiredCalls.isEmpty
 
+#guard lowerableExtern none
+#guard lowerableExtern (some (.standard `c "lean_nat_add"))
+#guard lowerableExtern (some .opaque)
+#guard !lowerableExtern (some (.inline `c "#1 + #2"))
+#guard !lowerableExtern (some (.adhoc `c))
+#guard !lowerableExtern (some (.adhoc `all))
+
+@[extern c inline "lean_native_inline_probe(#1)"]
+def inlineProbe (x : UInt32) : UInt32 := x
+
+@[extern "lean_native_standard_probe"]
+def standardProbe (x : UInt32) : UInt32 := x
+
+def adhocProbe (x : UInt32) : UInt32 := x
+
+@[extern inline "lean_native_inline_backend_probe(#1)"]
+def inlineBackendProbe (x : UInt32) : UInt32 := x
+
+run_cmd do
+  let env ← Lean.getEnv
+  let inlineN := `LeanNative.Tests.Wave1Coverage.inlineProbe
+  let adhocN := `LeanNative.Tests.Wave1Coverage.adhocProbe
+  let standardN := `LeanNative.Tests.Wave1Coverage.standardProbe
+  let inlineBackendN := `LeanNative.Tests.Wave1Coverage.inlineBackendProbe
+  let entryIn (e : Lean.Environment) (n : Lean.Name) : Option Lean.ExternEntry :=
+    Lean.getExternAttrData? e n |>.bind (Lean.getExternEntryFor · `c)
+  let entry := entryIn env
+  for n in [inlineN, adhocN, standardN, inlineBackendN] do
+    unless (env.find? n).isSome do
+      throwError s!"{n}: declaration absent, rejection would be vacuous"
+    unless (← Lean.Elab.Command.liftCoreM (Lean.Compiler.LCNF.getImpureSignature? n)).isSome do
+      throwError s!"{n}: absent impure signature would make the rejection vacuous"
+  unless entry inlineN == some (.inline `c "lean_native_inline_probe(#1)") do
+    throwError "inline probe: expected an inline entry for the C backend"
+  unless entry standardN == some (.standard `all "lean_native_standard_probe") do
+    throwError "standard probe: expected a standard entry"
+  unless (entry adhocN).isNone do
+    throwError "adhoc probe: expected no extern entry before the adhoc rewrite"
+  unless (entry inlineBackendN).isNone do
+    throwError "inline-backend probe: `@[extern inline ...]` names a backend, not an inline entry"
+  unless (Lean.getExternNameFor env `c inlineN).isNone do
+    throwError "inline probe: pre-fix classifier reported a C name"
+  unless (Lean.getExternNameFor env `c standardN) == some "lean_native_standard_probe" do
+    throwError "standard probe: expected a C name"
+  unless !lowerableExtern (entry inlineN) do
+    throwError "inline entry must be rejected"
+  unless lowerableExtern (entry standardN) do
+    throwError "standard entry must stay lowerable"
+  let inlineInfo : Option CalleeInfo ← Lean.Elab.Command.liftCoreM (calleeInfo? "" [] inlineN)
+  let stdInfo : Option CalleeInfo ← Lean.Elab.Command.liftCoreM (calleeInfo? "" [] standardN)
+  let backendInfo : Option CalleeInfo ← Lean.Elab.Command.liftCoreM (calleeInfo? "" [] inlineBackendN)
+  unless inlineInfo.isNone do
+    throwError "inline probe: ingestion must reject"
+  let some std := stdInfo | throwError "standard probe: ingestion must accept"
+  unless std.isExtern && std.sym == "lean_native_standard_probe" do
+    throwError "standard probe: expected a direct extern"
+  let some backend := backendInfo | throwError "inline-backend probe: ingestion must accept"
+  unless !backend.isExtern do
+    throwError "inline-backend probe: expected an ordinary Lean callee"
+  let adhocEnv ← match Lean.externAttr.setParam env adhocN { entries := [.adhoc `c] } with
+    | .ok e => pure e
+    | .error msg => throwError "adhoc probe: {msg}"
+  unless entryIn adhocEnv adhocN == some (.adhoc `c) do
+    throwError "adhoc probe: expected an adhoc entry for the C backend"
+  unless (Lean.getExternNameFor adhocEnv `c adhocN).isNone do
+    throwError "adhoc probe: pre-fix classifier reported a C name"
+  unless !lowerableExtern (entryIn adhocEnv adhocN) do
+    throwError "adhoc entry must be rejected"
+  Lean.modifyEnv fun _ => adhocEnv
+  let adhocInfo : Option CalleeInfo ← Lean.Elab.Command.liftCoreM (calleeInfo? "" [] adhocN)
+  Lean.modifyEnv fun _ => env
+  unless adhocInfo.isNone do
+    throwError "adhoc probe: ingestion must reject"
+
 end LeanNative.Tests.Wave1Coverage

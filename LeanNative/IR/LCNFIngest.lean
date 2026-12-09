@@ -730,10 +730,20 @@ def constReadOf? (env : Lean.Environment) (fn : Lean.Name) (sym : String) (retTy
   else
     return (cTy, sym)
 
+def lowerableExtern (e : Option Lean.ExternEntry) : Bool :=
+  match e with
+  | none => true
+  | some (.standard ..) => true
+  | some .opaque => true
+  | some (.inline ..) => false
+  | some (.adhoc ..) => false
+
 /-- C-ABI view of callee `fn` (`none` when it has no impure signature or uses `Float`). -/
 def calleeInfo? (pkgPfx : String) (localNames : List Lean.Name) (fn : Lean.Name) :
     Lean.CoreM (Option CalleeInfo) := do
   let env ← getEnv
+  if !lowerableExtern (Lean.getExternAttrData? env fn |>.bind (Lean.getExternEntryFor · `c)) then
+    return none
   let some sig ← Lean.Compiler.LCNF.getImpureSignature? fn | return none
   let ext? := Lean.getExternNameFor env `c fn
   let isExtern := ext?.isSome

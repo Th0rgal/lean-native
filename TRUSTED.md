@@ -73,7 +73,7 @@ host CPU hardware.
 
 ### Nullary constant reads and project FFI calls
 
-`LeanNative/IR/LCNFIngest.lean`, 810 lines\
+`LeanNative/IR/LCNFIngest.lean`, 820 lines\
 `LeanNative/Driver/BuildExe.lean`, 393 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
@@ -88,6 +88,18 @@ host CPU hardware.
     dropped, as in the call `EmitC` emits.
 - **Not tested:** Executing project FFI calls (`lean-sys`, `lean-ui`): `build-exe` does not link
   project C libraries, so those calls are exercised only by the coverage census.
+
+### Fail-closed extern ingestion regression
+
+`LeanNative/Tests/Wave1CoverageTests.lean`, 194 lines
+
+- **Does:** Declares real `@[extern c inline "…"]`, `@[extern "…"]` and `@[extern inline "…"]`
+  probes and asserts at elaboration time that `calleeInfo?` rejects the `c`-backend `inline` and
+  `adhoc` entries core's `EmitC` cannot mirror, while `standard`, `opaque` and `none` still lower.
+- **Trusted:** The `extern` markers are test fixtures only; no probe is called at runtime.
+- **Not tested:** An `@[extern]` (adhoc) declaration in a C-compiled module, which core's own
+  `EmitC` refuses to emit (`failed to emit extern application`); the adhoc entry is installed on a
+  real declaration with `Lean.externAttr.setParam` and the environment is restored afterwards.
 
 ## Bitvector SAT + LRAT kernel certificates (`bv_decide`)
 
