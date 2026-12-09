@@ -152,6 +152,27 @@
       are both proved clean by `decide` (`stagedKernel_tokenClean`,
       `dropBarriers_stagedKernel_tokenClean`), which is what makes the two concrete
       text-count theorems unconditional.
+    - **Per-op agreement is proved against the real MSL evaluator, on the `s ≠ .i1` domain.**
+      `lowerPrimOp_agrees` (`MapLowerProofs.lean`) states that whatever `lowerPrimOp` emits
+      for `op` at scalar type `s`, `evalMSLExpr` (`Eval.lean:1738`) computes exactly the value
+      `evalPrimOp` (`Semantics/HeapAndPrim.lean:155`) computes on the source operands. The
+      eight per-op lemmas behind it are `mslAdd_agrees`, `mslSub_agrees`, `mslMul_agrees`,
+      `mslBitAnd_agrees`, `mslBitOr_agrees`, `mslBitXor_agrees`, `mslShl_agrees`,
+      `mslLshr_agrees`; `shiftAmount_lt` shows the emitted `b & s.shiftMask64` keeps the shift
+      amount inside `finishShift`'s `shiftOutOfRange` guard for every lowered width.
+      The counted domain excludes `.i1`: `lowerScalarTy .i1 = some .bool`, and
+      `maskForType .bool v = if v = 0 then 0 else 1` while `ScalarTy.i1.clamp v = v &&& 1`,
+      so `.add` on `.i1` genuinely differs (`1 + 1` is `1` in MSL, `0` in `LNIR0`). That is a
+      semantic divergence of the two evaluators, not a proof gap, and is reported as such.
+    - **The lane-stream lift is not yet proved.** Section 8.1 of `MapLowerProofs.lean`
+      supplies the local-store read-back lemmas the lift needs (`lookup_setAssoc_self`,
+      `lookup_setAssoc_ne`, `lookupType_setTypeAssoc_self`, `lookupType_setTypeAssoc_ne`,
+      `lookup_bindScalar_self` / `_ne`, `lookupType_bindScalar_self` / `_ne`). What is still
+      missing is the induction over `Code` that chains `lowerLaneBody`'s emitted `varDecl`
+      statements through `execNonBarrierStmt` (`Eval.lean:1431`) to conclude that the emitted
+      lane code binds `mslVarName r` to `LaneBodyComputes`'s `f`. The final
+      `indexAssign "out" (.var "tid") (.var r)` write stays covered by the existing trace
+      theorems.
     - `AxiomAudit.lean` is outside this change's footprint, so `pureKernelTheorems` does
       not list these theorems and the CI `audit-spec` policy is not applied to them.
   - **Outside scope:** lane bodies that allocate, call externals, branch, or have more than

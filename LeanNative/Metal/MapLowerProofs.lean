@@ -1844,4 +1844,410 @@ theorem mslTextBarrierCount_dropBarriers_stagedKernel :
   rw [mslTextBarrierCount_eq_of_clean dropBarriers_stagedKernel_tokenClean]
   decide
 
+/-! ### 8. Per-op agreement between the emitted MSL and `evalPrimOp`
+
+`evalLaneCode` (Gate 1) is an `LNIR0` interpreter, so `evalLaneCode_of_omniEval` never mentions
+an MSL instruction.  This section supplies the missing link: for every op the Metal lowering
+emits, the **real** MSL evaluator `evalMSLExpr` (`LeanNative/Metal/Eval.lean`) computes exactly
+what `evalPrimOp` computes on the source operands, at the MSL type `lowerScalarTy` emits.
+
+The counted domain is `s ≠ .i1`: `lowerScalarTy .i1 = some .bool`, and `maskForType .bool` is
+`if v = 0 then 0 else 1` while `ScalarTy.i1.clamp` is `v &&& 1`.  They disagree on `.add`
+(`1 + 1` is `1` in MSL and `0` in `LNIR0`), so `bool` lanes are outside the agreement. -/
+
+/-- At the MSL type `lowerScalarTy` emits, `maskForType` is `ScalarTy.clamp`. -/
+theorem lowerScalarTy_ne_i1 {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (v : BitVec 64) : maskForType mty v = s.clamp v := by
+  cases s
+  · exact absurd rfl hs
+  all_goals simp [lowerScalarTy] at hTy
+  all_goals subst hTy
+  all_goals simp [maskForType, ScalarTy.clamp, ScalarTy.mask64]
+  all_goals try rw [BitVec.and_assoc, BitVec.and_self]
+  all_goals try rw [show (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 from by decide,
+    BitVec.and_allOnes]
+
+/-- The usual-arithmetic-conversion facts the MSL evaluator needs at a lowered scalar type. -/
+theorem lowerScalarTy_facts {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) :
+    promoteMSLArithType mty mty = mty ∧ mty.isVector = false ∧ mty.isFloat = false ∧
+      mty.isSigned = false ∧ promoteMSLArithType mty .ulong = .ulong := by
+  cases s
+  · exact absurd rfl hs
+  all_goals simp [lowerScalarTy] at hTy
+  all_goals subst hTy
+  all_goals exact ⟨by decide, by decide, by decide, by decide, by decide⟩
+
+theorem mslCast_self {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (v : BitVec 64) : evalMSLCast mty mty v = .ok (maskForType mty v) := by
+  cases s
+  · exact absurd rfl hs
+  all_goals simp [lowerScalarTy] at hTy
+  all_goals subst hTy
+  all_goals simp [evalMSLCast, maskForType, MSLType.isSigned, MSLType.bitWidth]
+  all_goals try rw [BitVec.and_assoc, BitVec.and_self]
+  all_goals try rw [show (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 from by decide,
+    BitVec.and_allOnes]
+
+theorem mslCast_ulong {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (v : BitVec 64) : evalMSLCast .ulong mty v = .ok (maskForType mty v) := by
+  cases s
+  · exact absurd rfl hs
+  all_goals simp [lowerScalarTy] at hTy
+  all_goals subst hTy
+  all_goals simp [evalMSLCast, maskForType, MSLType.isSigned, MSLType.bitWidth]
+  all_goals try rw [BitVec.and_assoc, BitVec.and_self]
+  all_goals try rw [show (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 from by decide,
+    BitVec.and_allOnes]
+
+theorem mslCast_ulong_self (v : BitVec 64) : evalMSLCast .ulong .ulong v = .ok v := by
+  simp [evalMSLCast, maskForType, MSLType.isSigned, MSLType.bitWidth]
+
+/-- `evalTypedBin` at a lowered scalar type is the masked `BitVec` operation. -/
+theorem mslTypedBin {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (op : MSLBin) (va vb : BitVec 64) :
+    evalTypedBin mty op va vb = (match op with
+      | .add => .ok (maskForType mty (va + vb))
+      | .sub => .ok (maskForType mty (va - vb))
+      | .mul => .ok (maskForType mty (va * vb))
+      | .div => if vb == 0#64 then .divisionByZero else .ok (maskForType mty (va / vb))
+      | .rem => if vb == 0#64 then .divisionByZero else .ok (maskForType mty (va % vb))) := by
+  cases s
+  · exact absurd rfl hs
+  all_goals simp [lowerScalarTy] at hTy
+  all_goals subst hTy
+  all_goals cases op <;> simp [evalTypedBin, maskForType]
+
+/-- The shift amount `lowerPrimOp` emits (`b &&& s.shiftMask64`) is always in range for the
+    MSL evaluator's `shiftOutOfRange` guard. -/
+theorem shiftAmount_lt {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (b : BitVec 64) :
+    (b &&& s.shiftMask64).toNat < mty.bitWidth ∧ mty.bitWidth ≠ 0 := by
+  cases s
+  · exact absurd rfl hs
+  · simp [lowerScalarTy] at hTy
+    subst hTy
+    simp only [ScalarTy.shiftMask64, MSLType.bitWidth]
+    refine ⟨?_, by decide⟩
+    rw [BitVec.toNat_and]
+    have h : (7#64 : BitVec 64).toNat = 7 := by decide
+    rw [h]
+    have h2 : b.toNat &&& 7 ≤ 7 := Nat.and_le_right
+    omega
+  · simp [lowerScalarTy] at hTy
+    subst hTy
+    simp only [ScalarTy.shiftMask64, MSLType.bitWidth]
+    refine ⟨?_, by decide⟩
+    rw [BitVec.toNat_and]
+    have h : (15#64 : BitVec 64).toNat = 15 := by decide
+    rw [h]
+    have h2 : b.toNat &&& 15 ≤ 15 := Nat.and_le_right
+    omega
+  · simp [lowerScalarTy] at hTy
+    subst hTy
+    simp only [ScalarTy.shiftMask64, MSLType.bitWidth]
+    refine ⟨?_, by decide⟩
+    rw [BitVec.toNat_and]
+    have h : (31#64 : BitVec 64).toNat = 31 := by decide
+    rw [h]
+    have h2 : b.toNat &&& 31 ≤ 31 := Nat.and_le_right
+    omega
+  · simp [lowerScalarTy] at hTy
+    subst hTy
+    simp only [ScalarTy.shiftMask64, MSLType.bitWidth]
+    refine ⟨?_, by decide⟩
+    rw [BitVec.toNat_and]
+    have h : (63#64 : BitVec 64).toNat = 63 := by decide
+    rw [h]
+    have h2 : b.toNat &&& 63 ≤ 63 := Nat.and_le_right
+    omega
+  · simp [lowerScalarTy] at hTy
+
+/-- **`add`.** The emitted `a + b` evaluates to `evalPrimOp (.add s)`. -/
+theorem mslAdd_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls } (.add (.var x) (.var y)) =
+      .ok (s.clamp (ax + bx)) := by
+  obtain ⟨hprom, hvec, _, _, _⟩ := lowerScalarTy_facts hTy hs
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBin, inferExprType, hxt, hyt, hprom, hvec]
+  rw [show (false && mty == mty) = false from by simp]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_self hTy hs, hax, hbx, mslTypedBin hTy hs,
+    lowerScalarTy_ne_i1 hTy hs]
+
+/-- **`sub`.** The emitted `a - b` evaluates to `evalPrimOp (.sub s)`. -/
+theorem mslSub_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls } (.sub (.var x) (.var y)) =
+      .ok (s.clamp (ax - bx)) := by
+  obtain ⟨hprom, hvec, _, _, _⟩ := lowerScalarTy_facts hTy hs
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBin, inferExprType, hxt, hyt, hprom, hvec]
+  rw [show (false && mty == mty) = false from by simp]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_self hTy hs, hax, hbx, mslTypedBin hTy hs,
+    lowerScalarTy_ne_i1 hTy hs]
+
+/-- **`mul`.** The emitted `a * b` evaluates to `evalPrimOp (.mul s)`. -/
+theorem mslMul_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls } (.mul (.var x) (.var y)) =
+      .ok (s.clamp (ax * bx)) := by
+  obtain ⟨hprom, hvec, _, _, _⟩ := lowerScalarTy_facts hTy hs
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBin, inferExprType, hxt, hyt, hprom, hvec]
+  rw [show (false && mty == mty) = false from by simp]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_self hTy hs, hax, hbx, mslTypedBin hTy hs,
+    lowerScalarTy_ne_i1 hTy hs]
+
+/-- **`band`.** The emitted `a & b` evaluates to `evalPrimOp (.band s)`. -/
+theorem mslBitAnd_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls } (.bitAnd (.var x) (.var y)) =
+      .ok (s.clamp (ax &&& bx)) := by
+  obtain ⟨hprom, hvec, hfl, _, _⟩ := lowerScalarTy_facts hTy hs
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBitwise, inferExprType, hxt, hyt, hprom, hvec, hfl]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_self hTy hs, hax, hbx,
+    lowerScalarTy_ne_i1 hTy hs]
+
+/-- **`bor`.** The emitted `a | b` evaluates to `evalPrimOp (.bor s)`. -/
+theorem mslBitOr_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls } (.bitOr (.var x) (.var y)) =
+      .ok (s.clamp (ax ||| bx)) := by
+  obtain ⟨hprom, hvec, hfl, _, _⟩ := lowerScalarTy_facts hTy hs
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBitwise, inferExprType, hxt, hyt, hprom, hvec, hfl]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_self hTy hs, hax, hbx,
+    lowerScalarTy_ne_i1 hTy hs]
+
+/-- **`bxor`.** The emitted `a ^ b` evaluates to `evalPrimOp (.bxor s)`. -/
+theorem mslBitXor_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls } (.bitXor (.var x) (.var y)) =
+      .ok (s.clamp (ax ^^^ bx)) := by
+  obtain ⟨hprom, hvec, hfl, _, _⟩ := lowerScalarTy_facts hTy hs
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBitwise, inferExprType, hxt, hyt, hprom, hvec, hfl]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_self hTy hs, hax, hbx,
+    lowerScalarTy_ne_i1 hTy hs]
+
+/-- **`shl`.** The emitted `a << (b & s.shiftMask64)` evaluates to `evalPrimOp (.shl s)`, and
+    the emitted mask keeps the amount inside the MSL evaluator's `shiftOutOfRange` guard. -/
+theorem mslShl_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (_hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls }
+        (.shl (.var x) (.bitAnd (.var y) (.immU64 s.shiftMask64))) =
+      .ok (s.clamp (ax <<< (bx &&& s.shiftMask64))) := by
+  obtain ⟨_, hvec, hfl, hsg, hpu⟩ := lowerScalarTy_facts hTy hs
+  obtain ⟨hr, hw⟩ := shiftAmount_lt hTy hs bx
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBitwise, inferExprType, hxt, hyt, hpu]
+  simp only [MSLType.isFloat, MSLType.isVector]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_ulong hTy hs, hbx, mslCast_ulong_self]
+  simp only [show maskForType .ulong (bx &&& s.shiftMask64) = bx &&& s.shiftMask64 from rfl]
+  simp only [finishShift, inferExprType, hxt, hfl, hvec, hsg]
+  have h1 : (mty.bitWidth == 0) = false := by simp [hw]
+  have h2 : ((bx &&& s.shiftMask64).toNat >= mty.bitWidth) = false := by
+    have h3 : ¬ (mty.bitWidth ≤ (bx &&& s.shiftMask64).toNat) := Nat.not_le.mpr hr
+    simp only [ge_iff_le, h3, Bool.false_eq_true]
+  simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, Bool.false_and]
+  simp only [lowerScalarTy_ne_i1 hTy hs]
+  rfl
+
+/-- **`lshr`.** The emitted `a >> (b & s.shiftMask64)` evaluates to `evalPrimOp (.lshr s)`. -/
+theorem mslLshr_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (x y : String) (ax bx : BitVec 64)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (_hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx) :
+    evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls }
+        (.shr (.var x) (.bitAnd (.var y) (.immU64 s.shiftMask64))) =
+      .ok (s.clamp (ax >>> (bx &&& s.shiftMask64))) := by
+  obtain ⟨_, hvec, hfl, hsg, hpu⟩ := lowerScalarTy_facts hTy hs
+  obtain ⟨hr, hw⟩ := shiftAmount_lt hTy hs bx
+  simp only [evalMSLExpr, evalExprWithCall, bindEval, hx, hy]
+  simp only [finishBitwise, inferExprType, hxt, hyt, hpu]
+  simp only [MSLType.isFloat, MSLType.isVector]
+  simp only [Bool.false_eq_true, ↓reduceIte, mslCast_ulong hTy hs, hbx, mslCast_ulong_self]
+  simp only [show maskForType .ulong (bx &&& s.shiftMask64) = bx &&& s.shiftMask64 from rfl]
+  simp only [finishShift, inferExprType, hxt, hfl, hvec, hsg]
+  have h1 : (mty.bitWidth == 0) = false := by simp [hw]
+  have h2 : ((bx &&& s.shiftMask64).toNat >= mty.bitWidth) = false := by
+    have h3 : ¬ (mty.bitWidth ≤ (bx &&& s.shiftMask64).toNat) := Nat.not_le.mpr hr
+    simp only [ge_iff_le, h3, Bool.false_eq_true]
+  simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+  simp only [lowerScalarTy_ne_i1 hTy hs]
+  rfl
+
+theorem scalarTy_beq_self (s : ScalarTy) : (s == s) = true := by cases s <;> decide
+
+theorem evalPrimOp_add (s : ScalarTy) (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.add s) [.word s a, .word s b] h = some (.word s (s.clamp (a + b))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte]
+
+theorem evalPrimOp_sub (s : ScalarTy) (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.sub s) [.word s a, .word s b] h = some (.word s (s.clamp (a - b))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte]
+
+theorem evalPrimOp_mul (s : ScalarTy) (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.mul s) [.word s a, .word s b] h = some (.word s (s.clamp (a * b))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte]
+
+theorem evalPrimOp_band (s : ScalarTy) (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.band s) [.word s a, .word s b] h = some (.word s (s.clamp (a &&& b))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte]
+
+theorem evalPrimOp_bor (s : ScalarTy) (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.bor s) [.word s a, .word s b] h = some (.word s (s.clamp (a ||| b))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte]
+
+theorem evalPrimOp_bxor (s : ScalarTy) (a b : BitVec 64) (h : Heap) :
+    evalPrimOp (.bxor s) [.word s a, .word s b] h = some (.word s (s.clamp (a ^^^ b))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte]
+
+theorem evalPrimOp_shl {s : ScalarTy} (a b : BitVec 64) (h : Heap) (ha : s.clamp a = a) :
+    evalPrimOp (.shl s) [.word s a, .word s b] h =
+      some (.word s (s.clamp (a <<< (b &&& s.shiftMask64)))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte, ha]
+
+theorem evalPrimOp_lshr {s : ScalarTy} (a b : BitVec 64) (h : Heap) (ha : s.clamp a = a) :
+    evalPrimOp (.lshr s) [.word s a, .word s b] h =
+      some (.word s (s.clamp (a >>> (b &&& s.shiftMask64)))) := by
+  simp only [evalPrimOp, scalarTy_beq_self s, Bool.true_and, ↓reduceIte, ha]
+
+/-! #### 8.1. Local-store lemmas needed to lift §8 over the lane stream
+
+`execNonBarrierStmt`'s `.varDecl` arm writes through `bindValue` → `MSLLocals.bindScalar` →
+`setAssoc`/`setTypeAssoc`.  These four lemmas are the read-back facts the lane-stream lift
+needs; they are stated here so the lift itself is a pure induction on `Code`. -/
+
+theorem lookup_setAssoc_self : ∀ (l : List (String × BitVec 64)) (k : String) (v : BitVec 64),
+    (MSLLocals.setAssoc l k v).lookup k = some v
+  | [], k, v => by simp [MSLLocals.setAssoc]
+  | (a, b) :: rest, k, v => by
+    simp only [MSLLocals.setAssoc]
+    by_cases h : a = k
+    · simp only [h, beq_self_eq_true, ↓reduceIte]
+      rw [List.lookup]; simp only [beq_self_eq_true]
+    · have hb : (a == k) = false := beq_eq_false_iff_ne.mpr h
+      have hc : (k == a) = false := beq_eq_false_iff_ne.mpr (Ne.symm h)
+      simp only [hb, Bool.false_eq_true, ↓reduceIte]
+      rw [List.lookup]; simp only [hc]
+      exact lookup_setAssoc_self rest k v
+
+theorem lookup_setAssoc_ne : ∀ (l : List (String × BitVec 64)) (k k' : String) (v : BitVec 64),
+    k' ≠ k → (MSLLocals.setAssoc l k v).lookup k' = l.lookup k'
+  | [], k, k', v, hne => by
+    simp only [MSLLocals.setAssoc, List.lookup]
+    cases hq : (k' == k)
+    · rfl
+    · exact absurd (beq_iff_eq.mp hq) hne
+  | (a, b) :: rest, k, k', v, hne => by
+    simp only [MSLLocals.setAssoc]
+    by_cases h : a = k
+    · simp only [h, beq_self_eq_true, ↓reduceIte, List.lookup]
+      have hc : (k' == k) = false := beq_eq_false_iff_ne.mpr hne
+      simp only [hc]
+    · have hb : (a == k) = false := beq_eq_false_iff_ne.mpr h
+      simp only [hb, Bool.false_eq_true, ↓reduceIte, List.lookup]
+      cases hq : (k' == a)
+      · exact lookup_setAssoc_ne rest k k' v hne
+      · rfl
+
+theorem lookupType_setTypeAssoc_self : ∀ (l : List (String × MSLType)) (k : String)
+    (t : MSLType), (MSLLocals.setTypeAssoc l k t).lookup k = some t
+  | [], k, t => by simp [MSLLocals.setTypeAssoc]
+  | (a, b) :: rest, k, t => by
+    simp only [MSLLocals.setTypeAssoc]
+    by_cases h : a = k
+    · simp only [h, beq_self_eq_true, ↓reduceIte]
+      rw [List.lookup]; simp only [beq_self_eq_true]
+    · have hb : (a == k) = false := beq_eq_false_iff_ne.mpr h
+      have hc : (k == a) = false := beq_eq_false_iff_ne.mpr (Ne.symm h)
+      simp only [hb, Bool.false_eq_true, ↓reduceIte]
+      rw [List.lookup]; simp only [hc]
+      exact lookupType_setTypeAssoc_self rest k t
+
+theorem lookupType_setTypeAssoc_ne : ∀ (l : List (String × MSLType)) (k k' : String)
+    (t : MSLType), k' ≠ k → (MSLLocals.setTypeAssoc l k t).lookup k' = l.lookup k'
+  | [], k, k', t, hne => by
+    simp only [MSLLocals.setTypeAssoc, List.lookup]
+    cases hq : (k' == k)
+    · rfl
+    · exact absurd (beq_iff_eq.mp hq) hne
+  | (a, b) :: rest, k, k', t, hne => by
+    simp only [MSLLocals.setTypeAssoc]
+    by_cases h : a = k
+    · simp only [h, beq_self_eq_true, ↓reduceIte, List.lookup]
+      have hc : (k' == k) = false := beq_eq_false_iff_ne.mpr hne
+      simp only [hc]
+    · have hb : (a == k) = false := beq_eq_false_iff_ne.mpr h
+      simp only [hb, Bool.false_eq_true, ↓reduceIte, List.lookup]
+      cases hq : (k' == a)
+      · exact lookupType_setTypeAssoc_ne rest k k' t hne
+      · rfl
+
+/-- Reading back a name just bound by `bindScalar`. -/
+theorem lookup_bindScalar_self (ls : MSLLocals) (nm : String) (ty : MSLType) (v : BitVec 64) :
+    (ls.bindScalar nm ty v).lookup? nm = some v := lookup_setAssoc_self ls.vars nm v
+
+theorem lookupType_bindScalar_self (ls : MSLLocals) (nm : String) (ty : MSLType) (v : BitVec 64) :
+    (ls.bindScalar nm ty v).lookupType? nm = some ty := lookupType_setTypeAssoc_self ls.types nm ty
+
+theorem lookup_bindScalar_ne (ls : MSLLocals) (nm nm' : String) (ty : MSLType) (v : BitVec 64)
+    (hne : nm' ≠ nm) : (ls.bindScalar nm ty v).lookup? nm' = ls.lookup? nm' :=
+  lookup_setAssoc_ne ls.vars nm nm' v hne
+
+theorem lookupType_bindScalar_ne (ls : MSLLocals) (nm nm' : String) (ty : MSLType) (v : BitVec 64)
+    (hne : nm' ≠ nm) : (ls.bindScalar nm ty v).lookupType? nm' = ls.lookupType? nm' :=
+  lookupType_setTypeAssoc_ne ls.types nm nm' ty hne
+
+/-- **The per-op correspondence, uniformly over `lowerPrimOp`.**  Whatever `lowerPrimOp` emits
+    for `op` at scalar type `s`, the MSL evaluator computes exactly the value `evalPrimOp`
+    computes on the source operands. -/
+theorem lowerPrimOp_agrees {s : ScalarTy} {mty : MSLType} (hTy : lowerScalarTy s = some mty)
+    (hs : s ≠ .i1) (g : MSLGroupState) (ls : MSLLocals) (op : PrimOp) (x y : String)
+    (ax bx : BitVec 64) (h : Heap) (e : MSLExpr)
+    (hx : ls.lookup? x = some ax) (hy : ls.lookup? y = some bx)
+    (hxt : ls.lookupType? x = some mty) (hyt : ls.lookupType? y = some mty)
+    (hax : maskForType mty ax = ax) (hbx : maskForType mty bx = bx)
+    (he : lowerPrimOp op s [.var x, .var y] = some e) :
+    ∃ v, evalPrimOp op [.word s ax, .word s bx] h = some (.word s v) ∧
+      evalMSLExpr g { tid := ⟨0, 0, 0⟩, locals := ls } e = .ok v := by
+  have hclamp : s.clamp ax = ax := by rw [← lowerScalarTy_ne_i1 hTy hs, hax]
+  cases op <;> simp [lowerPrimOp] at he
+  all_goals try (obtain ⟨rfl, rfl⟩ := he; first
+    | exact ⟨_, evalPrimOp_add _ ax bx h, mslAdd_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩
+    | exact ⟨_, evalPrimOp_sub _ ax bx h, mslSub_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩
+    | exact ⟨_, evalPrimOp_mul _ ax bx h, mslMul_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩
+    | exact ⟨_, evalPrimOp_band _ ax bx h, mslBitAnd_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩
+    | exact ⟨_, evalPrimOp_bor _ ax bx h, mslBitOr_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩
+    | exact ⟨_, evalPrimOp_bxor _ ax bx h, mslBitXor_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩
+    | exact ⟨_, evalPrimOp_shl ax bx h hclamp,
+        mslShl_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩
+    | exact ⟨_, evalPrimOp_lshr ax bx h hclamp,
+        mslLshr_agrees hTy hs g ls x y ax bx hx hy hxt hyt hax hbx⟩)
+
 end LeanNative.Metal
