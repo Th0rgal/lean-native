@@ -54,6 +54,15 @@
     (`:258`, `:263`), `metalMapLane_eq_refLane` (`:321`),
     `metalMapLaneOob_eq_mutant` (`:326`), `metalMapLaneOob_clobbersTail` (`:332`),
     `metalMapLaneOob_not_contract` (`:344`).
+  - **Emitted-text barrier count** -> `barrierToken` / `startsWithPat` / `countOccAux` /
+    `countOcc` / `barrierOccs` (`:434-451`), `ppMSLStmt_barrier_token` (`:456`),
+    `StmtTokenClean` / `ppMSLStmt_token_iff` (`:459-473`), `ppMSLKernelBodyLines` /
+    `ppMSLKernel_eq` (`:476-502`), `mslTextBarrierCount` / `mslWholeTextBarrierCount`
+    (`:506`, `:510`), `isBarrierStmt` / `mslBarrierCount_eq` (`:519`, `:523`),
+    `textBarrierCount_eq_of_clean` (`:526`), `mslTextBarrierCount_eq_of_clean` (`:554`),
+    `barrierCount_le_textBarrierCount` (`:562`),
+    `mslBarrierCount_le_mslTextBarrierCount` (`:580`),
+    `stagedKernel_text_has_barrier` (`:587`), `stagedStencilNoBarrier_text_zero` (`:594`).
   - **Positive traces** -> `doubleLoop` / `doubleKernel` / `doubleStmts` (`:270-276`),
     `doubleLoop_lowers` (`:278`), `doubleBody_lowers` (`:280`),
     `doubleBody_accepted` (`:282`), `doubleLaneCode` (`:285`),
@@ -100,9 +109,15 @@
     - `mapLaneAdmitted` admits only configurations with `tid < n`; the MSL `else` branch is
       `unreachable`, and no claim is made about grid lanes past `n` beyond the mutant
       refutation.
-    - `mslScratchTrace` is the trace the lowered kernel's *structure* issues; that the
-      emitted MSL text has exactly these barriers is read off `mslBarrierCount`, not from a
-      parsed MSL file.
+    - `mslScratchTrace` is the trace the lowered kernel's *structure* issues. The emitted MSL
+      text is tied to it at the printer's own arity, not by parsing a file:
+      `ppMSLStmt_barrier_token` (a barrier statement renders `threadgroup_barrier` exactly
+      once), `mslBarrierCount_le_mslTextBarrierCount` (unconditional: the emitted text of any
+      kernel mentions the token at least as often as its body contains barrier statements) and
+      `mslTextBarrierCount_eq_of_clean` (equality for a barrier-token-clean kernel). The
+      equality direction needs `KernelTokenClean`, which is a genuine hypothesis: arbitrary
+      identifier strings reach the emitted text verbatim, so a `varDecl` named
+      `threadgroup_barrier` would mention the token without being a barrier.
     - `AxiomAudit.lean` is outside this change's footprint, so `pureKernelTheorems` does
       not list these theorems and the CI `audit-spec` policy is not applied to them.
   - **Outside scope:** lane bodies that allocate, call externals, branch, or have more than
