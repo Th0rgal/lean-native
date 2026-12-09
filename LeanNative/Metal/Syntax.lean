@@ -465,7 +465,7 @@ def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
   | [p] =>
     match mslVarName p.id, p.ty, lowerScalarTy L.elem with
     | some pn, .scalar s, some mty =>
-      if s == L.elem then
+      if s = L.elem then
         match lowerLaneBody L.body with
         | some stmts => some
             { name := L.name
@@ -478,16 +478,31 @@ def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
     | _, _, _ => none
   | _ => none
 
-/-- The `LNIR0` lane code a lowered `map` kernel reads back to: the `tid < n` predicate
-    becomes an `LNIR0` `guard` with an empty (`unreachable`) fallback, and the kernel's
-    statements become the lane body. The `in[tid]` load is checked structurally; the lane
-    parameter it binds is supplied by the environment. -/
-def mslMapLaneCode (k : MSLKernelDecl) : Option Code :=
+/-- The `LNIR0` lane body a lowered `map` kernel reads back to. The `in[tid]` load is
+    checked structurally; the lane parameter it binds is supplied by the environment. -/
+def mslLaneCode (k : MSLKernelDecl) : Option Code :=
   match k.body with
   | [ .varDecl _ _ (.index "in" (.var "tid"))
-    , .ifElse (.lt (.var "tid") (.deref "n")) blk .nil ] => do
-    let lane ← readbackLane blk.toList
-    some (.guard (.wordUlt .i32 mslTidVar mslLenVar) lane .unreachable)
+    , .ifElse (.lt (.var "tid") (.deref "n")) blk .nil ] => readbackLane blk.toList
+  | _ => none
+
+/-- The `LNIR0` lane code a lowered `map` kernel reads back to: the `tid < n` predicate
+    becomes an `LNIR0` `guard` whose fallback is the kernel's empty `else` branch
+    (`unreachable`). -/
+def mslMapLaneCode (k : MSLKernelDecl) : Option Code :=
+  (mslLaneCode k).map fun lane => .guard (.wordUlt .i32 mslTidVar mslLenVar) lane .unreachable
+
+/-- Drop a kernel's `tid < n` predicate (the out-of-bounds-lane mutant): every grid lane
+    stores its output lane. -/
+def dropTidGuard (k : MSLKernelDecl) : MSLKernelDecl :=
+  match k.body with
+  | [load, .ifElse _ blk .nil] => { k with body := load :: blk.toList }
+  | _ => k
+
+/-- The `LNIR0` lane body a kernel whose `tid < n` predicate has been dropped reads back to. -/
+def mslLaneCodeNoGuard (k : MSLKernelDecl) : Option Code :=
+  match k.body with
+  | .varDecl _ _ (.index "in" (.var "tid")) :: rest => readbackLane rest
   | _ => none
 
 /-- Total evaluator for the straight-line lane bodies the Metal lowering accepts. -/
@@ -499,15 +514,17 @@ def evalLaneCode : Code → VarEnv → Heap → Option Val
     evalLaneCode k (env.bind dst v) h
   | _, _, _ => none
 
-/-- The value a lowered `map` kernel's lane stores for argument list `args`: the kernel's
-    read-back lane code run on `bindParamList params args []`. -/
+/-- The value a read-back lane body stores for argument list `args`. -/
+def laneValOf (lane? : Option Code) (params : List Param) (args : List Val) (h : Heap) :
+    Option Val := do
+  let lane ← lane?
+  let env ← bindParamList params args []
+  evalLaneCode lane env h
+
+/-- The value a lowered `map` kernel's lane stores for argument list `args`. -/
 def mslLaneVal (k : MSLKernelDecl) (params : List Param) (args : List Val) (h : Heap) :
     Option Val :=
-  match mslMapLaneCode k with
-  | some (.guard _ lane _) => do
-    let env ← bindParamList params args []
-    evalLaneCode lane env h
-  | _ => none
+  laneValOf (mslLaneCode k) params args h
 
 /-! ### Staged stencil kernel: threadgroup scratch and barrier epochs -/
 

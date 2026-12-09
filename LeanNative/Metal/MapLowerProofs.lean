@@ -6,11 +6,11 @@ import LeanNative.Semantics.Wave2Specs
 
 Kernel-checked theorems for the `LNIR0 -> Metal 3.0` lowering of `map`-shaped loops:
 
-1. the lowering round-trips (`readbackLane_lowerLaneBody`, `mslMapLaneCode_lowerMapKernel`);
+1. the lowering round-trips (`readbackLane_lowerLaneBody`, `mslLaneCode_lowerMapKernel`);
 2. the `OmniEval` lane refinement (`evalLaneCode_of_omniEval`, `mslLaneVal_eq_of_laneBodyComputes`);
 3. the roadmap Gate 2 `RefinesOn` theorem (`metalMapLane_refines`);
 4. the two refuted mutants (`metalMapLaneOob_not_contract`, `stagedStencilNoBarrier_not_contract`);
-5. the reachable positive traces.
+5. the reachable positive traces (`metalMapLane_traces`).
 -/
 
 namespace LeanNative.Metal
@@ -123,5 +123,128 @@ theorem readbackLane_lowerLaneBody {c : Code} {stmts : List MSLStmt}
                 rw [readbackPrimOp_lowerPrimOp hxn hyn he]
                 simp only []
                 rw [ih hr]
+
+
+/-! ### 1. The lowering round-trips on `map` kernels -/
+
+theorem MSLBlock.toList_ofList (l : List MSLStmt) : (MSLBlock.ofList l).toList = l := by
+  induction l with
+  | nil => rfl
+  | cons st rest ih => simp [MSLBlock.ofList, MSLBlock.toList, ih]
+
+/-- The kernel a lowered `map` loop produces reads back to that loop's lane body. -/
+theorem mslLaneCode_lowerMapKernel {L : MapLoop} {k : MSLKernelDecl} {stmts : List MSLStmt}
+    (hLower : lowerMapKernel L = some k) (hStmts : lowerLaneBody L.body = some stmts)
+    (hBody : MapLaneBody L.body) :
+    mslLaneCode k = some L.body := by
+  unfold lowerMapKernel at hLower
+  cases hP : L.params with
+  | nil => rw [hP] at hLower; cases hLower
+  | cons p ps =>
+    cases ps with
+    | cons _ _ => rw [hP] at hLower; cases hLower
+    | nil =>
+      rw [hP] at hLower
+      simp only [] at hLower
+      cases hn : mslVarName p.id with
+      | none => rw [hn] at hLower; simp only [] at hLower; cases hLower
+      | some pn =>
+        cases hty : p.ty with
+        | obj => rw [hn, hty] at hLower; simp only [] at hLower; cases hLower
+        | unit => rw [hn, hty] at hLower; simp only [] at hLower; cases hLower
+        | scalar s =>
+          cases he : lowerScalarTy L.elem with
+          | none => rw [hn, hty, he] at hLower; simp only [] at hLower; cases hLower
+          | some mty =>
+            rw [hn, hty, he] at hLower
+            simp only [] at hLower
+            split at hLower
+            · rw [hStmts] at hLower
+              simp only [] at hLower
+              cases hLower
+              simp only [mslLaneCode, MSLBlock.toList_ofList]
+              exact readbackLane_lowerLaneBody hBody hStmts
+            · cases hLower
+
+/-- The kernel a lowered `map` loop produces reads back to `guard (tid < n) body
+    unreachable`: the MSL `if (tid < n) { … }` predicate becomes an `LNIR0` `guard`. -/
+theorem mslMapLaneCode_lowerMapKernel {L : MapLoop} {k : MSLKernelDecl} {stmts : List MSLStmt}
+    (hLower : lowerMapKernel L = some k) (hStmts : lowerLaneBody L.body = some stmts)
+    (hBody : MapLaneBody L.body) :
+    mslMapLaneCode k =
+      some (.guard (.wordUlt .i32 mslTidVar mslLenVar) L.body .unreachable) := by
+  simp only [mslMapLaneCode, mslLaneCode_lowerMapKernel hLower hStmts hBody, Option.map_some]
+
+/-! ### 2. `OmniEval` refinement of the lowered lane -/
+
+/-- The Metal lane evaluator agrees with the source lane body: whatever `OmniEval` proves
+    about an accepted lane body, `evalLaneCode` computes. -/
+theorem evalLaneCode_of_omniEval {prog : ProgEnv} {env : VarEnv} {h : Heap} {c : Code}
+    {r : Val} (hc : MapLaneBody c)
+    (hEval : OmniEval prog env [] h c (fun r' h' => r' = r ∧ h' = h)) :
+    evalLaneCode c env h = some r := by
+  induction hc generalizing env r with
+  | ret x =>
+    cases hEval with
+    | ret hx _ hQ =>
+      obtain ⟨rfl, _⟩ := hQ
+      simp [evalLaneCode, hx]
+  | letOp dst s op x y k _ ih =>
+    cases hEval with
+    | letOp hArgs hOp hK =>
+      simp [evalLaneCode, hArgs, hOp, ih hK]
+
+/-- A lowered `map` kernel's lane computes exactly the function its source lane body
+    computes: the Metal half of the `OmniEval` refinement. -/
+theorem mslLaneVal_eq_of_laneBodyComputes {prog : ProgEnv} {L : MapLoop} {k : MSLKernelDecl}
+    {stmts : List MSLStmt} {f : List Val → Option Val} {h : Heap} {args : List Val}
+    (hLower : lowerMapKernel L = some k) (hStmts : lowerLaneBody L.body = some stmts)
+    (hBody : MapLaneBody L.body)
+    (hC : LaneBodyComputes prog L.params L.body f h [args]) :
+    mslLaneVal k L.params args h = f args := by
+  obtain ⟨r, env, hF, _, hBind, hEval⟩ := hC args (List.mem_singleton_self args)
+  rw [hF]
+  simp [mslLaneVal, laneValOf, mslLaneCode_lowerMapKernel hLower hStmts hBody, hBind,
+    evalLaneCode_of_omniEval hBody hEval]
+
+/-! ### 3. Gate 2: `RefinesOn` for the lowered `map` lane -/
+
+/-- Admitted lane configurations: the kernel's `[[thread_position_in_grid]]` parameter and
+    its `n` uniform are bound to `i32` words and the lane is predicated (`tid < n`). The
+    lane parameters themselves are bound by the `OmniEval` premise. -/
+def mapLaneAdmitted : List Addr → VarEnv → Heap → Prop :=
+  fun _ env _ => ∃ t n,
+    env.lookup? mslTidVar = some (.word .i32 t) ∧
+    env.lookup? mslLenVar = some (.word .i32 n) ∧
+    (ScalarTy.i32.clamp t).ult (ScalarTy.i32.clamp n) = true
+
+theorem evalGuard_tid_lt {env : VarEnv} {h : Heap} {t n : BitVec 64}
+    (ht : env.lookup? mslTidVar = some (.word .i32 t))
+    (hn : env.lookup? mslLenVar = some (.word .i32 n))
+    (hlt : (ScalarTy.i32.clamp t).ult (ScalarTy.i32.clamp n) = true) :
+    evalGuard (.wordUlt .i32 mslTidVar mslLenVar) env h = some true := by
+  simp [evalGuard, ht, hn, hlt, scalarTy_beq_self]
+
+/-- The `LNIR0` lane code a lowered `map` kernel reads back to (`unreachable` when the
+    kernel is not a lowered `map` kernel). -/
+def mapLaneCodeOf (k : MSLKernelDecl) : Code := (mslMapLaneCode k).getD .unreachable
+
+/-- **Gate 2.** Every observation of the source lane body of a lowered `map` loop is also an
+    observation of the `LNIR0` code the Metal kernel reads back to, on every admitted lane
+    configuration. -/
+theorem metalMapLane_refines {prog : ProgEnv} {L : MapLoop} {k : MSLKernelDecl}
+    {stmts : List MSLStmt} (hLower : lowerMapKernel L = some k)
+    (hStmts : lowerLaneBody L.body = some stmts) (hBody : MapLaneBody L.body) :
+    RefinesOn prog prog mapLaneAdmitted L.body (mapLaneCodeOf k) := by
+  have hCode : mapLaneCodeOf k =
+      .guard (.wordUlt .i32 mslTidVar mslLenVar) L.body .unreachable := by
+    simp [mapLaneCodeOf, mslMapLaneCode_lowerMapKernel hLower hStmts hBody]
+  intro roots env h Q hAdm _ hEval
+  obtain ⟨t, n, ht, hn, hlt⟩ :
+      ∃ t n, env.lookup? mslTidVar = some (.word .i32 t) ∧
+        env.lookup? mslLenVar = some (.word .i32 n) ∧
+        (ScalarTy.i32.clamp t).ult (ScalarTy.i32.clamp n) = true := hAdm
+  rw [hCode]
+  exact .guardTrue (evalGuard_tid_lt ht hn hlt) hEval
 
 end LeanNative.Metal
