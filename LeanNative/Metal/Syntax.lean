@@ -472,7 +472,7 @@ def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
               params := mapKernelParams mty
               sharedDecls := []
               body := [ .varDecl mty pn (.index "in" (.var "tid"))
-                      , .ifElse (.lt (.var "tid") (.deref "n")) (.ofList stmts) .nil ] }
+                      , .ifElse (.lt (.var "tid") (.var "n")) (.ofList stmts) .nil ] }
         | none => none
       else none
     | _, _, _ => none
@@ -483,7 +483,7 @@ def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
 def mslLaneCode (k : MSLKernelDecl) : Option Code :=
   match k.body with
   | [ .varDecl _ _ (.index "in" (.var "tid"))
-    , .ifElse (.lt (.var "tid") (.deref "n")) blk .nil ] => readbackLane blk.toList
+    , .ifElse (.lt (.var "tid") (.var "n")) blk .nil ] => readbackLane blk.toList
   | _ => none
 
 /-- The `LNIR0` lane code a lowered `map` kernel reads back to: the `tid < n` predicate
@@ -551,10 +551,10 @@ def lowerStagedStencilKernel (S : StagedStencil) : Option MSLKernelDecl :=
           , { ty := .uint, name := "tgs", attr := some .threadsPerThreadgroup } ]
         sharedDecls := [{ elemTy := mty, name := "scratch", count := 1024 }]
         body :=
-          [ .ifElse (.lt (.var "tid") (.deref "n"))
+          [ .ifElse (.lt (.var "tid") (.var "n"))
               (.ofList [ .indexAssign "scratch" (.var "lid") (.index "in" (.var "tid")) ]) .nil
           , .threadgroupBarrier
-          , .ifElse (.lt (.var "tid") (.deref "n"))
+          , .ifElse (.lt (.var "tid") (.var "n"))
               (.ofList
                 [ .indexAssign "out" (.var "tid")
                     (.add (.index "scratch" (.var "lid"))

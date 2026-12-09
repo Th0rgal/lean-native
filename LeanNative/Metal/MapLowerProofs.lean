@@ -274,10 +274,10 @@ def metalMapLaneOob (k : MSLKernelDecl) (params : List Param) :
 
 /-- A concrete lowered `map` kernel: `x ↦ x + x` on `i32`. -/
 def doubleLoop : MapLoop :=
-  { name := "double", params := doubleParams, body := doubleBody, elem := .i32 }
+  { name := "ln_double", params := doubleParams, body := doubleBody, elem := .i32 }
 
 def doubleKernel : MSLKernelDecl :=
-  (lowerMapKernel doubleLoop).getD { name := "double", params := [], body := [] }
+  (lowerMapKernel doubleLoop).getD { name := "ln_double", params := [], body := [] }
 
 def doubleStmts : List MSLStmt := (lowerLaneBody doubleBody).getD []
 
