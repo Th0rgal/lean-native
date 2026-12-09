@@ -1,11 +1,11 @@
 # Spec Card — Wave 2: SIMD and GPU Lowering Contracts
 
 - **Repository**: `Th0rgal/lean-native`
-- **Base Commit**: `main @ 6a5159a4c3d9dae8f3fe15fe5afdb06c58863f23`
+- **Base Commit**: `ad29bf85139779747e8f41e73cab1cadecbce44f` (Wave 2 spec lock on `feat/wave2-simd-gpu-spec`)
 - **Track**: `feat/wave2-simd-gpu-spec`
 - **Covered file**: `LeanNative/Semantics/Wave2Specs.lean` (built by `LeanNativeProofs`; imports `HeapAndPrim`, `OmniEval`, `Equiv`, `Wave1Specs` only. No `LeanNative.CUDA` / `LeanNative.Metal` import, and core `LeanNative` imports none of it.)
 
-### Spec Card: `LeanNative.Semantics.Wave2Specs` (`lean-native@6a5159a4`)
+### Spec Card: `LeanNative.Semantics.Wave2Specs` (`lean-native@ad29bf8`)
 
 - **Intent & violation harm:** Wave 2 lowers `LNIR0` to `Vec128` / `Vec256` LLVM vectors and `map`-shaped loops to PTX 8.0 / Metal 3.0. Each contract fixes what such a lowering must do before it is accepted. A carry between lanes, an unmasked vector shift (LLVM `poison`), a wrapped lane or shuffle index, a grid lane past `n`, an in-place kernel over a shared input, or a missing barrier each returns wrong data with no trap.
 
@@ -19,10 +19,10 @@
   - `S1 (masked shifts)` -> `ShiftOp` (`:121`), `simdShiftContract` (`:156`): the reference masks each lane's amount with `bits - 1` (`ScalarTy.shiftMask64`), so an LLVM lowering must mask before `shl` / `lshr` / `ashr <N x iW>`
   - `S1 (extract / insert, shuffle, splat)` -> `simdExtractInsertContract` (`:164`), `simdShuffleContract` (`:173`), `simdSplat_of_contracts` (`:339`, splat derived from insert + shuffle rather than added as a fifth contract)
   - `S1 (horizontal reduction)` -> `ReduceOp` (`:183`), `reduceRef?` (`:195`, left fold from lane `0`), `simdReduceContract` (`:202`)
-  - `S2 (launch and lane body)` -> `MapLaunch` (`:451`), `MapPre` (`:465`: `inAddr ≠ outAddr`, `n ≤ grid`, input covers `n`, output `rc = 1`, covers `n`, scalar elements; an output fresh from `heapAlloc` has `rc = 1`), `Stencil` (`:473`, `map` reads `in[i]`, `left` reads `in[i - 1]`, `in[i]`), `LaneBodyComputes` (`:484`: binds, terminates with `f args`, heap unchanged, single outcome, scalar result), `laneArgSets` (`:491`)
-  - `S2 (kernel postcondition)` -> `KernelPost` (`:499`: lanes `i < n` hold `f` of lane `i`'s arguments, lanes `n ≤ i` untouched, output header kept, nothing allocated, every other address framed), `runLanes` (`:509`), `gpuKernelContract` (`:517`)
-  - `S2 (order independence)` -> `LanesCommute` (`:537`), `runLanes_perm` (`:541`, general: commuting lanes give the same heap in every order), `refLane_commute` (`:572`, general: the reference lanes commute whenever `inAddr ≠ outAddr`)
-  - `S2 (barrier epochs)` -> `SharedAccess` (`:595`), `Conflict` (`:603`), `barrierEpochContract` (`:609`), `neighborExchange` (`:826`), `runShared` (`:844`)
+  - `S2 (launch and lane body)` -> `MapLaunch` (`:452`), `MapPre` (`:466`: `inAddr ≠ outAddr`, `n ≤ grid`, input covers `n`, output `rc = 1`, covers `n`, scalar elements; an output fresh from `heapAlloc` has `rc = 1`), `Stencil` (`:474`, `map` reads `in[i]`, `left` reads `in[i - 1]`, `in[i]`), `LaneBodyComputes` (`:485`: binds, terminates with `f args`, heap unchanged, single outcome, scalar result), `laneArgSets` (`:492`)
+  - `S2 (kernel postcondition)` -> `KernelPost` (`:500`: lanes `i < n` hold `f` of lane `i`'s arguments, lanes `n ≤ i` untouched, output header kept, nothing allocated, every other address framed), `runLanes` (`:510`), `gpuKernelContract` (`:518`)
+  - `S2 (order independence)` -> `LanesCommute` (`:538`), `runLanes_perm` (`:542`, general: commuting lanes give the same heap in every order), `refLane_commute` (`:573`, general: the reference lanes commute whenever `inAddr ≠ outAddr`)
+  - `S2 (barrier epochs)` -> `SharedAccess` (`:597`), `Conflict` (`:605`), `barrierEpochContract` (`:611`), `neighborExchange` (`:832`), `runShared` (`:869`)
 
 - **Reachable positive traces (`*PosWitness`):**
   - S1: `simdAdd_v4i32_posWitness` (`<4 x i32>` `0xFFFFFFFF + 1` wraps lane `0` to `0` while lane `1` stays `2`); `simdShl_v16i8_maskedPosWitness` (shift by `9` acts as `9 &&& 7 = 1`, `0x41 → 0x82`); `simdExtractInsert_posWitness`; `simdShuffle_posWitness` (mask `[0, 4, 1, 5]` interleaves); `simdReduce_posWitness` (sixteen `0x80` bytes sum to `0`; `<4 x i32>` `[1, 2, 3, 4]` sums to `10`); `packVec_v2i64_posWitness`. Reference candidates: `simdLanewiseRef_contract`, `simdShiftRef_contract`, `extractInsertRef_contract`, `shuffleRef_contract`, `reduceRef_contract`.
@@ -42,7 +42,7 @@
     - `LNIR0` and `LLVMAst` have no vector types today (`LNIRType` at `LeanNative/IR/Types.lean:103` is `scalar` / `obj` / `unit`), so S1 has no implementation to check yet. The `LeanNativeCUDA` / `LeanNativeMetal` emitters are the opt-in targets the S2 contracts will be checked against.
   - **Outside scope:** pointer (`.ptr`) output elements and their reference counts (`MapPre` requires scalar output elements, and `LaneBodyComputes` scalar results); lane bodies that allocate, call externals, or have more than one outcome; GPU weak-memory ordering below lane granularity (each lane runs atomically in `runLanes`, each access atomically in `runShared`); multi-dimensional grids, multiple workgroups, atomics, and warp / simdgroup collectives; `Float` lanes; vector widths other than 128 and 256 bits. `F2Simd`-shaped lowerings are outside this lock: the frozen per-op agreement covers only the six `LaneOp` ALU ops, the three `ShiftOp` shifts, extract / insert, shuffle and the five `ReduceOp` reductions over `portableShapes`, and does not cover `vpshufb` byte shuffles, `clmul` carryless multiply, F2-linear lane kernels, or `i512` and `i128` / `i256` widths (the `ScalarTy` this lock fixes has no such constructor). Those shapes get their own contracts in the Wave 2 Core SIMD implementation wave.
 
-## Sites at `6a5159a4`
+## Sites at `ad29bf8`
 
 | Contract | Where the lowering will live | Today |
 | :--- | :--- | :--- |
