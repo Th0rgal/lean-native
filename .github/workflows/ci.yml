@@ -212,9 +212,29 @@ jobs:
           ./.lake/build/bin/lean-native fast-check --json | jq -e '.passed == true'
           ./.lake/build/bin/lean-native backend-plan --backend=lnir | jq -e '.backend == "lnir" and .fully_proved_closure == true and .fallback_count == 0'
           ./.lake/build/bin/lean-native backend-plan --backend=lake-llvm | jq -e '.backend == "lake-llvm" and .fully_proved_closure == false'
-          ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid" and .proved_count == 1 and .fallback_count == 0'
           ./.lake/build/bin/lean-native emit-llvm -o /tmp/sample_lnir0.ll
           llvm-as-18 /tmp/sample_lnir0.ll -o /tmp/sample_lnir0.bc
+
+      - name: Wave 1 row 4 gate (real row programs + falsifying witness)
+        run: |
+          set -euo pipefail
+          # Amended row 4: plan each real Wave 1 row program (not the synthetic LNIR0.Sample) and
+          # require proved_count >= 1 with zero fallbacks outside the two named policy classes
+          # (stock entry `_lean_main`, and declarations the environment marks unsafe).
+          for row in R1 R2 R3 R4; do
+            ./.lake/build/bin/lean-native backend-plan --backend=hybrid --program "$row" \
+              | jq -e '.backend == "hybrid" and .proved_count >= 1 and .unexplained_fallback_count == 0 and .row4_gate_holds == true'
+          done
+          # Negative witness: a Float-typed declaration genuinely falls back, so the same predicate
+          # MUST reject it. A gate with no failing witness is not a gate.
+          witness="$(./.lake/build/bin/lean-native backend-plan --backend=hybrid \
+            LeanNative/Tests/BackendPlanFallbackWitness.lean --module Wave1.FallbackWitness)"
+          echo "$witness"
+          if echo "$witness" | jq -e '.proved_count >= 1 and .unexplained_fallback_count == 0' >/dev/null; then
+            echo "::error::row-4 predicate is vacuous: the negative witness passed it"
+            exit 1
+          fi
+          echo "$witness" | jq -e '.proved_count >= 1 and .unexplained_fallback_count >= 1 and .row4_gate_holds == false'
 
       - name: Verify C runtime ABI synchronization
         run: |
