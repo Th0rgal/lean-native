@@ -336,91 +336,101 @@ def readbackScalarTy : MSLType → Option ScalarTy
   | _       => none
 
 /-- The `LNIR0` primitive operations the Metal lane lowering accepts: the six lanewise ALU
-    operations of Wave 2's `LaneOp` plus `shl` / `lshr`, each on two operands of one scalar
-    type. Shifts mask the amount with `bits - 1`, as `evalPrimOp` does, so the emitted MSL
-    never overshifts. -/
-def lowerPrimOp (op : PrimOp) (args : List MSLExpr) : Option MSLExpr :=
+    operations of Wave 2's `LaneOp` plus `shl` / `lshr`, each on two operands of the `letOp`'s
+    own scalar type `s`. Shifts mask the amount with `bits - 1`, as `evalPrimOp` does, so the
+    emitted MSL never overshifts. -/
+def lowerPrimOp (op : PrimOp) (s : ScalarTy) (args : List MSLExpr) : Option MSLExpr :=
   match op, args with
-  | .add _,  [a, b] => some (.add a b)
-  | .sub _,  [a, b] => some (.sub a b)
-  | .mul _,  [a, b] => some (.mul a b)
-  | .band _, [a, b] => some (.bitAnd a b)
-  | .bor _,  [a, b] => some (.bitOr a b)
-  | .bxor _, [a, b] => some (.bitXor a b)
-  | .shl s,  [a, b] => some (.shl a (.bitAnd b (.immU64 s.shiftMask64)))
-  | .lshr s, [a, b] => some (.shr a (.bitAnd b (.immU64 s.shiftMask64)))
+  | .add s',  [a, b] => if s' = s then some (.add a b) else none
+  | .sub s',  [a, b] => if s' = s then some (.sub a b) else none
+  | .mul s',  [a, b] => if s' = s then some (.mul a b) else none
+  | .band s', [a, b] => if s' = s then some (.bitAnd a b) else none
+  | .bor s',  [a, b] => if s' = s then some (.bitOr a b) else none
+  | .bxor s', [a, b] => if s' = s then some (.bitXor a b) else none
+  | .shl s',  [a, b] => if s' = s then some (.shl a (.bitAnd b (.immU64 s.shiftMask64))) else none
+  | .lshr s', [a, b] => if s' = s then some (.shr a (.bitAnd b (.immU64 s.shiftMask64))) else none
   | _, _ => none
 
 /-- Inverse of `lowerPrimOp` on the expressions it emits, at scalar type `s`. -/
 def readbackPrimOp (s : ScalarTy) : MSLExpr → Option (PrimOp × List VarId)
-  | .add (.var a) (.var b) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    some (.add s, [x, y])
-  | .sub (.var a) (.var b) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    some (.sub s, [x, y])
-  | .mul (.var a) (.var b) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    some (.mul s, [x, y])
-  | .bitAnd (.var a) (.var b) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    some (.band s, [x, y])
-  | .bitOr (.var a) (.var b) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    some (.bor s, [x, y])
-  | .bitXor (.var a) (.var b) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    some (.bxor s, [x, y])
-  | .shl (.var a) (.bitAnd (.var b) (.immU64 m)) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    if m == s.shiftMask64 then some (.shl s, [x, y]) else none
-  | .shr (.var a) (.bitAnd (.var b) (.immU64 m)) => do
-    let x ← parseVarName a
-    let y ← parseVarName b
-    if m == s.shiftMask64 then some (.lshr s, [x, y]) else none
+  | .add (.var a) (.var b) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => some (.add s, [x, y])
+    | _, _ => none
+  | .sub (.var a) (.var b) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => some (.sub s, [x, y])
+    | _, _ => none
+  | .mul (.var a) (.var b) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => some (.mul s, [x, y])
+    | _, _ => none
+  | .bitAnd (.var a) (.var b) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => some (.band s, [x, y])
+    | _, _ => none
+  | .bitOr (.var a) (.var b) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => some (.bor s, [x, y])
+    | _, _ => none
+  | .bitXor (.var a) (.var b) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => some (.bxor s, [x, y])
+    | _, _ => none
+  | .shl (.var a) (.bitAnd (.var b) (.immU64 m)) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => if m = s.shiftMask64 then some (.shl s, [x, y]) else none
+    | _, _ => none
+  | .shr (.var a) (.bitAnd (.var b) (.immU64 m)) =>
+    match parseVarName a, parseVarName b with
+    | some x, some y => if m = s.shiftMask64 then some (.lshr s, [x, y]) else none
+    | _, _ => none
   | _ => none
 
-/-- The `LNIR0` lane bodies the Metal lowering accepts: a straight-line chain of `letOp`s on
-    scalar types ending in `ret`. No `alloc`, `reuse`, `rcInc`, `rcDec`, `call`, `cases`,
-    `jp`, `jmp`, `guard`, or `unreachable` occurs. -/
+/-- The `LNIR0` lane bodies the Metal lowering accepts: a straight-line chain of two-operand
+    `letOp`s on scalar types ending in `ret`. No `alloc`, `reuse`, `rcInc`, `rcDec`, `call`,
+    `cases`, `jp`, `jmp`, `guard`, or `unreachable` occurs, and no `letOp` has zero, one, or
+    three or more operands. -/
 inductive MapLaneBody : Code → Prop
   | ret (x : VarId) : MapLaneBody (.ret x)
-  | letOp (dst : VarId) (s : ScalarTy) (op : PrimOp) (args : List VarId) (k : Code)
-      (hk : MapLaneBody k) : MapLaneBody (.letOp dst (.scalar s) op args k)
+  | letOp (dst : VarId) (s : ScalarTy) (op : PrimOp) (x y : VarId) (k : Code)
+      (hk : MapLaneBody k) : MapLaneBody (.letOp dst (.scalar s) op [x, y] k)
 
 /-- Lower an accepted lane body to the MSL statements lane `tid` runs, ending in the store
     `out[tid] = <result>`. Returns `none` outside the accepted shape. -/
 def lowerLaneBody : Code → Option (List MSLStmt)
-  | .ret x => do
-    let nm ← mslVarName x
-    some [.indexAssign "out" (.var "tid") (.var nm)]
-  | .letOp dst (.scalar s) op args k => do
-    let mty ← lowerScalarTy s
-    let dstNm ← mslVarName dst
-    let argNms ← args.mapM mslVarName
-    let e ← lowerPrimOp op (argNms.map MSLExpr.var)
-    let rest ← lowerLaneBody k
-    some (.varDecl mty dstNm e :: rest)
+  | .ret x =>
+    match mslVarName x with
+    | some nm => some [.indexAssign "out" (.var "tid") (.var nm)]
+    | none => none
+  | .letOp dst (.scalar s) op [x, y] k =>
+    match lowerScalarTy s, mslVarName dst, mslVarName x, mslVarName y with
+    | some mty, some dstNm, some xNm, some yNm =>
+      match lowerPrimOp op s [.var xNm, .var yNm], lowerLaneBody k with
+      | some e, some rest => some (.varDecl mty dstNm e :: rest)
+      | _, _ => none
+    | _, _, _, _ => none
   | _ => none
 
 /-- Inverse of `lowerLaneBody` on the statements it emits. -/
 def readbackLane : List MSLStmt → Option Code
-  | [.indexAssign "out" (.var "tid") (.var r)] => do
-    let x ← parseVarName r
-    some (.ret x)
-  | .varDecl ty nm e :: rest => do
-    let s ← readbackScalarTy ty
-    let dst ← parseVarName nm
-    let (op, args) ← readbackPrimOp s e
-    let k ← readbackLane rest
-    some (.letOp dst (.scalar s) op args k)
+  | [.indexAssign "out" (.var "tid") (.var r)] =>
+    match parseVarName r with
+    | some x => some (.ret x)
+    | none => none
+  | .varDecl ty nm e :: rest =>
+    match readbackScalarTy ty with
+    | none => none
+    | some s =>
+      match parseVarName nm with
+      | none => none
+      | some dst =>
+        match readbackPrimOp s e with
+        | none => none
+        | some (op, args) =>
+          match readbackLane rest with
+          | none => none
+          | some k => some (.letOp dst (.scalar s) op args k)
   | _ => none
 
 /-- An `LNIR0` `map`-shaped loop: the lane body `body` takes the single scalar parameter
