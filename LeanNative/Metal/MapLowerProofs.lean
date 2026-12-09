@@ -247,4 +247,185 @@ theorem metalMapLane_refines {prog : ProgEnv} {L : MapLoop} {k : MSLKernelDecl}
   rw [hCode]
   exact .guardTrue (evalGuard_tid_lt ht hn hlt) hEval
 
+
+/-! ### 4. The two refuted mutants -/
+
+/-- The Metal `map` lane candidate: lane `tid` of the lowered kernel `k` runs the kernel's
+    read-back lane body on its arguments and writes output lane `tid`, predicated on
+    `tid < n`. The `f` argument is ignored: the candidate is the kernel's own meaning, and
+    `mslLaneVal_eq_of_laneBodyComputes` shows it agrees with every `f` the source body
+    computes. -/
+def metalMapLane (k : MSLKernelDecl) (params : List Param) :
+    (List Val → Option Val) → MapLaunch → Nat → Heap → Option Heap :=
+  fun _ L tid h => refLane .map (fun args => mslLaneVal k params args h) L tid h
+
+/-- The same candidate with the kernel's `tid < n` predicate dropped. -/
+def metalMapLaneOob (k : MSLKernelDecl) (params : List Param) :
+    (List Val → Option Val) → MapLaunch → Nat → Heap → Option Heap :=
+  fun _ L tid h =>
+    refLane .map (fun args => laneValOf (mslLaneCodeNoGuard (dropTidGuard k)) params args h)
+      { L with n := L.grid } tid h
+
+/-- A concrete lowered `map` kernel: `x ↦ x + x` on `i32`. -/
+def doubleLoop : MapLoop :=
+  { name := "double", params := doubleParams, body := doubleBody, elem := .i32 }
+
+def doubleKernel : MSLKernelDecl :=
+  (lowerMapKernel doubleLoop).getD { name := "double", params := [], body := [] }
+
+def doubleStmts : List MSLStmt := (lowerLaneBody doubleBody).getD []
+
+theorem doubleLoop_lowers : lowerMapKernel doubleLoop = some doubleKernel := by decide
+
+theorem doubleBody_lowers : lowerLaneBody doubleBody = some doubleStmts := by decide
+
+theorem doubleBody_accepted : MapLaneBody doubleBody :=
+  .letOp 1 .i32 (.add .i32) 0 0 (.ret 1) (MapLaneBody.ret 1)
+
+theorem doubleLaneCode : mslLaneCode doubleKernel = some doubleBody := rfl
+
+theorem doubleLaneCodeNoGuard :
+    mslLaneCodeNoGuard (dropTidGuard doubleKernel) = some doubleBody := rfl
+
+theorem doubleLaneVal_eq (args : List Val) (h : Heap) :
+    mslLaneVal doubleKernel doubleParams args h = doubleFn args := by
+  simp only [mslLaneVal, laneValOf, doubleLaneCode]
+  cases args with
+  | nil => simp [doubleParams, bindParamList, doubleFn]
+  | cons v vs =>
+    cases vs with
+    | cons _ _ => simp [doubleParams, bindParamList, doubleFn]
+    | nil =>
+      cases v with
+      | word ty a => cases ty <;> rfl
+      | imm _ => rfl
+      | ptr _ => rfl
+      | unit => rfl
+
+theorem doubleLaneValNoGuard_eq (args : List Val) (h : Heap) :
+    laneValOf (mslLaneCodeNoGuard (dropTidGuard doubleKernel)) doubleParams args h =
+      doubleFn args := by
+  simp only [laneValOf, doubleLaneCodeNoGuard]
+  cases args with
+  | nil => simp [doubleParams, bindParamList, doubleFn]
+  | cons v vs =>
+    cases vs with
+    | cons _ _ => simp [doubleParams, bindParamList, doubleFn]
+    | nil =>
+      cases v with
+      | word ty a => cases ty <;> rfl
+      | imm _ => rfl
+      | ptr _ => rfl
+      | unit => rfl
+
+theorem metalMapLane_eq_refLane (f : List Val → Option Val) (L : MapLaunch) (tid : Nat)
+    (h : Heap) :
+    metalMapLane doubleKernel doubleParams f L tid h = refLane .map doubleFn L tid h := by
+  simp only [metalMapLane, refLane, doubleLaneVal_eq]
+
+theorem metalMapLaneOob_eq_mutant (f : List Val → Option Val) (L : MapLaunch) (tid : Nat)
+    (h : Heap) :
+    metalMapLaneOob doubleKernel doubleParams f L tid h =
+      oobGridThreadMutant .map doubleFn L tid h := by
+  simp only [metalMapLaneOob, oobGridThreadMutant, refLane, doubleLaneValNoGuard_eq]
+
+theorem metalMapLaneOob_clobbersTail :
+    runLanes (metalMapLaneOob doubleKernel doubleParams doubleFn mapLaunch) [0, 1, 2, 3]
+      gpuHeap = some (afterOut [w32 2, w32 4, w32 6, w32 8]) := by
+  have hEq : metalMapLaneOob doubleKernel doubleParams doubleFn mapLaunch =
+      oobGridThreadMutant .map doubleFn mapLaunch := by
+    funext tid h
+    exact metalMapLaneOob_eq_mutant doubleFn mapLaunch tid h
+  rw [hEq]
+  decide
+
+/-- **Mutant 2 (out-of-bounds lane).** Dropping the kernel's `tid < n` predicate breaks
+    `gpuKernelContract`: the mutant clobbers the launch's tail lanes. -/
+theorem metalMapLaneOob_not_contract :
+    ¬ gpuKernelContract .map laneProg doubleParams doubleBody
+        (metalMapLaneOob doubleKernel doubleParams) := by
+  intro hC
+  obtain ⟨h', hRun, _, outO, outO', _, hOut, hOut', _, _, hTail, _⟩ :=
+    hC doubleFn gpuHeap mapLaunch [0, 1, 2, 3] gpuHeap_pre.1 gpuMap_allOrdersPosWitness.1
+      (List.Perm.refl _)
+  rw [metalMapLaneOob_clobbersTail] at hRun
+  cases hRun
+  rw [show gpuHeap.lookup? mapLaunch.outAddr = some (outCell [w32 0, w32 0, w32 9, w32 9]) by
+    decide] at hOut
+  cases hOut
+  rw [show (afterOut [w32 2, w32 4, w32 6, w32 8]).lookup? mapLaunch.outAddr =
+      some (outCell [w32 2, w32 4, w32 6, w32 8]) by decide] at hOut'
+  cases hOut'
+  have hT := hTail 2 (by decide)
+  revert hT
+  decide
+
+/-! ### 5. The barrier mutant -/
+
+/-- A concrete lowered staged-stencil kernel. -/
+def stagedStencil : StagedStencil := { name := "stencil", elem := .i32 }
+
+def stagedKernel : MSLKernelDecl :=
+  (lowerStagedStencilKernel stagedStencil).getD { name := "stencil", params := [], body := [] }
+
+theorem stagedStencil_lowers : lowerStagedStencilKernel stagedStencil = some stagedKernel := by
+  decide
+
+/-- The scratch trace a staged-stencil kernel issues: lane `t` stores slot `t` in epoch `0`,
+    then loads its neighbour's slot in the epoch after the kernel's barriers. -/
+def mslScratchTrace (k : MSLKernelDecl) (lanes : Nat) : List SharedAccess :=
+  (List.range lanes).map (fun t => ⟨t, 0, t, true⟩) ++
+  (List.range lanes).map (fun t =>
+    ⟨t, mslBarrierCount k, if t + 1 < lanes then t + 1 else t, false⟩)
+
+theorem mslScratchTrace_eq (k : MSLKernelDecl) (b : Nat) (hb : mslBarrierCount k = b)
+    (lanes : Nat) :
+    mslScratchTrace k lanes =
+      (List.range lanes).map (fun t => ⟨t, 0, t, true⟩) ++
+      (List.range lanes).map (fun t => ⟨t, b, if t + 1 < lanes then t + 1 else t, false⟩) := by
+  simp only [mslScratchTrace, hb]
+
+/-- The lowered staged-stencil kernel's scratch trace satisfies `barrierEpochContract`. -/
+theorem stagedStencil_barrierEpochContract :
+    barrierEpochContract (mslScratchTrace stagedKernel) := by
+  have hEq : mslScratchTrace stagedKernel = neighborExchange true := by
+    funext lanes
+    rw [mslScratchTrace_eq stagedKernel 1 (by decide) lanes]
+    rfl
+  rw [hEq]
+  exact neighborExchange_barrier_contract
+
+/-- **Mutant 1 (missing barrier).** Dropping the kernel's `threadgroup_barrier` breaks
+    `barrierEpochContract`: lane `1`'s store and lane `0`'s load of slot `1` share an
+    epoch. -/
+theorem stagedStencilNoBarrier_not_contract :
+    ¬ barrierEpochContract (mslScratchTrace (dropBarriers stagedKernel)) := by
+  intro hC
+  have hEq : mslScratchTrace (dropBarriers stagedKernel) = missingBarrierMutant := by
+    funext lanes
+    rw [mslScratchTrace_eq (dropBarriers stagedKernel) 0 (by decide) lanes]
+    rfl
+  rw [hEq] at hC
+  exact missingBarrierMutant_not_contract hC
+
+/-- Without the barrier, the interleaving `[store 0, load 0, store 1, load 1]` is a valid
+    order of the mutant kernel's scratch accesses, and lane `0` loads slot `1` before lane
+    `1` stores it: it reads the stale `.unit`, not `w32 1`. -/
+theorem stagedStencilNoBarrier_readsStale :
+    List.Perm [⟨0, 0, 0, true⟩, ⟨0, 0, 1, false⟩, ⟨1, 0, 1, true⟩, ⟨1, 0, 1, false⟩]
+      (mslScratchTrace (dropBarriers stagedKernel) 2) ∧
+    runShared w32 [.unit, .unit]
+        [⟨0, 0, 0, true⟩, ⟨0, 0, 1, false⟩, ⟨1, 0, 1, true⟩, ⟨1, 0, 1, false⟩] =
+      ([w32 0, w32 1], [(0, .unit), (1, w32 1)]) := by
+  constructor <;> decide
+
+/-! ### 6. Reachable positive traces -/
+
+theorem metalMapLane_traces :
+    runLanes (metalMapLane doubleKernel doubleParams doubleFn mapLaunch) [0, 1] gpuHeap =
+      some (afterOut [w32 2, w32 4, w32 9, w32 9]) ∧
+    runLanes (metalMapLane doubleKernel doubleParams doubleFn stencilLaunch) [0, 1, 2] gpuHeap =
+      some (afterOut [w32 2, w32 4, w32 6, w32 9]) := by
+  decide
+
 end LeanNative.Metal
