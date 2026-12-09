@@ -4,44 +4,43 @@ import LeanNative.Semantics.Wave2Specs
 /-!
 # Wave 2 GPU lowering: `LNIR0 -> PTX 8.0` for `map`-shaped loops (`LeanNative.CUDA.MapLower`)
 
-`lowerMapKernel name lanes s` turns one admitted `MapShape` (section `Wave2Map` below) into a
-PTX 8.0 `.visible .entry` kernel for a workgroup of `lanes` lanes:
+`lowerMapKernel name s` turns one admitted `MapShape` (section `Wave2Map` below) into a
+PTX 8.0 `.visible .entry` kernel, and `lowerMapModule` wraps it in a complete module. The
+kernel is launch-agnostic: it reads its coordinates from the special registers, so one kernel
+serves every grid and block shape.
 
 ```
   ld.param.u64   %rd0, [in_ptr]        -- base of the input cell
   ld.param.u64   %rd1, [out_ptr]       -- base of the output cell
   ld.param.u64   %rd2, [n]             -- number of lanes that produce output
-  mov.u64        %rd3, %tid.x          -- lane coordinate
-  setp.lt.u64    %p0, %rd3, %rd2       -- the `tid < n` predicate
-  @%p0 cvta.to.global.u64 %rd4, %rd0
-  @%p0 mul.lo.u64 %rd11, %rd3, <eb>    -- byte offset of the lane's element
-  @%p0 add.u64   %rd5, %rd4, %rd11
-  @%p0 ld.global.<ty> %r<p>, [%rd5]    -- in[tid]
-  @%p0 mov.u64   %rd6, tile            -- shared tile base
-  @%p0 add.u64   %rd7, %rd6, %rd11
-  @%p0 st.shared.<ty> [%rd7], %r<p>    -- epoch 0: publish slot tid
-  bar.sync 0                           -- epoch 0 -> epoch 1
-  @%p0 ld.shared.<ty> %rh, [%rd7]      -- epoch 1: own slot
-  @%p0 add.u64   %rd8, %rd3, 1
-  @%p0 setp.lt.u64 %p1, %rd8, <lanes>
-  @%p0 selp.u64   %rd8, %rd8, %rd3, %p1
-  @%p0 mul.lo.u64 %rd9, %rd8, <eb>
-  @%p0 add.u64   %rd9, %rd6, %rd9
-  @%p0 ld.shared.<ty> %rh, [%rd9]      -- epoch 1: halo slot tid + 1 (clamped)
+  mov.u32        %idx0, %ctaid.x       -- special registers are .u32
+  cvt.u64.u32    %rd3, %idx0
+  mov.u32        %idx0, %ntid.x
+  cvt.u64.u32    %rd4, %idx0
+  mov.u32        %idx0, %tid.x
+  cvt.u64.u32    %rd5, %idx0
+  mul.lo.u64     %rd6, %rd3, %rd4      -- ctaid.x * ntid.x
+  add.u64        %rd7, %rd6, %rd5      -- global lane index gtid
+  setp.lt.u64    %p0, %rd7, %rd2       -- the `gtid < n` predicate
+  @%p0 cvta.to.global.u64 %rd8, %rd0
+  @%p0 mul.lo.u64 %rd9, %rd7, <eb>     -- byte offset of the lane's element
+  @%p0 add.u64   %rd10, %rd8, %rd9
+  @%p0 ld.global.<ty> %r<p>, [%rd10]   -- in[gtid]
   @%p0 <lane body: one PTX instruction per LNIR0 letOp>
-  @%p0 cvta.to.global.u64 %rd10, %rd1
-  @%p0 add.u64   %rd10, %rd10, %rd11
-  @%p0 st.global.<ty> [%rd10], %r<src> -- out[tid]
+  @%p0 cvta.to.global.u64 %rd11, %rd1
+  @%p0 add.u64   %rd12, %rd11, %rd9
+  @%p0 st.global.<ty> [%rd12], %r<src> -- out[gtid]
   ret
 ```
 
-Every memory access and every lane-body instruction carries the `@%p0` predicate, the
-`tid < n` guard `MapPre` / `KernelPost` require: lanes `n ≤ tid < grid` retire without
-touching the output cell. `bar.sync 0` is deliberately unpredicated so every lane of the
-workgroup reaches it, which is what `barrierEpochContract` needs.
--/
+Every access and every lane-body instruction carries the `@%p0` predicate, the `gtid < n`
+guard `MapPre` / `KernelPost` require: lanes `n ≤ gtid` retire without touching either cell.
+The kernel declares no `.shared` memory and issues no `bar.sync` (`lowerMapKernel_noShared`),
+so no lane can store outside a workgroup tile and there is no barrier-divergence hazard.
 
-/-! ## The accepted `map` shape -/
+The emitted text is checked in `LeanNative/CUDA/Proofs.lean` by running it in the repository
+PTX evaluator (`LeanNative.CUDA.Eval`). Nothing is read back from the PTX.
+-/
 
 /-! ## 5. Wave 2 `LNIR0 -> PTX 8.0` `map` lowering: the accepted shape -/
 
@@ -127,14 +126,11 @@ def mapInParam : String := "in_ptr"
 def mapOutParam : String := "out_ptr"
 def mapCountParam : String := "n"
 
-/-- `.shared` symbol of the lowered kernel's workgroup tile. -/
-def mapTileSym : String := "tile"
-
 /-- The `@%p0` lane predicate the lowered kernel applies to every access and body step. -/
 def mapLaneGuard : PTXPredGuard := { predReg := "%p0", negated := false }
 
-/-- The `@%p1` predicate the lowered kernel uses to clamp the halo slot to the top lane. -/
-def mapHaloGuard : PTXPredGuard := { predReg := "%p1", negated := false }
+/-- The `.u32` scratch register the prologue reads each special register into. -/
+def mapIdxReg : String := "%idx0"
 
 /-- Lower one accepted `LNIR0` `letOp` to its PTX instruction. `none` for every operation
     `mapOpOk` rejects and for every wrong arity, so `lowerMapKernel` is total on rejection. -/
@@ -179,127 +175,50 @@ def lowerLaneBody (elem : ScalarTy) : Code → Option (List PTXStmt × VarId)
   | .ret src => some ([], src)
   | _ => none
 
-/-! ### PTX -> `LNIR0` readback (inverse of `lowerLaneOp` / `lowerLaneBody`) -/
+/-! ### The kernel -/
 
-/-- A PTX register-name decoder is a left inverse of `laneReg` on lane registers. The
-    emitted PTX names lane registers `"%r" ++ toString v`; decoding them needs
-    `String.toNat? (toString v) = some v`, which Lean 4.36 core does not provide, so the
-    roundtrip theorems take the decoder as a parameter and assume only this property. -/
-def IsLaneRegDecoder (dec : String → Option VarId) : Prop :=
-  ∀ v, dec (laneReg v) = some v
-
-/-- Read one lowered lane instruction back into the `LNIR0` `letOp` components it denotes:
-    destination `VarId`, `PrimOp` and argument `VarId`s. `none` for every instruction shape
-    the lane lowering does not emit. -/
-def readbackLaneOp (elem : ScalarTy) (dec : String → Option VarId) (ins : PTXInstr) :
-    Option (VarId × PrimOp × List VarId) :=
-  match ins with
-  | .mov t dst (.reg a) =>
-    if t = mapPTXType elem then
-      match dec dst, dec a with
-      | some d, some x => some (d, .copy, [x])
-      | _, _ => none
-    else none
-  | .add _ t dst (.reg a) (.reg b) =>
-    if t = mapPTXType elem then
-      match dec dst, dec a, dec b with
-      | some d, some x, some y => some (d, .add elem, [x, y])
-      | _, _, _ => none
-    else none
-  | .sub t dst (.reg a) (.reg b) =>
-    if t = mapPTXType elem then
-      match dec dst, dec a, dec b with
-      | some d, some x, some y => some (d, .sub elem, [x, y])
-      | _, _, _ => none
-    else none
-  | .mul _ t dst (.reg a) (.reg b) =>
-    if t = mapPTXType elem then
-      match dec dst, dec a, dec b with
-      | some d, some x, some y => some (d, .mul elem, [x, y])
-      | _, _, _ => none
-    else none
-  | .bitAnd t dst (.reg a) (.reg b) =>
-    if t = mapBitType elem then
-      match dec dst, dec a, dec b with
-      | some d, some x, some y => some (d, .band elem, [x, y])
-      | _, _, _ => none
-    else none
-  | .bitOr t dst (.reg a) (.reg b) =>
-    if t = mapBitType elem then
-      match dec dst, dec a, dec b with
-      | some d, some x, some y => some (d, .bor elem, [x, y])
-      | _, _, _ => none
-    else none
-  | .bitXor t dst (.reg a) (.reg b) =>
-    if t = mapBitType elem then
-      match dec dst, dec a, dec b with
-      | some d, some x, some y => some (d, .bxor elem, [x, y])
-      | _, _, _ => none
-    else none
-  | _ => none
-
-/-- Read a lowered lane statement stream back into the `LNIR0` lane body it denotes.
-    `src` is the variable `lowerLaneBody` returns: the lowered stream carries the `letOp`
-    chain only, and the kernel's `st.global` stores `laneReg src`. -/
-def readbackLaneBody (elem : ScalarTy) (dec : String → Option VarId) (src : VarId) :
-    List PTXStmt → Option Code
-  | [] => some (.ret src)
-  | .instr _ ins :: rest =>
-    match readbackLaneOp elem dec ins, readbackLaneBody elem dec src rest with
-    | some (dst, op, args), some k => some (.letOp dst (.scalar elem) op args k)
-    | _, _ => none
-  | _ => none
-
-/-- The `LNIR0` lane code a lowered PTX lane stream denotes, with `none` readback mapped to
-    `.unreachable` so it can appear in a `Code` position. -/
-def laneCode (elem : ScalarTy) (dec : String → Option VarId) (src : VarId) (st : List PTXStmt) :
-    Code :=
-  (readbackLaneBody elem dec src st).getD .unreachable
-
-/-- The unpredicated prologue: read the three `.param`s and compute the `tid < n` predicate. -/
+/-- The unpredicated prologue: read the three `.param`s and compute the `gtid < n` predicate.
+    The special registers `%ctaid.x` / `%ntid.x` / `%tid.x` are `.u32`, so each is read with
+    `mov.u32` into the scratch register `%idx0` and widened with `cvt.u64.u32`. The global lane
+    index is `gtid = ctaid.x * ntid.x + tid.x` (`%rd7`), so on a multi-block launch each block
+    addresses its own slice of `out` instead of `out[0..blockDim)`. -/
 def mapPrologue : List PTXStmt :=
   [ .instr none (.ldParam .u64 "%rd0" mapInParam)
   , .instr none (.ldParam .u64 "%rd1" mapOutParam)
   , .instr none (.ldParam .u64 "%rd2" mapCountParam)
-  , .instr none (.mov .u64 "%rd3" (.sreg .tidX))
-  , .instr none (.setp .lt .u64 "%p0" (.reg "%rd3") (.reg "%rd2")) ]
+  , .instr none (.mov .u32 mapIdxReg (.sreg .ctaidX))
+  , .instr none (.cvt .none .u64 .u32 "%rd3" (.reg mapIdxReg))
+  , .instr none (.mov .u32 mapIdxReg (.sreg .ntidX))
+  , .instr none (.cvt .none .u64 .u32 "%rd4" (.reg mapIdxReg))
+  , .instr none (.mov .u32 mapIdxReg (.sreg .tidX))
+  , .instr none (.cvt .none .u64 .u32 "%rd5" (.reg mapIdxReg))
+  , .instr none (.mul .lo .u64 "%rd6" (.reg "%rd3") (.reg "%rd4"))
+  , .instr none (.add .none .u64 "%rd7" (.reg "%rd6") (.reg "%rd5"))
+  , .instr none (.setp .lt .u64 mapLaneGuard.predReg (.reg "%rd7") (.reg "%rd2")) ]
 
-/-- The predicated global load of `in[tid]`. -/
+/-- The predicated global load of `in[gtid]`. `%rd9` is the lane's byte offset; the store
+    reuses it. -/
 def mapLoadIn (ty : PTXType) (p : VarId) : List PTXStmt :=
-  [ .instr (some mapLaneGuard) (.cvtaToGlobal .u64 "%rd4" (.reg "%rd0"))
+  [ .instr (some mapLaneGuard) (.cvtaToGlobal .u64 "%rd8" (.reg "%rd0"))
   , .instr (some mapLaneGuard)
-      (.mul .lo .u64 "%rd11" (.reg "%rd3") (.immU64 (BitVec.ofNat 64 ty.byteWidth)))
-  , .instr (some mapLaneGuard) (.add .none .u64 "%rd5" (.reg "%rd4") (.reg "%rd11"))
-  , .instr (some mapLaneGuard) (.ldGlobal ty (laneReg p) (.regOffset "%rd5" 0)) ]
+      (.mul .lo .u64 "%rd9" (.reg "%rd7") (.immU64 (BitVec.ofNat 64 ty.byteWidth)))
+  , .instr (some mapLaneGuard) (.add .none .u64 "%rd10" (.reg "%rd8") (.reg "%rd9"))
+  , .instr (some mapLaneGuard) (.ldGlobal ty (laneReg p) (.regOffset "%rd10" 0)) ]
 
-/-- The two-phase workgroup tile stage: publish slot `tid` in epoch 0, `bar.sync 0`, then
-    reload the lane's own slot and the halo slot `tid + 1` (clamped to `tid` on the top lane)
-    in epoch 1. -/
-def mapTileStage (ty : PTXType) (lanes : Nat) (p : VarId) : List PTXStmt :=
-  let g := some mapLaneGuard
-  [ .instr g (.mov .u64 "%rd6" (.sym mapTileSym))
-  , .instr g (.add .none .u64 "%rd7" (.reg "%rd6") (.reg "%rd11"))
-  , .instr g (.stShared ty (.regOffset "%rd7" 0) (.reg (laneReg p)))
-  , .instr none (.barSync 0)
-  , .instr g (.ldShared ty "%rh" (.regOffset "%rd7" 0))
-  , .instr g (.add .none .u64 "%rd8" (.reg "%rd3") (.immU64 1))
-  , .instr g (.setp .lt .u64 "%p1" (.reg "%rd8") (.immU64 (BitVec.ofNat 64 lanes)))
-  , .instr g (.selp .u64 "%rd8" (.reg "%rd8") (.reg "%rd3") "%p1")
-  , .instr g (.mul .lo .u64 "%rd9" (.reg "%rd8") (.immU64 (BitVec.ofNat 64 ty.byteWidth)))
-  , .instr g (.add .none .u64 "%rd9" (.reg "%rd6") (.reg "%rd9"))
-  , .instr g (.ldShared ty "%rh" (.regOffset "%rd9" 0)) ]
-
-/-- The predicated global store of `out[tid]`. -/
+/-- The predicated global store of `out[gtid]`. -/
 def mapStoreOut (ty : PTXType) (src : VarId) : List PTXStmt :=
-  [ .instr (some mapLaneGuard) (.cvtaToGlobal .u64 "%rd10" (.reg "%rd1"))
-  , .instr (some mapLaneGuard) (.add .none .u64 "%rd10" (.reg "%rd10") (.reg "%rd11"))
+  [ .instr (some mapLaneGuard) (.cvtaToGlobal .u64 "%rd11" (.reg "%rd1"))
+  , .instr (some mapLaneGuard) (.add .none .u64 "%rd12" (.reg "%rd11") (.reg "%rd9"))
   , .instr (some mapLaneGuard)
-      (.stGlobal ty (.regOffset "%rd10" 0) (.reg (laneReg src))) ]
+      (.stGlobal ty (.regOffset "%rd12" 0) (.reg (laneReg src))) ]
 
-/-- Lower one admitted `MapShape` to a PTX 8.0 `.visible .entry` kernel for a workgroup of
-    `lanes` lanes. `none` whenever `mapShapeOk` rejects the shape, so the lowering is total
-    and explicit about its domain. -/
-def lowerMapKernel (name : String) (lanes : Nat) (s : MapShape) : Option PTXKernel :=
+/-- Lower one admitted `MapShape` to a PTX 8.0 `.visible .entry` kernel. `none` whenever
+    `mapShapeOk` rejects the shape, so the lowering is total and explicit about its domain.
+    The kernel is exactly the `gtid < n`-predicated load/compute/store of the header above:
+    no `.shared` declaration, no `bar.sync`. It does not depend on the launch — the global
+    lane index comes from `%ctaid.x`, `%ntid.x` and `%tid.x` at run time — and every lane
+    variable has a declared register. -/
+def lowerMapKernel (name : String) (s : MapShape) : Option PTXKernel :=
   if !mapShapeOk s then none
   else match lowerLaneBody s.elem s.body with
     | none => none
@@ -312,35 +231,42 @@ def lowerMapKernel (name : String) (lanes : Nat) (s : MapShape) : Option PTXKern
             [ { ty := .u64, name := mapInParam }
             , { ty := .u64, name := mapOutParam }
             , { ty := .u64, name := mapCountParam } ]
-          sharedDecls := [{ align := ty.byteWidth, elemTy := ty, name := mapTileSym, count := lanes }]
+          sharedDecls := []
           regDecls :=
-            [ { ty := .u64, prefixName := "%rd", count := 16 }
-            , { ty := .pred, prefixName := "%p", count := 2 }
+            [ { ty := .u64, prefixName := "%rd", count := 13 }
+            , { ty := .pred, prefixName := "%p", count := 1 }
             , { ty := ty, prefixName := "%r", count := Nat.max (mapBodyVars s.body) (p.id + 1) }
-            , { ty := ty, prefixName := "%rh", count := 0 } ]
-          body := mapPrologue ++ mapLoadIn ty p.id ++ mapTileStage ty lanes p.id ++ bodyStmts ++
+            , { ty := .u32, prefixName := "%idx", count := 1 } ]
+          body := mapPrologue ++ mapLoadIn ty p.id ++ bodyStmts ++
             mapStoreOut ty src ++ [.instr none .ret] }
+
+/-- Wrap a lowered kernel in a complete PTX 8.0 module with 64-bit addressing. The kernel uses
+    no instruction newer than `sm_70`, so the module targets `sm_70`; `ptxas` then accepts it
+    for `sm_70` and every later architecture (checked by the `ptxas` CI step). -/
+def lowerMapModule (name : String) (s : MapShape) : Option PTXModule :=
+  (lowerMapKernel name s).map fun k => { target := "sm_70", kernels := [k] }
 
 /-! ### The Wave 2 CUDA candidate relation -/
 
 /-- A lowered `map` kernel is a candidate for the frozen `gpuKernelContract .map` when
     `lowerMapKernel` produced it from an admitted `MapShape`. -/
-def isLoweredMapKernel (k : PTXKernel) (lanes : Nat) (s : MapShape) : Prop :=
-  lowerMapKernel k.name lanes s = some k
+def isLoweredMapKernel (k : PTXKernel) (s : MapShape) : Prop :=
+  lowerMapKernel k.name s = some k
 
-/-- The lane predicate the lowered kernel's `setp.lt.u64 %p0, %rd3, %rd2` computes:
-    `%rd3` is `%tid.x` and `%rd2` is the `.param` `n`, so the predicate is `tid < n`.
-    `oobPred` is the mutant that compares against `grid` instead of `n`. -/
+/-- The lane predicate of the lowered kernel: the global lane index (the `gtid` of
+    `mapPrologue`, which is `tid.x` on the single-block launches the frozen card uses) is
+    below the `.param` `n`. This is the *model* of `setp.lt.u64 %p0, %rd7, %rd2`; the
+    instruction itself is executed in `evalMapKernel_frozenWitness` and its mutants. -/
 def cudaLanePred (L : MapLaunch) (tid : Nat) : Bool := tid < L.n
 
 /-- The mutant lane predicate: the `setp.lt` bound replaced by the grid size, so a lane index
     beyond `n` is no longer predicated off. -/
 def cudaLanePredOob (L : MapLaunch) (tid : Nat) : Bool := tid < L.grid
 
-/-- The Wave 2 CUDA candidate lane for the frozen `gpuKernelContract .map`: the `Heap`
-    transformer the lowered kernel's lane `tid` performs. `pred` is the `@%p0` predicate
-    the kernel computes; the body is the single `ld.global` of `in[tid]`, the `LNIR0` lane
-    body, and the single `st.global` of `out[tid]`. -/
+/-- The Wave 2 CUDA candidate lane for the frozen `gpuKernelContract .map`, as an
+    abstract `Heap` transformer: lane `tid` reads `in[tid]`, applies `f` and writes
+    `out[tid]`, under the lane predicate `pred`. It models the kernel's load, body and
+    store; it is not derived from the emitted PTX. -/
 def cudaMapLane (pred : MapLaunch → Nat → Bool) (f : List Val → Option Val) (L : MapLaunch)
     (tid : Nat) (h : Heap) : Option Heap :=
   if pred L tid then do
@@ -352,69 +278,78 @@ def cudaMapLane (pred : MapLaunch → Nat → Bool) (f : List Val → Option Val
     else none
   else some h
 
-/-- Concrete decoder for the lane registers the lowering emits: strip the `"%r"` prefix and
-    read the remaining decimal digits. `IsLaneRegDecoder laneRegDec` is discharged in
-    `LeanNative/CUDA/Proofs.lean`, so the readback roundtrip needs no decoder hypothesis. -/
-def laneRegDec (s : String) : Option VarId :=
-  match s.toList with
-  | '%' :: 'r' :: cs => (String.ofList cs).toNat?
-  | _ => none
 
-/-- The `LNIR0` lane bodies the lowering accepts, as an inductive predicate. `Code` itself is a
-    nested inductive (through `Alt Code`), so the `OmniEval` agreement below is proved by
-    induction on this predicate rather than on `Code`. -/
-inductive MapLaneBody : Code → Prop
-  | ret (x : VarId) : MapLaneBody (.ret x)
-  | letOp (dst : VarId) (s : ScalarTy) (op : PrimOp) (args : List VarId) (k : Code)
-      (hk : MapLaneBody k) : MapLaneBody (.letOp dst (.scalar s) op args k)
+/-! ### Shared memory and barriers -/
 
-/-- Total evaluator for the straight-line lane bodies the lowering accepts. -/
-def evalLaneCode : Code → VarEnv → Heap → Option Val
-  | .ret x, env, _ => env.lookup? x
-  | .letOp dst _ op args k, env, h => do
-    let argVals ← args.mapM env.lookup?
-    let v ← evalPrimOp op argVals h
-    evalLaneCode k (env.bind dst v) h
-  | _, _, _ => none
+/-- The instructions that access the `.shared` state space or synchronize the CTA. -/
+def isSharedOrSync : PTXInstr → Bool
+  | .ldShared _ _ _ | .stShared _ _ _ | .barSync _ => true
+  | .atomAdd sp _ _ _ _ | .atomCas sp _ _ _ _ _ =>
+      match sp with | .shared => true | _ => false
+  | _ => false
 
-/-- The value the read-back of an emitted PTX lane statement stream stores for argument list
-    `args`. This is the lane-level meaning of the emitted PTX: it evaluates the `LNIR0` code
-    that `readbackLaneBody` recovers from the emitted instructions. -/
-def ptxLaneVal (s : MapShape) (dec : String → Option VarId) (st : List PTXStmt) (src : VarId)
-    (params : List Param) (args : List Val) (h : Heap) : Option Val := do
-  let lane ← readbackLaneBody s.elem dec src st
-  let env ← bindParamList params args []
-  evalLaneCode lane env h
+/-- Whether a statement list contains a `.shared` access or a `bar.sync`. -/
+def hasSharedOrSync : List PTXStmt → Bool
+  | [] => false
+  | .instr _ ins :: rest => isSharedOrSync ins || hasSharedOrSync rest
+  | .label _ :: rest => hasSharedOrSync rest
 
-/-- The guarded `LNIR0` lane code a lowered `map` kernel's lane stream reads back to: the
-    read-back lane body under the `tid < n` predicate, with `.unreachable` on the `false`
-    branch. -/
-def ptxMapLaneCode (s : MapShape) (dec : String → Option VarId) (st : List PTXStmt) (src : VarId)
-    (tidVar nVar : VarId) : Code :=
-  .guard (.wordUlt .i64 tidVar nVar) (laneCode s.elem dec src st) .unreachable
+/-! ### Mutants of the lowered kernel -/
 
-/-- Admitted lane configurations for the guard-true refinement: `tid` and `n` are bound `i64`
-    words and the lane is predicated (`tid < n`). -/
-def mapLaneAdmittedLt (tidVar nVar : VarId) : List Addr → VarEnv → Heap → Prop :=
-  fun _ env _ => ∃ t n, env.lookup? tidVar = some (.word .i64 t) ∧
-    env.lookup? nVar = some (.word .i64 n) ∧
-    (ScalarTy.i64.clamp t).ult (ScalarTy.i64.clamp n) = true
+/-- Mutant of a lowered `map` kernel: the global lane index forgets its block offset and is
+    the within-block thread index, `gtid = tid.x`. On a launch of more than one block every
+    block then addresses `out[0..blockDim)` — the indexing the kernel had when the merge
+    steward reviewed it. Only the `%rd7` instruction of `mapPrologue` is rewritten. -/
+def dropBlockOffset : List PTXStmt → List PTXStmt
+  | .instr none (.add .none .u64 "%rd7" (.reg "%rd6") (.reg "%rd5")) :: rest =>
+      .instr none (.mov .u64 "%rd7" (.reg "%rd5")) :: rest
+  | stmt :: rest => stmt :: dropBlockOffset rest
+  | [] => []
 
-/-- The `map` lane candidate **derived from the emitted PTX**: lane `tid` runs the read-back of
-    the lowered kernel's lane statement stream on its arguments and writes output lane `tid`,
-    predicated on `tid < n`. Unlike `cudaMapLane`, this relation reads the lowered stream. -/
-def ptxMapLane (s : MapShape) (dec : String → Option VarId) (st : List PTXStmt) (src : VarId)
-    (params : List Param) : (List Val → Option Val) → MapLaunch → Nat → Heap → Option Heap :=
-  fun _ L tid h => refLane .map (fun args => ptxLaneVal s dec st src params args h) L tid h
+/-- Mutant of a lowered `map` kernel whose lane predicate ignores `n`: the bound of the
+    `setp.lt.u64` on the global lane index becomes the constant `bound`. With `bound` equal to
+    the lane count of the launch this is `gtid < grid`, the predicate `cudaLanePredOob`
+    models, and lanes `n ≤ gtid < bound` write past `n`. -/
+def oobGuard (bound : Nat) : List PTXStmt → List PTXStmt
+  | .instr none (.setp .lt .u64 "%p0" (.reg "%rd7") (.reg "%rd2")) :: rest =>
+      .instr none (.setp .lt .u64 "%p0" (.reg "%rd7") (.immU64 (BitVec.ofNat 64 bound))) :: rest
+  | stmt :: rest => stmt :: oobGuard bound rest
+  | [] => []
 
-/-- The workgroup scratch trace the lowered kernel's `mapTileStage` issues for a workgroup of
-    `lanes` lanes: in epoch 0 lane `t` publishes slot `t`; after `bar.sync 0` (epoch 1) lane
-    `t` reloads its own slot and the halo slot `t + 1` (clamped to `t` on the top lane).
-    `barrier = false` is the mutant that omits `bar.sync 0`. -/
-def cudaTileAccesses (barrier : Bool) (lanes : Nat) : List SharedAccess :=
-  (List.range lanes).map (fun t => ⟨t, 0, t, true⟩) ++
-  (List.range lanes).map (fun t => ⟨t, if barrier then 1 else 0, t, false⟩) ++
-  (List.range lanes).map (fun t =>
-    ⟨t, if barrier then 1 else 0, if t + 1 < lanes then t + 1 else t, false⟩)
+/-! ### Assembler fixtures -/
+
+/-- A lane body that uses every operation the lowering accepts, at element type `t`:
+    `copy`, `add`, `sub`, `mul`, `band`, `bor`, `bxor`, each reading earlier results. -/
+def mapAllOpsBody (t : ScalarTy) : Code :=
+  .letOp 1 (.scalar t) .copy [0] <|
+  .letOp 2 (.scalar t) (.add t) [0, 1] <|
+  .letOp 3 (.scalar t) (.sub t) [2, 0] <|
+  .letOp 4 (.scalar t) (.mul t) [3, 2] <|
+  .letOp 5 (.scalar t) (.band t) [4, 1] <|
+  .letOp 6 (.scalar t) (.bor t) [5, 3] <|
+  .letOp 7 (.scalar t) (.bxor t) [6, 2] <| .ret 7
+
+/-- The all-operations `map` shape at element type `t`. -/
+def mapAllOpsShape (t : ScalarTy) : MapShape :=
+  { elem := t, params := [{ id := 0, ty := .scalar t }], body := mapAllOpsBody t }
+
+/-- The frozen card's `map` shape: `doubleBody` (`x + x`) on `i32`. -/
+def mapDoubleShape : MapShape := { elem := .i32, params := doubleParams, body := doubleBody }
+
+/-- Apply a statement rewrite to every kernel of a module (used to build the mutants). -/
+def mapModuleBody (f : List PTXStmt → List PTXStmt) (m : PTXModule) : PTXModule :=
+  { m with kernels := m.kernels.map fun k => { k with body := f k.body } }
+
+/-- Every PTX module this PR emits or reasons about, by file stem: the frozen `double` kernel,
+    its two mutants, and the all-operations kernels at `i32` and `i64`. CI renders each with
+    `ppPTXModule` and requires `ptxas -arch=sm_70` to accept it; this list is the single source,
+    so the assembled text is the lowering's output, not a hand-written copy. -/
+def mapPTXFixtures : List (String × Option PTXModule) :=
+  let double := lowerMapModule "map_double" mapDoubleShape
+  [ ("map_double", double)
+  , ("map_double_dropBlockOffset", double.map (mapModuleBody dropBlockOffset))
+  , ("map_double_oobGuard", double.map (mapModuleBody (oobGuard mapLaunch.grid)))
+  , ("map_allops_i32", lowerMapModule "map_allops_i32" (mapAllOpsShape .i32))
+  , ("map_allops_i64", lowerMapModule "map_allops_i64" (mapAllOpsShape .i64)) ]
 
 end LeanNative.CUDA

@@ -1,0 +1,119 @@
+name: CUDA ptxas smoke test
+
+# Assembles every PTX module the Wave 2 CUDA `map` lowering emits (`mapPTXFixtures` in
+# LeanNative/CUDA/MapLower.lean) with NVIDIA's real assembler. This is an executable check
+# outside the trusted base: it shows ptxas accepts the emitted text, nothing more.
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "LeanNative/CUDA/**"
+      - "LeanNativeCUDA.lean"
+      - "LeanNative/Semantics/Wave2Specs.lean"
+      - ".github/workflows/cuda-ptxas.yml"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "LeanNative/CUDA/**"
+      - "LeanNativeCUDA.lean"
+      - "LeanNative/Semantics/Wave2Specs.lean"
+      - ".github/workflows/cuda-ptxas.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cuda-ptxas-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  LEAN_STACK_SIZE_KB: "65536"
+  MIMALLOC_ARENA_RESERVE: "64MiB"
+  # nvidia-cuda-nvcc-cu12==12.9.86 (manylinux x86_64), pinned by URL and SHA-256.
+  CUDA_NVCC_WHEEL_URL: "https://files.pythonhosted.org/packages/25/48/b54a06168a2190572a312bfe4ce443687773eb61367ced31e064953dd2f7/nvidia_cuda_nvcc_cu12-12.9.86-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl"
+  CUDA_NVCC_WHEEL_SHA256: "5d6a0d32fdc7ea39917c20065614ae93add6f577d840233237ff08e9a38f58f0"
+
+jobs:
+  ptxas:
+    name: Assemble emitted PTX with ptxas (sm_70)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout lean-native
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install ptxas from the pinned NVIDIA CUDA nvcc wheel (SHA-256 verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nvcc"
+          curl --retry 5 --retry-all-errors -sSfL -o "$RUNNER_TEMP/nvcc/wheel.whl" "$CUDA_NVCC_WHEEL_URL"
+          echo "$CUDA_NVCC_WHEEL_SHA256  $RUNNER_TEMP/nvcc/wheel.whl" | sha256sum -c -
+          python3 -m zipfile -e "$RUNNER_TEMP/nvcc/wheel.whl" "$RUNNER_TEMP/nvcc/x"
+          PTXAS="$RUNNER_TEMP/nvcc/x/nvidia/cuda_nvcc/bin/ptxas"
+          chmod +x "$PTXAS"
+          "$PTXAS" --version
+          echo "PTXAS=$PTXAS" >> "$GITHUB_ENV"
+
+      - name: Restore Lean toolchain & Lake build cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.elan
+            .lake/packages
+            .lake/build
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
+
+      - name: Setup Lean 4 toolchain
+        run: |
+          set -euo pipefail
+          TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          fi
+          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
+          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Emit the lowering's PTX fixtures
+        run: |
+          set -euo pipefail
+          export LEAN_NUM_THREADS=2
+          lake build LeanNative.CUDA.PTXFixtures
+          printf '%s\n' 'import LeanNative.CUDA.PTXFixtures' \
+            'def main (args : List String) : IO UInt32 :=' \
+            '  LeanNative.CUDA.emitMapPTXFixtures (args.headD "ptx-out")' > "$RUNNER_TEMP/emit.lean"
+          lake env lean --run "$RUNNER_TEMP/emit.lean" "$RUNNER_TEMP/ptx"
+          test "$(ls "$RUNNER_TEMP"/ptx/*.ptx | wc -l)" -ge 5
+
+      - name: Assemble every fixture; require 0 errors
+        run: |
+          set -euo pipefail
+          fail=0
+          for f in "$RUNNER_TEMP"/ptx/*.ptx; do
+            for arch in sm_70 sm_90; do
+              if "$PTXAS" -arch="$arch" -v "$f" -o "$RUNNER_TEMP/out.cubin" > "$RUNNER_TEMP/log" 2>&1; then
+                echo "PASS $arch $(basename "$f") $(grep -o 'Used [0-9]* registers' "$RUNNER_TEMP/log") sha256=$(sha256sum "$f" | cut -c1-16)"
+              else
+                echo "FAIL $arch $(basename "$f")"; cat "$RUNNER_TEMP/log"; fail=1
+              fi
+            done
+          done
+          exit "$fail"
+
+      - name: Negative control (the pre-fix prologue must be rejected)
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/ptx/map_double.ptx"
+          sed 's/mov\.u32 %idx0, %tid\.x;/mov.u64 %rd5, %tid.x;/' "$f" > "$RUNNER_TEMP/bad.ptx"
+          ! cmp -s "$f" "$RUNNER_TEMP/bad.ptx"
+          if "$PTXAS" -arch=sm_70 "$RUNNER_TEMP/bad.ptx" -o "$RUNNER_TEMP/bad.cubin" > "$RUNNER_TEMP/bad.log" 2>&1; then
+            echo "ptxas accepted the width-mismatched mov; the check is vacuous"; exit 1
+          fi
+          grep -F "Arguments mismatch for instruction 'mov'" "$RUNNER_TEMP/bad.log"
