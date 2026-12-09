@@ -123,6 +123,15 @@ flags across join-point loops should not require loop unrolling or per-cone SAT 
 4. Core `LeanNative` imports no GPU module. GPU targets build in Tier-1, and in Tier-0
    only when a PR touches their import cone.
 
+**Spec lock scope.** `LeanNative/Semantics/Wave2Specs.lean`
+(`SPEC_CARDS/WAVE2_SIMD_GPU.md`) freezes the contracts this wave is checked against; it
+does not discharge the gate above. Its per-op agreement covers the six ALU ops, the three
+shifts, extract / insert, shuffle and the five reductions over `portableShapes` only.
+`F2Simd`-shaped lowerings — `vpshufb`, `clmul`, F2-linear lane kernels, and `i512` /
+`i128` / `i256` widths — are outside that lock and get their own contracts in the Wave 2
+Core SIMD implementation wave. Gate 2's `RefinesOn` obligation is carried by the
+implementation wave as well: the lock names no PTX / MSL candidate.
+
 ## Wave 3 — Certified search & E-Graph Translation Validation
 
 `lean-native optimize` runs one deterministic loop wrapped in a witness-size-bounded
