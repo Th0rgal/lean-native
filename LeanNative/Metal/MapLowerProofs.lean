@@ -41,7 +41,10 @@ theorem parseVarName_mslVarName {x : VarId} {s : String} (h : mslVarName x = som
 
 theorem readbackScalarTy_lowerScalarTy {s : ScalarTy} {m : MSLType}
     (h : lowerScalarTy s = some m) : readbackScalarTy m = some s := by
-  cases s <;> simp [lowerScalarTy] at h <;> cases h <;> rfl
+  cases s
+  all_goals simp [lowerScalarTy] at h
+  all_goals cases h
+  all_goals rfl
 
 theorem readbackPrimOp_lowerPrimOp {op : PrimOp} {s : ScalarTy} {x y : VarId} {a b : String}
     {e : MSLExpr} (hx : mslVarName x = some a) (hy : mslVarName y = some b)
