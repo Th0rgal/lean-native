@@ -175,7 +175,7 @@ def le (a b : WInt) : Prop := ∀ v, a.mem v → b.mem v
     and `b` is at least as long.  Sound, deliberately coarse (shifted containment is not
     recognised; the checker only needs soundness). -/
 def leB (a b : WInt) : Bool :=
-  (b.size == 2 ^ wordBits) ||
+  (b.size == 2 ^ wordBits && b.base % 2 ^ wordBits == 0) ||
     (a.base % 2 ^ wordBits == b.base % 2 ^ wordBits && decide (a.size ≤ b.size))
 
 /-- Join: the larger interval when one contains the other, otherwise the full range. -/
@@ -296,9 +296,10 @@ structure Abst where
 
 namespace Abst
 
-/-- Concretization of the product: every component must contain the concrete value / flag. -/
+/-- Concretization of the product: `v` is a 64-bit word and every component must contain the
+    concrete value / initializedness flag. -/
 def mem (a : Abst) (v : Nat) (f : Bool) : Prop :=
-  a.tnum.mem v ∧ a.wint.mem v ∧ a.stride.mem v ∧ a.init.mem f
+  v < 2 ^ wordBits ∧ a.tnum.mem v ∧ a.wint.mem v ∧ a.stride.mem v ∧ a.init.mem f
 
 /-- Semantic order of the product. -/
 def le (a b : Abst) : Prop := ∀ v f, a.mem v f → b.mem v f

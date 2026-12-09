@@ -237,4 +237,285 @@ theorem Tnum.meet_sound {a b : Tnum} {v : Nat} (ha : a.mem v) (hb : b.mem v) :
   have heq : a.value.testBit i = b.value.testBit i := (ha i hi hm.1).symm.trans (hb i hi hm.2)
   rw [hnot, Bool.and_true, hv1, heq, Bool.and_self]
 
+/-! ## Modular helpers -/
+
+theorem mod_add_left (x y m : Nat) : ((x % m) + y) % m = (x + y) % m := by
+  have h1 := Nat.add_mod x y m
+  have h2 := Nat.add_mod (x % m) y m
+  rw [Nat.mod_mod] at h2
+  exact h2.trans h1.symm
+
+theorem mod_add_right (x y m : Nat) : (x + (y % m)) % m = (x + y) % m := by
+  rw [Nat.add_comm x (y % m), mod_add_left, Nat.add_comm y x]
+
+theorem mod_mul_left (x y m : Nat) : ((x % m) * y) % m = (x * y) % m := by
+  have h1 := Nat.mul_mod x y m
+  have h2 := Nat.mul_mod (x % m) y m
+  rw [Nat.mod_mod] at h2
+  exact h2.trans h1.symm
+
+/-- `(M - y) mod M` is `M - y` for `0 < y < M`, and `0` for `y = 0`. -/
+theorem sub_mod_add {M y : Nat} (_hM : 0 < M) (hy : y < M) :
+    (M - y) % M + y = if y = 0 then 0 else M := by
+  by_cases h0 : y = 0
+  · simp [h0]
+  · rw [Nat.mod_eq_of_lt (by omega)]
+    simp [h0]
+    omega
+
+/-! ## `WInt`: wrapped intervals -/
+
+theorem WInt.mem_ofNat {v : Nat} (hv : v < 2 ^ wordBits) : (WInt.ofNat v).mem v := by
+  refine ⟨0, by simp [WInt.ofNat], ?_⟩
+  show v = (v % 2 ^ wordBits + 0) % 2 ^ wordBits
+  rw [Nat.add_zero, Nat.mod_eq_of_lt hv, Nat.mod_eq_of_lt hv]
+
+theorem WInt.mem_top {v : Nat} (hv : v < 2 ^ wordBits) : WInt.top.mem v := by
+  refine ⟨v, by simp [WInt.top, hv], ?_⟩
+  simp only [WInt.top, Nat.zero_add, Nat.mod_eq_of_lt hv]
+
+theorem WInt.le_refl (t : WInt) : t.le t := fun _ h => h
+
+theorem WInt.le_trans {a b c : WInt} (h1 : a.le b) (h2 : b.le c) : a.le c :=
+  fun v hv => h2 v (h1 v hv)
+
+theorem WInt.leB_sound {a b : WInt} (h : a.leB b = true) : a.le b := by
+  intro v hv
+  rcases hv with ⟨i, hi, rfl⟩
+  simp only [WInt.leB, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  rcases h with htop | ⟨hbase, hsz⟩
+  · refine ⟨(a.base + i) % 2 ^ wordBits, by omega, ?_⟩
+    have h1 : (b.base + (a.base + i) % 2 ^ wordBits) % 2 ^ wordBits =
+        (b.base % 2 ^ wordBits + ((a.base + i) % 2 ^ wordBits) % 2 ^ wordBits) % 2 ^ wordBits :=
+      Nat.add_mod b.base ((a.base + i) % 2 ^ wordBits) (2 ^ wordBits)
+    rw [h1, htop.2, Nat.zero_add]
+    simp only [Nat.mod_mod]
+  · refine ⟨i, by omega, ?_⟩
+    rw [Nat.add_mod b.base i (2 ^ wordBits), ← hbase]
+    exact Nat.add_mod a.base i (2 ^ wordBits)
+
+theorem WInt.join_sound {a b : WInt} {v : Nat} (h : a.mem v ∨ b.mem v) :
+    (WInt.join a b).mem v := by
+  unfold WInt.join
+  split
+  · rename_i h1
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
+    cases h with
+    | inl ha => exact ha
+    | inr hb =>
+      rcases hb with ⟨j, hj, rfl⟩
+      refine ⟨b.base + j - a.base, by omega, ?_⟩
+      have heq : a.base + (b.base + j - a.base) = b.base + j := by omega
+      rw [heq]
+  · split
+    · rename_i h2
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
+      cases h with
+      | inl ha =>
+        rcases ha with ⟨i, hi, rfl⟩
+        refine ⟨a.base + i - b.base, by omega, ?_⟩
+        have heq : b.base + (a.base + i - b.base) = a.base + i := by omega
+        rw [heq]
+      | inr hb => exact hb
+    · cases h with
+      | inl ha =>
+        rcases ha with ⟨i, _, rfl⟩
+        exact WInt.mem_top (Nat.mod_lt _ (Nat.two_pow_pos _))
+      | inr hb =>
+        rcases hb with ⟨i, _, rfl⟩
+        exact WInt.mem_top (Nat.mod_lt _ (Nat.two_pow_pos _))
+
+theorem WInt.widen_sound {a b : WInt} {v : Nat} (h : a.mem v ∨ b.mem v) :
+    (WInt.widen a b).mem v := WInt.join_sound h
+
+theorem wintAdd_sound {a b : WInt} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
+    (wintAdd a b).mem (wadd v w) := by
+  simp only [wintAdd, WInt.mem]
+  rcases ha with ⟨i, hi, rfl⟩
+  rcases hb with ⟨j, hj, rfl⟩
+  refine ⟨i + j, by omega, ?_⟩
+  have hl : wadd ((a.base + i) % 2 ^ wordBits) ((b.base + j) % 2 ^ wordBits) =
+      ((a.base + i) + (b.base + j)) % 2 ^ wordBits := by
+    unfold wadd
+    rw [mod_add_left, mod_add_right]
+  have hr : ((a.base + b.base) % 2 ^ wordBits + (i + j)) % 2 ^ wordBits =
+      ((a.base + b.base) + (i + j)) % 2 ^ wordBits := mod_add_left _ _ _
+  rw [hl, hr]
+  congr 1
+  omega
+
+theorem wintMulPow2_sound {a : WInt} {v : Nat} (k : Nat) (ha : a.mem v) :
+    (wintMulPow2 a k).mem (wmul v (2 ^ k)) := by
+  simp only [wintMulPow2, WInt.mem]
+  rcases ha with ⟨i, hi, rfl⟩
+  refine ⟨i * 2 ^ k, ?_, ?_⟩
+  · simp only [Nat.shiftLeft_eq]
+    exact Nat.mul_lt_mul_of_pos_right hi (Nat.two_pow_pos k)
+  · unfold wmul
+    rw [mod_mul_left, mod_add_left]
+    congr 1
+    rw [Nat.shiftLeft_eq]
+    exact Nat.add_mul a.base i (2 ^ k)
+
+theorem wintNeg_sound {a : WInt} {v : Nat} (ha : a.mem v)
+    (hnw : a.base + a.size ≤ 2 ^ wordBits) : (wintNeg a).mem (wneg v) := by
+  simp only [wintNeg, WInt.mem]
+  rcases ha with ⟨j, hj, rfl⟩
+  refine ⟨a.size - 1 - j, by omega, ?_⟩
+  have hv : (a.base + j) % 2 ^ wordBits = a.base + j := Nat.mod_eq_of_lt (by omega)
+  have hy1 : a.base + (a.size - 1) < 2 ^ wordBits := by omega
+  have hy2 : a.base + j < 2 ^ wordBits := by omega
+  unfold wneg
+  simp only [hv]
+  by_cases h0 : a.base + (a.size - 1) = 0
+  · have hd0 : a.size - 1 - j = 0 := by omega
+    have hy0 : a.base + j = 0 := by omega
+    rw [hd0, hy0, h0]
+    simp
+  · have h1 := sub_mod_add (Nat.two_pow_pos wordBits) hy1
+    simp only [h0, ↓reduceIte] at h1
+    have hkey : (2 ^ wordBits - (a.base + (a.size - 1))) % 2 ^ wordBits + (a.size - 1 - j) =
+        2 ^ wordBits - (a.base + j) := by omega
+    rw [hkey]
+
+theorem wintSub_sound {a b : WInt} {v w : Nat} (ha : a.mem v) (hb : b.mem w)
+    (hnw : b.base + b.size ≤ 2 ^ wordBits) : (wintSub a b).mem (wsub v w) :=
+  wintAdd_sound ha (wintNeg_sound hb hnw)
+
+/-! ## `StridedCong`: alignment congruences -/
+
+theorem StridedCong.mem_ofNat {v : Nat} (hv : v < 2 ^ wordBits) : (StridedCong.ofNat v).mem v := by
+  unfold StridedCong.mem StridedCong.ofNat
+  rw [Nat.mod_eq_of_lt hv, Nat.mod_eq_of_lt hv]
+
+theorem StridedCong.le_refl (t : StridedCong) : t.le t := fun _ h => h
+
+theorem StridedCong.le_trans {a b c : StridedCong} (h1 : a.le b) (h2 : b.le c) : a.le c :=
+  fun v hv => h2 v (h1 v hv)
+
+theorem StridedCong.leB_sound {a b : StridedCong} (h : a.leB b = true) : a.le b := by
+  intro v hv
+  simp only [StridedCong.leB, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  obtain ⟨hls, hbase⟩ := h
+  unfold StridedCong.mem at hv ⊢
+  have hdvd : 2 ^ b.logStride ∣ 2 ^ a.logStride := Nat.pow_dvd_pow 2 hls
+  have hv' : v % 2 ^ b.logStride = a.base % 2 ^ b.logStride := by
+    rw [← Nat.mod_mod_of_dvd v hdvd, hv, Nat.mod_mod_of_dvd a.base hdvd]
+  rw [hv', hbase]
+
+theorem StridedCong.join_sound {a b : StridedCong} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
+    (StridedCong.join a b).mem (v + w) := by
+  unfold StridedCong.mem at ha hb ⊢
+  simp only [StridedCong.join]
+  have hda : 2 ^ min a.logStride b.logStride ∣ 2 ^ a.logStride :=
+    Nat.pow_dvd_pow 2 (Nat.min_le_left _ _)
+  have hdb : 2 ^ min a.logStride b.logStride ∣ 2 ^ b.logStride :=
+    Nat.pow_dvd_pow 2 (Nat.min_le_right _ _)
+  have hv : v % 2 ^ min a.logStride b.logStride =
+      a.base % 2 ^ min a.logStride b.logStride := by
+    rw [← Nat.mod_mod_of_dvd v hda, ha, Nat.mod_mod_of_dvd a.base hda]
+  have hw : w % 2 ^ min a.logStride b.logStride =
+      b.base % 2 ^ min a.logStride b.logStride := by
+    rw [← Nat.mod_mod_of_dvd w hdb, hb, Nat.mod_mod_of_dvd b.base hdb]
+  rw [Nat.add_mod, hv, hw, Nat.mod_mod, mod_add_left, mod_add_right]
+
+theorem StridedCong.add_sound {a b : StridedCong} {v w : Nat} (ha : a.mem v) (hb : b.mem w) :
+    (StridedCong.add a b).mem (v + w) := StridedCong.join_sound ha hb
+
+/-! ## `Init`: initializedness -/
+
+theorem Init.le_refl (t : Init) : t.le t := fun _ h => h
+
+theorem Init.le_trans {a b c : Init} (h1 : a.le b) (h2 : b.le c) : a.le c :=
+  fun f hf => h2 f (h1 f hf)
+
+theorem Init.leB_sound {a b : Init} (h : a.leB b = true) : a.le b := by
+  cases a <;> cases b <;> simp [Init.leB] at h
+  all_goals intro f hf <;> simp [Init.mem] at hf ⊢
+  all_goals exact hf
+
+theorem Init.join_sound {a b : Init} {f : Bool} (h : a.mem f ∨ b.mem f) :
+    (Init.join a b).mem f := by
+  cases a <;> cases b <;> simp [Init.join, Init.mem] at h ⊢
+  all_goals exact h
+
+/-! ## Mutual reductions (`tnum` ↔ `strided` ↔ `interval`) -/
+
+/-- A `Tnum` with a known low prefix refines the alignment congruence of that prefix. -/
+theorem strideOfTnum_sound {t : Tnum} {v : Nat} {ls : Nat} (hls : ls ≤ wordBits)
+    (hm : (t.mask &&& (2 ^ ls - 1)) = 0) (ht : t.mem v) :
+    (Abst.strideOfTnum t ls).mem v := by
+  have hclear : ∀ i, i < ls → t.mask.testBit i = false := fun i hi => by
+    have h := congrArg (fun x => x.testBit i) hm
+    rw [Nat.testBit_and, Nat.zero_testBit, Nat.testBit_two_pow_sub_one, decide_eq_true hi,
+      Bool.and_true] at h
+    exact h
+  simp only [StridedCong.mem, Abst.strideOfTnum]
+  rw [Nat.min_eq_left hls]
+  have h := mem_low_mod ht hls hclear
+  rw [Nat.mod_mod]
+  exact h
+
+/-- A stride congruence refines the `Tnum` of its known low bits. -/
+theorem tnumOfStride_sound {s : StridedCong} {v : Nat} (hs : s.mem v) :
+    (Abst.tnumOfStride s).mem v := by
+  unfold Tnum.mem
+  simp only [Abst.tnumOfStride]
+  intro i hi hm
+  have hls : min s.logStride wordBits ≤ wordBits := Nat.min_le_right _ _
+  have hik : i < min s.logStride wordBits := highMask_testBit hls hi hm
+  have hik' : i < s.logStride := Nat.lt_of_lt_of_le hik (Nat.min_le_left _ _)
+  unfold StridedCong.mem at hs
+  have hbit : v.testBit i = s.base.testBit i := by
+    have h := congrArg (fun x => x.testBit i) hs
+    rw [Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow, decide_eq_true hik'] at h
+    rw [Bool.true_and, Bool.true_and] at h
+    exact h
+  rw [Nat.testBit_mod_two_pow, decide_eq_true hik, Bool.true_and]
+  exact hbit
+
+/-- A fully known `Tnum` is a singleton wrapped interval. -/
+theorem wintOfTnum_sound {t : Tnum} {v : Nat} (hm : t.mask = 0) (ht : t.mem v)
+    (hv : v < 2 ^ wordBits) : (WInt.ofNat t.value).mem v := by
+  have hclear : ∀ i, i < wordBits → t.mask.testBit i = false := by
+    intro i _; simp [hm]
+  have h := mem_low_mod ht (Nat.le_refl _) hclear
+  refine ⟨0, by simp [WInt.ofNat], ?_⟩
+  simp only [WInt.ofNat, Nat.add_zero, Nat.mod_mod]
+  rw [Nat.mod_eq_of_lt hv] at h
+  exact h
+
+/-- The mutual reductions preserve every concretization. -/
+theorem Abst.reduce_sound {a : Abst} {v : Nat} {f : Bool} (h : a.mem v f) :
+    (a.reduce).mem v f := by
+  obtain ⟨hv, ht, hw, hs, hf⟩ := h
+  refine ⟨hv, ?_, ?_, ?_, hf⟩
+  · exact Tnum.meet_sound ht (tnumOfStride_sound hs)
+  · show (if a.tnum.mask == 0 then WInt.ofNat a.tnum.value else a.wint).mem v
+    by_cases hm : a.tnum.mask = 0
+    · simp only [hm, beq_self_eq_true, ↓reduceIte]
+      exact wintOfTnum_sound hm ht hv
+    · simp only [beq_eq_false_iff_ne.mpr hm, Bool.false_eq_true, ↓reduceIte]
+      exact hw
+  · show (if (a.tnum.mask &&& (2 ^ min a.stride.logStride wordBits - 1)) == 0
+        then Abst.strideOfTnum a.tnum (min a.stride.logStride wordBits) else a.stride).mem v
+    by_cases hc : (a.tnum.mask &&& (2 ^ min a.stride.logStride wordBits - 1)) = 0
+    · simp only [hc, beq_self_eq_true, ↓reduceIte]
+      exact strideOfTnum_sound (Nat.min_le_right _ _) hc ht
+    · simp only [beq_eq_false_iff_ne.mpr hc, Bool.false_eq_true, ↓reduceIte]
+      exact hs
+
+theorem Abst.leB_sound {a b : Abst} (h : a.leB b = true) : a.le b := by
+  intro v f hv
+  obtain ⟨hvw, ht, hw, hs, hf⟩ := hv
+  simp only [Abst.leB, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  exact ⟨hvw, Tnum.leB_sound h1 v ht, WInt.leB_sound h2 v hw, StridedCong.leB_sound h3 v hs,
+    Init.leB_sound h4 f hf⟩
+
+theorem Abst.le_refl (a : Abst) : a.le a := fun _ _ h => h
+
+theorem Abst.le_trans {a b c : Abst} (h1 : a.le b) (h2 : b.le c) : a.le c :=
+  fun v f hv => h2 v f (h1 v f hv)
+
 end LeanNative.Proofs.Passes
