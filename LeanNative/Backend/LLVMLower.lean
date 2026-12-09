@@ -84,6 +84,8 @@ structure LowerState where
   blocks    : List LLVMBlock := []
   externs   : List String := []
   localSigs : List (String × List LNIRType × LNIRType) := []
+  /-- `Module.externSigs`: callees defined outside the module (stock `EmitC` siblings, imported Lean code). -/
+  externSigs : List (String × List LNIRType × LNIRType) := []
   nextTmp   : Nat := 0
   nextBlk   : Nat := 0
   nextJpUid : Nat := 0
@@ -260,6 +262,12 @@ def ctorSetScalarShim? : ScalarTy → Option (String × IntWidth)
 def lowerPrimOp (st : LowerState) (dstVar : VarId) (dstTy : LNIRType) (op : PrimOp)
     (args : List VarId) : Option (List LLVMInstr × LowerState) := do
   match op, args with
+  | .fnAddr sym, [] =>
+    if dstTy != .obj then none
+    else if st.localSigs.any (·.1 == sym) then some ([], st.bindVar dstVar .obj (.global sym))
+    else if st.externSigs.any (·.1 == sym) then
+      some ([], (st.needExtern sym).bindVar dstVar .obj (.global sym))
+    else none
   | .copy, [x] =>
     let (tyX, opX) ← st.lookupVar? x
     if tyX != dstTy then none
@@ -731,16 +739,29 @@ def lowerCodeCFG (retTy : LLVMType) :
       let argLLTys := argPairs.map (·.1)
       let dstLLTy := llvmTypeOfLNIR ty
       let (dstReg, st0) := st.freshVarReg dst
+      let voidShim := ty == .unit && (lookupRuntimeShim? callee).any (·.retTy == .void)
+      if voidShim then
+        -- `void` runtime call: the `.unit` result is the constant `0 : i8`.
+        let (callIns, st1) ← emitRtCall st none .void callee argPairs
+        lowerCodeCFG retTy fuel curLbl phis (acc ++ [callIns]) (st1.bindVar dst .unit (.constInt .i8 0)) k
+      else
       let (callIns, st1) ←
         if callee.startsWith "lean_native_rt_" then
           emitRtCall st0 (some dstReg) dstLLTy callee argPairs
         else
+          let sigOk (pTys : List LNIRType) (rTy : LNIRType) : Bool :=
+            pTys.map llvmTypeOfLNIR == argLLTys && llvmTypeOfLNIR rTy == dstLLTy
           match st0.localSigs.find? (·.1 == callee) with
           | some (_, pTys, rTy) =>
-            if pTys.map llvmTypeOfLNIR == argLLTys && llvmTypeOfLNIR rTy == dstLLTy then
-              some (LLVMInstr.call (some dstReg) dstLLTy callee argPairs, st0)
+            if sigOk pTys rTy then some (LLVMInstr.call (some dstReg) dstLLTy callee argPairs, st0)
             else none
-          | none => none
+          | none =>
+            match st0.externSigs.find? (·.1 == callee) with
+            | some (_, pTys, rTy) =>
+              if sigOk pTys rTy then
+                some (LLVMInstr.call (some dstReg) dstLLTy callee argPairs, st0.needExtern callee)
+              else none
+            | none => none
       let st2 := st1.bindVar dst ty (.reg dstReg)
       lowerCodeCFG retTy fuel curLbl phis (acc ++ [callIns]) st2 k
     | .guard cond fast refFallback => do
@@ -937,11 +958,12 @@ def attachJPPhis (st : LowerState) : Option (List LLVMBlock) :=
 
 /-- Lower a single `LNIR0.Decl` to an `LLVMAst.LLVMFn` + required `RuntimeShimAbi` externs. -/
 def lowerDeclToFn (localSigs : List (String × List LNIRType × LNIRType))
-    (d : LNIR0.Decl) (fuel : Nat := 4096) : Option (LLVMFn × List String) := do
+    (d : LNIR0.Decl) (fuel : Nat := 4096)
+    (externSigs : List (String × List LNIRType × LNIRType) := []) : Option (LLVMFn × List String) := do
   if !hasNoDupNat (d.params.map (·.id)) then none
   else
     let retLLTy := llvmTypeOfLNIR d.retTy
-    let mut st0 : LowerState := { localSigs := localSigs }
+    let mut st0 : LowerState := { localSigs := localSigs, externSigs := externSigs }
     let mut llParams : List LLVMParam := []
     for p in d.params do
       let (r, stNext) := st0.freshVarReg p.id
@@ -965,21 +987,24 @@ def verifyModuleRoundtrip (llMod : LLVMModule) : Option LLVMModule :=
   | some parsed => if parsed == llMod then some llMod else none
   | none => none
 
-/-- Lower a complete `LNIR0.Module` to a `WellFormed`-checked `LLVMAst.LLVMModule`. -/
-def lowerModuleChecked (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule := do
+/-- Lower every declaration of `m` and collect the runtime-shim and `externSigs` declarations it uses. -/
+def assembleModule (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule := do
   if !hasNoDupStr (m.decls.map (·.name)) then none
   else
     let localSigs := m.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
     let mut fns : List LLVMFn := []
     let mut extNames : List String := []
     for d in m.decls do
-      let (fn, exts) ← lowerDeclToFn localSigs d
+      let (fn, exts) ← lowerDeclToFn localSigs d (externSigs := m.externSigs)
       fns := fns ++ [fn]
       for e in exts do
         if !extNames.contains e then extNames := extNames ++ [e]
     let externs ← extNames.mapM fun sym => do
-      let abi ← lookupRuntimeShim? sym
-      some (toLLVMExtern abi)
+      match lookupRuntimeShim? sym with
+      | some abi => some (toLLVMExtern abi)
+      | none =>
+        let (_, pTys, rTy) ← m.externSigs.find? (·.1 == sym)
+        some { name := sym, retTy := llvmTypeOfLNIR rTy, paramTys := pTys.map llvmTypeOfLNIR }
     let llMod : LLVMModule := {
       dataLayout := arch.dataLayout
       triple := arch.triple
@@ -987,7 +1012,11 @@ def lowerModuleChecked (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Optio
       externs := externs
       fns := fns
     }
-    verifyModuleRoundtrip llMod
+    some llMod
+
+/-- Lower a complete `LNIR0.Module` to an `LLVMAst.LLVMModule` that survives `PP.ppModule` + `parseModule`. -/
+def lowerModuleChecked (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule :=
+  (assembleModule m arch).bind verifyModuleRoundtrip
 
 def lowerDeclChecked (d : LNIR0.Decl) (arch : TargetArch := .x86_64) : Option LLVMModule :=
   lowerModuleChecked { moduleName := d.name, decls := [d] } arch

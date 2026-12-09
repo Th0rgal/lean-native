@@ -57,4 +57,21 @@ def defaultPasses : List LNIRPass :=
 def optimizeModule (m : Module) : Module × List PassStepReceipt :=
   runPipeline defaultPasses m
 
+/-- `optimizeModule` without per-declaration receipts, whose structural hashing dominates on large
+    modules. Equal to `(optimizeModule m).1` by `optimizeModuleCore_eq`. -/
+def optimizeModuleCore (m : Module) : Module :=
+  defaultPasses.foldl (fun cur p => p.runModule cur) m
+
+theorem runPipeline_fst (passes : List LNIRPass) (m : Module) (acc : List PassStepReceipt) :
+    (passes.foldl (init := (m, acc)) fun (cur, acc) p =>
+        let (next, recs) := runPassWithReceipts p cur
+        (next, acc ++ recs)).1 =
+      passes.foldl (fun cur p => p.runModule cur) m := by
+  induction passes generalizing m acc with
+  | nil => rfl
+  | cons p ps ih => exact ih _ _
+
+theorem optimizeModuleCore_eq (m : Module) : optimizeModuleCore m = (optimizeModule m).1 :=
+  (runPipeline_fst defaultPasses m []).symm
+
 end LeanNative.Transform

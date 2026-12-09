@@ -11,6 +11,9 @@ import LeanNative.Proofs.Equivalence.DisposableSpec
 import LeanNative.Proofs.Passes.PassProofsAndMutants
 import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Semantics.Wave1Specs
+import LeanNative.Proofs.Wave1ClosureLoweringProofs
+import LeanNative.Proofs.Wave1MutationLoweringProofs
+import LeanNative.Proofs.Wave1SliceWorldLoweringProofs
 import LeanNative.Semantics.Wave2Specs
 
 /-!
@@ -214,6 +217,85 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Semantics.Wave2Specs.neighborExchange_barrierPosWitness
   , ``LeanNative.Semantics.Wave2Specs.missingBarrierMutant_not_contract
   , ``LeanNative.Semantics.Wave2Specs.missingBarrierMutant_readsStale
+  , ``LeanNative.Proofs.Wave1Closure.allocClosure_abi
+  , ``LeanNative.Proofs.Wave1Closure.closureSet_abi
+  , ``LeanNative.Proofs.Wave1Closure.applyShims_abi
+  , ``LeanNative.Proofs.Wave1Closure.closureShims_reject_bad_abi
+  , ``LeanNative.Proofs.Wave1Closure.alias_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.pap_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.apply_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_lowered
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_roundtrip
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_needs_target
+  , ``LeanNative.Proofs.Wave1Closure.closureApplyStep_contract
+  , ``LeanNative.Proofs.Wave1Closure.closureDecls_resolve
+  , ``LeanNative.Proofs.Wave1Closure.under_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.exact_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.over_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Closure.exact_runs
+  , ``LeanNative.Proofs.Wave1Closure.under_runs
+  , ``LeanNative.Proofs.Wave1Closure.over_runs
+  , ``LeanNative.Proofs.Wave1Closure.exactObs_closed
+  , ``LeanNative.Proofs.Wave1Closure.omniEval_letOp_inv
+  , ``LeanNative.Proofs.Wave1Closure.omniEval_callExtern_inv
+  , ``LeanNative.Proofs.Wave1Closure.not_applyShim
+  , ``LeanNative.Proofs.Wave1Closure.exactLowered_obs
+  , ``LeanNative.Proofs.Wave1Closure.droppedSet_not_refines
+  , ``LeanNative.Proofs.Wave1Closure.validIdent_of_check
+  , ``LeanNative.Proofs.Wave1Closure.validHeaderStr_of_check
+  , ``LeanNative.Proofs.Wave1Closure.verifyModuleRoundtrip_of_wf
+  , ``LeanNative.Proofs.Wave1Closure.closureLLVM_wf
+  , ``LeanNative.Proofs.Wave1Closure.closureModule_assembles
+  , ``LeanNative.Proofs.Wave1Mutation.storeShims_abi
+  , ``LeanNative.Proofs.Wave1Mutation.storeShims_reject_bad_abi
+  , ``LeanNative.Proofs.Wave1Mutation.ssetShim_dispatch
+  , ``LeanNative.Proofs.Wave1Mutation.ctorSetScalarShim_dispatch
+  , ``LeanNative.Proofs.Wave1Mutation.byteSize_pos
+  , ``LeanNative.Proofs.Wave1Mutation.scalarPaddingTys_bytes
+  , ``LeanNative.Proofs.Wave1Mutation.ctorPaddingTys_bytes
+  , ``LeanNative.Proofs.Wave1Mutation.ctorPaddingTys_bytes_rest
+  , ``LeanNative.Proofs.Wave1Mutation.mut_lowers_1to1
+  , ``LeanNative.Proofs.Wave1Mutation.mutLLVM_wf
+  , ``LeanNative.Proofs.Wave1Mutation.mutModule_assembles
+  , ``LeanNative.Proofs.Wave1Mutation.mutModule_lowered
+  , ``LeanNative.Proofs.Wave1Mutation.mutModule_roundtrip
+  , ``LeanNative.Proofs.Wave1Mutation.fooMk_reserves
+  , ``LeanNative.Proofs.Wave1Mutation.slotAt_slotByteOff
+  , ``LeanNative.Proofs.Wave1Mutation.slotByteOff_add_le
+  , ``LeanNative.Proofs.Wave1Mutation.slotByteOff_of_ge
+  , ``LeanNative.Proofs.Wave1Mutation.rtCtorSet_contract
+  , ``LeanNative.Proofs.Wave1Mutation.scalarSetBySlot_contract
+  , ``LeanNative.Proofs.Wave1Mutation.rtCtorSetTag_contract
+  , ``LeanNative.Proofs.Wave1Mutation.mut_runs
+  , ``LeanNative.Proofs.Wave1Mutation.mutObs_closed
+  , ``LeanNative.Proofs.Wave1Mutation.scalarStoreShim_ne_usize
+  , ``LeanNative.Proofs.Wave1Mutation.unreserved_not_refines
+  , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_not_contract
+  , ``LeanNative.Proofs.Wave1Mutation.unguardedCtorSet_corrupts_root
+  , ``LeanNative.Transform.optimizeModuleCore_eq
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.externShimSym_byteArray_array_validated
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteArrayData_not_validated
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteUget_extCall_iff
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayUget_extCall_iff
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayPush_extCall_contract
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.byteUget_omniEval
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayUget_omniEval
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.arrayPush_omniEval
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.classifyImpureType_lcVoid
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.keepArgs_length
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.stripWorldArgs_omits_unit
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.lowerImpureDecl_io_pair
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.lowerImpureDecl_io_jp
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIo_worldProgAligned
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.verifyModuleRoundtrip_of_wellFormed
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.sliceLL_wellFormed
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.sliceDecls_lowerDeclToFn
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.sliceLL_roundtrip
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIoLL_wellFormed
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIoDecls_lowerDeclToFn
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIoLL_roundtrip
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.unincrementedPush_lowered_not_post
+  , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.retainedWorld_not_aligned_and_rejected
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

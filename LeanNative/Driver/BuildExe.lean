@@ -89,16 +89,6 @@ def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `
   let ctx : Lean.Core.Context := { fileName := filePath, fileMap := src.toFileMap, options := opts }
   Prod.fst <$> act.toIO ctx { env := env }
 
-/-- True iff C symbol `sym` is a Lean module initializer or static closed-constant helper (`stock_linked` only). -/
-def isInitOrClosedSym (sym : String) : Bool :=
-  sym.startsWith "initialize_" ||
-  sym.startsWith "runtime_initialize_" ||
-  sym.startsWith "meta_initialize_" ||
-  sym.startsWith "_init_l_" ||
-  sym.startsWith "_init_lp_" ||
-  (sym.splitOn "_closed_").length > 1 ||
-  (sym.splitOn "___init_").length > 1
-
 /-- Net `{` (`+1`) minus `}` (`-1`) count on one C source line, ignoring braces inside `"..."` or `'...'`. -/
 def braceDeltaOfCLine (line : String) : Int :=
   let rec go : List Char → Bool → Bool → Int → Int
@@ -154,6 +144,16 @@ def stripOverriddenCDefs (stockC : String) (overridden : List String) : String :
             loop rest 0 (line :: acc)
     String.intercalate "\n" (loop (stockC.splitOn "\n") 0 [])
 
+/-- `stock.c` wrappers for the nullary constants the native declarations read:
+    `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <EmitC reference>; }`. Appended after the
+    `EmitC` output, so `static` ground values and once-cells are in scope. -/
+def constReadWrappers (m : LNIR0.Module) : String :=
+  let used := m.decls.flatMap (·.body.callees)
+  let lines := m.constReads.filterMap fun (wrapper, cTy, cExpr) =>
+    if used.contains wrapper then some s!"LEAN_EXPORT {cTy} {wrapper}(void) \{ return {cExpr}; }"
+    else none
+  if lines.isEmpty then "" else "\n" ++ String.intercalate "\n" lines ++ "\n"
+
 /-- Parse `nm` output lines into exact `(typeChar, normalizedSymbolName)` pairs (stripping Darwin leading `_`). -/
 def parseNmSymbols (nmOut : String) (isDarwin : Bool := false) : List (String × String) :=
   (nmOut.splitOn "\n").filterMap fun line =>
@@ -166,28 +166,46 @@ def parseNmSymbols (nmOut : String) (isDarwin : Bool := false) : List (String ×
     | _ => none
 
 /-- Compute the closed native call-cone fixed point: any declaration that fails `LLVMLower.lowerModuleChecked`
-    or calls an unresolved non-runtime symbol cascades cleanly to `fallback` so zero `@llvm.trap` stubs are emitted. -/
-def closeNativeCone (arch : TargetArch) :
+    or calls an unresolved symbol cascades cleanly to `fallback` so zero `@llvm.trap` stubs are emitted.
+    A callee resolves when it is a registered runtime shim, a native declaration, or an `externSigs` symbol
+    (a sibling left in `stock.o` or an imported Lean function, both `LEAN_EXPORT` in `EmitC` output).
+    `moduleOk` is the whole-module acceptance check, `lowerModuleChecked` unless a caller (the census)
+    trades the parser-backed roundtrip for `assembleModule`. -/
+def closeNativeCone (arch : TargetArch) (externSigs : List (String × List LNIRType × LNIRType) := [])
+    (moduleOk : LNIR0.Module → Bool := fun m => (lowerModuleChecked m arch).isSome) :
     Nat → List LNIR0.Decl → List (String × String) → (List LNIR0.Decl × List (String × String))
   | 0, decls, fbs => (decls, fbs)
   | fuel + 1, decls, fbs =>
     let nativeNames := decls.map (·.name)
+    let resolves (c : String) : Bool :=
+      (c.startsWith "lean_native_rt_" && (LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? c).isSome) ||
+      nativeNames.contains c || externSigs.any (·.1 == c)
     let validHere (d : LNIR0.Decl) : Bool :=
       !isInitOrClosedSym d.name &&
       d.name != "_lean_main" &&
-      d.body.callees.all (fun c => c.startsWith "lean_native_rt_" || nativeNames.contains c)
+      d.body.callees.all resolves
     let (kept, dropped) := decls.partition validHere
     if dropped.isEmpty then
-      match lowerModuleChecked { moduleName := "cone", decls := kept } arch with
-      | some _ => (kept, fbs)
-      | none =>
+      -- Drop declarations `lowerDeclToFn` rejects before the whole-module check, so the
+      -- parser-backed `lowerModuleChecked` runs once on the fixed point, not once per round.
+      let keptSigs := kept.map fun d => (d.name, d.params.map (·.ty), d.retTy)
+      let (declOk, declBad) := kept.partition fun d =>
+        (lowerDeclToFn keptSigs d (externSigs := externSigs)).isSome
+      if !declBad.isEmpty then
+        closeNativeCone arch externSigs moduleOk fuel declOk
+          (fbs ++ declBad.map (fun d => (d.name, "llvm_decl_lower_rejected")))
+      else
+      if moduleOk { moduleName := "cone", decls := kept, externSigs := externSigs } then (kept, fbs)
+      else
         let allSigs := kept.map fun d => (d.name, d.params.map (·.ty), d.retTy)
-        let (indivOk, indivBad) := kept.partition fun d => (lowerDeclToFn allSigs d).isSome
+        let (indivOk, indivBad) := kept.partition fun d =>
+          (lowerDeclToFn allSigs d (externSigs := externSigs)).isSome
         if indivBad.isEmpty then ([], fbs ++ kept.map (fun d => (d.name, "llvm_module_lower_rejected")))
-        else closeNativeCone arch fuel indivOk (fbs ++ indivBad.map (fun d => (d.name, "llvm_decl_lower_rejected")))
+        else closeNativeCone arch externSigs moduleOk fuel indivOk
+          (fbs ++ indivBad.map (fun d => (d.name, "llvm_decl_lower_rejected")))
     else
       let newFbs := fbs ++ dropped.map (fun d => (d.name, "calls_fallback_or_entry"))
-      closeNativeCone arch fuel kept newFbs
+      closeNativeCone arch externSigs moduleOk fuel kept newFbs
 
 /-- Classify an already-ingested `LNIR0.Module` under `mode`, returning `(closedModule, receipt)`. -/
 def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
@@ -202,14 +220,15 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     let recp ← IO.ofExcept (planBackendDispatch .lakeLlvm filePath summaries ltoMode)
     return ({ moduleName := filePath, decls := [] }, recp)
   | .lnir =>
-    let (optMod, _) := optimizeModule rawMod
+    let optMod := optimizeModuleCore rawMod
     let allSigs := optMod.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
     let modOk := (lowerModuleChecked optMod arch).isSome
     let mut summaries : List BackendDeclSummary := []
     for (fbName, fbWhy) in initFallbacks do
       summaries := summaries ++ [{ name := fbName, proved := false, compiledNative := false, fallbackReason? := some fbWhy }]
     for d in optMod.decls do
-      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && modOk && (lowerDeclToFn allSigs d).isSome
+      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && modOk &&
+        (lowerDeclToFn allSigs d (externSigs := optMod.externSigs)).isSome
       summaries := summaries ++ [{
         name := d.name
         proved := ok
@@ -219,9 +238,13 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     let recp ← IO.ofExcept (planBackendDispatch .lnir filePath summaries ltoMode)
     return (optMod, recp)
   | .hybrid =>
-    let (optMod, _) := optimizeModule rawMod
-    let (closedDecls, allFallbacks) := closeNativeCone arch (optMod.decls.length + 1) optMod.decls initFallbacks
-    let closedMod : LNIR0.Module := { moduleName := filePath, decls := closedDecls }
+    let optMod := optimizeModuleCore rawMod
+    let (closedDecls, allFallbacks) :=
+      closeNativeCone arch optMod.externSigs (fun m => (lowerModuleChecked m arch).isSome)
+        (optMod.decls.length + 1) optMod.decls initFallbacks
+    let closedMod : LNIR0.Module :=
+      { moduleName := filePath, decls := closedDecls, externSigs := optMod.externSigs,
+        constReads := rawMod.constReads }
     let nativeSummaries := closedDecls.map fun d =>
       { name := d.name, proved := true, compiledNative := true, fallbackReason? := none : BackendDeclSummary }
     let fbSummaries := allFallbacks.map fun (n, r) =>
@@ -276,7 +299,8 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
   IO.FS.createDirAll workDir
   try
     let overriddenNames := nativeMod.decls.map (·.name)
-    let effectiveStockC := stripOverriddenCDefs stockC overriddenNames
+    let effectiveStockC := stripOverriddenCDefs stockC overriddenNames ++
+      constReadWrappers nativeMod
     let stockCPath := (workDir / "stock.c").toString
     let mainWrapperPath := (workDir / "driver_main.c").toString
     IO.FS.writeFile stockCPath effectiveStockC
