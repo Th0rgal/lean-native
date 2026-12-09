@@ -297,6 +297,46 @@ theorem lowerLaneBody_i1_rejected (dst x y : VarId) (op : PrimOp) (k : Code) :
     lowerLaneBody (.letOp dst (.scalar .i1) op [x, y] k) = none := by
   simp [lowerLaneBody, lowerScalarTy]
 
+/-! ### B6: every `letOp` result has the element type
+
+`lowerLaneBody` accepts each `letOp` at its own scalar type, and the MSL lane declares the
+result at that width; the MSL evaluator's `varDecl` masks the stored value to it. A mixed-width
+body is stuck in `LNIR0` (`evalPrimOp` requires operands of the op's type), but its MSL lane
+silently truncates and returns a value. `laneBodyWF` rejects it. -/
+
+/-- An `i32` map whose lane body narrows through an `i8` intermediate. -/
+def mixedBody : Code :=
+  .letOp 1 (.scalar .i8) (.add .i8) [0, 0] (.letOp 2 (.scalar .i32) (.add .i32) [1, 1] (.ret 2))
+
+def mixedLoop : MapLoop :=
+  { name := "ln_mixed", params := [{ id := 0, ty := .scalar .i32 }], body := mixedBody
+    elem := .i32 }
+
+/-- **B6 fixed.** The mixed-width map is not lowered. -/
+theorem mixedLoop_rejected : lowerMapKernel mixedLoop = none := by decide
+
+/-- A `letOp` whose result type differs from the element type is rejected. -/
+theorem laneBodyWF_letOp_ne {elem s : ScalarTy} (hs : s ≠ elem) (dst : VarId) (op : PrimOp)
+    (x y : VarId) (k : Code) :
+    laneBodyWF elem (.letOp dst (.scalar s) op [x, y] k) = false := by
+  simp [laneBodyWF, hs]
+
+/-- The source lane is stuck on `in = 100`: `.add .i8` does not accept an `i32` operand. -/
+theorem mixedBody_source_stuck (h : Heap) :
+    laneValOf (some mixedBody) mixedLoop.params [.word .i32 100#64] h = none := by
+  rfl
+
+/-- The kernel the pre-fix lowering (no `laneBodyWF` check) emitted for `mixedLoop`. -/
+def mixedKernelUnchecked : MSLKernelDecl :=
+  { name := "ln_mixed", params := mapKernelParams .uint, sharedDecls := []
+    body := [ .ifElse (.lt (.var "tid") (.var "n"))
+                (.ofList (.varDecl .uint "v0" (.index "in" (.var "tid")) ::
+                  (lowerLaneBody mixedBody).getD [])) .nil ] }
+
+/-- The pre-fix lowering did accept `mixedBody` statement by statement. -/
+theorem mixedBody_lowerLaneBody_accepted : (lowerLaneBody mixedBody).isSome = true := by decide
+
+
 theorem doubleBody_lowers : lowerLaneBody doubleBody = some doubleStmts := by decide
 
 theorem doubleBody_accepted : MapLaneBody doubleBody :=
@@ -379,6 +419,16 @@ theorem doubleKernel_guardedLoad_run :
 theorem hoistLoad_doubleKernel_outOfBounds :
     runGroup 64 (guardedLoadGroup (hoistLoad doubleKernel)) = .outOfBoundsLoad .device 0 2 := by
   decide
+
+/-- **B6 mutant.** On the real MSL evaluator the unchecked kernel stores `v1 = 200` as a
+    `uchar`, then computes `v1 + v1` at `uchar` width (both operands are `uchar`) and stores
+    `144 = 400 mod 256`, where the source lane has no value (`mixedBody_source_stuck`). -/
+theorem mixedKernelUnchecked_truncates :
+    outBufferOf (runGroup 64 (initGroupState mixedKernelUnchecked { x := 1 } { x := 1 } { x := 0 }
+      [(0, ByteMemory.ofU32Words [100#32]), (1, ByteMemory.ofU32Words [0#32])]
+      [(2, ByteMemory.ofU32Words [1#32])])) =
+      .ok (some (ByteMemory.ofU32Words [144#32])) := by
+  decide +kernel
 
 theorem metalMapLane_eq_refLane (f : List Val → Option Val) (L : MapLaunch) (tid : Nat)
     (h : Heap) :

@@ -432,6 +432,15 @@ def readbackLane : List MSLStmt → Option Code
           | some k => some (.letOp dst (.scalar s) op args k)
   | _ => none
 
+/-- Well-formedness check the `map` lowering applies to a lane body on top of
+    `lowerLaneBody`: every `letOp` result has the loop's element type `elem`. The MSL lane
+    declares each result at its own width (`varDecl`), and the MSL evaluator masks the stored
+    value to that width, so a narrower intermediate would silently truncate. -/
+def laneBodyWF (elem : ScalarTy) : Code → Bool
+  | .ret _ => true
+  | .letOp _ (.scalar s) _ [_, _] k => decide (s = elem) && laneBodyWF elem k
+  | _ => false
+
 /-- An `LNIR0` `map`-shaped loop: the lane body `body` takes the single scalar parameter
     `params` and lane `tid` stores `body (in[tid])` into `out[tid]`. -/
 structure MapLoop where
@@ -458,14 +467,15 @@ def mapKernelParams (elem : MSLType) : List MSLParamDecl :=
     under `if (tid < n)`: inside the guard lane `tid` binds its parameter to `in[tid]` (so no
     lane with `tid ≥ n` reads `in`), runs the lowered lane body and stores into `out[tid]`.
     Returns `none` outside the accepted shape (a lane body that is not a straight-line scalar
-    `letOp` chain, more than one parameter, a parameter type that is not the element scalar
-    type, or a variable id outside `v0` … `v63`). -/
+    `letOp` chain, a `letOp` whose result type is not the element type (`laneBodyWF`), more
+    than one parameter, a parameter type that is not the element scalar type, an `i1` element,
+    or a variable id outside `v0` … `v63`). -/
 def lowerMapKernel (L : MapLoop) : Option MSLKernelDecl :=
   match L.params with
   | [p] =>
     match mslVarName p.id, p.ty, lowerScalarTy L.elem with
     | some pn, .scalar s, some mty =>
-      if s = L.elem then
+      if s = L.elem ∧ laneBodyWF L.elem L.body = true then
         match lowerLaneBody L.body with
         | some stmts => some
             { name := L.name
