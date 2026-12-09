@@ -131,6 +131,44 @@ theorem readbackLane_lowerLaneBody {c : Code} {stmts : List MSLStmt}
                 rw [ih hr]
 
 
+/-! ### 0. Accepted lane bodies: typed SSA chains (B3, B6) -/
+
+/-- The lane bodies `lowerMapKernel` accepts, given the variables `defined` so far: a
+    straight-line chain of two-operand `letOp`s at the element type `elem` in SSA form — every
+    operand and the returned variable are defined, and no `letOp` redefines a variable. -/
+inductive MapLaneBodyWF (elem : ScalarTy) : List VarId → Code → Prop
+  | ret {defined : List VarId} (x : VarId) (hx : x ∈ defined) :
+      MapLaneBodyWF elem defined (.ret x)
+  | letOp {defined : List VarId} (dst : VarId) (op : PrimOp) (x y : VarId) (k : Code)
+      (hx : x ∈ defined) (hy : y ∈ defined) (hdst : dst ∉ defined)
+      (hk : MapLaneBodyWF elem (dst :: defined) k) :
+      MapLaneBodyWF elem defined (.letOp dst (.scalar elem) op [x, y] k)
+
+/-- `laneBodyWF` decides `MapLaneBodyWF` (soundness). -/
+theorem laneBodyWF_sound {elem : ScalarTy} {defined : List VarId} {c : Code}
+    (h : laneBodyWF elem defined c = true) : MapLaneBodyWF elem defined c := by
+  fun_induction laneBodyWF elem defined c with
+  | case1 defined x => exact .ret x (by simpa using h)
+  | case2 defined dst s op x y k ih =>
+    simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.contains_eq_mem] at h
+    obtain ⟨⟨⟨⟨rfl, hx⟩, hy⟩, hd⟩, hk⟩ := h
+    exact .letOp dst op x y k (by simpa using hx) (by simpa using hy) (by simpa using hd) (ih hk)
+  | case3 => simp at h
+
+/-- `laneBodyWF` decides `MapLaneBodyWF` (completeness). -/
+theorem laneBodyWF_complete {elem : ScalarTy} {defined : List VarId} {c : Code}
+    (h : MapLaneBodyWF elem defined c) : laneBodyWF elem defined c = true := by
+  induction h with
+  | ret x hx => simpa [laneBodyWF] using hx
+  | letOp dst op x y k hx hy hd _ ih => simp [laneBodyWF, hx, hy, hd, ih]
+
+/-- An accepted lane body has the structural shape `lowerLaneBody` handles. -/
+theorem MapLaneBodyWF.structural {elem : ScalarTy} {defined : List VarId} {c : Code}
+    (h : MapLaneBodyWF elem defined c) : MapLaneBody c := by
+  induction h with
+  | ret x _ => exact .ret x
+  | letOp dst op x y k _ _ _ _ ih => exact .letOp dst elem op x y k ih
+
 /-! ### 1. The lowering round-trips on `map` kernels -/
 
 theorem MSLBlock.toList_ofList (l : List MSLStmt) : (MSLBlock.ofList l).toList = l := by
@@ -138,48 +176,61 @@ theorem MSLBlock.toList_ofList (l : List MSLStmt) : (MSLBlock.ofList l).toList =
   | nil => rfl
   | cons st rest ih => simp [MSLBlock.ofList, MSLBlock.toList, ih]
 
+/-- **Exact characterization of the `map` lowering.** `lowerMapKernel` succeeds exactly on a
+    single element-typed parameter, an `MapLaneBodyWF` lane body (typed SSA chain, B3/B6) that
+    `lowerLaneBody` lowers, a non-`i1` element type and a `v0` … `v63` parameter; and the kernel
+    is then exactly the guarded lane with the `in[tid]` load inside the guard (B4). -/
+theorem lowerMapKernel_spec {L : MapLoop} {k : MSLKernelDecl} :
+    lowerMapKernel L = some k ↔
+      ∃ p stmts mty pn, L.params = [p] ∧ p.ty = .scalar L.elem ∧
+        MapLaneBodyWF L.elem [p.id] L.body ∧ lowerLaneBody L.body = some stmts ∧
+        lowerScalarTy L.elem = some mty ∧ mslVarName p.id = some pn ∧
+        k = { name := L.name, params := mapKernelParams mty, sharedDecls := []
+              body := [ .ifElse (.lt (.var "tid") (.var "n"))
+                          (.ofList (.varDecl mty pn (.index "in" (.var "tid")) :: stmts)) .nil ] } := by
+  constructor
+  · intro h
+    unfold lowerMapKernel at h
+    split at h
+    · rename_i p hP
+      split at h
+      · rename_i pn s mty hn hty he
+        split at h
+        · rename_i hc
+          obtain ⟨rfl, hwf⟩ := hc
+          split at h
+          · rename_i stmts hs
+            cases h
+            exact ⟨p, stmts, mty, pn, hP, hty, laneBodyWF_sound hwf, hs, he, hn, rfl⟩
+          · cases h
+        · cases h
+      · cases h
+    · cases h
+  · rintro ⟨p, stmts, mty, pn, hP, hty, hwf, hs, he, hn, rfl⟩
+    simp [lowerMapKernel, hP, hty, hn, he, laneBodyWF_complete hwf, hs]
+
+/-- Every lowered `map` kernel comes from an accepted, lowerable lane body. -/
+theorem lowerMapKernel_wf {L : MapLoop} {k : MSLKernelDecl} (h : lowerMapKernel L = some k) :
+    ∃ p stmts, L.params = [p] ∧ MapLaneBodyWF L.elem [p.id] L.body ∧
+      lowerLaneBody L.body = some stmts := by
+  obtain ⟨p, stmts, _, _, hP, _, hwf, hs, _⟩ := lowerMapKernel_spec.mp h
+  exact ⟨p, stmts, hP, hwf, hs⟩
+
 /-- The kernel a lowered `map` loop produces reads back to that loop's lane body. -/
-theorem mslLaneCode_lowerMapKernel {L : MapLoop} {k : MSLKernelDecl} {stmts : List MSLStmt}
-    (hLower : lowerMapKernel L = some k) (hStmts : lowerLaneBody L.body = some stmts)
-    (hBody : MapLaneBody L.body) :
+theorem mslLaneCode_lowerMapKernel {L : MapLoop} {k : MSLKernelDecl}
+    (hLower : lowerMapKernel L = some k) :
     mslLaneCode k = some L.body := by
-  unfold lowerMapKernel at hLower
-  cases hP : L.params with
-  | nil => rw [hP] at hLower; cases hLower
-  | cons p ps =>
-    cases ps with
-    | cons _ _ => rw [hP] at hLower; cases hLower
-    | nil =>
-      rw [hP] at hLower
-      simp only [] at hLower
-      cases hn : mslVarName p.id with
-      | none => rw [hn] at hLower; simp only [] at hLower; cases hLower
-      | some pn =>
-        cases hty : p.ty with
-        | obj => rw [hn, hty] at hLower; simp only [] at hLower; cases hLower
-        | unit => rw [hn, hty] at hLower; simp only [] at hLower; cases hLower
-        | scalar s =>
-          cases he : lowerScalarTy L.elem with
-          | none => rw [hn, hty, he] at hLower; simp only [] at hLower; cases hLower
-          | some mty =>
-            rw [hn, hty, he] at hLower
-            simp only [] at hLower
-            split at hLower
-            · rw [hStmts] at hLower
-              simp only [] at hLower
-              cases hLower
-              simp only [mslLaneCode, MSLBlock.toList_ofList]
-              exact readbackLane_lowerLaneBody hBody hStmts
-            · cases hLower
+  obtain ⟨p, stmts, mty, pn, _, _, hwf, hs, _, _, rfl⟩ := lowerMapKernel_spec.mp hLower
+  simp only [mslLaneCode, MSLBlock.toList_ofList]
+  exact readbackLane_lowerLaneBody hwf.structural hs
 
 /-- The kernel a lowered `map` loop produces reads back to `guard (tid < n) body
     unreachable`: the MSL `if (tid < n) { … }` predicate becomes an `LNIR0` `guard`. -/
-theorem mslMapLaneCode_lowerMapKernel {L : MapLoop} {k : MSLKernelDecl} {stmts : List MSLStmt}
-    (hLower : lowerMapKernel L = some k) (hStmts : lowerLaneBody L.body = some stmts)
-    (hBody : MapLaneBody L.body) :
+theorem mslMapLaneCode_lowerMapKernel {L : MapLoop} {k : MSLKernelDecl}
+    (hLower : lowerMapKernel L = some k) :
     mslMapLaneCode k =
       some (.guard (.wordUlt .i32 mslTidVar mslLenVar) L.body .unreachable) := by
-  simp only [mslMapLaneCode, mslLaneCode_lowerMapKernel hLower hStmts hBody, Option.map_some]
+  simp only [mslMapLaneCode, mslLaneCode_lowerMapKernel hLower, Option.map_some]
 
 /-! ### 2. `OmniEval` refinement of the lowered lane -/
 
@@ -203,15 +254,15 @@ theorem evalLaneCode_of_omniEval {prog : ProgEnv} {env : VarEnv} {h : Heap} {c :
 /-- A lowered `map` kernel's lane computes exactly the function its source lane body
     computes: the Metal half of the `OmniEval` refinement. -/
 theorem mslLaneVal_eq_of_laneBodyComputes {prog : ProgEnv} {L : MapLoop} {k : MSLKernelDecl}
-    {stmts : List MSLStmt} {f : List Val → Option Val} {h : Heap} {args : List Val}
-    (hLower : lowerMapKernel L = some k) (hStmts : lowerLaneBody L.body = some stmts)
-    (hBody : MapLaneBody L.body)
+    {f : List Val → Option Val} {h : Heap} {args : List Val}
+    (hLower : lowerMapKernel L = some k)
     (hC : LaneBodyComputes prog L.params L.body f h [args]) :
     mslLaneVal k L.params args h = f args := by
+  obtain ⟨p, _, _, hwf, _⟩ := lowerMapKernel_wf hLower
   obtain ⟨r, env, hF, _, hBind, hEval⟩ := hC args (List.mem_singleton_self args)
   rw [hF]
-  simp [mslLaneVal, laneValOf, mslLaneCode_lowerMapKernel hLower hStmts hBody, hBind,
-    evalLaneCode_of_omniEval hBody hEval]
+  simp [mslLaneVal, laneValOf, mslLaneCode_lowerMapKernel hLower, hBind,
+    evalLaneCode_of_omniEval hwf.structural hEval]
 
 /-! ### 3. Gate 2: `RefinesOn` for the lowered `map` lane -/
 
@@ -239,12 +290,11 @@ def mapLaneCodeOf (k : MSLKernelDecl) : Code := (mslMapLaneCode k).getD .unreach
     observation of the `LNIR0` code the Metal kernel reads back to, on every admitted lane
     configuration. -/
 theorem metalMapLane_refines {prog : ProgEnv} {L : MapLoop} {k : MSLKernelDecl}
-    {stmts : List MSLStmt} (hLower : lowerMapKernel L = some k)
-    (hStmts : lowerLaneBody L.body = some stmts) (hBody : MapLaneBody L.body) :
+    (hLower : lowerMapKernel L = some k) :
     RefinesOn prog prog mapLaneAdmitted L.body (mapLaneCodeOf k) := by
   have hCode : mapLaneCodeOf k =
       .guard (.wordUlt .i32 mslTidVar mslLenVar) L.body .unreachable := by
-    simp [mapLaneCodeOf, mslMapLaneCode_lowerMapKernel hLower hStmts hBody]
+    simp [mapLaneCodeOf, mslMapLaneCode_lowerMapKernel hLower]
   intro roots env h Q hAdm _ hEval
   obtain ⟨t, n, ht, hn, hlt⟩ :
       ∃ t n, env.lookup? mslTidVar = some (.word .i32 t) ∧
@@ -316,9 +366,9 @@ def mixedLoop : MapLoop :=
 theorem mixedLoop_rejected : lowerMapKernel mixedLoop = none := by decide
 
 /-- A `letOp` whose result type differs from the element type is rejected. -/
-theorem laneBodyWF_letOp_ne {elem s : ScalarTy} (hs : s ≠ elem) (dst : VarId) (op : PrimOp)
-    (x y : VarId) (k : Code) :
-    laneBodyWF elem (.letOp dst (.scalar s) op [x, y] k) = false := by
+theorem laneBodyWF_letOp_ne {elem s : ScalarTy} (hs : s ≠ elem) (defined : List VarId)
+    (dst : VarId) (op : PrimOp) (x y : VarId) (k : Code) :
+    laneBodyWF elem defined (.letOp dst (.scalar s) op [x, y] k) = false := by
   simp [laneBodyWF, hs]
 
 /-- The source lane is stuck on `in = 100`: `.add .i8` does not accept an `i32` operand. -/
@@ -418,6 +468,72 @@ theorem doubleKernel_guardedLoad_run :
     `n`-element buffer. -/
 theorem hoistLoad_doubleKernel_outOfBounds :
     runGroup 64 (guardedLoadGroup (hoistLoad doubleKernel)) = .outOfBoundsLoad .device 0 2 := by
+  decide
+
+/-! ### B3: lane bodies are in SSA form
+
+Each `letOp` becomes an MSL declaration `uint vN = …;`. MSL rejects a redeclaration in the same
+scope and a use before declaration, so a non-SSA lane body lowered to MSL that does not compile.
+`laneBodyWF` rejects every such body. -/
+
+/-- An `i32` map with lane body `body` and the `doubleLoop` parameter `v0`. -/
+def ssaLoop (body : Code) : MapLoop :=
+  { name := "ln_ssa", params := doubleParams, body, elem := .i32 }
+
+/-- The result redefines the lane parameter: `uint v0 = v0 + v0;`. -/
+def reusedParamBody : Code := .letOp 0 (.scalar .i32) (.add .i32) [0, 0] (.ret 0)
+
+/-- Two results share one variable: `uint v1 = …; uint v1 = …;`. -/
+def dupDstBody : Code :=
+  .letOp 1 (.scalar .i32) (.add .i32) [0, 0] (.letOp 1 (.scalar .i32) (.add .i32) [1, 1] (.ret 1))
+
+/-- An operand is used before it is defined: `uint v1 = v0 + v2;`. -/
+def useBeforeDefBody : Code := .letOp 1 (.scalar .i32) (.add .i32) [0, 2] (.ret 1)
+
+/-- The returned variable is never defined: `out[tid] = v2;`. -/
+def retUndefBody : Code := .letOp 1 (.scalar .i32) (.add .i32) [0, 0] (.ret 2)
+
+/-- The statement-level lowering alone accepted the non-SSA bodies. -/
+theorem nonSSA_lowerLaneBody_accepted :
+    (lowerLaneBody reusedParamBody).isSome = true ∧ (lowerLaneBody dupDstBody).isSome = true ∧
+      (lowerLaneBody useBeforeDefBody).isSome = true ∧
+      (lowerLaneBody retUndefBody).isSome = true := by decide
+
+/-- **B3 fixed.** None of the non-SSA bodies is lowered. -/
+theorem reusedParam_rejected : lowerMapKernel (ssaLoop reusedParamBody) = none := by decide
+theorem dupDst_rejected : lowerMapKernel (ssaLoop dupDstBody) = none := by decide
+theorem useBeforeDef_rejected : lowerMapKernel (ssaLoop useBeforeDefBody) = none := by decide
+theorem retUndef_rejected : lowerMapKernel (ssaLoop retUndefBody) = none := by decide
+
+/-- A lane body that redefines an already defined variable is rejected. -/
+theorem laneBodyWF_redef {elem : ScalarTy} {defined : List VarId} {dst : VarId}
+    (hd : dst ∈ defined) (op : PrimOp) (x y : VarId) (k : Code) :
+    laneBodyWF elem defined (.letOp dst (.scalar elem) op [x, y] k) = false := by
+  simp [laneBodyWF, hd]
+
+/-- A lane body that reads an undefined operand is rejected. -/
+theorem laneBodyWF_undef {elem : ScalarTy} {defined : List VarId} {x : VarId}
+    (hx : x ∉ defined) (dst : VarId) (op : PrimOp) (y : VarId) (k : Code) :
+    laneBodyWF elem defined (.letOp dst (.scalar elem) op [x, y] k) = false ∧
+      laneBodyWF elem defined (.letOp dst (.scalar elem) op [y, x] k) = false ∧
+      laneBodyWF elem defined (.ret x) = false := by
+  simp [laneBodyWF, hx]
+
+/-- The kernel the pre-fix lowering emitted for an `i32` map with lane body `body`. -/
+def ssaKernelUnchecked (body : Code) : MSLKernelDecl :=
+  { name := "ln_ssa", params := mapKernelParams .uint, sharedDecls := []
+    body := [ .ifElse (.lt (.var "tid") (.var "n"))
+                (.ofList (.varDecl .uint "v0" (.index "in" (.var "tid")) ::
+                  (lowerLaneBody body).getD [])) .nil ] }
+
+/-- **B3 mutant (use before def).** On the real MSL evaluator the pre-fix kernel for
+    `useBeforeDefBody` fails with `unboundIdentifier "v2"`. (A redeclaration is not an
+    evaluator error: `varDecl` rebinds, which is more permissive than MSL, where it is a
+    compile error; `dupDst_rejected` rejects it statically.) -/
+theorem useBeforeDefUnchecked_unbound :
+    runGroup 64 (initGroupState (ssaKernelUnchecked useBeforeDefBody) { x := 1 } { x := 1 }
+      { x := 0 } [(0, ByteMemory.ofU32Words [5#32]), (1, ByteMemory.ofU32Words [0#32])]
+      [(2, ByteMemory.ofU32Words [1#32])]) = .unboundIdentifier "v2" := by
   decide
 
 /-- **B6 mutant.** On the real MSL evaluator the unchecked kernel stores `v1 = 200` as a
