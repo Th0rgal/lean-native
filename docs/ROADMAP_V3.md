@@ -17,7 +17,7 @@ top-level `*.md`). The classifier fails closed.
 | Gate | Blocks merge | Runs |
 | :--- | :--- | :--- |
 | Classify & docs fast-pass (< 10 s) | no | Docs-only PRs stop here. `TRUSTED.md` is line-locked by `lean-native lint` and never counts as docs-only. |
-| Tier-0 (< 3 min) | yes | `lean-4vcpu-ubuntu-2604`, fallback `ubuntu-24.04`. `lake build LeanNative lean-native LeanNativeProofs LeanNativeTests` plus opt-in targets whose transitive import cone the PR touches. `lean-native lint` (0 findings), `self-test`, `fast-check`, `backend-plan`, `emit-llvm`, `check_runtime_abi_sync.py`, `turbo-lean audit-spec`. |
+| Tier-0 (< 3 min) | yes | `lean-4vcpu-ubuntu-2604`, fallback `ubuntu-24.04`. `lake build LeanNative lean-native LeanNativeProofs LeanNativeTests` plus opt-in targets whose transitive import cone the PR touches. `lean-native lint` (0 findings), `self-test`, `fast-check`, `backend-plan` (including the row-4 gate over the four real row programs and its falsifying witness), `emit-llvm`, `check_runtime_abi_sync.py`, `turbo-lean audit-spec`. |
 | Tier-1 | no | Untouched opt-in targets (`LeanNativeCUDA`, `LeanNativeMetal`, `LeanNativeTPU`, `LeanNativeEmbedded`), external bridge syncs, native `arm64`, and the 11-run optimize sweep. Runs on `push` to `main`, `schedule`, and `workflow_dispatch`. |
 
 Only `main` pushes write the `.lake` cache. Tier-1 lag never delays a Tier-0 merge.
@@ -73,8 +73,25 @@ Each contract has positive witnesses and refuted mutants, and all 96 theorems ar
 2. A theorem shows the lowering satisfies the row's contract (`closureApplyContract`
    etc. instantiated with the implementation, or `RefinesOn` against the stock path).
 3. Every mutant in the Spec Card is still refuted.
-4. `backend-plan --backend=hybrid` reports the newly accepted declarations as proved
-   with `fallback_count = 0`.
+4. `backend-plan --backend=hybrid --program <row>` plans that row's **real** program
+   (`Wave1Rows`, elaborated as module `Wave1.<row>`) and reports every declaration the compiler
+   claims to accept as proved, with `proved_count >= 1` and `unexplained_fallback_count = 0`.
+   A fallback is *explained* only when it belongs to one of two classes, each named in the
+   receipt and each with a stated reason:
+   - `stock_entry` — the `_lean_main` entry symbol. `BuildExe.closeNativeCone` drops it by design
+     (`d.name != "_lean_main"`): process entry, argument setup, and `IO` result handling stay in
+     the stock `driver_main.c`, so it is never an `LNIR0` lowering obligation.
+   - `unsafe_by_policy` — a declaration the elaborated environment marks `unsafe`
+     (`ConstantInfo.isUnsafe`), read from the kernel environment rather than from a name
+     allowlist. Wave 1 keeps `unsafe` on the stock backend by policy (see below), so these are
+     outside the row's coverage claim; the compiler-generated `St.ctorIdx._impl` in R2 is one.
+   Every other fallback is `unexplained` and fails the row. The predicate is enforced in Tier-0
+   (`.github/workflows/ci.yml`, step *Wave 1 row 4 gate*) and is falsifiable: the negative witness
+   `LeanNative/Tests/BackendPlanFallbackWitness.lean` — a `Float`-typed declaration that genuinely
+   falls back — must report `unexplained_fallback_count >= 1` and `row4_gate_holds = false`.
+   The census over `lean-sys` / `lean-ui` is a **pre-filter, not this gate**: it is an upper bound
+   over real repositories whose fallbacks are `unsafe` declarations, user-written nullary
+   constants, and `Float` ABI, so it can never be zero.
 
 Census pre-filter (first rejection per declaration, upper bound):
 
