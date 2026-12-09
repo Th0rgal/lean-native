@@ -2,6 +2,20 @@
 
 Every change to `lean-native` must preserve the kernel-verified boundary: **zero `sorryAx`**, **zero `native_decide` (`0 ofReduceBool`)**, **zero `Lean.trustCompiler`**, **zero replacement `twins`**, and **exact line-locked [`TRUSTED.md`](TRUSTED.md) accounting**.
 
+## Start here
+
+| What you need | Where to go |
+| --- | --- |
+| Available work | Check [contribution targets](ROADMAP.md) and [unassigned help-wanted issues](https://github.com/Th0rgal/lean-native/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22). Each issue should name the problem, a contact and one way to verify the result. |
+| Claimed work | Check [open PRs, including drafts](https://github.com/Th0rgal/lean-native/pulls) and the owner or claim comment on the issue. Claim a target by commenting on its issue with a branch or draft PR; a maintainer can assign the issue. |
+| Needs a maintainer decision | Use the existing [question queue](https://github.com/Th0rgal/lean-native/issues?q=is%3Aissue+is%3Aopen+label%3Aquestion). Link the PR, state the decision needed and identify who can make it. |
+
+GitHub applies PR triage labels automatically. For a fixture or measurement, give the reviewer the input, command and observed result. Changes to proof assumptions, acceptance criteria or trusted code follow the protected review lane below. Cite the commit reviewed; identify agent-assisted reviews when posting with a maintainer account.
+
+The PR owner follows the change through its consumer check. When a job or reviewer is pending, link it on the PR with one owner and the next action. Reuse that handoff if an agent stops or a provider cools down.
+
+For a Metal lowering, report the model/proof checks and Apple GPU execution separately. On a Metal-capable Mac, compile the shader emitted at the PR commit, dispatch a partial final workgroup and compare the results with the CPU reference, including unchanged tail sentinels. Record the device, toolchain and command. If hardware is unavailable, link the outstanding run and name its owner.
+
 ## Proof & Contract Hygiene
 
 1. **Plain idiomatic Lean 4**: Write contracts directly as ordinary `def`, `structure`, `inductive`, and `theorem` declarations over domain types (`autoImplicit := false`, zero external specification-wrapper dependencies).
@@ -37,13 +51,13 @@ turbo-lean audit-spec --config turbo-lean.toml --no-daemon --no-telemetry LeanNa
 
 ## PR Lanes, Warm Cache & Controlled Spec Evolution
 
-### 60-Second Warm Build & Local Verification
+### Local verification with a warm cache
 
-Every merge to `main` updates a portable `.tlpack` CAS bundle so you never pay for a cold build:
+Restore available build artifacts before running the verifier:
 
 ```bash
 turbo-lean cache pull
-turbo-lean cache pull && turbo-lean pr-verify
+turbo-lean pr-verify
 ```
 
 ### Three Automatic PR Lanes

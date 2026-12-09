@@ -29,10 +29,6 @@ These targets sit outside `[verify] protected_paths` in [`turbo-lean.toml`](turb
 
 | Target ID | Disjoint Footprint (Outside Protected Paths) | Deliverable & Win Metric |
 | :--- | :--- | :--- |
-| **`LN-A1`** | `LeanNative/Transform/CertifiedGate.lean`, `LeanNative/Transform/CongruenceDag.lean` + `LeanNative/Proofs/Passes/CongruenceDagProofs.lean` | **Checked Producer Gate & Two-Polarity E-Graph DAG Checker**: Witness-size-bounded `CertifiedGate` + `withFallback` and $O(\|E\|)$ topological (`arg < nodeId`) DAG congruence verifier under Alive2 two-polarity refinement (`eqExact` vs. `refines`, `isPoisonMonotone`, `freeze`) + contextual `CtxFact` guard elision (`0 ._unsafe_rec`, `0 bv_decide`, `only [propext, Classical.choice, Quot.sound]`). |
-| **`LN-A2`** | `LeanNative/Analysis/AiPcc.lean` + `LeanNative/Proofs/Passes/AiPccProofs.lean` | **Reduced-Product `Tnum × WrappedInterval × StridedCong` PCC Checker**: Linux-eBPF-style tristate bitmasks (`Tnum`) × wrapped intervals × alignment congruences + single-pass Bourdoncle WTO post-fixpoint checker discharging `LNIR0.guard`, shift-mask (`b &&& 63`), and slice-bounds checks without loop unrolling or SAT (`0 bv_decide`). |
-| **`LN-A3`** | `LeanNative/Certs/F2Simd.lean` + `LeanNative/Proofs/Passes/F2SimdProofs.lean` | **$\mathbb{F}_2$-Linear & Lane-Basis Wide-SIMD Certificates**: Uniform-lane basis reduction (`checkUniformSimdLanes_sound`), GMP-backed `Nat.xor`/`Nat.shiftLeft` `clmul` equivalence, and 128/256-bit `vpshufb`/`tbl` + split-nibble $\text{GF}(2^8)$ LUT linearity proofs avoiding 256/512-bit `bv_decide` bit-blasting. |
-| **`LN-A4`** | `LeanNative/Transform/Firewall.lean` + `LeanNative/Proofs/**` *(excluding `AxiomAudit.lean`)* | **WHNF / Rewrite Firewalls, `runPow2` Fuel & Proof Golf**: Tagged 1-field `Prop` `Firewall`, `IndexedCut`, goal-directed `ite_elim_imp` combinators (avoiding guard `whnf` blowups), `@Nat.rec` $2^k$ fuel, and measurable heartbeat / net-LOC reductions on existing pass proofs (`0 sorryAx`). |
 | **`LN-A5`** | `LeanNative/Certs/**` *(excluding `F2Simd.lean`)*, `plugins/**`, `LeanNative/Tests/**` | **Dogfood `@[csimp]` Cones & 3-Way LCNF Differential Vectors**: Measured speedup (`N >= 11`, `ab_gain >= 2 * aa_spread`, `error_count = 0`) on `xxh64Slice` / `JsonTape` / SDF layout cones, or new 3-way (`OmniEval` vs. `lnir` vs. stock C) differential & mutant-refutation vectors. |
 
 ### Track B — TCB & Boundary Hardening (`tier:spec-or-tcb-delta`, requires 30-second `## Spec Brief`)
@@ -42,13 +38,16 @@ These targets touch `[verify] protected_paths` intentionally to harden the compi
 | Target ID | Disjoint Footprint | Deliverable & Verification Gate |
 | :--- | :--- | :--- |
 | **`LN-B1`** | `LeanNative/Proofs/AxiomAudit.lean`, `LeanNative/Driver/Optimize.lean` | **`.opaqueInfo` Cone Audit & Statement-Origin Separation**: Direct kernel `ConstantInfo` DAG walk in `#verify_lean_native_axioms` rejecting non-sysroot `.opaqueInfo`, `isPartial`, and `isUnsafe` constants (closing `Lean.collectAxioms`'s `.opaqueInfo` body-skipping gap), plus binding Stage-2 `certs/` theorem endpoints directly to ingested `LNIR0.Decl` terms. |
-| **`LN-B2`** | `scripts/check_guard_mutation.py` + `LeanNative/Tests/GuardMutation/**` | **Declarative Single-Guard Mutation Harness**: Temp-dir single-guard mutation runner over fail-closed guards in `LCNFIngest`, `RuntimeAbi`, `VeIRValidator`, and `Lint/TrustedGate` (`--self-test` + 100% mutant kill rate). |
 
 ---
 
+### Delivered targets
+
+[LN-A1 (#17)](https://github.com/Th0rgal/lean-native/pull/17), [LN-A2 (#21)](https://github.com/Th0rgal/lean-native/pull/21), [LN-A3 (#20)](https://github.com/Th0rgal/lean-native/pull/20), [LN-A4 (#16)](https://github.com/Th0rgal/lean-native/pull/16), [LN-B2 (#18)](https://github.com/Th0rgal/lean-native/pull/18).
+
 ## 3. 7-Day Expiring Claims Protocol (No Permanent Locks)
 
-1. **One target per claim**: Open a draft PR (or comment on the tracking issue) naming **one** Target ID (`LN-A1`..`LN-A5` or `LN-B1`..`LN-B2`) and linking your branch.
+1. **One target per claim**: Open a draft PR (or comment on the tracking issue) naming **one** Target ID from the open tables above and linking your branch.
 2. **Automatic 7-day expiry**: Claims expire automatically **7 calendar days** (`UTC`) after the last pushed commit with green or progressing CI so targets never stay permanently locked.
 3. **Keep `tier:mechanical-only` PRs pure**: Do not edit `[verify] protected_paths` (`TRUSTED.md`, `AxiomAudit.lean`, `Spec.lean`, `scripts/**`) inside a Track A PR; open a separate minimal Track B PR with a `## Spec Brief` if a boundary change is needed.
 
