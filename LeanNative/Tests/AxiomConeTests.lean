@@ -1,0 +1,105 @@
+import LeanNative.Proofs.AxiomAudit
+import LeanNative.Driver.Optimize
+
+/-!
+# Cone-audit and certificate-binding regressions (`LeanNative.Tests.AxiomConeTests`)
+
+Compile-time probes for the reachable-constant cone screen and the Stage-2 certificate
+statement-origin binding:
+
+1. Boundary pins: a toolchain constant sits inside the boundary; a registered theorem of this
+   repository and a locally elaborated constant sit outside it.
+2. Clean roots: the cone audit reports nothing for representative registered theorems.
+3. Screen non-vacuity: the flag screens fire on real toolchain constants (scanned from the live
+   environment, so the probes can never pass vacuously), the axiom-grade screen refuses the
+   collector-era escape hatches and admits the registered pure axioms, and the hidden-body
+   constant the first audit run surfaced is walked rather than rejected.
+4. Certificate binding: the canonical endpoint render is deterministic, carries the ingested
+   declarations' fingerprints on its first line, and the containment check used by the
+   fail-closed gates accepts the exact section and refuses a tampered one.
+-/
+
+namespace LeanNative.Tests.AxiomCone
+
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+open LeanNative.Proofs
+open LeanNative.Driver.Optimize
+
+/-- Locally elaborated probe constant: its module index is `none`, so it sits outside the
+toolchain boundary. -/
+def coneProbeLocal : Nat := 1
+
+run_cmd do
+  let env ← Lean.getEnv
+  unless isSysrootConst env ``Nat.add do
+    throwError "boundary pin: `Nat.add` should sit inside the toolchain boundary"
+  unless !isSysrootConst env ``LeanNative.Proofs.Passes.peephole_mul8_eq_shl3 do
+    throwError "boundary pin: a registered theorem of this repository should sit outside the boundary"
+  unless !isSysrootConst env ``LeanNative.Tests.AxiomCone.coneProbeLocal do
+    throwError "boundary pin: a locally elaborated constant should sit outside the boundary"
+
+run_cmd do
+  let env ← Lean.getEnv
+  let roots := pureKernelTheorems.take 3 ++ bvDecideTheorems.take 2
+  let vs := auditCone env roots
+  unless vs.isEmpty do
+    throwError "clean roots: expected no cone violations, found {renderConeViolations vs}"
+
+run_cmd do
+  let env ← Lean.getEnv
+  let consts := env.constants.toList
+  for reason in ["u-flagged declaration", "p-flagged declaration"] do
+    let hit := consts.find? fun p =>
+      isSysrootConst env p.1 && screenFlagged p.2 == some reason
+    unless hit.isSome do
+      throwError "screen non-vacuity: no toolchain constant exercises reason `{reason}`"
+  let probeAxiomGrade (n : Lean.Name) : Option String :=
+    match env.find? n with
+    | some ci => screenAxiomGrade ci
+    | none => some "probe constant absent"
+  let unregistered := consts.filter fun p =>
+    screenAxiomGrade p.2 == some "unregistered axiom-grade declaration"
+  unless unregistered.length >= 3 do
+    throwError "axiom-grade screen: expected unregistered axiom-grade constants in the live environment"
+  unless probeAxiomGrade ``propext == none do
+    throwError "axiom-grade screen: a registered pure axiom must be admitted"
+  -- The derived instance the first audit run surfaced: outside the boundary, unflagged, and its
+  -- kernel-checked witness is walked (an audit rooted at it reports nothing).
+  unless !isSysrootConst env ``LeanNative.IR.LNIR0.instReprCode.repr do
+    throwError "hidden-body probe: the derived instance should sit outside the boundary"
+  match env.find? ``LeanNative.IR.LNIR0.instReprCode.repr with
+  | some ci =>
+    unless screenFlagged ci == none do
+      throwError "hidden-body probe: the derived instance should carry no flag"
+    let vs := auditCone env [``LeanNative.IR.LNIR0.instReprCode.repr]
+    unless vs.isEmpty do
+      throwError "hidden-body probe: walking the derived instance should report nothing, found {renderConeViolations vs}"
+  | none => throwError "hidden-body probe: derived instance absent, the probe would be vacuous"
+
+/-- Minimal renderable declaration pair for the certificate-binding probes. -/
+def coneProbeDecl : Decl :=
+  { name := "probe_cone_identity"
+    params := [{ id := 0, ty := .scalar .i64 }]
+    retTy := .scalar .i64
+    body := .ret 0 }
+
+#guard hexOfUInt64 255 == "ff"
+#guard containsSection "abcdef" "cde" == true
+#guard containsSection "abcdef" "xyz" == false
+#guard cleanNameOf coneProbeDecl == "probe_cone_identity"
+#guard renderCertEndpoints coneProbeDecl coneProbeDecl [] [] ==
+       renderCertEndpoints coneProbeDecl coneProbeDecl [] []
+#guard (renderCertEndpoints coneProbeDecl coneProbeDecl [] []).isSome
+#guard match renderCertEndpoints coneProbeDecl coneProbeDecl [] [] with
+       | some (fp :: _) =>
+         containsSection fp (hexOfUInt64 coneProbeDecl.structuralHash)
+       | _ => false
+#guard match renderCertEndpoints coneProbeDecl coneProbeDecl [] [] with
+       | some sectionLines =>
+         let sect := String.intercalate "\n" sectionLines
+         containsSection ("prefix\n" ++ sect ++ "\nsuffix") sect &&
+         !containsSection ("prefix\n" ++ sect.drop 1 ++ "\nsuffix") sect
+       | none => false
+
+end LeanNative.Tests.AxiomCone
