@@ -416,7 +416,8 @@ def oobLaneExtractMutant (s : VecShape) (xs : List (BitVec 64)) (i : Nat) : Opti
 theorem oobLaneExtractMutant_not_contract :
     ¬ simdExtractInsertContract oobLaneExtractMutant insertRef := by
   intro hC
-  have h := ((hC v2i64 [5#64, 6#64] 2 0#64 (by decide) (by vec_wf) (by simp [ScalarTy.clamp, ScalarTy.mask64, v2i64])).2 (by decide)).1
+  have h := ((hC v2i64 [5#64, 6#64] 2 0#64 (by decide) (by vec_wf)
+    (by simp [ScalarTy.clamp, ScalarTy.mask64, v2i64])).2 (by decide)).1
   revert h
   decide
 
@@ -585,7 +586,8 @@ theorem refLane_commute (st : Stencil) (f : List Val → Option Val) (L : MapLau
         have hSelf : ∀ (h' : Heap) (objs : List Val),
             (h'.writeCell L.outAddr { outO with objs := objs }).lookup? L.outAddr =
               some { outO with objs := objs } :=
-          fun h' objs => lookup_writeCell_self (o := { outO with objs := objs }) (show 1 ≤ outO.rc from lookup_rc_pos hO)
+          fun h' objs => lookup_writeCell_self (o := { outO with objs := objs })
+            (show 1 ≤ outO.rc from lookup_rc_pos hO)
         cases hrx : (st.args inO.objs x).bind f <;> cases hry : (st.args inO.objs y).bind f <;>
           by_cases hlx : x < outO.objs.length <;> by_cases hly : y < outO.objs.length <;>
           simp [hI, hrx, hry, hlx, hly, hIn, hSelf, writeCell_writeCell, List.set_comm _ _ hxy]
@@ -705,7 +707,9 @@ theorem gpuMap_allOrdersPosWitness :
       runLanes (refLane .map doubleFn mapLaunch) σ gpuHeap =
         some (afterOut [w32 2, w32 4, w32 9, w32 9]) ∧
       KernelPost .map doubleFn gpuHeap (afterOut [w32 2, w32 4, w32 9, w32 9]) mapLaunch := by
-  refine ⟨doubleBody_computes _ _ ?_, fun σ hσ => ⟨runLanes_anyOrder (refLane_commute _ _ _ (by decide)) (by decide) hσ, ?_⟩⟩
+  refine ⟨doubleBody_computes _ _ ?_,
+    fun σ hσ =>
+      ⟨runLanes_anyOrder (refLane_commute _ _ _ (by decide)) (by decide) hσ, ?_⟩⟩
   · intro args hArgs
     have hSets : laneArgSets .map gpuHeap mapLaunch = [[w32 1], [w32 2]] := by decide
     rw [hSets] at hArgs
@@ -734,7 +738,9 @@ theorem gpuStencil_allOrdersPosWitness :
       runLanes (refLane .left sumFn stencilLaunch) σ gpuHeap =
         some (afterOut [w32 2, w32 3, w32 5, w32 9]) ∧
       KernelPost .left sumFn gpuHeap (afterOut [w32 2, w32 3, w32 5, w32 9]) stencilLaunch := by
-  refine ⟨sumBody_computes _ _ ?_, fun σ hσ => ⟨runLanes_anyOrder (refLane_commute _ _ _ (by decide)) (by decide) hσ, ?_⟩⟩
+  refine ⟨sumBody_computes _ _ ?_,
+    fun σ hσ =>
+      ⟨runLanes_anyOrder (refLane_commute _ _ _ (by decide)) (by decide) hσ, ?_⟩⟩
   · intro args hArgs
     have hSets : laneArgSets .left gpuHeap stencilLaunch =
         [[w32 1, w32 1], [w32 1, w32 2], [w32 2, w32 3]] := by decide
@@ -833,6 +839,25 @@ theorem neighborExchange_barrier_contract : barrierEpochContract (neighborExchan
   simp only [neighborExchange, List.mem_append, List.mem_map, List.mem_range, ite_true] at ha hb
   rcases ha with ⟨t, _, rfl⟩ | ⟨t, _, rfl⟩ <;> rcases hb with ⟨u, _, rfl⟩ | ⟨u, _, rfl⟩ <;>
     simp_all
+
+/-- `neighborExchange_barrier_contract` at `lanes = 1`: the only lane stores slot `0` and then
+loads its own slot, so its store and its load share a `tid` and `Conflict` never fires. -/
+theorem neighborExchange_barrier_contract_lanes1 :
+    ∀ a ∈ neighborExchange true 1, ∀ b ∈ neighborExchange true 1,
+      Conflict a b → a.epoch ≠ b.epoch :=
+  neighborExchange_barrier_contract 1
+
+/-- `neighborExchange_barrier_contract` at `lanes = 3`. -/
+theorem neighborExchange_barrier_contract_lanes3 :
+    ∀ a ∈ neighborExchange true 3, ∀ b ∈ neighborExchange true 3,
+      Conflict a b → a.epoch ≠ b.epoch :=
+  neighborExchange_barrier_contract 3
+
+/-- `neighborExchange_barrier_contract` at `lanes = 5`. -/
+theorem neighborExchange_barrier_contract_lanes5 :
+    ∀ a ∈ neighborExchange true 5, ∀ b ∈ neighborExchange true 5,
+      Conflict a b → a.epoch ≠ b.epoch :=
+  neighborExchange_barrier_contract 5
 
 /-- One scratch access: a store writes lane `tid`'s value; a load records what it saw. -/
 def stepShared (vals : Nat → Val) (st : List Val × List (Nat × Val)) (a : SharedAccess) :
