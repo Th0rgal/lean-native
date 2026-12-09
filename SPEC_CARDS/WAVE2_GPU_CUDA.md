@@ -1,11 +1,11 @@
 # Spec Card — Wave 2 GPU Lowering: CUDA (`LNIR0 -> PTX 8.0`) for `map`-shaped loops
 
 - **Repository**: `Th0rgal/lean-native`
-- **Base Commit**: `f58e6381c84390c5744dffcb7379b200c8d21fe3` (`origin/main`; Wave 2 spec lock `cd53b31`, PR #21 merged on top)
+- **Base Commit**: `a9fcf2299b359f84c95cbaf050dc062df7b41871` (`origin/main`; Wave 2 spec lock `cd53b31`, PR #21, Wave 1 #19, and CI/cache #23/#27 merged on top)
 - **Track**: `feat/wave2-gpu-cuda`
 - **Covered files**: `LeanNative/CUDA/MapLower.lean` (section `Wave2Map` + the lowering), `LeanNative/CUDA/Proofs.lean` (section `Wave2MapLowering`), `LeanNativeCUDA.lean`. `LeanNative/CUDA/Syntax.lean` is **byte-identical to `origin/main`** (`barrierEpoch` at line 240, as `SPEC_CARDS/WAVE2_SIMD_GPU.md` cites). Built by `LeanNativeCUDA`; `LeanNative` (core) imports none of it.
 
-### Spec Card: `LeanNative.CUDA.MapLower` + `LeanNative.CUDA.Proofs` (`lean-native@f58e638`)
+### Spec Card: `LeanNative.CUDA.MapLower` + `LeanNative.CUDA.Proofs` (`lean-native@a9fcf22`)
 
 - **Intent & violation harm:** Wave 2 lowers `LNIR0` to PTX 8.0 for `map`-shaped loops. This card fixes what that lowering accepts, what PTX it emits, which lane predicate and scratch schedule it commits to, and which mutants the frozen contracts of `LeanNative/Semantics/Wave2Specs.lean` refute. A lane predicate bounded by the grid instead of `n`, or a workgroup tile published without a barrier, returns wrong data with no trap.
 
