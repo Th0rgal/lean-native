@@ -12,8 +12,8 @@ Kernel-checked theorems for the `LNIR0 -> Metal 3.0` lowering of `map`-shaped lo
 3. the roadmap Gate 2 `RefinesOn` theorem (`metalMapLane_refines`);
 4. the two refuted mutants (`metalMapLaneOob_not_contract`, `stagedStencilNoBarrier_not_contract`);
 5. the reachable positive traces (`metalMapLane_traces`);
-6. the printer correspondence (`ppMSLStmt_token_iff`, `mslTextBarrierCount_eq_of_clean`,
-   `stagedStencilNoBarrier_text`).
+6. the printer correspondence (`mslTextBarrierCount_eq_of_clean`,
+   `mslTextBarrierCount_stagedKernel`, `mslTextBarrierCount_dropBarriers_stagedKernel`).
 -/
 
 namespace LeanNative.Metal
