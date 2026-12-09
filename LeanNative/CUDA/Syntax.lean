@@ -1,3 +1,5 @@
+import LeanNative.Semantics.Wave2Specs
+
 /-!
 # Genuine NVIDIA CUDA PTX 8.0 AST (`C2b`) — typed ISA syntax.
 -/
@@ -355,5 +357,67 @@ structure PTXAxiomaticConsistent (initMem : Nat → StateSpace → Nat → Optio
     (∀ {w : Nat}, cand.rf w e.eventId →
       cand.co w e.eventId ∧ ¬ ∃ wMid : Nat, cand.co w wMid ∧ cand.co wMid e.eventId) ∧
     ((¬ ∃ w : Nat, cand.rf w e.eventId) → ¬ ∃ wPre : Nat, cand.co wPre e.eventId)
+
+
+/-! ## 5. Wave 2 `LNIR0 -> PTX 8.0` `map` lowering: the accepted shape -/
+
+section Wave2Map
+
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+
+/-- Element types the Wave 2 CUDA `map` lowering accepts. PTX `add` / `sub` / `mul` on
+    `.u32` / `.u64` wrap at the register width exactly as `ScalarTy.clamp` masks an
+    `i32` / `i64` `Val.word`, so the lowered lane computes the `evalPrimOp` reference.
+    `i1`, `i8`, `i16` and `usize` are rejected: PTX has no 1/8/16-bit `add`, and `usize`
+    is a platform-dependent alias this lowering does not commit to. -/
+def mapElemOk : ScalarTy → Bool
+  | .i32 | .i64 => true
+  | _ => false
+
+/-- The `PrimOp`s the Wave 2 CUDA `map` lowering accepts at element type `elem`:
+    the wrapping ALU and bitwise operations whose PTX form agrees with `evalPrimOp`.
+    Division, remainder, shifts, comparisons, casts, `select`, box/unbox and every
+    heap-reading projection are rejected. -/
+def mapOpOk (elem : ScalarTy) : PrimOp → Bool
+  | .copy => true
+  | .add t | .sub t | .mul t | .band t | .bor t | .bxor t => t == elem
+  | _ => false
+
+/-- The `map` shape the Wave 2 CUDA lowering accepts. `params` is the lane body's
+    parameter list, `body` its `LNIR0` `Code`, `elem` the element type of the input
+    and output cells. -/
+structure MapShape where
+  elem   : ScalarTy
+  params : List Param
+  body   : Code
+  deriving Repr, Inhabited
+
+/-- Lane-body acceptance: a straight-line chain of scalar `letOp`s, each of the element
+    type, each with an operation `mapOpOk elem` accepts, each reading only variables
+    already bound (parameters or earlier destinations), terminated by `.ret` of a bound
+    variable. `letLit`, `alloc`, `reuse`, `rcInc`, `rcDec`, `call`, `cases`, `jp`,
+    `jmp`, `guard` and `unreachable` are all rejected. -/
+def mapBodyOk (elem : ScalarTy) (bound : List VarId) : Code → Bool
+  | .letOp dst (.scalar t) op args k =>
+    t == elem && mapOpOk elem op && args.all (fun a => bound.contains a) &&
+      mapBodyOk elem (dst :: bound) k
+  | .ret src => bound.contains src
+  | _ => false
+
+/-- The precise `map` shape this Wave 2 CUDA lowering accepts: an `i32` or `i64`
+    element type, exactly one scalar parameter of that type, and a `mapBodyOk` lane
+    body. Every other `LNIR0` loop is rejected by `lowerMapKernel = none`. -/
+def mapShapeOk (s : MapShape) : Bool :=
+  mapElemOk s.elem && s.params.length == 1 &&
+    s.params.all (fun p => p.ty == .scalar s.elem) &&
+    mapBodyOk s.elem (s.params.map (·.id)) s.body
+
+/-- One past the largest `VarId` a `mapBodyOk` lane body binds, for `.reg` sizing. -/
+def mapBodyVars : Code → Nat
+  | .letOp dst _ _ _ k => Nat.max (dst + 1) (mapBodyVars k)
+  | _ => 0
+
+end Wave2Map
 
 end LeanNative.CUDA
