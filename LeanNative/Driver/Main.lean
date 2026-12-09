@@ -24,8 +24,8 @@ def positionalInput? (args : List String) : Option String :=
   let rec go : List String → Option String
     | [] => none
     | "-o" :: _ :: rest | "--backend" :: _ :: rest | "--backend-receipt" :: _ :: rest
-    | "--arch" :: _ :: rest | "--lto" :: _ :: rest | "--opt" :: _ :: rest
-    | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest | "--module" :: _ :: rest =>
+    | "--arch" :: _ :: rest | "--lto" :: _ :: rest | "--opt" :: _ :: rest | "--program" :: _ :: rest
+    | "--module" :: _ :: rest | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest =>
       go rest
     | tok :: rest =>
       if tok.startsWith "-" then go rest else some tok
@@ -139,7 +139,7 @@ def printUsage : IO Unit := do
   IO.println "Commands:"
   IO.println "  build-exe <file.lean> -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>] [--lto=off|thin]"
   IO.println "  optimize <file.lean> [--out-dir <dir>] [--runs <N>] [--json]"
-  IO.println "  backend-plan [<file.lean>] [--backend=lnir|lake-llvm|hybrid] [--lto=off|thin]"
+  IO.println "  backend-plan [<file.lean>] [--backend=<mode>] [--lto=off|thin] [--module <M>] [--program <R>]"
   IO.println "  emit-llvm [<file.lean>] [-o <out.ll>] [--arch <target>]"
   IO.println "  census <file.lean> --module <Mod.Name> [--roundtrip]   (run from the built project's root)"
   IO.println "  lint [--fix] [--json]"
@@ -162,23 +162,23 @@ def runMain (args : List String) : IO UInt32 := do
         IO.println s!"[fast-check] passed={pos.passed} samples={pos.samplesTested}"
       return if pos.passed then 0 else 1
     | "backend-plan" :: rest =>
+      unsafe Lean.enableInitializersExecution
       let mode ← IO.ofExcept (parseBackendModeArgs rest .lnir)
       let lto := findFlagVal rest "--lto" "off"
-      match positionalInput? rest with
-      | some srcPath =>
-        let (_, recp, _) ← classifyAndEmitSource srcPath mode TargetArch.hostDefault lto
-        IO.println recp.toJson
-        return 0
-      | none =>
+      let modStr := findFlagVal rest "--module" "Main"
+      match positionalInput? rest, findFlagVal rest "--program" "" with
+      | some srcPath, "" => IO.println (← Census.planSourceFile srcPath modStr mode lto).toJson
+      | none, "" =>
         let summary : BackendDeclSummary := { name := sampleScalarDecl.name, proved := true, compiledNative := true }
-        let recp ← IO.ofExcept (planBackendDispatch mode "LNIR0.Sample" [summary] lto)
-        IO.println recp.toJson
-        return 0
+        IO.println (← IO.ofExcept (planBackendDispatch mode "LNIR0.Sample" [summary] lto)).toJson
+      | none, rowName => IO.println (← Census.planRowProgram rowName mode lto).toJson
+      | some _, _ => throw <| IO.userError "[lean-native] --program excludes a positional source file"
+      return 0
     | "census" :: rest =>
       let some srcPath := positionalInput? rest
         | IO.eprintln "[lean-native] census requires a <file.lean> input"; return 1
       let modStr := findFlagVal rest "--module" "Main"
-      let modName := (modStr.splitOn ".").foldl (fun n s => Lean.Name.mkStr n s) Lean.Name.anonymous
+      let modName := Census.parseModuleName modStr
       let roundtrip := rest.contains "--roundtrip"
       IO.println (← LeanNative.Driver.Census.runCensus srcPath modName roundtrip).compress
       return 0

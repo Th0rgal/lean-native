@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import LeanNative.Driver.BuildExe
+import LeanNative.Driver.Wave1Rows
 
 /-!
 # Hybrid Coverage Census (`LeanNative.Driver.Census`)
@@ -77,5 +78,47 @@ def Result.toJson (r : Result) : Json :=
 def runCensus (filePath : String) (modName : Name) (roundtrip : Bool := false) : IO Json := do
   let r ← withElaboratedFile filePath modName (censusCore modName.toString roundtrip)
   return r.toJson
+
+/-- `Lean.Name` from a dotted module string, e.g. `"LeanSys.Posix"`. -/
+def parseModuleName (s : String) : Name :=
+  (s.splitOn ".").foldl (fun n c => Name.mkStr n c) Name.anonymous
+
+/-- Local impure declaration symbols whose kernel `ConstantInfo` is marked unsafe. Wave 1 keeps those on
+    the stock backend by policy, so the row-4 predicate excludes them by name instead of silently. -/
+def unsafePolicySyms (pkgPfx : String := "") : CoreM (List String) := do
+  let env ← getEnv
+  return ((Lean.Compiler.LCNF.impureExt.getState env).toList.map Prod.snd).filterMap fun d =>
+    match env.find? d.name with
+    | some ci => if ci.isUnsafe then some (mangleDeclName pkgPfx d.name) else none
+    | none => none
+
+/-- Plan `srcPath`, elaborated as module `modStr`, exactly as `build-exe` classifies it (`emitC`,
+    `ingestLocalImpureModule`, `classifyFromIngested`), then split every fallback into its row-4 policy
+    class with the environment-derived `unsafePolicySyms`. -/
+def planSourceFile (srcPath modStr : String) (mode : BackendMode) (ltoMode : String := "off") :
+    IO BackendReceipt := do
+  let modName := parseModuleName modStr
+  withElaboratedFile srcPath modName do
+    let _ ← Lean.Compiler.LCNF.emitC modName
+    let unsafeSyms ← unsafePolicySyms ""
+    let (rawMod, initFbs) ← ingestLocalImpureModule modName.toString ""
+    let (_, recp) ← classifyFromIngested srcPath rawMod initFbs mode TargetArch.hostDefault ltoMode
+    return { (recp.withPolicy unsafeSyms) with moduleName := modName.toString }
+
+/-- Plan the built-in Wave 1 row program `rowName` (`R1`..`R4`), elaborated as module `Wave1.<rowName>`. -/
+def planRowProgram (rowName : String) (mode : BackendMode) (ltoMode : String := "off") :
+    IO BackendReceipt := do
+  let some row := Wave1Rows.all.find? (·.name == rowName)
+    | throw <| IO.userError
+        s!"[lean-native] unknown --program '{rowName}' (expected one of {Wave1Rows.all.map (·.name)})"
+  let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
+  let dir := System.FilePath.mk s!"{tmpBase}/lean-native-plan-{← IO.monoNanosNow}"
+  IO.FS.createDirAll dir
+  let src := (dir / s!"{row.name}.lean").toString
+  try
+    IO.FS.writeFile src row.source
+    planSourceFile src s!"Wave1.{row.name}" mode ltoMode
+  finally
+    try IO.FS.removeDirAll dir catch _ => pure ()
 
 end LeanNative.Driver.Census

@@ -9,6 +9,10 @@ Models `--backend=lnir|lake-llvm|hybrid` and enforces disjoint declaration accou
 - `compiled_decls`: declarations compiled natively via `LNIR0`.
 - `fallback_decls`: declarations delegated to stock Lake/LLVM (init/closed constants, closures, `IO`/`Float` wrappers, `unsafe`).
 - `fully_proved_closure`: `true` iff `mode != .lakeLlvm`, `!compiledDecls.isEmpty`, `fallbackDecls.isEmpty`, and `provedDecls.length == compiledDecls.length`.
+- `policy_excluded_fallbacks` / `unexplained_fallbacks`: the Wave 1 row-4 split of `fallback_decls`. Only two
+  classes are excluded, each by name and with a stated reason (`FallbackClass`): the stock entry `_lean_main`
+  and declarations the elaborated environment marks `unsafe` (stock backend by policy). Everything else is
+  `unexplained` and fails `row4_gate_holds`.
 -/
 
 namespace LeanNative.Driver
@@ -64,6 +68,35 @@ structure BackendDeclSummary where
   fallbackReason? : Option String := none
   deriving Repr, DecidableEq, Inhabited, BEq
 
+/-- The stock C entry symbol. `BuildExe.closeNativeCone` drops it by design (`d.name != "_lean_main"`):
+    process entry, argument setup, and `IO` result handling stay in the stock `driver_main.c`. -/
+def stockEntrySym : String := "_lean_main"
+
+/-- How one `fallback_decls` entry is accounted for by the Wave 1 row-4 predicate. -/
+inductive FallbackClass where
+  | stockEntry
+  | unsafeByPolicy
+  | unexplained
+  deriving Repr, DecidableEq, Inhabited, BEq
+
+namespace FallbackClass
+
+def asString : FallbackClass → String
+  | .stockEntry     => "stock_entry"
+  | .unsafeByPolicy => "unsafe_by_policy"
+  | .unexplained    => "unexplained"
+
+instance : ToString FallbackClass := ⟨asString⟩
+
+end FallbackClass
+
+/-- Classify fallback symbol `sym` against the two named exclusions: the stock entry, and any symbol in
+    `unsafeSyms` (supplied by the caller from the elaborated environment's `ConstantInfo.isUnsafe`). -/
+def classifyFallback (unsafeSyms : List String) (sym : String) : FallbackClass :=
+  if sym == stockEntrySym then .stockEntry
+  else if unsafeSyms.contains sym then .unsafeByPolicy
+  else .unexplained
+
 structure BackendReceipt where
   mode               : BackendMode
   moduleName         : String
@@ -72,9 +105,23 @@ structure BackendReceipt where
   compiledDecls      : List String
   fallbackDecls      : List String
   fullyProvedClosure : Bool
+  policyExcludedFallbacks : List (String × FallbackClass) := []
+  unexplainedFallbacks    : List String := []
   deriving Repr, DecidableEq, Inhabited, BEq
 
 namespace BackendReceipt
+
+/-- Re-split `fallbackDecls` into the two named policy classes and the unexplained remainder. -/
+def withPolicy (r : BackendReceipt) (unsafeSyms : List String) : BackendReceipt :=
+  let classified := r.fallbackDecls.map fun n => (n, classifyFallback unsafeSyms n)
+  { r with
+    policyExcludedFallbacks := classified.filter (fun (_, c) => c != .unexplained)
+    unexplainedFallbacks := classified.filterMap fun (n, c) => if c == .unexplained then some n else none }
+
+/-- The amended Wave 1 row-4 predicate: at least one declaration is claimed proved, and no fallback is
+    outside the two named policy classes. -/
+def row4GateHolds (r : BackendReceipt) : Bool :=
+  !r.provedDecls.isEmpty && r.unexplainedFallbacks.isEmpty
 
 private def escJson (s : String) : String :=
   s.foldl (init := "") fun acc c =>
@@ -85,6 +132,10 @@ private def escJson (s : String) : String :=
 
 private def strArrJson (xs : List String) : String :=
   "[" ++ String.intercalate "," (xs.map fun s => s!"\"{escJson s}\"") ++ "]"
+
+private def classArrJson (xs : List (String × FallbackClass)) : String :=
+  "[" ++ String.intercalate ","
+    (xs.map fun (n, c) => s!"\{\"name\":\"{escJson n}\",\"class\":\"{c.asString}\"}") ++ "]"
 
 def toJson (r : BackendReceipt) : String :=
   s!"\{\"backend\":\"{r.mode.asString}\"," ++
@@ -97,9 +148,18 @@ def toJson (r : BackendReceipt) : String :=
   s!"\"proved_count\":{r.provedDecls.length}," ++
   s!"\"compiled_count\":{r.compiledDecls.length}," ++
   s!"\"fallback_count\":{r.fallbackDecls.length}," ++
-  s!"\"fully_proved_closure\":{r.fullyProvedClosure}}"
+  s!"\"fully_proved_closure\":{r.fullyProvedClosure}," ++
+  s!"\"policy_excluded_fallbacks\":{classArrJson r.policyExcludedFallbacks}," ++
+  s!"\"unexplained_fallbacks\":{strArrJson r.unexplainedFallbacks}," ++
+  s!"\"policy_excluded_fallback_count\":{r.policyExcludedFallbacks.length}," ++
+  s!"\"unexplained_fallback_count\":{r.unexplainedFallbacks.length}," ++
+  s!"\"row4_gate_holds\":{r.row4GateHolds}}"
 
 end BackendReceipt
+
+/-- Wrap a constructed receipt in `Except`, applying the fail-closed default policy (only the stock
+    entry is excluded when the caller supplies no environment-derived `unsafe` symbols). -/
+private def mkReceipt (r : BackendReceipt) : Except String BackendReceipt := .ok (r.withPolicy [])
 
 /-- Construct a fail-closed `BackendReceipt` from per-declaration classification summaries. -/
 def planBackendDispatch (mode : BackendMode) (moduleName : String)
@@ -109,7 +169,7 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
   else match mode with
   | .lakeLlvm =>
     let fb := decls.map (·.name)
-    .ok {
+    mkReceipt {
       mode := .lakeLlvm
       moduleName := moduleName
       ltoMode := ltoMode
@@ -127,7 +187,7 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
       let proved := (decls.filter (·.proved)).map (·.name)
       let compiled := (decls.filter (·.compiledNative)).map (·.name)
       let full := !compiled.isEmpty && proved.length == compiled.length
-      .ok {
+      mkReceipt {
         mode := .lnir
         moduleName := moduleName
         ltoMode := ltoMode
@@ -141,7 +201,7 @@ def planBackendDispatch (mode : BackendMode) (moduleName : String)
     let compiled := (decls.filter (·.compiledNative)).map (·.name)
     let fallback := (decls.filter (!·.compiledNative)).map (·.name)
     let full := !compiled.isEmpty && fallback.isEmpty && proved.length == compiled.length
-    .ok {
+    mkReceipt {
       mode := .hybrid
       moduleName := moduleName
       ltoMode := ltoMode
