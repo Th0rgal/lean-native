@@ -37,8 +37,9 @@ and two-sided mutant theorems, enforcing:
   redundant with `Lean.collectAxioms`: in v4.36 `CollectAxioms.collect` already enters definition,
   theorem and opaque values and the axiom summaries of imported modules. The collector loops stay
   authoritative and must not be removed on the strength of the cone walk. The walk follows each
-  constant's type and its value (`ConstantInfo.value?` with `allowOpaque := true`) only; it does
-  not enqueue inductive constructor lists, recursor `all` lists or recursor rule right-hand sides.
+  constant's type, its value (`ConstantInfo.value?` with `allowOpaque := true`), the constructor
+  list of an inductive and the `all` list of a recursor, matching the edges of
+  `ConstantInfo.getUsedConstantsAsSet`. It does not walk recursor rule right-hand sides.
   Axiom-grade declarations are screened against the registered allowlists wherever they are
   reached, and u-flagged or p-flagged declarations outside the toolchain boundary
   (`sysrootRoots`) are rejected; the walk fails closed on budget exhaustion.
@@ -502,8 +503,9 @@ def screenAxiomGrade (ci : ConstantInfo) : Option String :=
     else some "unregistered axiom-grade declaration"
   | _ => none
 
-/-- Fueled worklist walk from the worklist through types and values (values read with
-`allowOpaque := true`, as the collector also does). Toolchain-boundary constants are classified
+/-- Fueled worklist walk from the worklist through types, values (read with
+`allowOpaque := true`, as the collector also does), inductive constructor lists and recursor
+`all` lists; recursor rule right-hand sides are not walked. Toolchain-boundary constants are classified
 and not entered; budget exhaustion is itself a reported violation. `implemented_by` and `extern`
 targets are not followed (runtime, not kernel, dependencies). -/
 def coneViolations (env : Environment) :
@@ -534,9 +536,14 @@ def coneViolations (env : Environment) :
                 match ci.value? (allowOpaque := true) with
                 | some v => v.getUsedConstants.toList
                 | none => []
-              coneViolations env fuel (fromType ++ fromValue ++ rest) visited acc
+              let fromDecl :=
+                match ci with
+                | .inductInfo v => v.ctors
+                | .recInfo v => v.all
+                | _ => []
+              coneViolations env fuel (fromType ++ fromValue ++ fromDecl ++ rest) visited acc
 
-/-- Run the cone walk (type and value edges) from `roots`, sharing one visited set across roots. -/
+/-- Run the cone walk (type, value, constructor-list and recursor-`all` edges) from `roots`, sharing one visited set across roots. -/
 def auditCone (env : Environment) (roots : List Name) : List (Name × String) :=
   coneViolations env 1000000 roots {} []
 
@@ -570,7 +577,7 @@ elab "#verify_lean_native_axioms" : command => do
   let coneVs := auditCone env (pureKernelTheorems ++ bvDecideTheorems)
   unless coneVs.isEmpty do
     throwError "[AxiomAudit] cone audit rejected {coneVs.length} reachable constant(s): {renderConeViolations coneVs}"
-  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems + {bvDecideTheorems.length} bv_decide-LRAT theorems (0 sorryAx, 0 native_decide, 0 trustCompiler) + cone audit (defence in depth) over type/value edges"
+  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems + {bvDecideTheorems.length} bv_decide-LRAT theorems (0 sorryAx, 0 native_decide, 0 trustCompiler) + cone audit (defence in depth) over type/value/ctor/rec edges"
 
 #verify_lean_native_axioms
 
