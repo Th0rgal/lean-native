@@ -539,20 +539,50 @@ def receiptToJson (r : OptimizeRunReceipt) : String :=
   s!"\"certs_emitted\":{r.certsEmitted},\"gate_reason\":\"{escJson r.gateReason}\"," ++
   s!"\"cones\":[{conesStr}]}"
 
-/-- Run the full offline `lean-native optimize` pipeline on `srcFile` in Wave 3 gate order:
-    ingest -> FastCheck (refutation throws) -> `runs`-pair interleaved A/B benchmark (rejects `runs < 11`)
-    -> `benchmarkGate` -> Stage-1 `@[csimp]` + Stage-2/3 `certs/` emission for changed candidate cones only.
-    `certs/receipts.json` is always written; a failed gate emits no certificate and reports
-    `certified_cone_count = 0`, which makes the CLI's existing success condition fail. -/
-def runOptimizePipeline (srcFile : String) (outDir : System.FilePath) (runs : Nat := 11) :
+/-- Fixed Stage-1/2 artifact and receipt paths that `optimize` owns under `outDir` for source stem `stem`. -/
+def optimizeArtifactPaths (outDir : System.FilePath) (stem : String) : List System.FilePath :=
+  [outDir / s!"{stem}Optimized.lean", outDir / "certs" / "Certs" / s!"{stem}Cert.lean",
+   outDir / "certs" / "Certs.lean", outDir / "certs" / "lakefile.lean",
+   outDir / "certs" / "lean-toolchain", outDir / "certs" / "receipts.json"]
+
+/-- Remove every `optimizeArtifactPaths` entry left by a previous run (regular files and symlinks,
+    including dangling ones, via `symlinkMetadata`); a directory at one of these paths is an error. -/
+def clearStaleOptimizeArtifacts (outDir : System.FilePath) (stem : String) : IO Unit := do
+  for stale in optimizeArtifactPaths outDir stem do
+    let md? ← (some <$> stale.symlinkMetadata).catchExceptions (fun _ => pure none)
+    match md? with
+    | none => pure ()
+    | some md =>
+      if md.type == .dir then
+        throw <| IO.userError s!"[lean-native optimize] refusing to run: `{stale}` is a directory"
+      IO.FS.removeFile stale
+
+def optimizeSourceStem (srcFile : String) : String :=
+  ((System.FilePath.mk srcFile).fileStem).getD "Target"
+
+/-- Interleaved A/A + A/B benchmark result `(aaPairs, aaErrors, abSamples)`. -/
+abbrev BenchOutcome := List (Nat × Nat) × Nat × List BenchSample
+
+/-- Wave 3 gated `optimize` pipeline with injectable ingestion and benchmark actions
+    (`runOptimizePipeline` supplies elaboration + real binaries; tests supply pure fakes):
+    1. stale Stage-1/2 artifacts and `receipts.json` are removed before anything else, so every exit
+       path (rejected `runs`, ingestion failure, FastCheck refutation, gate failure) leaves no stale cert;
+    2. `runs < 11` is rejected before ingestion;
+    3. FastCheck refutation throws before benchmarking; only changed, sampled scalar cones are candidates
+       and `bench` runs only if a candidate exists;
+    4. certificates are emitted strictly after `benchmarkGate` passes, for candidate cones only.
+    `certs/receipts.json` is written on completion; a failed gate reports `certified_cone_count = 0`,
+    which makes the CLI's existing success condition (`Main.lean`) fail. -/
+def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
+    (ingest : IO (Module × List (String × String) × String))
+    (bench : Module → List (String × String) → String → Nat → IO BenchOutcome) :
     IO OptimizeRunReceipt := do
+  let stem := optimizeSourceStem srcFile
+  clearStaleOptimizeArtifacts outDir stem
   if runs < minBenchmarkRuns then
     throw <| IO.userError s!"[lean-native optimize] --runs {runs} rejected: Wave 3 gate requires N >= {minBenchmarkRuns} interleaved A/A + A/B pairs"
-  -- 1. Elaborate once: emit stock C and ingest unoptimized LCNF -> LNIR0
-  let (rawMod, initFallbacks, stockC) ← withElaboratedFile srcFile `Main do
-    let cOut ← Lean.Compiler.LCNF.emitC `Main
-    let (rm, fbs) ← LeanNative.IR.LCNFIngest.ingestLocalImpureModule srcFile ""
-    return (rm, fbs, cOut)
+  -- 1. Ingest unoptimized LNIR0 (+ stock C for benchmarking)
+  let (rawMod, initFallbacks, stockC) ← ingest
   let (optMod, _) := Transform.optimizeModule rawMod
 
   -- 2. Pair each decl with its 4-pass optimized counterpart and run `<1 ms` FastCheck filter once per decl
@@ -564,32 +594,13 @@ def runOptimizePipeline (srcFile : String) (outDir : System.FilePath) (runs : Na
         throw <| IO.userError s!"[lean-native optimize] FastCheck refuted candidate optimization on `{dRef.name}`"
       checkedTriples := checkedTriples ++ [(dRef, dOpt, fc)]
 
-  let stem := ((System.FilePath.mk srcFile).fileStem).getD "Target"
-  let stage1Out := outDir / s!"{stem}Optimized.lean"
-  let stage2Out := outDir / "certs" / "Certs" / s!"{stem}Cert.lean"
-  for stale in [stage1Out, stage2Out, outDir / "certs" / "Certs.lean", outDir / "certs" / "lakefile.lean",
-      outDir / "certs" / "lean-toolchain", outDir / "certs" / "receipts.json"] do
-    if ← stale.pathExists then IO.FS.removeFile stale
   IO.FS.createDirAll (outDir / "certs")
   let candidates := checkedTriples.filter fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
 
   -- 3. Only fast-checked, changed scalar cones reach benchmarking: build baseline (`lake-llvm` `-O2`) vs
   --    optimized (`hybrid` `-O2`) executables & run `runs`-pair interleaved A/B + A/A benchmark
   let (aaPairs, aaErrors, abSamples) ←
-    if candidates.isEmpty then
-      pure ([], 0, [])
-    else do
-      let tmpBinDir := outDir / ".bench_bins"
-      IO.FS.createDirAll tmpBinDir
-      let refBin := (tmpBinDir / "ref_bin").toString
-      let optBin := (tmpBinDir / "opt_bin").toString
-      let (refMod, refRec) ← classifyFromIngested srcFile rawMod initFallbacks .lakeLlvm TargetArch.hostDefault "off"
-      let (hybMod, hybRec) ← classifyFromIngested srcFile rawMod initFallbacks .hybrid TargetArch.hostDefault "off"
-      let _ ← buildExecutableFromClassified refMod refRec stockC refBin TargetArch.hostDefault "-O2" "off"
-      let _ ← buildExecutableFromClassified hybMod hybRec stockC optBin TargetArch.hostDefault "-O2" "off"
-      let res ← runInterleavedABBenchmark refBin optBin runs
-      try IO.FS.removeDirAll tmpBinDir catch _ => pure ()
-      pure res
+    if candidates.isEmpty then pure ([], 0, []) else bench rawMod initFallbacks stockC runs
 
   let aa1Med := medianNat (aaPairs.map Prod.fst)
   let aa2Med := medianNat (aaPairs.map Prod.snd)
@@ -606,12 +617,14 @@ def runOptimizePipeline (srcFile : String) (outDir : System.FilePath) (runs : Na
   let firstDigest := match abSamples.head? with | some s => s.digestOpt | none => 0
   let wuMatched := !abSamples.isEmpty && abSamples.all (fun s => s.workUnitsRef == s.workUnitsOpt && s.workUnitsOpt == firstWu)
   let digestsMatched := !abSamples.isEmpty && abSamples.all (fun s => s.digestRef == s.digestOpt && s.digestOpt == firstDigest)
-  let totalErrors := aaErrors + abErrors + (if digestsMatched then 0 else 1)
+  let totalErrors :=
+    if candidates.isEmpty then 0 else aaErrors + abErrors + (if digestsMatched then 0 else 1)
   let gate := benchmarkGate {
     runs := runs, aaPairCount := aaPairs.length, abSampleCount := abSamples.length,
     errorCount := totalErrors, workUnitsMatched := wuMatched, digestsMatched := digestsMatched,
     abGainPermille := abGainPermille, aaSpreadPermille := aaSpreadPermille }
-  let gateReason := if candidates.isEmpty then "no fast-checked changed scalar cone" else gate.reason
+  let gateReason :=
+    if candidates.isEmpty then "not_benchmarked: no fast-checked changed scalar cone" else gate.reason
 
   -- 4. Only a benchmark win reaches proof: emit Stage-1/2 certificates for changed candidate cones
   --    strictly after the gate holds. When it fails no certificate is written and
@@ -653,7 +666,7 @@ def runOptimizePipeline (srcFile : String) (outDir : System.FilePath) (runs : Na
     digestsMatched := digestsMatched
     certifiedConeCount := certifiedNames.length
     beatsControl2x := gate.beatsControl2x
-    gateRunsOk := gate.runsOk
+    gateRunsOk := if candidates.isEmpty then runs ≥ minBenchmarkRuns else gate.runsOk
     gateBeatsControl2x := gate.beatsControl2x
     gatePassed := gate.passed && !candidates.isEmpty
     certCandidateCount := candidates.length
@@ -667,5 +680,33 @@ def runOptimizePipeline (srcFile : String) (outDir : System.FilePath) (runs : Na
   if !gate.passed || candidates.isEmpty then
     IO.eprintln s!"[lean-native optimize] Wave 3 gate rejected proof emission: {gateReason}"
   return receipt
+
+/-- Build baseline (`lake-llvm` `-O2`) vs optimized (`hybrid` `-O2`) executables and run the
+    `runs`-pair interleaved A/A + A/B benchmark. -/
+def realOptimizeBench (srcFile : String) (outDir : System.FilePath) (rawMod : Module)
+    (initFallbacks : List (String × String)) (stockC : String) (runs : Nat) : IO BenchOutcome := do
+  let tmpBinDir := outDir / ".bench_bins"
+  IO.FS.createDirAll tmpBinDir
+  let refBin := (tmpBinDir / "ref_bin").toString
+  let optBin := (tmpBinDir / "opt_bin").toString
+  let (refMod, refRec) ← classifyFromIngested srcFile rawMod initFallbacks .lakeLlvm TargetArch.hostDefault "off"
+  let (hybMod, hybRec) ← classifyFromIngested srcFile rawMod initFallbacks .hybrid TargetArch.hostDefault "off"
+  let _ ← buildExecutableFromClassified refMod refRec stockC refBin TargetArch.hostDefault "-O2" "off"
+  let _ ← buildExecutableFromClassified hybMod hybRec stockC optBin TargetArch.hostDefault "-O2" "off"
+  let res ← runInterleavedABBenchmark refBin optBin runs
+  try IO.FS.removeDirAll tmpBinDir catch _ => pure ()
+  pure res
+
+/-- Run the full offline `lean-native optimize` pipeline on `srcFile` (see `runOptimizeWith` for the
+    Wave 3 gate order): stale cleanup -> `runs ≥ 11` -> elaborate + ingest -> FastCheck -> benchmark ->
+    `benchmarkGate` -> certificate emission. -/
+def runOptimizePipeline (srcFile : String) (outDir : System.FilePath) (runs : Nat := 11) :
+    IO OptimizeRunReceipt :=
+  runOptimizeWith srcFile outDir runs
+    (withElaboratedFile srcFile `Main do
+      let cOut ← Lean.Compiler.LCNF.emitC `Main
+      let (rm, fbs) ← LeanNative.IR.LCNFIngest.ingestLocalImpureModule srcFile ""
+      return (rm, fbs, cOut))
+    (realOptimizeBench srcFile outDir)
 
 end LeanNative.Driver.Optimize
