@@ -79,9 +79,11 @@ def triples : List (Decl × Decl × FastCheckResult String) :=
 
 /-! ## End-to-end `runOptimizeWith` regression (fake ingest + fake benchmark, real filesystem)
 
-Kills the pipeline mutants "emit regardless of gate", "drop the `runs < 11` rejection" and
-"drop stale-artifact deletion": every rejecting exit path must leave no Stage-1/2 artifact and no stale
-`receipts.json`, and only a benchmark win emits certificates. -/
+Kills the pipeline mutants "emit regardless of gate", "drop the `runs < 11` rejection",
+"drop stale-artifact deletion" and "delete before checking every path": once stale clearing succeeds,
+each rejecting exit path leaves none of the six previous-run artifacts (the hardcoded `artifactPaths`
+below), only a benchmark win emits certificates, and a directory or an inspection error at any artifact
+path fails the run before anything is deleted. -/
 
 def gateModule : Module := { moduleName := "GateFixture", decls := [mul8Decl] }
 
@@ -94,14 +96,55 @@ def fakeBench (refNs optNs : Nat) (calls : IO.Ref Nat) :
       digestRef := 42, digestOpt := 42, errorCount := 0 : BenchSample }
   return (aa, 0, ab)
 
+/-- The six artifact paths, hardcoded independently of `optimizeArtifactPaths`. -/
+def artifactPaths (outDir : System.FilePath) (stem : String) : List System.FilePath :=
+  [outDir / (stem ++ "Optimized.lean"), outDir / "certs" / "Certs" / (stem ++ "Cert.lean"),
+   outDir / "certs" / "Certs.lean", outDir / "certs" / "lakefile.lean",
+   outDir / "certs" / "lean-toolchain", outDir / "certs" / "receipts.json"]
+
+#guard (optimizeArtifactPaths "o" "S").map (·.toString) == (artifactPaths "o" "S").map (·.toString)
+#guard (artifactPaths "o" "S").map (·.toString) ==
+  ["o/SOptimized.lean", "o/certs/Certs/SCert.lean", "o/certs/Certs.lean", "o/certs/lakefile.lean",
+   "o/certs/lean-toolchain", "o/certs/receipts.json"]
+
 def seedStale (outDir : System.FilePath) (stem : String) : IO Unit := do
   IO.FS.createDirAll (outDir / "certs" / "Certs")
-  for path in optimizeArtifactPaths outDir stem do
+  for path in artifactPaths outDir stem do
     IO.FS.writeFile path "-- stale: @[csimp] theorem old_csimp; \"certified_cone_count\":2\n"
 
+def artifactExists (path : System.FilePath) : IO Bool :=
+  (do let _ ← path.symlinkMetadata; pure true).catchExceptions (fun _ => pure false)
+
 def anyArtifactExists (outDir : System.FilePath) (stem : String) : IO Bool :=
-  (optimizeArtifactPaths outDir stem).anyM fun path =>
-    (do let _ ← path.symlinkMetadata; pure true).catchExceptions (fun _ => pure false)
+  (artifactPaths outDir stem).anyM artifactExists
+
+def countArtifacts (outDir : System.FilePath) (stem : String) : IO Nat :=
+  (artifactPaths outDir stem).foldlM (fun n p => do pure (if ← artifactExists p then n + 1 else n)) 0
+
+def isStale (path : System.FilePath) : IO Bool := do
+  pure ((← IO.FS.readFile path).splitOn "old_csimp").length == 2
+
+/-- Fake benchmark with configurable per-sample digests and errors and A/A pairs. -/
+def fakeBenchWith (refNs optNs : Nat) (aa : Nat × Nat) (digOpt : UInt64) (sampleErr : Nat)
+    (calls : IO.Ref Nat) : Module → List (String × String) → String → Nat → IO BenchOutcome :=
+  fun _ _ _ runs => do
+    calls.modify (· + 1)
+    let ab := (List.range runs).map fun r =>
+      { round := r, refNs := refNs, optNs := optNs, workUnitsRef := 7, workUnitsOpt := 7,
+        digestRef := 42, digestOpt := digOpt, errorCount := sampleErr : BenchSample }
+    return ((List.range runs).map fun _ => aa, 0, ab)
+
+/-- A rejected run with no emitted certificate and a fresh receipt (stale files gone). -/
+def checkRejected (label : String) (outDir : System.FilePath) (stem : String)
+    (r : OptimizeRunReceipt) : IO Unit := do
+  unless !r.gatePassed && !r.certsEmitted && r.certifiedConeCount == 0 && r.certCandidateCount == 1 do
+    throw <| IO.userError s!"[Wave3Gate e2e] FAIL {label}: gate fields ({r.gateReason})"
+  unless !(← artifactExists (outDir / (stem ++ "Optimized.lean"))) &&
+      !(← artifactExists (outDir / "certs" / "Certs" / (stem ++ "Cert.lean"))) &&
+      !(← artifactExists (outDir / "certs" / "Certs.lean")) do
+    throw <| IO.userError s!"[Wave3Gate e2e] FAIL {label}: certificate artifact present"
+  unless !(← isStale (outDir / "certs" / "receipts.json")) do
+    throw <| IO.userError s!"[Wave3Gate e2e] FAIL {label}: stale receipts.json"
 
 def expectThrows (label : String) (act : IO Unit) : IO Unit := do
   let threw ← (do act; pure false).catchExceptions (fun _ => pure true)
@@ -185,6 +228,78 @@ def gateE2E : IO Unit := do
     check "win Stage-1 has fresh csimp" ((stage1Txt.splitOn "@[csimp] theorem mul8_csimp").length == 2 &&
       (stage1Txt.splitOn "old_csimp").length == 1)
     check "win Stage-2 cert" (← (outG / "certs" / "Certs" / s!"{stem}Cert.lean").pathExists)
+
+    -- (h) refutation by threshold: positive gain (10‰) below 2 * A/A spread (20‰ → 40‰)
+    let outH := root / "h"
+    seedStale outH stem
+    let rLow ← runOptimizeWith src outH 11 ingestOk (fakeBenchWith 1000 990 (1000, 1020) 42 0 calls)
+    checkRejected "gain below threshold" outH stem rLow
+    check "gain below threshold reason" (rLow.abGainPermille == 10 && rLow.aaSpreadPermille == 20 &&
+      rLow.gateRunsOk && rLow.gateReason.startsWith "ab_gain_permille 10 < 2 * aa_spread_permille 20")
+
+    -- (i) benchmark error: per-sample error counts fail the gate even with a large win
+    let outI := root / "i"
+    seedStale outI stem
+    let rErr ← runOptimizeWith src outI 11 ingestOk (fakeBenchWith 1000 500 (1000, 1000) 42 1 calls)
+    checkRejected "bench sample error" outI stem rErr
+    check "bench sample error count" (rErr.errorCount == 11 && rErr.gateReason == "error_count 11 != 0")
+
+    -- (j) benchmark action throws: run fails, stale artifacts already cleared, no certificate
+    let outJ := root / "j"
+    seedStale outJ stem
+    expectThrows "bench throws" do
+      let _ ← runOptimizeWith src outJ 11 ingestOk (fun _ _ _ _ => throw <| IO.userError "bench crashed")
+    check "bench throw leaves no artifact" !(← anyArtifactExists outJ stem)
+
+    -- (k) digest mismatch: optimized binary's digest differs from the reference
+    let outK := root / "k"
+    seedStale outK stem
+    let rDig ← runOptimizeWith src outK 11 ingestOk (fakeBenchWith 1000 500 (1000, 1000) 43 0 calls)
+    checkRejected "digest mismatch" outK stem rDig
+    check "digest mismatch fields" (!rDig.digestsMatched && rDig.errorCount == 1)
+
+    -- (l) N < 11 for every N in 0..10: rejected before ingest and benchmark, stale artifacts cleared
+    for n in List.range 11 do
+      let outL := root / s!"l{n}"
+      seedStale outL stem
+      let ingested ← IO.mkRef false
+      let before ← calls.get
+      expectThrows s!"runs={n}" do
+        let _ ← runOptimizeWith src outL n (do ingested.set true; ingestOk) (fakeBench 1000 500 calls)
+      check s!"runs={n} never ingests" !(← ingested.get)
+      check s!"runs={n} never benchmarks" ((← calls.get) == before)
+      check s!"runs={n} clears stale artifacts" !(← anyArtifactExists outL stem)
+
+    -- (m) a directory at any one artifact path: run fails and the other five stale files survive
+    for k in List.range 6 do
+      let outM := root / s!"m{k}"
+      seedStale outM stem
+      let dirPath := (artifactPaths outM stem)[k]!
+      IO.FS.removeFile dirPath
+      IO.FS.createDirAll dirPath
+      let ingested ← IO.mkRef false
+      expectThrows s!"directory at artifact {k}" do
+        let _ ← runOptimizeWith src outM 11 (do ingested.set true; ingestOk) (fakeBench 1000 500 calls)
+      check s!"directory {k}: never ingests" !(← ingested.get)
+      check s!"directory {k}: nothing deleted" ((← countArtifacts outM stem) == 6)
+      for p in artifactPaths outM stem do
+        if p != dirPath then check s!"directory {k}: {p} still stale" (← isStale p)
+
+    -- (n) non-NotFound IO error (EACCES on `certs/`): run fails and Stage-1 is not deleted
+    let outN := root / "n"
+    seedStale outN stem
+    let certsDir := outN / "certs"
+    let chmod ← IO.Process.output { cmd := "chmod", args := #["000", certsDir.toString] }
+    check "chmod 000" (chmod.exitCode == 0)
+    let denied ← (do let _ ← (certsDir / "Certs.lean").symlinkMetadata; pure false).catchExceptions
+      (fun e => pure (match e with | .permissionDenied .. => true | _ => false))
+    try
+      if denied then
+        expectThrows "permission denied" do
+          let _ ← runOptimizeWith src outN 11 ingestOk (fakeBench 1000 500 calls)
+        check "permission denied keeps Stage-1" (← isStale (outN / (stem ++ "Optimized.lean")))
+    finally
+      let _ ← IO.Process.output { cmd := "chmod", args := #["755", certsDir.toString] }
   finally
     IO.FS.removeDirAll root
 

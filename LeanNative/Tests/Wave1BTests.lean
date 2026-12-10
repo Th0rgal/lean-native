@@ -218,4 +218,35 @@ def extAttrExpected : List String :=
     | none => false
   | none => false
 
+-- Host detection: an unrecognised `System.Platform.target` maps to `.hostUnknown`, never `.x86_64`.
+#guard TargetArch.ofPlatformTarget false "x86_64-unknown-linux-gnu" == .x86_64
+#guard TargetArch.ofPlatformTarget false "aarch64-unknown-linux-gnu" == .arm64
+#guard TargetArch.ofPlatformTarget false "arm64-unknown-linux-gnu" == .arm64
+#guard TargetArch.ofPlatformTarget false "riscv64-unknown-linux-gnu" == .riscv64
+#guard TargetArch.ofPlatformTarget true "arm64-apple-darwin" == .macosArm64
+#guard TargetArch.ofPlatformTarget false "powerpc64le-unknown-linux-gnu" == .hostUnknown
+#guard TargetArch.ofPlatformTarget false "s390x-ibm-linux" == .hostUnknown
+#guard TargetArch.ofPlatformTarget false "" == .hostUnknown
+#guard !LeanNative.Backend.ExtAttrs.extendsNarrowArgs .hostUnknown
+
+-- Unknown host: the post-pass emits no `zeroext`/`signext` anywhere and no x86-64 header.
+#guard match extAttrText? .hostUnknown with
+  | some ll =>
+    (ll.splitOn "zeroext").length == 1 && (ll.splitOn "signext").length == 1 &&
+      (ll.splitOn "x86_64").length == 1 &&
+      hasAll ll [ "declare i32 @lean_native_rt_uint8_to_uint32(i8)",
+                  "declare i8 @lean_native_rt_is_scalar(ptr)",
+                  "define ccc i8 @ext_attr_shim_ret(ptr %v0_0, i16 %v1_1)" ]
+  | none => false
+
+-- The post-pass output is re-gated by `verifyModuleRoundtrip`: it is exactly the printed,
+-- roundtrip-verified annotated module on every target.
+#guard [TargetArch.x86_64, .arm64, .riscv64, .macosArm64, .macosX86_64, .hostUnknown].all fun a =>
+  match lowerModuleChecked extAttrWitness a with
+  | some ll =>
+    let ann := LeanNative.Backend.ExtAttrs.annotateExtAttrs a ll
+    (verifyModuleRoundtrip ann).isSome &&
+      extAttrText? a == (verifyModuleRoundtrip ann).map LeanNative.Backend.LLVMAst.PP.ppModule
+  | none => false
+
 end LeanNative.Tests.Wave1BTests

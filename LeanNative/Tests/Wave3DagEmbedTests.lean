@@ -14,6 +14,8 @@ Compile-time `#guard` checks:
 5. A type annotation that disagrees with the op or literal width is rejected (`letOp`, `letLit`).
 6. Gate-accepted congruence steps through `lshr`, `bor` and `sub`, and a wrong `sub` operand order
    is rejected.
+7. `.cong .refines` through `lshr` is accepted, which depends on `DagOp.isPoisonMonotone .lshr`
+   (mutant M23 `isPoisonMonotone .lshr := false` fails these guards).
 -/
 
 namespace LeanNative.Tests.Wave3DagEmbedTests
@@ -84,9 +86,24 @@ def lshrBorTrace : List DagStep :=
     .cong .eqExact 15 20 4 5, .add_zero 17, .trans 7 6]
 
 #guard (embed xxhRoundCode).map (fun e => e.rewrite lshrBorExtra .eqExact 9 lshrBorTrace 20) = some 20
-#guard (embed xxhRoundCode).map (fun e => e.rewrite lshrBorExtra .refines 9 lshrBorTrace 20) = some 20
 #guard (embed xxhRoundCode).map (fun e => e.rewrite #[⟨.lshr, 4, 7⟩, ⟨.bor, 8, 18⟩, ⟨.mul, 19, 14⟩]
   .eqExact 9 lshrBorTrace 20) = some 17
+
+/-- `lshrBorTrace` at `.refines` polarity: the `lshr` congruence (12 ⊑ 18) is accepted only because
+    `DagOp.isPoisonMonotone .lshr = true` (kills mutant M23 `isPoisonMonotone .lshr := false`). -/
+def lshrBorRefinesTrace : List DagStep :=
+  [.refl 4, .refl 11, .cong .refines 12 18 0 1, .refl 8, .cong .refines 13 19 3 2, .refl 14,
+    .cong .refines 15 20 4 5, .add_zero 17, .trans 7 6]
+
+#guard (embed xxhRoundCode).map (fun e => e.rewrite lshrBorExtra .refines 9 lshrBorRefinesTrace 20) = some 20
+#guard (embed xxhRoundCode).map (fun e => e.rewrite lshrBorExtra .eqExact 9 lshrBorRefinesTrace 20) = some 17
+
+/-- Single-step M23 witness: a `.refines` congruence through `lshr` with an empty context. -/
+def lshrOnlyDag : Dag := ⟨.i64, #[⟨.var 0, 0, 0⟩, ⟨.var 1, 0, 0⟩, ⟨.lshr, 0, 1⟩, ⟨.lshr, 0, 1⟩]⟩
+
+#guard DagOp.isPoisonMonotone .lshr
+#guard checkDagTrace lshrOnlyDag [] [.refl 0, .refl 1, .cong .refines 2 3 0 1] .refines 2 3
+#guard !checkDagTrace lshrOnlyDag [] [.refl 0, .refl 1, .cong .refines 2 3 0 1] .eqExact 2 3
 
 def subCode : Code := .letOp 2 (.scalar .i64) (.sub .i64) [0, 1] (.ret 2)
 
