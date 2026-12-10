@@ -1,11 +1,14 @@
 # lean-native v3 Roadmap
 
-Base: `main` @ `4559c47528`. v2 shipped the clean-room 12-constructor `LNIR0` pipeline,
-four verified passes, and the hybrid backend. v3 closes the gap between that pipeline and
-the Lean that `lean-sys` and `lean-ui` actually write, while adopting zero-TCB
-translation-validation, abstract-interpretation PCC, wide-SIMD linearity, and boundary
-hardening patterns informed by [`google/anneal`](https://github.com/google/anneal),
+Status against `main` @ `3f69b5aea0` (after #56). v2 shipped the clean-room 12-constructor
+`LNIR0` pipeline, four verified passes, and the hybrid backend. v3 closes the gap between
+that pipeline and the Lean that `lean-sys` and `lean-ui` actually write, while adopting
+zero-TCB translation-validation, abstract-interpretation PCC, wide-SIMD linearity, and
+boundary hardening patterns informed by [`google/anneal`](https://github.com/google/anneal),
 Alive2, Linux eBPF `tnum`, and `regalloc2` — without expanding `LNIR0` beyond 12 constructors.
+
+Steps 0 and 0b, and Waves 1, 1b, 2 and 3, have landed on `main`. Wave 4 stays the opt-in
+horizon. Open follow-ups are listed at the end; they are not new waves.
 
 ## Step 0 — Gates (merged)
 
@@ -25,10 +28,12 @@ Only `main` pushes write the `.lake` cache. Tier-1 lag never delays a Tier-0 mer
 every child `lean` inherits the thread count, and the earlier 12-way burst exhausted
 memory at process spawn on cold builds.
 
-## Step 0b — TCB & Boundary Hardening
+## Step 0b — TCB & Boundary Hardening (merged)
 
-Closes remaining mechanical audit blind spots so untrusted or agent-authored proof/certificate
-PRs cannot smuggle assumptions past the kernel:
+Merged as LN-B2 ([#18](https://github.com/Th0rgal/lean-native/pull/18), `683cd774`) and
+LN-B1 ([#47](https://github.com/Th0rgal/lean-native/pull/47), `653b3fff`, superseding #30).
+The items below are the contracts those PRs closed. LN-B1's `auditCone` is defence in depth:
+in Lean v4.36 `collectAxioms` already enters opaque values and stays authoritative.
 
 1. **Direct `ConstantInfo` DAG audit in `AxiomAudit.lean` (closing `.opaqueInfo`)**:
    Upstream `Lean.collectAxioms` does not traverse into `.opaqueInfo` bodies. Extend
@@ -51,9 +56,16 @@ PRs cannot smuggle assumptions past the kernel:
 belong in [`turbo-lean`](https://github.com/Th0rgal/turbo-lean) `pr-verify` so every
 repository in the stack shares a single boundary verifier.
 
-## Wave 1 — Real-world coverage
+## Wave 1 — Real-world coverage (merged)
 
-`Lean 4 LCNF -> LNIR0 -> LLVM` for the four shapes `LCNFIngest` rejects today. The
+Merged in [#19](https://github.com/Th0rgal/lean-native/pull/19) (`a7b0a170`). The row-4
+backend-plan gate is enforced and falsifiable as of
+[#26](https://github.com/Th0rgal/lean-native/pull/26) (`ed583ee9`). The hybrid census was
+refreshed in [#31](https://github.com/Th0rgal/lean-native/pull/31) (`be0eb329`): `lean-sys`
+89.95%, `lean-ui` 88.04% at `736d063b`. The table below is the pre-implementation contract
+(census pins `lean-sys@d379fd49` / `lean-ui@948bd6f3`); it is not the post-#19 census.
+
+`Lean 4 LCNF -> LNIR0 -> LLVM` for the four shapes `LCNFIngest` rejected before #19. The
 contracts are in `LeanNative/Semantics/Wave1Specs.lean` (built by `LeanNativeProofs`),
 and `SPEC_CARDS/WAVE1_COMPILER_COVERAGE.md` maps them to theorems.
 
@@ -103,7 +115,14 @@ Census pre-filter (first rejection per declaration, upper bound):
 
 `Float`/`Float32`, `unsafe`, and `@[extern]` stay on the stock backend.
 
-### Wave 1b — Reduced-Product Abstract-Interpretation PCC (`AiPcc`)
+### Wave 1b — Reduced-Product Abstract-Interpretation PCC (`AiPcc`) (merged)
+
+LN-A2 landed in [#21](https://github.com/Th0rgal/lean-native/pull/21) (`f58e6381`). The
+`LNIR0` `jp`/`jmp` cutpoint checker, widening, and `OmniEval` soundness landed in
+[#40](https://github.com/Th0rgal/lean-native/pull/40) (`0139aabc`) and are registered by
+[#32](https://github.com/Th0rgal/lean-native/pull/32). The Wave 3 Spec Card
+([#53](https://github.com/Th0rgal/lean-native/pull/53)) records the join-point theorems.
+Interprocedural `AiPcc` is out of scope of that card.
 
 Once slice views and unboxed scalar updates land, eliding redundant `LNIR0.guard` checks,
 slice bounds checks, shift masks (`b &&& 63`), alignment checks, and `LLVMAst` `nuw`/`nsw`
@@ -117,7 +136,23 @@ flags across join-point loops should not require loop unrolling or per-cone SAT 
   `0 bv_decide`) post-fixpoint checker along Bourdoncle Weak Topological Orderings (WTO)
   certifies invariants in linear time and discharges `RefinesOn.guard_intro` obligations.
 
-## Wave 2 — SIMD and GPU lowering
+## Wave 2 — SIMD and GPU lowering (landed; GPU gate still open)
+
+The spec lock is [#22](https://github.com/Th0rgal/lean-native/pull/22) (`cd53b317`).
+S1 LLVM-vector lowering with per-op agreement is
+[#35](https://github.com/Th0rgal/lean-native/pull/35) (`ed8f11da`), with review follow-ups in
+[#36](https://github.com/Th0rgal/lean-native/pull/36) and [#38](https://github.com/Th0rgal/lean-native/pull/38).
+LN-A3 `F2Simd` certificates are [#20](https://github.com/Th0rgal/lean-native/pull/20)
+(`67a33191`). PTX 8.0 map lowering is [#25](https://github.com/Th0rgal/lean-native/pull/25)
+(`6f657c43`); Metal 3.0 map lowering is [#24](https://github.com/Th0rgal/lean-native/pull/24)
+(`736d063b`), with the Apple-GPU smoke in [#28](https://github.com/Th0rgal/lean-native/pull/28)
+(`a891f8ec`).
+
+`SPEC_CARDS/WAVE2_GPU_CUDA.md` and `SPEC_CARDS/WAVE2_GPU_METAL.md` both still mark the Wave 2
+GPU gate **open**: there is no general `RefinesOn` for every admitted map shape, and CUDA has
+no device run. `SPEC_CARDS/WAVE2_CORE_SIMD.md` records that S1 does not yet emit `vbin` from
+`LLVMLower`, and that F2-shaped step 2 (`vpshufb`, `clmul`, byte-view broadcast) is not
+implemented. Those limits are unchanged by later PRs.
 
 - `Vec128` / `Vec256` (`i128` / `i256` / `i512`) in `LNIR0`, lowered in `LLVMAst`, checked
   by `VeIR` against the scalar reference.
@@ -140,6 +175,9 @@ flags across join-point loops should not require loop unrolling or per-cone SAT 
 4. Core `LeanNative` imports no GPU module. GPU targets build in Tier-1, and in Tier-0
    only when a PR touches their import cone.
 
+The CUDA and Metal cards still mark gate 2 open (see the status paragraph above). S1
+discharges the `portableShapes` half of gate 1 only.
+
 **Spec lock scope.** `LeanNative/Semantics/Wave2Specs.lean`
 (`SPEC_CARDS/WAVE2_SIMD_GPU.md`) freezes the contracts this wave is checked against; it
 does not discharge the gate above. Its per-op agreement covers the six ALU ops, the three
@@ -149,7 +187,30 @@ shifts, extract / insert, shuffle and the five reductions over `portableShapes` 
 Core SIMD implementation wave. Gate 2's `RefinesOn` obligation is carried by the
 implementation wave as well: the lock names no PTX / MSL candidate.
 
-## Wave 3 — Certified search & E-Graph Translation Validation
+## Wave 3 — Certified search & E-Graph Translation Validation (closed)
+
+Closed on `main` by [#50](https://github.com/Th0rgal/lean-native/pull/50) (`2b355c0b`,
+certified sub-cone DAG landing, `CtxFact` producer rules, ThinLTO hybrid bench),
+[#53](https://github.com/Th0rgal/lean-native/pull/53) (`903d6118`, the Wave 3 Spec Card and
+the LN-A5 / LN-B1 roadmap sync), and [#54](https://github.com/Th0rgal/lean-native/pull/54)
+(`beef7c70`, Tier-0 builds through turbo-lean against main's module cache).
+[#51](https://github.com/Th0rgal/lean-native/pull/51) (`2c948e42`) inlines `lean_native_rt`
+shims into the native cone as runtime bitcode (`-mlink-builtin-bitcode`), removing the
+post-#19 HotPoly out-of-line-shim pessimization. The Spec Card
+(`SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md`, base `2c948e42`) is the contract record:
+420 `pureKernelTheorems`, 16 `bvDecideTheorems`.
+
+Pieces already on `main` before that close: LN-A1
+[#17](https://github.com/Th0rgal/lean-native/pull/17), LN-A4
+[#16](https://github.com/Th0rgal/lean-native/pull/16), axiom registration
+[#32](https://github.com/Th0rgal/lean-native/pull/32), benchmark gate
+[#34](https://github.com/Th0rgal/lean-native/pull/34) (hardening
+[#41](https://github.com/Th0rgal/lean-native/pull/41)), `DagEmbed`
+[#37](https://github.com/Th0rgal/lean-native/pull/37), `CtxFact`
+[#39](https://github.com/Th0rgal/lean-native/pull/39), gated landing
+[#42](https://github.com/Th0rgal/lean-native/pull/42), dogfood `@[csimp]` kernels
+[#43](https://github.com/Th0rgal/lean-native/pull/43) (receipts 1.981× / 1.383× / 1.614×,
+not re-run), differential vectors [#46](https://github.com/Th0rgal/lean-native/pull/46).
 
 `lean-native optimize` runs one deterministic loop wrapped in a witness-size-bounded
 **Checked Producer (`CertifiedGate` + `withFallback`)**:
@@ -188,9 +249,15 @@ Search runs on `dgx-spark` and `colab:t4`. First dogfood targets:
    benchmark win (N ≥ 11, `ab_gain_permille ≥ 2 * aa_spread_permille`, `error_count = 0`)
    never reaches proof.
 3. Each dogfood target shows a measured speedup over the stock backend with the
-   proof merged.
+   proof merged. As recorded by the Wave 3 Spec Card, this is met by `@[csimp]`
+   substitution in the stock compiler ([#43](https://github.com/Th0rgal/lean-native/pull/43)),
+   not by `lean-native optimize` landing a `CongruenceDag` certificate on those kernels.
+   No dogfood kernel is landed through `landDagModule`.
 
 ## Wave 4 (Opt-In Horizon) — Direct ISA Lowering via Checked Register Allocation
+
+Not started. No PR lowers `LLVMAst` through `regalloc2`-style checked allocation into the
+`lnsym` or `sail-riscv` bridges.
 
 `LLVMAst -> clang` remains the default CPU codegen path. If freestanding or ISA-verified
 targets later drop `clang` from the TCB by lowering directly into the existing
@@ -218,3 +285,29 @@ targets later drop `clang` from the TCB by lowering directly into the existing
 - [`leanprover/LNSym`](https://github.com/leanprover/LNSym) & [`opencompl/sail-riscv-lean`](https://github.com/opencompl/sail-riscv-lean) — Arm64 and RV64 ISA bisimulation bridges.
 - [`google/anneal`](https://github.com/google/anneal) (`MIT OR Apache-2.0 OR BSD-2-Clause`) — `CertifiedGate`/`withFallback` checked producers, two-polarity e-graph DAG congruence validation, `Tnum × WrappedInterval` reduced-product PCC, $\mathbb{F}_2$-linear wide-SIMD basis certificates, `Firewall`/`SpineForce` kernel-reduction idioms, `.opaqueInfo` cone auditing, and single-guard mutation CI.
 - Alive2 (Lopes et al.), Linux eBPF `tnum` (Vishwanathan et al.), Bourdoncle WTO, and Bytecode Alliance `regalloc2` (Fallin).
+
+## Open handoff
+
+From `SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md` ("What is NOT done"), still true on `main`:
+
+- Dogfood proofs are outside `lakefile.lean`, CI, and `pureKernelTheorems`. Putting them in
+  the axiom audit needs a lake target for `benchmarks/Wave3Dogfood`.
+- Search on `dgx-spark` / `colab:t4` is not wired. The only in-tree producer is the default
+  rule set in `DagLand.lean`.
+- Sub-cone landing is forward `RefinesOn` only. Stage-1/Stage-2 `@[csimp]` emission still
+  covers whole-scalar cones (#50).
+- [#51](https://github.com/Th0rgal/lean-native/pull/51) removed the 2.2× HotPoly shim
+  pessimization and did not change the gate. Inside `lean-native optimize`, a passing HotPoly
+  result still depends on loop alignment on the runner; that PR does not pin layout and does
+  not add a fixture the passes beat `clang -O2` on.
+
+From the Wave 2 cards, still open: general GPU `RefinesOn` (CUDA and Metal), a CUDA device
+run, `LLVMLower` emission of S1 `vbin`, and F2-shaped SIMD step 2.
+
+Open pull requests at the time of this refresh:
+
+- [#57](https://github.com/Th0rgal/lean-native/pull/57) — tests and docs pinning the #46 false
+  cases (`ule`/`slt`, narrow `wordUlt`/`wordEq`/`zext`/`sext`/`trunc`) and the #47 Stage-2
+  certificate parser edge forms. Not merged.
+- [#58](https://github.com/Th0rgal/lean-native/pull/58) — draft probe of the Tier-0 turbo-lean
+  path. Its body says it will be closed and must not be merged.

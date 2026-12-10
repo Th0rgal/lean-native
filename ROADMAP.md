@@ -11,11 +11,13 @@ This root `ROADMAP.md` is the **live dispatch & collision-avoidance board** read
 
 ## 1. Active Core Tracks (`warn:active-overlap` — Avoid Overlapping Here)
 
-PRs touching the `active-globs` declared at the top of this file are automatically labeled `warn:active-overlap` by `.github/workflows/triage.yml` and held from fast-track auto-merge:
+PRs touching the `active-globs` declared at the top of this file are automatically labeled `warn:active-overlap` by `.github/workflows/triage.yml` and held from fast-track auto-merge.
+
+v3 Steps 0/0b and Waves 1, 1b, 2 and 3 are on `main` (Wave 3 closed by [#50](https://github.com/Th0rgal/lean-native/pull/50), [#53](https://github.com/Th0rgal/lean-native/pull/53) and [#54](https://github.com/Th0rgal/lean-native/pull/54); [#51](https://github.com/Th0rgal/lean-native/pull/51) inlines `lean_native_rt` as runtime bitcode). Wave 4 is still the opt-in horizon and is not an active track. The globs stay, because `LeanNative/IR/**` and `LeanNative/Backend/**` remain the core lowering surface; there is no in-flight wave inside them. See [`docs/ROADMAP_V3.md`](docs/ROADMAP_V3.md).
 
 | Active Track | Active Path Globs | Current Scope |
 | :--- | :--- | :--- |
-| **`lean-native` v3 Wave 1 & Wave 2 Core Lowering (`#10`)** | `LeanNative/IR/**`, `LeanNative/Backend/**` | Closures (`pap`/`fvar`), Perceus in-place `oset`/`uset`/`sset`/`setTag`, `ByteArray`/`Array` slice views, `lcVoid` world-token erasure, and `Vec128`/`Vec256` `LLVMAst` lowering |
+| *(none in flight)* | `LeanNative/IR/**`, `LeanNative/Backend/**` | Waves 1–3 landed. Overlap warning still applies to these globs. |
 
 ---
 
@@ -43,7 +45,9 @@ These targets touch `[verify] protected_paths` intentionally to harden the compi
 
 ### Delivered targets
 
-[LN-A1 (#17)](https://github.com/Th0rgal/lean-native/pull/17), [LN-A2 (#21)](https://github.com/Th0rgal/lean-native/pull/21), [LN-A3 (#20)](https://github.com/Th0rgal/lean-native/pull/20), [LN-A4 (#16)](https://github.com/Th0rgal/lean-native/pull/16), [LN-B2 (#18)](https://github.com/Th0rgal/lean-native/pull/18), LN-A5 ([#43](https://github.com/Th0rgal/lean-native/pull/43) dogfood `@[csimp]` kernels, [#46](https://github.com/Th0rgal/lean-native/pull/46) differential vectors, [#50](https://github.com/Th0rgal/lean-native/pull/50) sub-cone landing), LN-B1 ([#47](https://github.com/Th0rgal/lean-native/pull/47) `auditCone`, defence in depth: `collectAxioms` already enters opaque values in v4.36 and stays authoritative). Wave 3 contracts: [`SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md`](SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md).
+[LN-A1 (#17)](https://github.com/Th0rgal/lean-native/pull/17), [LN-A2 (#21)](https://github.com/Th0rgal/lean-native/pull/21), [LN-A3 (#20)](https://github.com/Th0rgal/lean-native/pull/20), [LN-A4 (#16)](https://github.com/Th0rgal/lean-native/pull/16), [LN-B2 (#18)](https://github.com/Th0rgal/lean-native/pull/18), LN-A5 ([#43](https://github.com/Th0rgal/lean-native/pull/43) dogfood `@[csimp]` kernels, [#46](https://github.com/Th0rgal/lean-native/pull/46) differential vectors, [#50](https://github.com/Th0rgal/lean-native/pull/50) sub-cone landing), LN-B1 ([#47](https://github.com/Th0rgal/lean-native/pull/47) `auditCone`, defence in depth: `collectAxioms` already enters opaque values in v4.36 and stays authoritative). Wave 3 contracts: [`SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md`](SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md) ([#53](https://github.com/Th0rgal/lean-native/pull/53)). Runtime-bitcode inline of `lean_native_rt`: [#51](https://github.com/Th0rgal/lean-native/pull/51).
+
+Open follow-up, not a delivered target: [#57](https://github.com/Th0rgal/lean-native/pull/57) (pins for the #46 false cases and the #47 parser edge forms). The card's remaining gaps (dogfood proofs outside the axiom audit, no external e-graph producer, sub-cone landing is `RefinesOn` only, HotPoly alignment) are listed in [`docs/ROADMAP_V3.md`](docs/ROADMAP_V3.md).
 
 ## 3. 7-Day Expiring Claims Protocol (No Permanent Locks)
 
