@@ -208,7 +208,11 @@ jobs:
           # cas.lean.ci (same turbo-lean revision as the publish job's producer) are reused, not
           # recompiled; Lake then replays them and builds the rest (tests, opt-in targets).
           tl0=$(date +%s)
-          if LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --max-memory-mb 6144 --json \
+          if LEAN_NUM_THREADS=1 lake build --no-build LeanNative lean-native LeanNativeProofs >/dev/null 2>&1; then
+            # The restored .lake already covers the published targets: turbo-lean would only
+            # re-verify them (~95 s), so leave the rest to Lake.
+            echo "Published targets up to date in the restored .lake; skipping turbo-lean"
+          elif LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --max-memory-mb 6144 --json \
               build LeanNative lean-native LeanNativeProofs --project-dir . --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" \
               > "$RUNNER_TEMP/turbo-lean-build.json"; then
             grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
