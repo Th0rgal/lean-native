@@ -19,6 +19,7 @@ import LeanNative.Proofs.Passes.CongruenceDagProofs
 import LeanNative.Proofs.Passes.FirewallProofs
 import LeanNative.Proofs.Passes.AiPccProofs
 import LeanNative.Proofs.SimdLoweringProofs
+import LeanNative.Proofs.Passes.DagEmbedProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -348,6 +349,21 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.SimdLowering.wrapExtractMutant_not_contract
   , ``LeanNative.Proofs.SimdLowering.wrapShuffleMutant_not_contract
   , ``LeanNative.Proofs.SimdLowering.dropLaneReduceMutant_not_contract
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.evalFrom_append
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.evalDag_append_lt
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.evalDag_push_size
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embedOp_sound
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embedBin_sound
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embedCode_ext
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embedCode_sound
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embed_sound
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embedded_ctx_holds
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embed_gate_sound
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.xxhRound_embeds
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.xxhRound_rewrite_accepted
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.xxhRound_rewrite_sound
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.xxhRound_wrong_rewrite_rejected
+  , ``LeanNative.Proofs.Passes.DagEmbedProofs.embed_rejects_unsupported
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
