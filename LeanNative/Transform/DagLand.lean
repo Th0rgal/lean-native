@@ -140,13 +140,33 @@ def findOrAdd (s : ProdState) (n : DagNode) : ProdState × Nat :=
 
 def repOf (s : ProdState) (a : Nat) : Nat × Nat := (s.rep.getD a a, s.repFact.getD a 0)
 
+/-- `some j` when node `k` is a constant low mask `2^j - 1` with `j ≤ 64`. -/
+def lowMaskBits? (dag : Dag) (k : Nat) : Option Nat :=
+  match opAt dag k with
+  | some (.const c) =>
+    let j := Nat.log2 (c.toNat + 1)
+    if j ≤ 64 && 2 ^ j == c.toNat + 1 then some j else none
+  | _ => none
+
 /-- Algebraic simplification of node `c = op a b` (operands already canonical): the rewritten
-node and the step deriving `c ≡ it`. Context facts exist only for embedded nodes (`< base`). -/
+node and the step deriving `c ≡ it`. Context facts exist only for embedded nodes (`< base`).
+`band_lowmask` and `shift_mask_elim` fire only when `dischargeCtx` proves their guard
+structurally. A doubly shift-masked amount `(y & 63) & 63` is left to `shift_mask_elim` at its
+shift, which lowers back to `x ⊙ (y & 63)`. -/
 def simplify (s : ProdState) (c : Nat) (n : DagNode) : ProdState × Option (Nat × DagStep) :=
   match n.op with
   | .add =>
     if (s.nodes[n.rhs]?).map (·.op) == some (.const 0) then (s, some (n.lhs, .add_zero c)) else (s, none)
-  | .band => if n.lhs == n.rhs then (s, some (n.lhs, .band_idem c)) else (s, none)
+  | .band =>
+    if n.lhs == n.rhs then (s, some (n.lhs, .band_idem c))
+    else
+      let dag : Dag := ⟨.i64, s.nodes⟩
+      match lowMaskBits? dag n.rhs with
+      | some j =>
+        if j == 6 && (shiftSrc? dag n.lhs).isSome then (s, none)
+        else if dischargeCtx dag (.bitsLt n.lhs (2 ^ j)) then (s, some (n.lhs, .band_lowmask c j))
+        else (s, none)
+      | none => (s, none)
   | .bxor =>
     if n.lhs == n.rhs && n.lhs < s.base then
       let (s, z) := s.findOrAdd ⟨.const 0, 0, 0⟩
@@ -155,6 +175,16 @@ def simplify (s : ProdState) (c : Nat) (n : DagNode) : ProdState × Option (Nat 
       | some ⟨.bxor, x, y⟩ =>
         if y == n.rhs && y < s.base then (s, some (x, .xor_cancel .eqExact c)) else (s, none)
       | _ => (s, none)
+  | .shl | .lshr =>
+    let dag : Dag := ⟨.i64, s.nodes⟩
+    match nodeAt dag n.rhs with
+    | some ⟨.band, y, k⟩ =>
+      if opAt dag k == some (.const ScalarTy.i64.shiftMask64) && (shiftSrc? dag y).isSome &&
+          dischargeCtx dag (.shiftLt y) then
+        let (s, b) := s.findOrAdd ⟨n.op, n.lhs, y⟩
+        (s, some (b, .shift_mask_elim c b))
+      else (s, none)
+    | _ => (s, none)
   | _ => (s, none)
 
 /-- Canonicalize node `k`: hash-cons it over the representatives of its operands, then simplify. -/
@@ -251,5 +281,143 @@ def landCodeWith (producer : Embedded → Candidate) (allowed : Bool) (c : Code)
 /-- Land the default producer's rewrites in every declaration body. -/
 def landModule (producer : Embedded → Candidate) (allowed : Bool) (m : Module) : Module :=
   { m with decls := m.decls.map fun d => { d with body := landCodeWith producer allowed d.body } }
+
+/-! ## Sub-cone landing
+
+A declaration whose body is not a straight-line `i64` cone (it has join points, `cases`, guards,
+calls, heap code, or non-`i64` parameters) still contains straight-line `i64` tails: the
+continuation after the last non-scalar binding, a `cases` alternative, a `guard` branch, a join
+point body. `landSubConesWith` lands each maximal embeddable tail through `landWith`. -/
+
+/-- The embedded root is a bare `.var` leaf (the cone just returns an input): nothing to land. -/
+def rootIsVar (e : Embedded) : Bool :=
+  match e.dag.nodes[e.root]? with
+  | some ⟨.var _, _, _⟩ => true
+  | _ => false
+
+/-- `landWith` on `c` when it embeds, otherwise the structural recursion `rec`. A cone whose root
+is a bare input leaf is returned as is: `landWith` could not lower its cost (`liveCost = 0`). -/
+def landOr (producer : Embedded → Candidate) (allowed : Bool) (c : Code) (rec : Unit → LandResult) :
+    LandResult :=
+  match embed c with
+  | some e => if rootIsVar e then ⟨c, true, false, false⟩ else landWith producer allowed c
+  | none => rec ()
+
+/-- Rebuild a node around one landed sub-result. -/
+def LandResult.wrap (r : LandResult) (f : Code → Code) : LandResult :=
+  ⟨f r.code, r.embedded, r.certified, r.landed⟩
+
+/-- Rebuild a node around two landed sub-results. -/
+def LandResult.wrap2 (r s : LandResult) (f : Code → Code → Code) : LandResult :=
+  ⟨f r.code s.code, r.embedded || s.embedded, r.certified || s.certified, r.landed || s.landed⟩
+
+mutual
+
+/-- Land every maximal straight-line `i64` sub-cone of `c` (the whole of `c` when it embeds). -/
+def landSubConesWith (producer : Embedded → Candidate) (allowed : Bool) : Code → LandResult
+  | .letLit dst ty lit k =>
+    landOr producer allowed (.letLit dst ty lit k) fun _ =>
+      (landSubConesWith producer allowed k).wrap (.letLit dst ty lit ·)
+  | .letOp dst ty op args k =>
+    landOr producer allowed (.letOp dst ty op args k) fun _ =>
+      (landSubConesWith producer allowed k).wrap (.letOp dst ty op args ·)
+  | .alloc dst tag objs scalars k =>
+    (landSubConesWith producer allowed k).wrap (.alloc dst tag objs scalars ·)
+  | .reuse dst slot tag objs scalars k =>
+    (landSubConesWith producer allowed k).wrap (.reuse dst slot tag objs scalars ·)
+  | .rcInc src n k => (landSubConesWith producer allowed k).wrap (.rcInc src n ·)
+  | .rcDec src n k => (landSubConesWith producer allowed k).wrap (.rcDec src n ·)
+  | .call dst ty fn args k => (landSubConesWith producer allowed k).wrap (.call dst ty fn args ·)
+  | .cases scrut alts default? =>
+    let t := landSubConesAlts producer allowed alts
+    match default? with
+    | some d =>
+      let r := landSubConesWith producer allowed d
+      ⟨.cases scrut t.1 (some r.code), t.2.1 || r.embedded, t.2.2.1 || r.certified, t.2.2.2 || r.landed⟩
+    | none => ⟨.cases scrut t.1 none, t.2.1, t.2.2.1, t.2.2.2⟩
+  | .jp id params body k =>
+    (landSubConesWith producer allowed body).wrap2 (landSubConesWith producer allowed k) (.jp id params)
+  | .guard cond fast refFallback =>
+    (landSubConesWith producer allowed fast).wrap2 (landSubConesWith producer allowed refFallback)
+      (.guard cond)
+  | .jmp id args => ⟨.jmp id args, false, false, false⟩
+  | .ret x => ⟨.ret x, false, false, false⟩
+  | .unreachable => ⟨.unreachable, false, false, false⟩
+
+/-- `landSubConesWith` on every alternative body: the new alternatives and the or-ed
+`embedded` / `certified` / `landed` flags. -/
+def landSubConesAlts (producer : Embedded → Candidate) (allowed : Bool) :
+    List (Alt Code) → List (Alt Code) × Bool × Bool × Bool
+  | [] => ([], false, false, false)
+  | .ctorAlt tag ob sb body :: rest =>
+    let r := landSubConesWith producer allowed body
+    let t := landSubConesAlts producer allowed rest
+    (.ctorAlt tag ob sb r.code :: t.1, r.embedded || t.2.1, r.certified || t.2.2.1, r.landed || t.2.2.2)
+  | .litAlt lit body :: rest =>
+    let r := landSubConesWith producer allowed body
+    let t := landSubConesAlts producer allowed rest
+    (.litAlt lit r.code :: t.1, r.embedded || t.2.1, r.certified || t.2.2.1, r.landed || t.2.2.2)
+
+end
+
+mutual
+
+/-- `proposeCode` on every maximal straight-line `i64` sub-cone of `c` (uncertified: what the
+benchmark measures before `landSubConesWith` may check and land it). -/
+def proposeSubCones (producer : Embedded → Candidate) : Code → Code
+  | .letLit dst ty lit k =>
+    if (embed (.letLit dst ty lit k)).isSome then proposeCode producer (.letLit dst ty lit k)
+    else .letLit dst ty lit (proposeSubCones producer k)
+  | .letOp dst ty op args k =>
+    if (embed (.letOp dst ty op args k)).isSome then proposeCode producer (.letOp dst ty op args k)
+    else .letOp dst ty op args (proposeSubCones producer k)
+  | .alloc dst tag objs scalars k => .alloc dst tag objs scalars (proposeSubCones producer k)
+  | .reuse dst slot tag objs scalars k => .reuse dst slot tag objs scalars (proposeSubCones producer k)
+  | .rcInc src n k => .rcInc src n (proposeSubCones producer k)
+  | .rcDec src n k => .rcDec src n (proposeSubCones producer k)
+  | .call dst ty fn args k => .call dst ty fn args (proposeSubCones producer k)
+  | .cases scrut alts default? =>
+    match default? with
+    | some d => .cases scrut (proposeSubConesAlts producer alts) (some (proposeSubCones producer d))
+    | none => .cases scrut (proposeSubConesAlts producer alts) none
+  | .jp id params body k => .jp id params (proposeSubCones producer body) (proposeSubCones producer k)
+  | .guard cond fast refFallback =>
+    .guard cond (proposeSubCones producer fast) (proposeSubCones producer refFallback)
+  | .jmp id args => .jmp id args
+  | .ret x => .ret x
+  | .unreachable => .unreachable
+
+def proposeSubConesAlts (producer : Embedded → Candidate) : List (Alt Code) → List (Alt Code)
+  | [] => []
+  | .ctorAlt tag ob sb body :: rest =>
+    .ctorAlt tag ob sb (proposeSubCones producer body) :: proposeSubConesAlts producer rest
+  | .litAlt lit body :: rest => .litAlt lit (proposeSubCones producer body) :: proposeSubConesAlts producer rest
+
+end
+
+mutual
+
+/-- The maximal straight-line `i64` sub-cones of `c` that `landSubConesWith` hands to `landWith`
+(the whole of `c` when it embeds). -/
+def subCones : Code → List Code
+  | .letLit dst ty lit k =>
+    if (embed (.letLit dst ty lit k)).isSome then [.letLit dst ty lit k] else subCones k
+  | .letOp dst ty op args k =>
+    if (embed (.letOp dst ty op args k)).isSome then [.letOp dst ty op args k] else subCones k
+  | .alloc _ _ _ _ k | .reuse _ _ _ _ _ k | .rcInc _ _ k | .rcDec _ _ k | .call _ _ _ _ k => subCones k
+  | .cases _ alts default? =>
+    match default? with
+    | some d => subConesAlts alts ++ subCones d
+    | none => subConesAlts alts
+  | .jp _ _ body k => subCones body ++ subCones k
+  | .guard _ fast refFallback => subCones fast ++ subCones refFallback
+  | .jmp .. | .ret _ | .unreachable => []
+
+def subConesAlts : List (Alt Code) → List Code
+  | [] => []
+  | .ctorAlt _ _ _ body :: rest => subCones body ++ subConesAlts rest
+  | .litAlt _ body :: rest => subCones body ++ subConesAlts rest
+
+end
 
 end LeanNative.Transform.DagLand

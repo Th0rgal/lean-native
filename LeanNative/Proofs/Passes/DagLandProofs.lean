@@ -293,4 +293,436 @@ theorem landWith_refused (producer : Embedded → Candidate) (c : Code) :
   | none => rfl
   | some e => simp [withAdmission_false]
 
+/-! ## Sub-cone landing
+
+`landSubConesWith` lands every maximal straight-line `i64` sub-cone. Inside a larger body a
+sub-cone's inputs need not be `i64` words in every environment, and a landed rewrite may drop an
+input (`x ^ x ⟶ 0`), so the landed code can succeed where the original faults: soundness is
+forward refinement (`OmniEval` of the original implies `OmniEval` of the landed code), the
+direction `RefinesOn` uses. Join points are handled by landing their bodies in the join-point
+environment too (`landJps`). -/
+
+/-- Inputs of a successful evaluation: a non-`var` embedded root reads every input through an
+`i64` operation, so each input that was unbound when first read is an `i64` word. -/
+theorem operand_inputs (s : EmbedState) (a x : VarId) (hx : x ∈ (s.operand a).1.inputs) :
+    x ∈ s.inputs ∨ (x = a ∧ s.binds.lookup a = none) := by
+  unfold EmbedState.operand at hx
+  cases hn : s.binds.lookup a <;> simp only [hn] at hx
+  · simp only [List.mem_cons] at hx
+    rcases hx with rfl | hx
+    · exact Or.inr ⟨rfl, rfl⟩
+    · exact Or.inl hx
+  · exact Or.inl hx
+
+theorem operand_binds_none (s : EmbedState) (a y : VarId) (hy : (s.operand a).1.binds.lookup y = none) :
+    s.binds.lookup y = none := by
+  unfold EmbedState.operand at hy
+  cases hn : s.binds.lookup a <;> simp only [hn] at hy
+  · simp only [EmbedState.emit, EmbedState.bind, List.lookup_cons] at hy
+    split at hy
+    · cases hy
+    · exact hy
+  · exact hy
+
+theorem embedBin_inputs (s : EmbedState) (d : DagOp) (m : Bool) (a b : VarId) :
+    (embedBin s d m a b).1.inputs = ((s.operand a).1.operand b).1.inputs := by
+  unfold embedBin; cases m <;> rfl
+
+theorem embedBin_binds (s : EmbedState) (d : DagOp) (m : Bool) (a b : VarId) :
+    (embedBin s d m a b).1.binds = ((s.operand a).1.operand b).1.binds := by
+  unfold embedBin; cases m <;> rfl
+
+theorem evalPrimOp_embedOp_words {op : PrimOp} {d : DagOp} {m : Bool} (hop : embedOp op = some (d, m))
+    {va vb v : Val} {h : Heap} (hv : evalPrimOp op [va, vb] h = some v) :
+    (∃ a, va = .word .i64 a) ∧ ∃ b, vb = .word .i64 b := by
+  have hw : ∀ (s1 s2 : ScalarTy) (a b : BitVec 64), (.i64 == s1 && .i64 == s2) = true →
+      (∃ a', Val.word s1 a = .word .i64 a') ∧ ∃ b', Val.word s2 b = .word .i64 b' := by
+    intro s1 s2 a b hs
+    cases s1 <;> cases s2 <;> first | exact ⟨⟨a, rfl⟩, ⟨b, rfl⟩⟩ | exact absurd hs (by decide)
+  cases op <;> simp only [embedOp, reduceCtorEq] at hop <;>
+    (rename_i s; cases s <;> simp only [embedOp, reduceCtorEq] at hop) <;>
+    (cases va <;> cases vb <;> simp only [evalPrimOp, reduceCtorEq] at hv <;>
+      (split at hv
+       · exact hw _ _ _ _ (by assumption)
+       · cases hv))
+
+theorem mapM_pair {env : VarEnv} {a b : VarId} {vals : List Val}
+    (h : [a, b].mapM env.lookup? = some vals) :
+    ∃ va vb, vals = [va, vb] ∧ env.lookup? a = some va ∧ env.lookup? b = some vb := by
+  cases ha : env.lookup? a <;> cases hb : env.lookup? b <;> simp [ha, hb] at h
+  exact ⟨_, _, h.symm, rfl, rfl⟩
+
+theorem embedCode_typed {prog : ProgEnv} :
+    ∀ (c : Code) (s t : EmbedState) (r : Nat) (env : VarEnv) (jps : JPEnv) (h : Heap)
+      (Q : Val → Heap → Prop), embedCode s c = some (t, r) →
+      (∀ y l r', t.nodes[r]? ≠ some ⟨.var y, l, r'⟩) → OmniEval prog env jps h c Q →
+      ∀ x ∈ t.inputs, x ∈ s.inputs ∨ (s.binds.lookup x = none ∧ ∃ b, env.lookup? x = some (.word .i64 b))
+  | .letLit dst ty lit k, s, t, r, env, jps, h, Q, he, hr, hev => by
+    simp only [embedCode] at he
+    split at he
+    · cases hev with
+      | letLit hk =>
+        intro x hx
+        rcases embedCode_typed k _ t r _ jps h Q he hr hk x hx with hx | ⟨hb, hl⟩
+        · exact Or.inl hx
+        · simp only [EmbedState.emit, EmbedState.bind, List.lookup_cons] at hb
+          split at hb
+          · cases hb
+          · rename_i hne
+            have hne' : x ≠ dst := by simpa using hne
+            exact Or.inr ⟨hb, by rwa [lookup_bind_ne _ hne'] at hl⟩
+    · cases he
+  | .letOp dst ty op args k, s, t, r, env, jps, h, Q, he, hr, hev => by
+    simp only [embedCode] at he
+    split at he
+    · rename_i d m a b hop
+      cases hev with
+      | letOp hargs hpv hk =>
+        obtain ⟨va, vb, rfl, hla, hlb⟩ := mapM_pair hargs
+        obtain ⟨⟨wa, rfl⟩, ⟨wb, rfl⟩⟩ := evalPrimOp_embedOp_words hop hpv
+        intro x hx
+        rcases embedCode_typed k _ t r _ jps h Q he hr hk x hx with hx | ⟨hb, hl⟩
+        · simp only [EmbedState.bind, embedBin_inputs] at hx
+          rcases operand_inputs _ b x hx with hx | ⟨rfl, hbn⟩
+          · rcases operand_inputs s a x hx with hx | ⟨rfl, han⟩
+            · exact Or.inl hx
+            · exact Or.inr ⟨han, _, hla⟩
+          · exact Or.inr ⟨operand_binds_none s a x hbn, _, hlb⟩
+        · simp only [EmbedState.bind, List.lookup_cons] at hb
+          split at hb
+          · cases hb
+          · rename_i hne
+            have hne' : x ≠ dst := by simpa using hne
+            rw [embedBin_binds] at hb
+            refine Or.inr ⟨operand_binds_none s a x (operand_binds_none _ b x hb), ?_⟩
+            rwa [lookup_bind_ne _ hne'] at hl
+    · cases he
+  | .ret y, s, t, r, env, jps, h, Q, he, hr, _ => by
+    simp only [embedCode, Option.some.injEq] at he
+    intro x hx
+    unfold EmbedState.operand at he
+    cases hn : s.binds.lookup y <;> simp only [hn, Prod.mk.injEq] at he
+    · obtain ⟨rfl, rfl⟩ := he
+      exact absurd (by simp [EmbedState.emit, EmbedState.bind]) (hr y 0 0)
+    · obtain ⟨rfl, rfl⟩ := he; exact Or.inl hx
+  | .alloc .., _, _, _, _, _, _, _, he, _, _ | .reuse .., _, _, _, _, _, _, _, he, _, _
+  | .rcInc .., _, _, _, _, _, _, _, he, _, _ | .rcDec .., _, _, _, _, _, _, _, he, _, _
+  | .call .., _, _, _, _, _, _, _, he, _, _ | .cases .., _, _, _, _, _, _, _, he, _, _
+  | .jp .., _, _, _, _, _, _, _, he, _, _ | .jmp .., _, _, _, _, _, _, _, he, _, _
+  | .guard .., _, _, _, _, _, _, _, he, _, _ | .unreachable, _, _, _, _, _, _, _, he, _, _ => by
+    simp [embedCode] at he
+
+/-- A successful evaluation of an embeddable cone whose root is not a bare input leaf holds `i64`
+words on every embedded input. -/
+theorem embed_inputs_typed {prog : ProgEnv} {c : Code} {e : Embedded} (he : embed c = some e)
+    (hr : rootIsVar e = false) {env : VarEnv} {jps : JPEnv} {h : Heap} {Q : Val → Heap → Prop}
+    (hev : OmniEval prog env jps h c Q) : ∀ x ∈ e.inputs, ∃ b, env.lookup? x = some (.word .i64 b) := by
+  unfold embed at he
+  obtain ⟨⟨t, r⟩, hc, rfl⟩ := Option.map_eq_some_iff.1 he
+  intro x hx
+  have hr' : ∀ y l r', t.nodes[r]? ≠ some ⟨.var y, l, r'⟩ := by
+    intro y l r' hn
+    simp only [rootIsVar] at hr
+    change (match t.nodes[r]? with | some ⟨.var _, _, _⟩ => true | _ => false) = false at hr
+    rw [hn] at hr; cases hr
+  rcases embedCode_typed c {} t r env jps h Q hc hr' hev x hx with hx | ⟨-, hl⟩
+  · simp at hx
+  · exact hl
+
+/-- Embeddable code never reads the join-point environment. -/
+theorem embedCode_jps_indep {prog : ProgEnv} :
+    ∀ (c : Code) (s : EmbedState) (env : VarEnv) (jps jps' : JPEnv) (h : Heap) (Q : Val → Heap → Prop),
+      (embedCode s c).isSome → OmniEval prog env jps h c Q → OmniEval prog env jps' h c Q
+  | .letLit dst ty lit k, s, env, jps, jps', h, Q, he, hev => by
+    simp only [embedCode] at he
+    split at he
+    · cases hev with
+      | letLit hk => exact .letLit (embedCode_jps_indep k _ _ jps jps' h Q he hk)
+    · cases he
+  | .letOp dst ty op args k, s, env, jps, jps', h, Q, he, hev => by
+    simp only [embedCode] at he
+    split at he
+    · cases hev with
+      | letOp h1 h2 hk => exact .letOp h1 h2 (embedCode_jps_indep k _ _ jps jps' h Q he hk)
+    · cases he
+  | .ret y, _, _, _, _, _, _, _, hev => by
+    cases hev with
+    | ret h1 h2 h3 => exact .ret h1 h2 h3
+  | .alloc .., _, _, _, _, _, _, he, _ | .reuse .., _, _, _, _, _, _, he, _
+  | .rcInc .., _, _, _, _, _, _, he, _ | .rcDec .., _, _, _, _, _, _, he, _
+  | .call .., _, _, _, _, _, _, he, _ | .cases .., _, _, _, _, _, _, he, _
+  | .jp .., _, _, _, _, _, _, he, _ | .jmp .., _, _, _, _, _, _, he, _
+  | .guard .., _, _, _, _, _, _, he, _ | .unreachable, _, _, _, _, _, _, he, _ => by
+    simp [embedCode] at he
+
+/-- `landOr` on a cone that embeds refines the original under any join-point environment. -/
+theorem landOr_embedded_refines (producer : Embedded → Candidate) (allowed : Bool) {c : Code} {e : Embedded}
+    (he : embed c = some e) (rec : Unit → LandResult) {prog : ProgEnv} {env : VarEnv} {jps jps' : JPEnv}
+    {h : Heap} {Q : Val → Heap → Prop} (hev : OmniEval prog env jps h c Q) :
+    OmniEval prog env jps' h (landOr producer allowed c rec).code Q := by
+  have hs : (embedCode {} c).isSome := by
+    unfold embed at he; cases hc : embedCode {} c <;> simp [hc] at he ⊢
+  have hev' := embedCode_jps_indep c {} env jps jps' h Q hs hev
+  unfold landOr; rw [he]; dsimp only
+  cases hr : rootIsVar e
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have hin := embed_inputs_typed he hr hev
+    exact (landWith_sound producer allowed c (env := env)
+      (fun e' he' => by rw [he] at he'; cases he'; exact hin) prog jps' h Q).2 hev'
+  · exact hev'
+
+theorem landOr_none (producer : Embedded → Candidate) (allowed : Bool) {c : Code} (he : embed c = none)
+    (rec : Unit → LandResult) : landOr producer allowed c rec = rec () := by
+  unfold landOr; rw [he]
+
+/-- Join-point environment with every join-point body (and captured environment) landed by `f`. -/
+def landJps (f : Code → Code) : JPEnv → JPEnv
+  | [] => []
+  | .mk id ps ce cj b :: rest => .mk id ps ce (landJps f cj) (f b) :: landJps f rest
+
+theorem landJps_nil (f : Code → Code) : landJps f [] = [] := by simp [landJps]
+
+theorem landJps_cons (f : Code → Code) (id : JoinPointId) (ps : List Param) (ce : VarEnv) (cj : JPEnv)
+    (b : Code) (rest : JPEnv) :
+    landJps f (.mk id ps ce cj b :: rest) = .mk id ps ce (landJps f cj) (f b) :: landJps f rest := by
+  simp [landJps]
+
+theorem landJps_filter (f : Code → Code) (id : JoinPointId) :
+    ∀ jps : JPEnv, landJps f (jps.filter (fun e => e.id != id)) = (landJps f jps).filter (fun e => e.id != id)
+  | [] => by simp [landJps_nil]
+  | .mk i ps ce cj b :: rest => by
+    have ih := landJps_filter f id rest
+    rw [landJps_cons]
+    by_cases hi : i = id
+    · subst hi
+      have he : (JPEntry.mk i ps ce cj b).id = i := rfl
+      have he' : (JPEntry.mk i ps ce (landJps f cj) (f b)).id = i := rfl
+      rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [he']), ih]
+    · have he : (JPEntry.mk i ps ce cj b).id = i := rfl
+      have he' : (JPEntry.mk i ps ce (landJps f cj) (f b)).id = i := rfl
+      rw [List.filter_cons_of_pos (by simp [he, hi]), List.filter_cons_of_pos (by simp [he', hi]),
+        landJps_cons, ih]
+
+theorem landJps_find (f : Code → Code) (id : JoinPointId) {i : JoinPointId} {ps : List Param}
+    {ce : VarEnv} {cj : JPEnv} {b : Code} :
+    ∀ jps : JPEnv, jps.find? (fun e => e.id == id) = some (.mk i ps ce cj b) →
+      (landJps f jps).find? (fun e => e.id == id) = some (.mk i ps ce (landJps f cj) (f b))
+  | [], h => by simp at h
+  | .mk i' ps' ce' cj' b' :: rest, h => by
+    rw [landJps_cons]
+    by_cases hi : i' = id
+    · subst hi; simp [List.find?_cons, JPEntry.id] at h ⊢; obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h; simp
+    · simp [List.find?_cons, JPEntry.id, hi] at h ⊢; exact landJps_find f id rest h
+
+/-- Alternative body map. -/
+def mapAlt (f : Code → Code) : Alt Code → Alt Code
+  | .ctorAlt t ob sb b => .ctorAlt t ob sb (f b)
+  | .litAlt l b => .litAlt l (f b)
+
+theorem landSubConesAlts_fst (producer : Embedded → Candidate) (allowed : Bool) :
+    ∀ alts : List (Alt Code), (landSubConesAlts producer allowed alts).1 =
+      alts.map (mapAlt fun c => (landSubConesWith producer allowed c).code)
+  | [] => by simp [landSubConesAlts]
+  | .ctorAlt t ob sb b :: rest => by
+    simp [landSubConesAlts, mapAlt, landSubConesAlts_fst producer allowed rest]
+  | .litAlt l b :: rest => by
+    simp [landSubConesAlts, mapAlt, landSubConesAlts_fst producer allowed rest]
+
+theorem matchCases_mapAlt (f : Code → Code) (v : Val) (h : Heap) (env : VarEnv) (d : Option Code) :
+    ∀ alts : List (Alt Code), matchCases v h env (alts.map (mapAlt f)) (d.map f) =
+      (matchCases v h env alts d).map fun p => (p.1, f p.2)
+  | [] => by cases d <;> simp [matchCases]
+  | .litAlt l b :: rest => by
+    have ih := matchCases_mapAlt f v h env d rest
+    simp only [List.map, mapAlt, matchCases]
+    split <;> simp_all
+  | .ctorAlt t ob sb b :: rest => by
+    have ih := matchCases_mapAlt f v h env d rest
+    simp only [List.map, mapAlt, matchCases]
+    cases v with
+    | imm n => dsimp only; split <;> simp_all
+    | ptr a =>
+      dsimp only
+      cases hl : h.lookup? a with
+      | none => rfl
+      | some o =>
+        dsimp only
+        split
+        · split
+          · rfl
+          · split <;> rfl
+        · simp_all
+    | word ty bits => simp
+    | unit => simp
+
+theorem landSubConesWith_cases_code (producer : Embedded → Candidate) (allowed : Bool) (scrut : VarId)
+    (alts : List (Alt Code)) (d : Option Code) :
+    (landSubConesWith producer allowed (.cases scrut alts d)).code =
+      .cases scrut (alts.map (mapAlt fun c => (landSubConesWith producer allowed c).code))
+        (d.map fun c => (landSubConesWith producer allowed c).code) := by
+  cases d <;> simp [landSubConesWith, landSubConesAlts_fst]
+
+/-- **Sub-cone landing soundness (with join points).** Whatever the untrusted producer proposes
+and whatever the benchmark gate decides, if the original code evaluates under `jps`, the landed
+code evaluates under the landed join-point environment with the same postcondition. -/
+theorem landSubConesWith_sound_jps (producer : Embedded → Candidate) (allowed : Bool) {prog : ProgEnv}
+    {env : VarEnv} {jps : JPEnv} {h : Heap} {c : Code} {Q : Val → Heap → Prop}
+    (hev : OmniEval prog env jps h c Q) :
+    OmniEval prog env (landJps (fun c => (landSubConesWith producer allowed c).code) jps) h
+      (landSubConesWith producer allowed c).code Q := by
+  induction hev with
+  | ret h1 h2 h3 => exact .ret h1 h2 h3
+  | @letLit env jps h dst ty lit k Q hk ih =>
+    cases he : embed (.letLit dst ty lit k) with
+    | some e =>
+      simp only [landSubConesWith]
+      exact landOr_embedded_refines producer allowed he _ (.letLit hk)
+    | none =>
+      simp only [landSubConesWith, landOr_none producer allowed he, LandResult.wrap]
+      exact .letLit ih
+  | @letOp env jps h dst ty op args argVals v k Q h1 h2 hk ih =>
+    cases he : embed (.letOp dst ty op args k) with
+    | some e =>
+      simp only [landSubConesWith]
+      exact landOr_embedded_refines producer allowed he _ (.letOp h1 h2 hk)
+    | none =>
+      simp only [landSubConesWith, landOr_none producer allowed he, LandResult.wrap]
+      exact .letOp h1 h2 ih
+  | alloc h1 h2 h3 _ ih =>
+    simp only [landSubConesWith, LandResult.wrap]; exact .alloc h1 h2 h3 ih
+  | reuse h1 h2 h3 h4 _ ih =>
+    simp only [landSubConesWith, LandResult.wrap]; exact .reuse h1 h2 h3 h4 ih
+  | rcInc h1 h2 _ ih =>
+    simp only [landSubConesWith, LandResult.wrap]; exact .rcInc h1 h2 ih
+  | rcDec h1 h2 _ ih =>
+    simp only [landSubConesWith, LandResult.wrap]; exact .rcDec h1 h2 ih
+  | callInternal h1 h2 h3 h4 _ _ ih =>
+    simp only [landSubConesWith, LandResult.wrap]; exact .callInternal h1 h2 h3 h4 ih
+  | callExtern h1 h2 h3 _ ih =>
+    simp only [landSubConesWith, LandResult.wrap]; exact .callExtern h1 h2 h3 ih
+  | @cases env jps h scrut scrutVal alts d env' branch Q h1 h2 _ ih =>
+    rw [landSubConesWith_cases_code]
+    refine .cases h1 ?_ ih
+    rw [matchCases_mapAlt, h2]; rfl
+  | @jp env jps h id params body k Q _ ih =>
+    simp only [landSubConesWith, LandResult.wrap2]
+    refine .jp ?_
+    simpa only [landJps, landJps_filter] using ih
+  | @jmp env jps h id args argVals params capEnv capJps body env' Q h1 h2 h3 _ ih =>
+    simp only [landSubConesWith]
+    refine .jmp h1 (landJps_find _ id jps h2) h3 ?_
+    simpa only [landJps, landJps_filter] using ih
+  | guardTrue h1 _ ih =>
+    simp only [landSubConesWith, LandResult.wrap2]; exact .guardTrue h1 ih
+  | guardFalse h1 _ ih =>
+    simp only [landSubConesWith, LandResult.wrap2]; exact .guardFalse h1 ih
+
+/-- **Sub-cone landing soundness.** At the top level (empty join-point environment) the landed
+code refines the original for every producer and every gate decision. -/
+theorem landSubConesWith_sound (producer : Embedded → Candidate) (allowed : Bool) {prog : ProgEnv}
+    {env : VarEnv} {h : Heap} {c : Code} {Q : Val → Heap → Prop}
+    (hev : OmniEval prog env [] h c Q) :
+    OmniEval prog env [] h (landSubConesWith producer allowed c).code Q := by
+  have := landSubConesWith_sound_jps producer allowed hev
+  rwa [landJps_nil] at this
+
+/-- The landed body as the repository's `RefinesOn` observational refinement, on every admitted
+configuration. -/
+theorem landSubConesWith_refinesOn (producer : Embedded → Candidate) (allowed : Bool) (prog : ProgEnv)
+    (Admitted : List Addr → VarEnv → Heap → Prop) (c : Code) :
+    RefinesOn prog prog Admitted c (landSubConesWith producer allowed c).code :=
+  fun _ _ _ _ _ _ hev => landSubConesWith_sound producer allowed hev
+
+theorem landWith_refused_landed (producer : Embedded → Candidate) (c : Code) :
+    (landWith producer false c).landed = false := by
+  unfold landWith; cases embed c with
+  | none => rfl
+  | some e => simp [withAdmission_false]
+
+theorem landOr_refused (producer : Embedded → Candidate) (c : Code) (rec : Unit → LandResult)
+    (hrec : (embed c).isNone → (rec ()).code = c ∧ (rec ()).landed = false) :
+    (landOr producer false c rec).code = c ∧ (landOr producer false c rec).landed = false := by
+  unfold landOr
+  cases he : embed c with
+  | some e =>
+    dsimp only; split
+    · exact ⟨rfl, rfl⟩
+    · exact ⟨landWith_refused producer c, landWith_refused_landed producer c⟩
+  | none => exact hrec (by simp [he])
+
+mutual
+
+/-- **Refused admission.** When the benchmark gate fails nothing lands in any sub-cone. -/
+theorem landSubConesWith_refused (producer : Embedded → Candidate) :
+    ∀ c : Code, (landSubConesWith producer false c).code = c ∧
+      (landSubConesWith producer false c).landed = false
+  | .letLit dst ty lit k => by
+    simp only [landSubConesWith]
+    refine landOr_refused producer _ _ fun _ => ?_
+    have := landSubConesWith_refused producer k
+    simp [LandResult.wrap, this.1, this.2]
+  | .letOp dst ty op args k => by
+    simp only [landSubConesWith]
+    refine landOr_refused producer _ _ fun _ => ?_
+    have := landSubConesWith_refused producer k
+    simp [LandResult.wrap, this.1, this.2]
+  | .alloc dst tag objs scalars k => by
+    have := landSubConesWith_refused producer k
+    simp [landSubConesWith, LandResult.wrap, this.1, this.2]
+  | .reuse dst slot tag objs scalars k => by
+    have := landSubConesWith_refused producer k
+    simp [landSubConesWith, LandResult.wrap, this.1, this.2]
+  | .rcInc src n k => by
+    have := landSubConesWith_refused producer k
+    simp [landSubConesWith, LandResult.wrap, this.1, this.2]
+  | .rcDec src n k => by
+    have := landSubConesWith_refused producer k
+    simp [landSubConesWith, LandResult.wrap, this.1, this.2]
+  | .call dst ty fn args k => by
+    have := landSubConesWith_refused producer k
+    simp [landSubConesWith, LandResult.wrap, this.1, this.2]
+  | .cases scrut alts none => by
+    have := landSubConesAlts_refused producer alts
+    simp [landSubConesWith, this.1, this.2]
+  | .cases scrut alts (some d) => by
+    have := landSubConesAlts_refused producer alts
+    have hd := landSubConesWith_refused producer d
+    simp [landSubConesWith, this.1, this.2, hd.1, hd.2]
+  | .jp id params body k => by
+    have h1 := landSubConesWith_refused producer body
+    have h2 := landSubConesWith_refused producer k
+    simp [landSubConesWith, LandResult.wrap2, h1.1, h1.2, h2.1, h2.2]
+  | .guard cond fast fb => by
+    have h1 := landSubConesWith_refused producer fast
+    have h2 := landSubConesWith_refused producer fb
+    simp [landSubConesWith, LandResult.wrap2, h1.1, h1.2, h2.1, h2.2]
+  | .jmp id args => by simp [landSubConesWith]
+  | .ret x => by simp [landSubConesWith]
+  | .unreachable => by simp [landSubConesWith]
+
+theorem landSubConesAlts_refused (producer : Embedded → Candidate) :
+    ∀ alts : List (Alt Code), (landSubConesAlts producer false alts).1 = alts ∧
+      (landSubConesAlts producer false alts).2.2.2 = false
+  | [] => by simp [landSubConesAlts]
+  | .ctorAlt t ob sb b :: rest => by
+    have h1 := landSubConesWith_refused producer b
+    have h2 := landSubConesAlts_refused producer rest
+    simp [landSubConesAlts, h1.1, h1.2, h2.1, h2.2]
+  | .litAlt l b :: rest => by
+    have h1 := landSubConesWith_refused producer b
+    have h2 := landSubConesAlts_refused producer rest
+    simp [landSubConesAlts, h1.1, h1.2, h2.1, h2.2]
+
+end
+
+/-- `allowed = false` leaves the code unchanged. -/
+theorem landSubConesWith_not_admitted (producer : Embedded → Candidate) (allowed : Bool) (c : Code)
+    (h : allowed = false) : (landSubConesWith producer allowed c).code = c := by
+  subst h; exact (landSubConesWith_refused producer c).1
+
+/-- `allowed = false` lands nothing. -/
+theorem landSubConesWith_not_admitted_landed (producer : Embedded → Candidate) (allowed : Bool) (c : Code)
+    (h : allowed = false) : (landSubConesWith producer allowed c).landed = false := by
+  subst h; exact (landSubConesWith_refused producer c).2
+
 end LeanNative.Proofs.Passes.DagLandProofs
