@@ -22,6 +22,19 @@ namespace Wave3Dogfood.Runner
 
 def targets : List String := ["Xxh64Slice", "JsonTape", "SdfLayout"]
 
+/-- What each side of the A/B runs: `(target, ref kernel, opt kernel)`. -/
+def kernels : List (String × String × String) :=
+  [("Xxh64Slice", "xxh64Slice (verbatim shipped LeanSys.Hash.xxh64Slice)", "xxh64SliceFast"),
+   ("JsonTape", "indexJsonObjectRef (shipped indexJsonObject over the byte-wise quote scan)",
+    "indexJsonObjectOpt"),
+   ("SdfLayout", "sdfRoundedRect16Ref (verbatim shipped LeanUI.Vulkan.sdfRoundedRect16)",
+    "sdfRoundedRect16Opt")]
+
+def kernelLabels (target : String) : String × String :=
+  match kernels.find? (·.1 == target) with
+  | some (_, r, o) => (r, o)
+  | none => ("", "")
+
 def leancFlags : Array String := #["-O3", "-mbranches-within-32B-boundaries"]
 
 def medianNat (xs : List Nat) : Nat :=
@@ -82,7 +95,9 @@ structure Receipt where
   passed : Bool
 
 def Receipt.json (r : Receipt) (runs : Nat) : String :=
-  s!"\{\"target\":\"{r.target}\",\"runs\":{runs},\"aa_pairs\":{runs},\"ab_samples\":{runs}," ++
+  let (refK, optK) := kernelLabels r.target
+  s!"\{\"target\":\"{r.target}\",\"ref_kernel\":\"{refK}\",\"opt_kernel\":\"{optK}\"," ++
+  s!"\"runs\":{runs},\"aa_pairs\":{runs},\"ab_samples\":{runs}," ++
   s!"\"aa_ref1_median_ns\":{r.aa1},\"aa_ref2_median_ns\":{r.aa2}," ++
   s!"\"aa_spread_permille\":{r.aaSpread},\"ab_ref_median_ns\":{r.abRef}," ++
   s!"\"ab_opt_median_ns\":{r.abOpt},\"ab_gain_permille\":{r.abGain}," ++

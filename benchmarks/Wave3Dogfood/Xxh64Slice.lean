@@ -5,11 +5,14 @@ Extracted from `Th0rgal/lean-sys@661b5c7` (`LeanSys/Hash.lean`, `LeanSys/Spec.le
 `mix64Word`, `LeanSys/Posix.lean:137` `ByteSlice`) with the `@[csimp]` proofs from
 `LeanSys/Wave3.lean` (§5.2), self-contained so it builds with core Lean only.
 
-* `xxh64Slice` — the shipped kernel (`mixWords` strided core), unchanged.
-* `xxh64SliceRef` — single-word reference: `List.range` fold, `List.range 8` byte loads.
-* `xxh64SliceOpt` — the certified kernel: 32 B/step (four unrolled `readWord64LEOpt` loads).
-* `xxh64Slice_csimp : @xxh64SliceRef = @xxh64SliceOpt` — loop-unrolling induction.
-* `xxh64SliceRef_eq_shipped` — the reference equals the shipped kernel on in-bounds slices.
+* `xxh64Slice` — the shipped kernel (`mixWords` strided core), unchanged. The benchmark hashes
+  through this function.
+* `xxh64SliceFast` — the certified kernel: the shipped kernel with its 32-byte block loop on
+  `USize` offsets and proof-indexed `ByteArray.uget` loads (`mixBlocksU`).
+* `xxh64Slice_csimp : @xxh64Slice = @xxh64SliceFast` — replaces the verbatim shipped kernel.
+* `xxh64SliceRef` / `xxh64SliceOpt` — single-word `List.range` reference and its 32 B/step
+  unrolling (`xxh64SliceRef_csimp`); `xxh64SliceRef_eq_shipped` ties the reference to the shipped
+  kernel on in-bounds slices.
 -/
 
 namespace Wave3Dogfood.Xxh64
@@ -327,7 +330,7 @@ private theorem xxh64_words_eq (ba : ByteArray) (off span : Nat) (acc0 : UInt64)
 /-- **`@[csimp]` constant replacement** (`@X_ref = @X_opt`): both loops fold `mix64Word` over the
     *same* `readWord64LE` word sequence from the same seeded `acc0` and end in the same tail and
     final mix, so the proof is a loop-unrolling induction — **not** a `rfl` syntactic copy. -/
-@[csimp] theorem xxh64Slice_csimp : @xxh64SliceRef = @xxh64SliceOpt := by
+@[csimp] theorem xxh64SliceRef_csimp : @xxh64SliceRef = @xxh64SliceOpt := by
   funext s seed
   simp only [xxh64SliceRef, xxh64SliceOpt]
   obtain ⟨endOff, hend⟩ : ∃ x, x = Nat.min (s.off + s.len) s.ba.size := ⟨_, rfl⟩
@@ -360,7 +363,7 @@ private theorem xxh64_words_eq (ba : ByteArray) (off span : Nat) (acc0 : UInt64)
 /-- The `@[csimp]` replacement applied to arguments (plain theorem shape). -/
 theorem xxh64SliceRef_eq_opt (s : ByteSlice) (seed : UInt64) :
     xxh64SliceRef s seed = xxh64SliceOpt s seed :=
-  congrFun (congrFun xxh64Slice_csimp s) seed
+  congrFun (congrFun xxh64SliceRef_csimp s) seed
 
 /-- **Frozen target obligation (Wave 3):** the single-word reference equals shipped `xxh64Slice`
     (`LeanSys/Hash.lean:71`) on every in-bounds slice. -/
@@ -396,6 +399,160 @@ theorem xxh64SliceRef_eq_shipped (s : ByteSlice) (seed : UInt64)
   simp only [hi]
   simp only [readWord64LERef_eq_opt, ← readWord64LE_eq_opt]
 
+/-- `USize` addition of a small literal does not wrap below `USize.size`. -/
+theorem usize_toNat_add (i : USize) (c : Nat) (h : i.toNat + c < USize.size) :
+    (i + (OfNat.ofNat c : USize)).toNat = i.toNat + c := by
+  have hc : c < USize.size := by omega
+  rw [USize.toNat_add, USize.toNat_ofNat_of_lt hc]
+  exact Nat.mod_eq_of_lt h
+
+/-- Shipped `readWord64LE` fast path over a `USize` offset: eight proof-indexed `ByteArray.uget`
+    loads (`lean_byte_array_uget`), no per-byte bounds test and no `Nat` arithmetic. -/
+@[inline]
+def readWord64U (ba : ByteArray) (i : USize) (h : i.toNat + 8 ≤ ba.size)
+    (hs : i.toNat + 8 < USize.size) : UInt64 :=
+  (ba.uget i (by omega)).toUInt64 |||
+  ((ba.uget (i + 1) (by rw [usize_toNat_add i 1 (by omega)]; omega)).toUInt64 <<< 8) |||
+  ((ba.uget (i + 2) (by rw [usize_toNat_add i 2 (by omega)]; omega)).toUInt64 <<< 16) |||
+  ((ba.uget (i + 3) (by rw [usize_toNat_add i 3 (by omega)]; omega)).toUInt64 <<< 24) |||
+  ((ba.uget (i + 4) (by rw [usize_toNat_add i 4 (by omega)]; omega)).toUInt64 <<< 32) |||
+  ((ba.uget (i + 5) (by rw [usize_toNat_add i 5 (by omega)]; omega)).toUInt64 <<< 40) |||
+  ((ba.uget (i + 6) (by rw [usize_toNat_add i 6 (by omega)]; omega)).toUInt64 <<< 48) |||
+  ((ba.uget (i + 7) (by rw [usize_toNat_add i 7 (by omega)]; omega)).toUInt64 <<< 56)
+
+theorem uget_eq_getElem (ba : ByteArray) (i : USize) (h : i.toNat < ba.size) :
+    ba.uget i h = ba[i.toNat] := by
+  cases ba; rfl
+
+/-- The `USize` load is the shipped `readWord64LE` at `i.toNat`. -/
+theorem readWord64U_eq (ba : ByteArray) (i : USize) (h : i.toNat + 8 ≤ ba.size)
+    (hs : i.toNat + 8 < USize.size) : readWord64U ba i h hs = readWord64LE ba i.toNat := by
+  unfold readWord64U readWord64LE
+  simp only [h, ↓reduceDIte, uget_eq_getElem]
+  have e1 := usize_toNat_add i 1 (by omega)
+  have e2 := usize_toNat_add i 2 (by omega)
+  have e3 := usize_toNat_add i 3 (by omega)
+  have e4 := usize_toNat_add i 4 (by omega)
+  have e5 := usize_toNat_add i 5 (by omega)
+  have e6 := usize_toNat_add i 6 (by omega)
+  have e7 := usize_toNat_add i 7 (by omega)
+  simp only [e1, e2, e3, e4, e5, e6, e7]
+
+theorem usize_toNat_32 : (32 : USize).toNat = 32 :=
+  USize.toNat_ofNat_of_lt (Nat.lt_of_lt_of_le (by decide) USize.le_size)
+
+theorem nat_toUSize_toNat (n : Nat) (h : n < USize.size) : n.toUSize.toNat = n :=
+  USize.toNat_ofNat_of_lt' h
+
+theorem usize_sub_ge_32 {e i : USize} (hi : i.toNat ≤ e.toNat) (h : 32 ≤ e - i) :
+    i.toNat + 32 ≤ e.toNat := by
+  rw [USize.le_iff_toNat_le, USize.toNat_sub_of_le _ _ (USize.le_iff_toNat_le.mpr hi),
+    usize_toNat_32] at h
+  omega
+
+/-- 32-byte block loop of shipped `mixWords` on `USize` offsets: one `32 ≤ e - i` test per block,
+    four `readWord64U` loads, `mix64Word` in word order; returns `(acc, i)` at the first short block. -/
+def mixBlocksU (ba : ByteArray) (e : USize) (he : e.toNat ≤ ba.size) (i : USize)
+    (hi : i.toNat ≤ e.toNat) (acc : UInt64) : UInt64 × USize :=
+  if h : 32 ≤ e - i then
+    have h32 : i.toNat + 32 ≤ e.toNat := usize_sub_ge_32 hi h
+    have hlt := e.toNat_lt_size
+    have e8 : (i + 8).toNat = i.toNat + 8 := usize_toNat_add i 8 (by omega)
+    have e16 : (i + 16).toNat = i.toNat + 16 := usize_toNat_add i 16 (by omega)
+    have e24 : (i + 24).toNat = i.toNat + 24 := usize_toNat_add i 24 (by omega)
+    have e32 : (i + 32).toNat = i.toNat + 32 := usize_toNat_add i 32 (by omega)
+    let a1 := mix64Word acc (readWord64U ba i (by omega) (by omega))
+    let a2 := mix64Word a1 (readWord64U ba (i + 8) (by rw [e8]; omega) (by rw [e8]; omega))
+    let a3 := mix64Word a2 (readWord64U ba (i + 16) (by rw [e16]; omega) (by rw [e16]; omega))
+    let a4 := mix64Word a3 (readWord64U ba (i + 24) (by rw [e24]; omega) (by rw [e24]; omega))
+    mixBlocksU ba e he (i + 32) (by rw [e32]; omega) a4
+  else (acc, i)
+termination_by e.toNat - i.toNat
+decreasing_by
+  have := e.toNat_lt_size
+  have := usize_sub_ge_32 hi h
+  have e32 : (i + 32).toNat = i.toNat + 32 := usize_toNat_add i 32 (by omega)
+  rw [e32]
+  omega
+
+/-- Shipped `mixWords` with its 32-byte block phase run by `mixBlocksU` (when `endOff` fits in a
+    `USize`); the remaining single words go through the shipped `mixWords` itself. -/
+@[inline]
+def mixWordsFast (ba : ByteArray) (endOff i : Nat) (acc : UInt64) : UInt64 × Nat :=
+  if h : endOff ≤ ba.size ∧ endOff < USize.size ∧ i ≤ endOff then
+    let r := mixBlocksU ba endOff.toUSize
+      (by rw [nat_toUSize_toNat _ h.2.1]; exact h.1) i.toUSize
+      (by rw [nat_toUSize_toNat _ h.2.1, nat_toUSize_toNat _ (by omega)]; exact h.2.2) acc
+    mixWords ba endOff r.2.toNat r.1
+  else mixWords ba endOff i acc
+
+/-- `mixBlocksU` followed by `mixWords` is `mixWords`: each block step is the shipped `h32` branch. -/
+theorem mixBlocksU_eq (ba : ByteArray) (e : USize) (he : e.toNat ≤ ba.size) :
+    ∀ (d : Nat) (i : USize) (hi : i.toNat ≤ e.toNat) (acc : UInt64), e.toNat - i.toNat = d →
+      mixWords ba e.toNat (mixBlocksU ba e he i hi acc).2.toNat (mixBlocksU ba e he i hi acc).1
+        = mixWords ba e.toNat i.toNat acc := by
+  intro d
+  induction d using Nat.strongRecOn with
+  | ind d ih =>
+    intro i hi acc hd
+    rw [mixBlocksU.eq_1]
+    split
+    · rename_i h
+      have h32 := usize_sub_ge_32 hi h
+      have hlt := e.toNat_lt_size
+      have e8 : (i + 8).toNat = i.toNat + 8 := usize_toNat_add i 8 (by omega)
+      have e16 : (i + 16).toNat = i.toNat + 16 := usize_toNat_add i 16 (by omega)
+      have e24 : (i + 24).toNat = i.toNat + 24 := usize_toNat_add i 24 (by omega)
+      have e32 : (i + 32).toNat = i.toNat + 32 := usize_toNat_add i 32 (by omega)
+      rw [ih (e.toNat - (i + 32).toNat) (by omega) (i + 32) (by rw [e32]; omega) _ rfl]
+      conv => rhs; rw [mixWords.eq_1]
+      have hc : i.toNat + 32 ≤ e.toNat ∧ e.toNat ≤ ba.size := ⟨h32, he⟩
+      simp only [hc, and_self, ↓reduceDIte, readWord64U_eq, e8, e16, e24, e32]
+    · rfl
+
+theorem mixWordsFast_eq (ba : ByteArray) (endOff i : Nat) (acc : UInt64) :
+    mixWordsFast ba endOff i acc = mixWords ba endOff i acc := by
+  unfold mixWordsFast
+  split
+  · rename_i h
+    have hE : endOff.toUSize.toNat = endOff := nat_toUSize_toNat _ h.2.1
+    have hI : i.toUSize.toNat = i := nat_toUSize_toNat _ (by omega)
+    have key := mixBlocksU_eq ba endOff.toUSize (by rw [hE]; exact h.1) _ i.toUSize
+      (by rw [hE, hI]; exact h.2.2) acc rfl
+    simp only [hE, hI] at key
+    exact key
+  · rfl
+
+/-- **Fast kernel** (`@[csimp]` RHS for shipped `xxh64Slice`): identical to `xxh64Slice`
+    (`LeanSys/Hash.lean:71`) except that `mixWords` is replaced by `mixWordsFast`. -/
+def xxh64SliceFast (s : ByteSlice) (seed : UInt64) : UInt64 :=
+  let ba := s.ba
+  let endOff := Nat.min (s.off + s.len) ba.size
+  let (acc, i) := mixWordsFast ba endOff s.off (seed ^^^ (s.len.toUInt64 * 0xBF58476D1CE4E5B9))
+  let rem := endOff - i
+  let acc :=
+    if rem == 0 then acc
+    else
+      let w := readWord64LE ba i
+      mix64Word acc (w &&& ((1 <<< (rem.toUInt64 * 8)) - 1))
+  let fin := mix64Word acc (s.len.toUInt64 ^^^ 0x94D049BB133111EB)
+  if fin == 0 then 1 else fin
+
+@[csimp] theorem xxh64SliceShipped_csimp : @xxh64Slice = @xxh64SliceFast := by
+  funext s seed
+  simp only [xxh64Slice, xxh64SliceFast, mixWordsFast_eq]
+
+/-- **`@[csimp]` constant replacement against the verbatim shipped kernel**
+    (`@LeanSys.Hash.xxh64Slice = @xxh64SliceFast`), for every slice and seed. -/
+@[csimp] theorem xxh64Slice_csimp : @xxh64Slice = @xxh64SliceFast := by
+  funext s seed
+  simp only [xxh64Slice, xxh64SliceFast, mixWordsFast_eq]
+
+/-- The shipped-kernel `@[csimp]` replacement applied to arguments. -/
+theorem xxh64Slice_eq_fast (s : ByteSlice) (seed : UInt64) :
+    xxh64Slice s seed = xxh64SliceFast s seed :=
+  congrFun (congrFun xxh64Slice_csimp s) seed
+
 end Wave3Dogfood.Xxh64
 
 namespace Wave3Dogfood.Xxh64
@@ -418,7 +575,7 @@ def sweep (ba : ByteArray) (rounds : Nat) : UInt64 × Nat × Nat := Id.run do
   for r in [0:rounds] do
     for len in [0:4096] do
       let off := (len * 7 + r * 13) % 4096
-      let h := xxh64SliceRef ⟨ba, off, len⟩ (0x9E3779B97F4A7C15 + r.toUInt64)
+      let h := xxh64Slice ⟨ba, off, len⟩ (0x9E3779B97F4A7C15 + r.toUInt64)
       if h == 0 then zeros := zeros + 1
       acc := mix64Word acc h
       cnt := cnt + 1
