@@ -940,3 +940,4 @@ def runOptimizePipeline (srcFile : String) (outDir : System.FilePath) (runs : Na
     (realOptimizeBench srcFile outDir)
 
 end LeanNative.Driver.Optimize
+-- throwaway probe comment (do not merge)
