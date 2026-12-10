@@ -33,11 +33,20 @@ and two-sided mutant theorems, enforcing:
 - `0 Lean.trustCompiler`
 - Disjoint accounting between pure-kernel theorems (`only [propext, Classical.choice, Quot.sound]`)
   and `bv_decide` LRAT-certificate theorems (`._native.bv_decide.ax_*`, line-locked in `TRUSTED.md`).
-- A direct `ConstantInfo` cone walk over every constant reachable from the registered theorems,
-  traversing into the kernel-checked witnesses of hidden-body constants (which the axiom collector
-  skips): axiom-grade declarations are screened against the registered allowlists wherever they
-  are reached, and u-flagged or p-flagged declarations outside the toolchain boundary
+- A direct `ConstantInfo` cone walk from the registered theorems, as defence in depth. It is
+  redundant with `Lean.collectAxioms`: in v4.36 `CollectAxioms.collect` already enters definition,
+  theorem and opaque values and the axiom summaries of imported modules. The collector loops stay
+  authoritative and must not be removed on the strength of the cone walk. The walk follows each
+  constant's type and its value (`ConstantInfo.value?` with `allowOpaque := true`) only; it does
+  not enqueue inductive constructor lists, recursor `all` lists or recursor rule right-hand sides.
+  Axiom-grade declarations are screened against the registered allowlists wherever they are
+  reached, and u-flagged or p-flagged declarations outside the toolchain boundary
   (`sysrootRoots`) are rejected; the walk fails closed on budget exhaustion.
+- The toolchain boundary is decided by the root of the defining module's *name*
+  (`Init`/`Lean`/`Std`/`Lake`), not by provenance: a module named under one of those roots is
+  trusted and not entered.
+- `@[implemented_by]` and `@[extern]` attributes are not inspected. They are runtime (compiler)
+  dependencies, not kernel ones, and do not affect what the kernel checked.
 -/
 
 namespace LeanNative.Proofs
@@ -458,7 +467,8 @@ def isAllowedBvDecideAxiom (ax : Name) : Bool :=
 
 /-- Module roots shipped with the toolchain distribution. Constants defined in these modules are
 accepted at the boundary and not traversed into; everything else (this repository's own modules,
-and locally elaborated constants, whose module index is `none`) is walked and screened. -/
+and locally elaborated constants, whose module index is `none`) is walked and screened. The
+exemption is based on the module name only, not on where the module came from. -/
 def sysrootRoots : List Name := [`Init, `Lean, `Std, `Lake]
 
 /-- The defining module of a constant, when it was imported. -/
@@ -467,8 +477,9 @@ def moduleOf? (env : Environment) (n : Name) : Option Name :=
   | some idx => env.header.moduleNames[idx]?
   | none => none
 
-/-- A constant sits inside the toolchain boundary when its defining module's root is one of
-`sysrootRoots`. A locally elaborated constant is outside the boundary. -/
+/-- A constant sits inside the toolchain boundary when its defining module's name has one of
+`sysrootRoots` as its root (a name check, not a provenance check). A locally elaborated constant
+is outside the boundary. -/
 def isSysrootConst (env : Environment) (n : Name) : Bool :=
   match moduleOf? env n with
   | some m => sysrootRoots.contains m.getRoot
@@ -481,8 +492,8 @@ def screenFlagged (ci : ConstantInfo) : Option String :=
   else if ci.isPartial then some "p-flagged declaration"
   else none
 
-/-- Axiom-grade screening, applied wherever a constant is reached — including inside the
-kernel-checked witnesses of hidden-body constants, which the axiom collector does not traverse.
+/-- Axiom-grade screening, applied wherever the cone walk reaches a constant, including inside
+opaque and theorem values. This duplicates the collector's own traversal (defence in depth).
 Only the registered pure axioms and the LRAT certificate pattern are admitted. -/
 def screenAxiomGrade (ci : ConstantInfo) : Option String :=
   match ci with
@@ -491,9 +502,10 @@ def screenAxiomGrade (ci : ConstantInfo) : Option String :=
     else some "unregistered axiom-grade declaration"
   | _ => none
 
-/-- Fueled worklist walk over every constant reachable from the worklist through types and values
-(values read with hidden bodies included — the edge the axiom collector skips). Toolchain-boundary
-constants are classified and not entered; budget exhaustion is itself a reported violation. -/
+/-- Fueled worklist walk from the worklist through types and values (values read with
+`allowOpaque := true`, as the collector also does). Toolchain-boundary constants are classified
+and not entered; budget exhaustion is itself a reported violation. `implemented_by` and `extern`
+targets are not followed (runtime, not kernel, dependencies). -/
 def coneViolations (env : Environment) :
     Nat → List Name → NameSet → List (Name × String) → List (Name × String)
   | 0, worklist, _, acc =>
@@ -524,7 +536,7 @@ def coneViolations (env : Environment) :
                 | none => []
               coneViolations env fuel (fromType ++ fromValue ++ rest) visited acc
 
-/-- Audit the full reachable-constant graph of `roots`, sharing one visited set across roots. -/
+/-- Run the cone walk (type and value edges) from `roots`, sharing one visited set across roots. -/
 def auditCone (env : Environment) (roots : List Name) : List (Name × String) :=
   coneViolations env 1000000 roots {} []
 
@@ -558,7 +570,7 @@ elab "#verify_lean_native_axioms" : command => do
   let coneVs := auditCone env (pureKernelTheorems ++ bvDecideTheorems)
   unless coneVs.isEmpty do
     throwError "[AxiomAudit] cone audit rejected {coneVs.length} reachable constant(s): {renderConeViolations coneVs}"
-  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems + {bvDecideTheorems.length} bv_decide-LRAT theorems (0 sorryAx, 0 native_decide, 0 trustCompiler) + cone audit over the reachable constant graph"
+  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems + {bvDecideTheorems.length} bv_decide-LRAT theorems (0 sorryAx, 0 native_decide, 0 trustCompiler) + cone audit (defence in depth) over type/value edges"
 
 #verify_lean_native_axioms
 
