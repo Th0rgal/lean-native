@@ -104,8 +104,13 @@ def insertInstrs (w : IntWidth) (n i : Nat) (v : BitVec 64) : List LLVMInstr :=
   [.insertelement outReg n (.int w) (.reg aReg) (laneOp w v) .i64
      (.constInt .i64 (BitVec.ofNat 64 i))]
 
-def shuffleInstr (w : IntWidth) (n : Nat) (mask : List Nat) : List LLVMInstr :=
-  [.shufflevector outReg n n (.int w) (.reg aReg) (.reg bReg) mask]
+/-- Shuffle masks are printed as `i32` constants; LLVM truncates an entry
+`≥ 2^32` (e.g. `i32 4294967297` reads as `1`), so such a mask has no faithful
+encoding and is refused before emission. -/
+def shuffleInstr (w : IntWidth) (n : Nat) (mask : List Nat) : Option (List LLVMInstr) :=
+  if mask.all (fun j => decide (j < 2 ^ 32)) then
+    some [.shufflevector outReg n n (.int w) (.reg aReg) (.reg bReg) mask]
+  else none
 
 /-- Scalar op for the left-fold reduction chain. Shift ops are not
 reductions; they map to the scalar shift for totality and are never emitted

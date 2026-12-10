@@ -343,6 +343,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.SimdLowering.shiftCand_contract
   , ``LeanNative.Backend.SimdChoose.simdChoice_le_saturation
   , ``LeanNative.Backend.SimdChoose.simdPayoff_mono_ops
+  , ``LeanNative.Proofs.SimdLowering.carryAddMutant_not_contract
+  , ``LeanNative.Proofs.SimdLowering.unmaskedShiftMutant_not_contract
+  , ``LeanNative.Proofs.SimdLowering.wrapExtractMutant_not_contract
+  , ``LeanNative.Proofs.SimdLowering.wrapShuffleMutant_not_contract
+  , ``LeanNative.Proofs.SimdLowering.dropLaneReduceMutant_not_contract
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

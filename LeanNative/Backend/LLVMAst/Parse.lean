@@ -7,7 +7,7 @@ import LeanNative.Backend.LLVMAst.PP
 Defines `WellFormed (m : LLVMModule) : Prop` and a total, pure character-stream parser
 `parseModule (s : String) : Option LLVMModule` inverting `PP.ppModule` across the entire
 `LLVMModule` grammar (header, globals, extern declarations, functions, basic blocks,
-phi nodes, all 37 `LLVMInstr` forms, and all 5 `Terminator` forms).
+phi nodes, all 38 `LLVMInstr` forms, and all 5 `Terminator` forms).
 
 Roundtrip soundness (`ppModule_roundtrip`) is proved in `LLVMAst/RoundtripProofs.lean`
 and exported as Spec Card L4-2 in `LeanNative/Spec/Lane4.lean`.
@@ -457,39 +457,6 @@ def parseNatTail : Nat → List Char → Option (List Nat × List Char)
     let (more, r2) ← parseNatTail fuel r1
     some (n :: more, r2)
   | _ + 1, cs => some ([], cs)
-
-def parseVBinOp : List Char → Option (VBinOp × List Char)
-  | 'a' :: 'd' :: 'd' :: rest => some (.add, rest)
-  | 's' :: 'u' :: 'b' :: rest => some (.sub, rest)
-  | 'm' :: 'u' :: 'l' :: rest => some (.mul, rest)
-  | 'a' :: 'n' :: 'd' :: rest => some (.and_, rest)
-  | 'o' :: 'r' :: rest => some (.or_, rest)
-  | 'x' :: 'o' :: 'r' :: rest => some (.xor, rest)
-  | 's' :: 'h' :: 'l' :: rest => some (.shl, rest)
-  | 'l' :: 's' :: 'h' :: 'r' :: rest => some (.lshr, rest)
-  | 'a' :: 's' :: 'h' :: 'r' :: rest => some (.ashr, rest)
-  | _ => none
-
-/-- The element list after the opening `<`: `iW v0, iW v1, …>`. -/
-def parseVecOperTail (w : IntWidth) : Nat → List Char → Option (Operand × List Char)
-  | 0, '>' :: rest => some (.aggNil, rest)
-  | 1, cs => do
-    let (w', r1) ← parseIntWidth cs
-    if w' ≠ w then none else
-      let r2 ← parseLit [' '] r1
-      let (op, r3) ← parseOp (.int w) r2
-      match r3 with
-      | '>' :: rest => some (.aggCons op .aggNil, rest)
-      | _ => none
-  | k + 2, cs => do
-    let (w', r1) ← parseIntWidth cs
-    if w' ≠ w then none else
-      let r2 ← parseLit [' '] r1
-      let (op, r3) ← parseOp (.int w) r2
-      let r4 ← parseLit [',', ' '] r3
-      let (more, r5) ← parseVecOperTail w (k + 1) r4
-      some (.aggCons op more, r5)
-  | _, _ => none
 
 /-- Operand at `<N x iW>` in the proved fragment: a plain operand (register, global,
     `zeroinitializer`, `poison`). -/

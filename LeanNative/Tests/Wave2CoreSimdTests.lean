@@ -1,5 +1,5 @@
 import LeanNative
-import LeanNative.Proofs.SimdCandidates
+import LeanNative.Proofs.SimdLoweringProofs
 
 /-!
 # Wave 2 Core SIMD Regression Suite (`LeanNative.Tests.Wave2CoreSimdTests`)
@@ -10,10 +10,10 @@ Executable `#guard`s for the S1 LLVM-vector lowering of
 1. Positive witnesses run through the LLVM evaluator (`v4i32` add wrap,
    `v16i8` masked `shl` by `9`, `v2i64` extract/insert, `v4i32` shuffle
    `[0,4,1,5]`, `v4i32` add-reduction `= 10`).
-2. Implementation mutants, each refuted by a concrete input on which it
-   disagrees with the frozen scalar reference: cross-lane carry add, unmasked
-   shift, out-of-bounds extract (wrapped index), out-of-bounds shuffle index
-   (wrapped), dropped reduction lane.
+2. Concrete replays of the implementation mutants whose kernel refutations
+   live in `LeanNative.Proofs.SimdLoweringProofs` (cross-lane carry add,
+   unmasked shift, wrapped extract index, wrapped shuffle index, dropped
+   reduction lane), plus the `≥ 2^32` shuffle-mask refusal.
 3. A `vbin` module roundtrips through `PP.ppModule` / `parseModule` and
    evaluates to the same vector before and after.
 -/
@@ -25,6 +25,7 @@ open LeanNative.Backend.TargetIR
 open LeanNative.Backend.LLVMAst
 open LeanNative.Backend.SimdLower
 open LeanNative.Semantics.Wave2Specs
+open LeanNative.Proofs.SimdLowering
 
 /-! ## 1. Positive witnesses (real LLVM-vector runs) -/
 
@@ -54,58 +55,48 @@ open LeanNative.Semantics.Wave2Specs
   simdShiftRef .ashr v4i32 [0x80000000#64, 1#64, 2#64, 3#64] [33#64, 1#64, 1#64, 1#64]
 #guard reduceCand .bxor v2i64 [0xF0#64, 0x0F#64] = reduceRef .bxor v2i64 [0xF0#64, 0x0F#64]
 
-/-! ## 2. Implementation mutants (each refuted) -/
+/-! ## 2. Implementation mutants
 
-/-- Mutant: `<2 x i64>` add as one 128-bit add (carry crosses lanes). -/
-def carryAddMutant (xs ys : List (BitVec 64)) : Option (List (BitVec 64)) :=
-  match xs, ys with
-  | [x0, x1], [y0, y1] =>
-    let s : BitVec 128 := (x1 ++ x0) + (y1 ++ y0)
-    some [s.extractLsb' 0 64, s.extractLsb' 64 64]
-  | _, _ => none
+Kernel refutations (`¬ <contract> mutant`) live in
+`LeanNative.Proofs.SimdLoweringProofs`; these `#guard`s replay the same
+mutants against the lowered implementation on concrete inputs. -/
 
-#guard carryAddMutant [0xFFFFFFFFFFFFFFFF#64, 0#64] [1#64, 0#64] = some [0#64, 1#64]
+#guard carryAddMutant .add v2i64 [0xFFFFFFFFFFFFFFFF#64, 0#64] [1#64, 0#64] = some [0#64, 1#64]
 #guard lanewiseCand .add v2i64 [0xFFFFFFFFFFFFFFFF#64, 0#64] [1#64, 0#64] = some [0#64, 0#64]
-#guard carryAddMutant [0xFFFFFFFFFFFFFFFF#64, 0#64] [1#64, 0#64] ≠
-  lanewiseCand .add v2i64 [0xFFFFFFFFFFFFFFFF#64, 0#64] [1#64, 0#64]
 
-/-- Mutant: shift without the `bits-1` mask; LLVM makes the over-wide lane
-`poison`, so the whole result is rejected. -/
-def unmaskedShiftMutant (s : VecShape) (xs ys : List (BitVec 64)) : Option (List (BitVec 64)) := do
-  let w ← elemWidth s.elem
-  let st ← runSeq (binInitial w xs ys) [.vbin outReg .shl s.lanes w (.reg aReg) (.reg bReg)]
-  readVec s.elem st
-
-#guard unmaskedShiftMutant v16i8 (List.replicate 16 0x41#64) (List.replicate 16 9#64) = none
+#guard unmaskedShiftMutant .shl v16i8 (List.replicate 16 0x41#64) (List.replicate 16 9#64) = none
 #guard (shiftCand .shl v16i8 (List.replicate 16 0x41#64) (List.replicate 16 9#64)).isSome
-
-/-- Mutant: extract wraps an out-of-range index modulo the lane count. -/
-def wrapExtractMutant (s : VecShape) (xs : List (BitVec 64)) (i : Nat) : Option (BitVec 64) :=
-  extractCand s xs (i % s.lanes)
 
 #guard wrapExtractMutant v2i64 [5#64, 6#64] 3 = some 6#64
 #guard extractCand v2i64 [5#64, 6#64] 3 = none
-
-/-- Mutant: shuffle wraps mask entries modulo `2 * lanes`. -/
-def wrapShuffleMutant (s : VecShape) (xs ys : List (BitVec 64)) (mask : List Nat) :
-    Option (List (BitVec 64)) :=
-  shuffleCand s xs ys (mask.map (· % (2 * s.lanes)))
 
 #guard wrapShuffleMutant v4i32 [1#64, 2#64, 3#64, 4#64] [5#64, 6#64, 7#64, 8#64] [0, 9] =
   some [1#64, 2#64]
 #guard shuffleCand v4i32 [1#64, 2#64, 3#64, 4#64] [5#64, 6#64, 7#64, 8#64] [0, 9] = none
 
-/-- Mutant: reduction that folds only `lanes - 1` lanes (drops the last). -/
-def dropLaneReduceMutant (op : ReduceOp) (s : VecShape) (xs : List (BitVec 64)) :
-    Option (BitVec 64) := do
-  let w ← elemWidth s.elem
-  let st ← runSeq (unaryInitial w xs) (reduceInstrs (reduceOpToVBinOp op) w (s.lanes - 1))
-  readScalarAt s.elem (accReg (s.lanes - 2)) st
-
 #guard dropLaneReduceMutant .add v4i32 [1#64, 2#64, 3#64, 4#64] = some 6#64
 #guard reduceCand .add v4i32 [1#64, 2#64, 3#64, 4#64] = reduceRef .add v4i32 [1#64, 2#64, 3#64, 4#64]
 #guard dropLaneReduceMutant .add v4i32 [1#64, 2#64, 3#64, 4#64] ≠
   reduceRef .add v4i32 [1#64, 2#64, 3#64, 4#64]
+
+/-- Shuffle mask entries `≥ 2^32` have no `i32` encoding (LLVM would truncate
+`i32 4294967297` to `1`), so the lowering refuses them before emission. -/
+def wideMask : List Nat := [0, 2 ^ 32 + 1]
+
+#guard shuffleCand v4i32 [1#64, 2#64, 3#64, 4#64] [5#64, 6#64, 7#64, 8#64] wideMask = none
+#guard shuffleInstr .i32 4 wideMask = none
+#guard shuffleInstr .i32 4 [0, 4, 1, 5] =
+  some [.shufflevector outReg 4 4 (.int .i32) (.reg aReg) (.reg bReg) [0, 4, 1, 5]]
+
+/-- Every mask the lowering can emit prints entries `< 2^32` only. -/
+def emittedShuffleText (mask : List Nat) : String :=
+  match shuffleInstr .i32 4 mask with
+  | some ins => String.intercalate "\n" (ins.map PP.ppInstr)
+  | none => ""
+
+#guard emittedShuffleText wideMask = ""
+#guard ((emittedShuffleText [0, 4, 1, 5]).splitOn "<i32 0, i32 4, i32 1, i32 5>").length = 2
+#guard ((emittedShuffleText wideMask).splitOn "4294967297").length = 1
 
 /-! ## 3. `vbin` module roundtrip (PP → Parse → evaluator) -/
 
