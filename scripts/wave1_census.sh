@@ -8,7 +8,9 @@
 # 45 s per-module timeout, and writes one JSON object per module to <out.jsonl>. A module that
 # times out in the parallel pass is retried once on its own with the same timeout (`"retried":
 # true`); a module that still times out or fails to elaborate is recorded with an `error` field,
-# never dropped.
+# never dropped. Elaboration messages and `#eval` output share stdout with the census JSON, so the
+# last JSON object carrying a `module` key is taken as the result; if there is none the module is
+# recorded with an error, and the run fails if the row count differs from the file count.
 set -euo pipefail
 
 root="$(cd "$1" && pwd)"; out="$2"; shift 2
@@ -32,12 +34,20 @@ census_one() {
   fi
   python3 -I -c '
 import json, sys
-o = json.loads(open(sys.argv[1]).read())
+o = {"module": sys.argv[6], "error": "unparseable census output"}
+for line in reversed(open(sys.argv[1]).read().splitlines()):
+    try:
+        cand = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(cand, dict) and "module" in cand:
+        o = cand
+        break
 o["file"] = sys.argv[2]
 o["seconds"] = round(float(sys.argv[3]) - float(sys.argv[4]), 2)
 if sys.argv[5] == "1":
     o["retried"] = True
-print(json.dumps(o))' "$tmp/$key.json" "$f" "$end" "$start" "$retried" > "$tmp/$key.line"
+print(json.dumps(o))' "$tmp/$key.json" "$f" "$end" "$start" "$retried" "$mod" > "$tmp/$key.line"
   [ "$rc" -ne 124 ] || echo "$f" >> "$tmp/timeouts.$retried"
 }
 export -f census_one
@@ -48,4 +58,8 @@ if [ -f "$tmp/timeouts.0" ]; then
   while read -r f; do census_one "$f" 1; done < "$tmp/timeouts.0"
 fi
 cat "$tmp"/*.line > "$out"
+if [ "$(wc -l < "$out")" -ne "$(wc -l < "$tmp/files")" ]; then
+  echo "[census] FAIL: $(wc -l < "$tmp/files") source files but $(wc -l < "$out") census rows" >&2
+  exit 1
+fi
 echo "[census] $(wc -l < "$out") modules -> $out"
