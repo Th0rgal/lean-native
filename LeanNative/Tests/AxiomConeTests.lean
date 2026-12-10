@@ -14,6 +14,8 @@ statement-origin binding:
    environment, so the probes can never pass vacuously), the axiom-grade screen refuses the
    collector-era escape hatches and admits the registered pure axioms, and the hidden-body
    constant the first audit run surfaced is walked rather than rejected.
+   End to end, a theorem reaching a local `axiom` through an instance and an auxiliary def is
+   rejected, and the constructor-list and recursor edges reach it from an inductive.
 4. Certificate binding: the canonical endpoint render is deterministic, carries the ingested
    declarations' fingerprints on its first line, and the containment check used by the
    fail-closed gates accepts the exact section and refuses a tampered one.
@@ -77,6 +79,40 @@ run_cmd do
       throwError "hidden-body probe: walking the derived instance should report nothing, found {renderConeViolations vs}"
   | none => throwError "hidden-body probe: derived instance absent, the probe would be vacuous"
 
+/-- Local, unregistered axiom for the end-to-end rejection probe. It only lives in this test module. -/
+axiom coneProbeAxiom : ∀ n : Nat, n + 0 = n
+
+class ConeProbeClass (α : Type) where
+  law : ∀ n : Nat, n + 0 = n
+
+/-- The instance hides the axiom one step away from the theorem. -/
+instance coneProbeInst : ConeProbeClass Nat := ⟨coneProbeAxiom⟩
+
+/-- Auxiliary definition between the theorem and the instance. -/
+def coneProbeAux : ConeProbeClass Nat := inferInstance
+
+theorem coneProbeUsesAxiom (n : Nat) : n + 0 = n :=
+  @ConeProbeClass.law Nat coneProbeAux n
+
+/-- The axiom is reachable from this inductive only through its constructor list. -/
+inductive ConeProbeInd : Type where
+  | mk (h : (0 : Nat) + 0 = 0) (e : h = coneProbeAxiom 0)
+
+run_cmd do
+  let env ← Lean.getEnv
+  let vs := auditCone env [``coneProbeUsesAxiom]
+  unless vs.contains (``coneProbeAxiom, "unregistered axiom-grade declaration") do
+    throwError "end-to-end: the cone audit should reject a theorem reaching a local axiom through an instance and an auxiliary def, found {renderConeViolations vs}"
+  let axs ← Lean.Elab.Command.liftCoreM <| Lean.collectAxioms ``coneProbeUsesAxiom
+  unless axs.contains ``coneProbeAxiom do
+    throwError "end-to-end: the collector should also report the local axiom (the cone walk is redundant with it)"
+  let vsInd := auditCone env [``ConeProbeInd]
+  unless vsInd.contains (``coneProbeAxiom, "unregistered axiom-grade declaration") do
+    throwError "ctor edge: the cone audit should reach the axiom through the inductive's constructor list, found {renderConeViolations vsInd}"
+  let vsRec := auditCone env [``ConeProbeInd.rec]
+  unless vsRec.contains (``coneProbeAxiom, "unregistered axiom-grade declaration") do
+    throwError "rec edge: the cone audit should reach the axiom through the recursor, found {renderConeViolations vsRec}"
+
 /-- Minimal renderable declaration pair for the certificate-binding probes. -/
 def coneProbeDecl : Decl :=
   { name := "probe_cone_identity"
@@ -88,8 +124,15 @@ def coneProbeDecl : Decl :=
 #guard containsSection "abcdef" "cde" == true
 #guard containsSection "abcdef" "xyz" == false
 #guard cleanNameOf coneProbeDecl == "probe_cone_identity"
-#guard renderCertEndpoints coneProbeDecl coneProbeDecl [] [] ==
-       renderCertEndpoints coneProbeDecl coneProbeDecl [] []
+/-- Same parameters as `coneProbeDecl`, different body: a drifted declaration. -/
+def coneProbeDeclDrift : Decl :=
+  { coneProbeDecl with recursive := true }
+
+#guard coneProbeDecl.structuralHash != coneProbeDeclDrift.structuralHash
+#guard match renderCertEndpoints coneProbeDecl coneProbeDecl [] [],
+             renderCertEndpoints coneProbeDecl coneProbeDeclDrift [] [] with
+       | some (fp :: _), some (fpDrift :: _) => fp != fpDrift
+       | _, _ => false
 #guard (renderCertEndpoints coneProbeDecl coneProbeDecl [] []).isSome
 #guard match renderCertEndpoints coneProbeDecl coneProbeDecl [] [] with
        | some (fp :: _) =>
