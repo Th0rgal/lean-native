@@ -287,7 +287,7 @@ theorem landCodeWith_sound (producer : Embedded → Candidate) (allowed : Bool) 
   landWith_sound producer allowed c hin
 
 /-- A refused admission never changes the code, whatever the producer proposes. -/
-theorem landWith_not_admitted (producer : Embedded → Candidate) (c : Code) :
+theorem landWith_refused (producer : Embedded → Candidate) (c : Code) :
     (landWith producer false c).code = c := by
   unfold landWith; cases embed c with
   | none => rfl

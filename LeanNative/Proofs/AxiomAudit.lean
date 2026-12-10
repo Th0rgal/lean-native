@@ -421,7 +421,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.DagLandProofs.backMap_embed_equivOn
   , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_sound
   , ``LeanNative.Proofs.Passes.DagLandProofs.landCodeWith_sound
-  , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_not_admitted
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_refused
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
