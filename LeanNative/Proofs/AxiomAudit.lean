@@ -20,6 +20,7 @@ import LeanNative.Proofs.Passes.FirewallProofs
 import LeanNative.Proofs.Passes.AiPccProofs
 import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.Passes.DagEmbedProofs
+import LeanNative.Proofs.Passes.AiPccJoinProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -372,6 +373,36 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.CongruenceDagProofs.shift_mask_elim_discharged
   , ``LeanNative.Proofs.Passes.CongruenceDagProofs.freeze_shift_discharged
   , ``LeanNative.Proofs.Passes.CongruenceDagProofs.shift_mask_elim_needs_shiftLt
+  , ``LeanNative.Proofs.Passes.checkAll_closed
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.ana_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.certify_refines
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.certify_refines_top
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.gdA_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.bind_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.Abst.widen_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.AEnv.widen_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.Abst.widen_rank
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.witnessLoop_certified
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.witnessLoop_refines
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_mask127_guard_kept
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_forged_invariant_rejected
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.doublingLoop_certified
+  , ``LeanNative.Proofs.Passes.guardOkB_sound
+  , ``LeanNative.Proofs.Passes.AGuard.checkB_soundN
+  , ``LeanNative.Proofs.Passes.Abst.reduce_sound
+  , ``LeanNative.Proofs.Passes.Abst.join_sound
+  , ``LeanNative.Proofs.Passes.mutant_and_bound_too_tight
+  , ``LeanNative.Proofs.Passes.mutant_ofNat_unclamped
+  , ``LeanNative.Proofs.Passes.mutant_wint_leB_swapped
+  , ``LeanNative.Proofs.Passes.checkAll_guards_hold
+  , ``LeanNative.Proofs.Passes.mutant_open_cfg_rejected
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.obsClosed_word
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termWitnessLoop_evaluates
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termMutantLoop_evaluates
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termWitnessLoop_certified
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termWitnessLoop_refines_evaluates
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termMutantLoop_not_refines
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termWitnessLoop_unreachable_not_refines
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

@@ -963,9 +963,47 @@ theorem checkAll_sound {g : Cfg} {n fuel : Nat} {order : List Nat} {init : AEnv}
   cases hc : check g n order fuel init with
   | none => simp [hc] at h
   | some I =>
-    simp only [hc] at h
-    rw [List.all_eq_true] at h
-    exact ⟨I, rfl, check_sound hc, fun v hv => h v (List.mem_range.mpr hv)⟩
+    simp only [hc, Bool.and_eq_true] at h
+    have h2 := h.2
+    rw [List.all_eq_true] at h2
+    exact ⟨I, rfl, check_sound hc, fun v hv => h2 v (List.mem_range.mpr hv)⟩
+
+/-- `checkAll` also certifies that the CFG is closed (entry and all successors in range). -/
+theorem checkAll_closed {g : Cfg} {n fuel : Nat} {order : List Nat} {init : AEnv}
+    (h : checkAll g n order fuel init = true) :
+    g.entry < g.nv ∧ ∀ w, w < g.nv → ∀ v, v ∈ g.succ w → v < g.nv := by
+  unfold checkAll closedB at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at h
+  exact ⟨h.1.1, fun w hw v hv => h.1.2 w hw v hv⟩
+
+/-- End-to-end PCC soundness: if `checkAll` accepts, then at every vertex reachable from an
+    initial state covered by `init`, the block's guard holds after executing the block. -/
+theorem checkAll_guards_hold {g : Cfg} {n fuel : Nat} {order : List Nat} {init : AEnv}
+    {σ0 : CEnv} (h : checkAll g n order fuel init = true) (h0 : init.memN n σ0) :
+    ∀ {v : Nat} {σ : CEnv}, Reach g σ0 v σ → v < g.nv ∧
+      ∀ gd, (g.blocks v).guard? = some gd → gd.holds (Block.exec (g.blocks v) σ) := by
+  obtain ⟨I, _, hpf, hg⟩ := checkAll_sound h
+  obtain ⟨hentry, hsucc⟩ := checkAll_closed h
+  obtain ⟨_, hwf, _⟩ := postFixB_sound hpf
+  intro v σ hr
+  have hv : v < g.nv := by
+    cases hr with
+    | entry => exact hentry
+    | step _ hw hs => exact hsucc _ hw _ hs
+  exact ⟨hv, guardOkB_sound (hg v hv) (Reach_mem_of_postFix hpf h0 hr) (hwf v hv).1
+    (hwf v hv).2⟩
+
+/-- Mutant (closed-CFG): vertex 0 jumps to the out-of-range vertex 5, whose guard `x0 < 0` is
+    unsatisfiable.  The post-fixpoint and guard checks alone accept it (they only range over
+    `v < nv`); `closedB` is what rejects it. -/
+theorem mutant_open_cfg_rejected :
+    let g : Cfg := { blocks := fun v => if v = 5 then ⟨[], some (.ltConst 0 0)⟩ else ⟨[], none⟩
+                     succ := fun _ => [5], entry := 0, nv := 1 }
+    checkAll g 1 [0] 2 AEnv.top = false ∧
+      (match check g 1 [0] 2 AEnv.top with
+       | some I => (List.range g.nv).all fun v => guardOkB g I v
+       | none => false) = true := by
+  decide +kernel
 
 /-- Positive witness: the checker verifies `x := b &&& 63` guarded by `x < 64`. -/
 theorem witness_shiftMask : checkAll witnessCfg 2 [0, 1] 3 AEnv.top = true := by decide
