@@ -441,6 +441,42 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.orConj_refuted
   , ``LeanNative.Proofs.Passes.laxUniqueGuard_refuted
   , ``LeanNative.Proofs.Passes.zextAsSext_refuted
+  , ``LeanNative.Proofs.Passes.DagLandProofs.operand_inputs
+  , ``LeanNative.Proofs.Passes.DagLandProofs.operand_binds_none
+  , ``LeanNative.Proofs.Passes.DagLandProofs.embedBin_inputs
+  , ``LeanNative.Proofs.Passes.DagLandProofs.embedBin_binds
+  , ``LeanNative.Proofs.Passes.DagLandProofs.evalPrimOp_embedOp_words
+  , ``LeanNative.Proofs.Passes.DagLandProofs.mapM_pair
+  , ``LeanNative.Proofs.Passes.DagLandProofs.embedCode_typed
+  , ``LeanNative.Proofs.Passes.DagLandProofs.embed_inputs_typed
+  , ``LeanNative.Proofs.Passes.DagLandProofs.embedCode_jps_indep
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landOr_embedded_refines
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landOr_none
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landJps_nil
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landJps_cons
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landJps_filter
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landJps_find
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesAlts_fst
+  , ``LeanNative.Proofs.Passes.DagLandProofs.matchCases_mapAlt
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_cases_code
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_sound_jps
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_refinesOn
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_refused_landed
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landOr_refused
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_refused
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesAlts_refused
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_not_admitted
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_not_admitted_landed
+  , ``LeanNative.Proofs.Passes.DagLandProofs.embedCode_prog_indep
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landOr_embedded_refines_prog
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landSubConesWith_sound_prog
+  , ``LeanNative.Proofs.Passes.DagLandProofs.find?_landDagModule
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_decl
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_none
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_not_admitted
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
