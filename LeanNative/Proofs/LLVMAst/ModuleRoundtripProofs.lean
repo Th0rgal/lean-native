@@ -2876,6 +2876,24 @@ private theorem extAttrOfTy_ret_drop (ty : LLVMType) (rest : List Char) :
     simp only [PP.ppRetExtAttr]
     rw [tl_zeroextSp]; rfl
 
+private theorem retExtAttr_parse (r : Option ParamAttr) (ty : LLVMType) (rest : List Char)
+    (hr : r = none ∨ r = some .zeroext ∨ r = some .signext) :
+    Parse.parseExtAttrPrefix ((PP.ppRetExtAttr r).toList ++ ((PP.ppType ty).toList ++ rest)) =
+      (r, (PP.ppType ty).toList ++ rest) := by
+  rcases hr with rfl | rfl | rfl
+  · simp only [PP.ppRetExtAttr, tl_empty, List.nil_append]
+    have hc : (PP.ppType ty).toList = PP.typeChars ty := by simp [PP.ppType]
+    rw [hc]
+    rcases typeChars_head_not_attr ty rest with ⟨c, cs, hz, hs, hhold⟩
+    rw [hhold]
+    unfold Parse.parseExtAttrPrefix
+    split
+    · rename_i r' heq; injection heq with h1; exact absurd h1 hz
+    · rename_i r' heq; injection heq with h1; exact absurd h1 hs
+    · rfl
+  · simp only [PP.ppRetExtAttr]; rw [tl_zeroextSp]; rfl
+  · simp only [PP.ppRetExtAttr]; rw [tl_signextSp]; rfl
+
 private theorem parseFn_append (fn : LLVMFn) (rest : List Char) (hwf : WellFormedFn fn) :
     Parse.parseFn ((PP.ppFn fn).toList ++ rest) = some (fn, rest) := by
   rcases hwf with ⟨hname, hparams, hne, hblocks⟩
@@ -3139,19 +3157,24 @@ private theorem extParams_parse (e : LLVMExtern)
 
 private theorem parseExtern_append (e : LLVMExtern) (rest : List Char) (hwf : WellFormedExtern e) :
     Parse.parseExtern ((PP.ppExtern e).toList ++ rest) = some (e, rest) := by
-  rcases hwf with ⟨hname, hret, hesD, hallD, hlenD⟩
+  rcases hwf with ⟨hname, hretD, hesD, hallD, hlenD⟩
+  have hret : e.retExtAttr = none ∨ e.retExtAttr = some .zeroext ∨ e.retExtAttr = some .signext :=
+    of_decide_eq_true hretD
   have hes : ∀ a ∈ e.paramExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext := of_decide_eq_true hesD
   have hall : ¬ e.paramExtAttrs.all (fun a => a.isNone) ∨ e.paramExtAttrs = [] := of_decide_eq_true hallD
   have hlen : e.paramExtAttrs = [] ∨ e.paramExtAttrs.length = e.paramTys.length := of_decide_eq_true hlenD
   have h1 : (PP.ppExtern e).toList ++ rest =
       'd' :: 'e' :: 'c' :: 'l' :: 'a' :: 'r' :: 'e' :: ' ' ::
+        ((PP.ppRetExtAttr e.retExtAttr).toList ++
         ((PP.ppType e.retTy).toList ++ ' ' :: '@' :: (e.name.toList ++ '(' ::
           ((String.intercalate ", " ((e.paramTys.zip (e.paramExtAttrs ++ List.replicate e.paramTys.length none)).map
-            fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2)).toList ++ ')' :: rest))) := by
-    simp only [PP.ppExtern, hret, PP.ppRetExtAttr, str_append_toList, List.append_assoc, tl_declare, tl_spAt, tl_lp, tl_rp, tl_empty, List.cons_append, List.nil_append]
+            fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2)).toList ++ ')' :: rest)))) := by
+    simp only [PP.ppExtern, str_append_toList, List.append_assoc, tl_declare, tl_spAt, tl_lp, tl_rp, List.cons_append, List.nil_append]
   rw [h1]
   simp only [Parse.parseExtern]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
+  rw [retExtAttr_parse e.retExtAttr e.retTy _ hret]
+  simp only []
   rw [parseTypeFull_append e.retTy _ (.spaceNeA '@' _ (by decide))]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
   rw [parseIdent_append e.name _ hname (by simp [NotIdentHead, isIdentChar])]
@@ -3160,8 +3183,6 @@ private theorem parseExtern_append (e : LLVMExtern) (rest : List Char) (hwf : We
     (extParams_known e hes) rest _ (externParams_len_le e.paramTys (extParams e) (extParams_length e hlen) rest)]
   simp only []
   rw [extParams_parse e hall hlen]
-  rcases e with ⟨name, retTy, paramTys, retExtAttr, paramExtAttrs⟩
-  simp_all
 
 private theorem parseGlobal_append (g : LLVMGlobal) (rest : List Char)
     (hwf : WellFormedGlobal g)

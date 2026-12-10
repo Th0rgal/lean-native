@@ -182,4 +182,31 @@ def extAttrRetU8 : LNIR0.Decl := {
   | some ll => (ll.splitOn "define ccc zeroext i8 @ext_attr_ret_u8").length == 2
   | none => false
 
+-- D1 follow-up: the `ExtAttrs` post-pass output (`declare zeroext i8 @lean_native_rt_is_scalar(ptr)`
+-- plus a narrow-param `define`) must parse back, and printing the parse must be the identity.
+def extAttrShimRet : LNIR0.Decl := {
+  name := "ext_attr_shim_ret"
+  params := [{ id := 0, name := "o", ty := .obj }, { id := 1, name := "w", ty := .scalar .i16 }]
+  retTy := .scalar .i8
+  body := .call 2 (.scalar .i8) "lean_native_rt_is_scalar" [0] (.ret 2)
+}
+
+def extAttrShimRetText? : Option String :=
+  LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr?
+    { moduleName := "ext_attr_shim_m", decls := [extAttrShimRet] } .x86_64
+
+#guard match extAttrShimRetText? with
+  | some ll =>
+    (ll.splitOn "declare zeroext i8 @lean_native_rt_is_scalar(ptr)").length == 2 &&
+      (ll.splitOn "i16 zeroext").length == 2 &&
+      (LeanNative.Backend.LLVMAst.parseModule ll).isSome
+  | none => false
+
+#guard match extAttrShimRetText? with
+  | some ll =>
+    match LeanNative.Backend.LLVMAst.parseModule ll with
+    | some m => LeanNative.Backend.LLVMAst.PP.ppModule m == ll
+    | none => false
+  | none => false
+
 end LeanNative.Tests.Wave1BTests

@@ -180,11 +180,10 @@ def WellFormedGlobal (g : LLVMGlobal) : Prop :=
      | none => g.linkage = .external
      | some op => WellFormedOp g.ty op)
 
-/-- Parameter extension attributes the printer/parser roundtrip may carry on an external
-    declaration (`retExtAttr` is intentionally emitted but not roundtripped, matching the
-    printer-injected `zeroext` return on native `define`s). -/
+/-- Return and parameter extension attributes the printer/parser roundtrip carries on an
+    external declaration: only `zeroext`/`signext`, with all-`none` params normalized to `[]`. -/
 def KnownExtAttrs (e : LLVMExtern) : Prop :=
-  e.retExtAttr = none ∧
+  decide (e.retExtAttr = none ∨ e.retExtAttr = some .zeroext ∨ e.retExtAttr = some .signext) = true ∧
     decide (∀ a ∈ e.paramExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext) = true ∧
     decide (¬ e.paramExtAttrs.all (fun a => a.isNone) ∨ e.paramExtAttrs = []) = true ∧
     decide (e.paramExtAttrs = [] ∨ e.paramExtAttrs.length = e.paramTys.length) = true
@@ -931,13 +930,14 @@ def parseExternParamTys : Nat → List Char → Option ((List LLVMType × List (
 
 def parseExtern (cs : List Char) : Option (LLVMExtern × List Char) := do
   let r1 ← parseLit ['d', 'e', 'c', 'l', 'a', 'r', 'e', ' '] cs
-  let (retTy, r2) ← parseTypeFull r1
+  let (retExtAttr, r1b) := parseExtAttrPrefix r1
+  let (retTy, r2) ← parseTypeFull r1b
   let r3 ← parseLit [' ', '@'] r2
   let (name, r4) ← parseIdent r3
   let r5 ← parseLit ['('] r4
   let (q, r6) ← parseExternParamTys (r5.length + 1) r5
   let pa := if q.1.isEmpty then [] else if q.2.all (fun a => a.isNone) then [] else q.2
-  some ({ name, retTy, paramTys := q.1, paramExtAttrs := pa }, r6)
+  some ({ name, retTy, paramTys := q.1, retExtAttr, paramExtAttrs := pa }, r6)
 
 def parseGlobalLinkage : List Char → (Linkage × Bool) × List Char
   | 'e' :: 'x' :: 't' :: 'e' :: 'r' :: 'n' :: 'a' :: 'l' :: ' ' :: rest => ((.external, true), rest)
