@@ -21,6 +21,12 @@ forbid_namespaces = [
   "LNSym",
 ]
 
+# `bv_decide` LRAT-certificate axioms, already trusted and line-locked in TRUSTED.md
+# ("Bitvector SAT + LRAT kernel certificates") and checked per theorem by
+# LeanNative/Proofs/AxiomAudit.lean. The cache producer's kernel gate needs them listed.
+[axioms]
+allow = ["*._native.bv_decide.ax_*"]
+
 [cache]
 url = "https://cas.lean.ci"
 auto_pull = true
