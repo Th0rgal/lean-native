@@ -93,8 +93,12 @@ turbo-lean build
 ./.lake/build/bin/lean-native fast-check
 ./.lake/build/bin/lean-native emit-llvm
 
-# 4. Run offline `lean-native optimize` (@[csimp] + certs/ + 11-run A/B receipts.json)
-./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/lean-native-opt --runs 11
+# 4. Run offline `lean-native optimize` (Wave 3 gate: FastCheck -> N >= 11 A/B benchmark -> @[csimp] + certs/).
+#    Always writes certs/receipts.json; emits certificates and exits 0 only when the benchmark wins
+#    (error_count = 0, ab_gain_permille >= 2 * aa_spread_permille). `--runs` < 11 is rejected. Exit 1 with
+#    gate_reason in receipts.json is the expected outcome when the optimized build does not beat the baseline.
+./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/lean-native-opt --runs 11 \
+  || jq '{gate_passed, gate_reason, certified_cone_count}' /tmp/lean-native-opt/certs/receipts.json
 
 # 5. Build formal proofs & test suite on demand
 turbo-lean build LeanNativeProofs LeanNativeTests
