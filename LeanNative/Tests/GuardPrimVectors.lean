@@ -37,6 +37,22 @@ open LeanNative.Semantics
   [(0, .word .i64 0xFFFFFFFFFFFFFFFF#64), (1, .word .i64 0#64)] {} == some false
 #guard evalGuard (.wordUlt .i64 0 1)
   [(0, .word .i64 0#64), (1, .word .i64 0xFFFFFFFFFFFFFFFF#64)] {} == some true
+-- Narrow-width pins: `ult`/`eq` clamp to the declared width, so bits above it do not count.
+-- `0x100000001` at `.i32` is `1`, which is `ult` `2` and `eq` to `1`.
+#guard evalGuard (.wordUlt .i32 0 1) [(0, .word .i32 1#64), (1, .word .i32 2#64)] {} == some true
+#guard evalGuard (.wordUlt .i32 0 1) [(0, .word .i32 2#64), (1, .word .i32 1#64)] {} == some false
+#guard evalGuard (.wordUlt .i32 0 1) [(0, .word .i32 2#64), (1, .word .i32 2#64)] {} == some false
+#guard evalGuard (.wordUlt .i32 0 1)
+  [(0, .word .i32 0x100000001#64), (1, .word .i32 2#64)] {} == some true
+#guard evalGuard (.wordUlt .i16 0 1) [(0, .word .i16 1#64), (1, .word .i16 2#64)] {} == some true
+#guard evalGuard (.wordUlt .i16 0 1) [(0, .word .i16 2#64), (1, .word .i16 1#64)] {} == some false
+#guard evalGuard (.wordUlt .i16 0 1) [(0, .word .i16 2#64), (1, .word .i16 2#64)] {} == some false
+#guard evalGuard (.wordEq .i32 0 1) [(0, .word .i32 5#64), (1, .word .i32 5#64)] {} == some true
+#guard evalGuard (.wordEq .i32 0 1) [(0, .word .i32 5#64), (1, .word .i32 6#64)] {} == some false
+#guard evalGuard (.wordEq .i32 0 1)
+  [(0, .word .i32 0x100000001#64), (1, .word .i32 1#64)] {} == some true
+#guard evalGuard (.wordEq .i16 0 1) [(0, .word .i16 5#64), (1, .word .i16 5#64)] {} == some true
+#guard evalGuard (.wordEq .i16 0 1) [(0, .word .i16 5#64), (1, .word .i16 6#64)] {} == some false
 
 #guard evalGuard (.conj (.constBool true) (.constBool true)) [] {} == some true
 #guard evalGuard (.conj (.constBool true) (.constBool false)) [] {} == some false
@@ -90,7 +106,17 @@ open LeanNative.Semantics
 -- Sign-fill pin: `sext .i8 .i64` of `0xFF` fills every upper bit.
 #guard evalPrimOp (.sext .i8 .i64) [.word .i8 0xFF#64] {}
   == some (.word .i64 0xFFFFFFFFFFFFFFFF#64)
+-- Narrow-width pins: `.i16` and `.i32` zero-extend the low bits and sign-fill from their own
+-- sign bit, not from bit 7.
+#guard evalPrimOp (.zext .i16 .i64) [.word .i16 0xFFFF#64] {} == some (.word .i64 0xFFFF#64)
+#guard evalPrimOp (.sext .i16 .i64) [.word .i16 0xFFFF#64] {}
+  == some (.word .i64 0xFFFFFFFFFFFFFFFF#64)
+#guard evalPrimOp (.zext .i32 .i64) [.word .i32 0xFFFFFFFF#64] {} == some (.word .i64 0xFFFFFFFF#64)
+#guard evalPrimOp (.sext .i32 .i64) [.word .i32 0xFFFFFFFF#64] {}
+  == some (.word .i64 0xFFFFFFFFFFFFFFFF#64)
 #guard evalPrimOp (.trunc .i64 .i8) [.word .i64 0x1FF#64] {} == some (.word .i8 0xFF#64)
+#guard evalPrimOp (.trunc .i64 .i16) [.word .i64 0x1FFFF#64] {} == some (.word .i16 0xFFFF#64)
+#guard evalPrimOp (.trunc .i64 .i32) [.word .i64 0x1FFFFFFFF#64] {} == some (.word .i32 0xFFFFFFFF#64)
 
 #guard evalPrimOp (.select .i64) [.word .i1 1#64, .word .i64 7#64, .word .i64 9#64] {}
   == some (.word .i64 7#64)
@@ -107,6 +133,9 @@ open LeanNative.Semantics
   == some (.word .i64 0xFFFFFFFFFFFFFFFF#64)
 #guard evalPrimOp (.ule .i64) [.word .i64 1#64, .word .i64 2#64] {} == some (.word .i1 1#64)
 #guard evalPrimOp (.ule .i64) [.word .i64 2#64, .word .i64 2#64] {} == some (.word .i1 1#64)
+-- False cases: `2` is not `ule` `1`, and a word is not `slt` itself.
+#guard evalPrimOp (.ule .i64) [.word .i64 2#64, .word .i64 1#64] {} == some (.word .i1 0#64)
+#guard evalPrimOp (.slt .i64) [.word .i64 2#64, .word .i64 2#64] {} == some (.word .i1 0#64)
 #guard evalPrimOp (.slt .i64) [.word .i64 1#64, .word .i64 2#64] {} == some (.word .i1 1#64)
 -- Signed-view pin: the maximum 64-bit word reads as `-1` to `slt`/`sle`, so it is below 0.
 #guard evalPrimOp (.slt .i64) [.word .i64 0xFFFFFFFFFFFFFFFF#64, .word .i64 0#64] {}
