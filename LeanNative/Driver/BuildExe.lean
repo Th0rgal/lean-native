@@ -352,7 +352,16 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         | throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
       IO.FS.writeFile llOutPath llText
       let lnirObj := (workDir / "lnir.o").toString
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath, "-o", lnirObj] ++ ltoFlags)
+      let rtSrc ← resolveRuntimeCPath
+      -- The `lean_native_rt_*` shims are one-line `lean.h` `static inline` wrappers. Linked as a
+      -- separate object, every Nat/RC/box op in a native cone becomes an out-of-line call that stock
+      -- `EmitC` inlines, so the native cone is slower than the code it replaces. Link the runtime as
+      -- builtin bitcode into `lnir.o` instead: shims are inlined and internalized (no `T` symbols), so
+      -- no separate `lean_native_rt.o` is linked.
+      let rtBc := (workDir / "lean_native_rt.bc").toString
+      let _ ← runCheckedCmd clangBin (#["-c", "-emit-llvm", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtBc])
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
+        "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ ltoFlags)
       -- Verify exact token-level `nm` symbols on BOTH `stock.o` (0 overridden definitions remain!)
       -- and `lnir.o` (when not bitcode LTO: every native decl is `T` and 0 init/closed symbols leaked).
       let nmArgsStock := if arch.isDarwin then #["-g", stockObj] else #["--defined-only", stockObj]
@@ -369,11 +378,8 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         for (ty, s) in lnirSyms do
           if ty != "U" && ty != "u" && isInitOrClosedSym s then
             throw <| IO.userError s!"[lean-native] forbidden init/closed symbol {s} leaked into lnir.o"
-      let rtSrc ← resolveRuntimeCPath
-      let rtObj := (workDir / "lean_native_rt.o").toString
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtObj] ++ ltoFlags)
       let mainPrefix : Array String := if stockHasMain then #[] else #[mainObj]
-      linkInputs := mainPrefix ++ #[lnirObj, rtObj, stockObj]
+      linkInputs := mainPrefix ++ #[lnirObj, stockObj]
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
