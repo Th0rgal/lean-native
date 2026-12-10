@@ -264,6 +264,10 @@ def ppGEP (inbounds_ : Bool) (ty : LLVMType) (base : Operand) (idxs : List (IntW
   let idxStr := String.join (idxs.map fun (w, op) => ", " ++ w.pp ++ " " ++ ppVal op)
   "getelementptr" ++ ib ++ " " ++ ppType ty ++ ", " ++ ppPtr as_ ++ " " ++ ppVal base ++ idxStr
 
+def ppVBinOp : VBinOp → String
+  | .add => "add" | .sub => "sub" | .mul => "mul" | .and_ => "and" | .or_ => "or"
+  | .xor => "xor" | .shl => "shl" | .lshr => "lshr" | .ashr => "ashr"
+
 def ppInstr : LLVMInstr → String
   | .alloca dst ty align =>
     "%" ++ dst ++ " = alloca " ++ ppType ty ++ ppAlign align
@@ -348,6 +352,9 @@ def ppInstr : LLVMInstr → String
       String.join (idxs.map fun i => ", " ++ ppInt i)
   | .extractvalue dst ty aggOp idxs =>
     "%" ++ dst ++ " = extractvalue " ++ ppTypedOperand ty aggOp ++ String.join (idxs.map fun i => ", " ++ ppInt i)
+  | .vbin dst op n w aOp bOp =>
+    "%" ++ dst ++ " = " ++ ppVBinOp op ++ " " ++ ppType (.vec n (.int w)) ++ " " ++
+      ppBareVal (.vec n (.int w)) aOp ++ ", " ++ ppBareVal (.vec n (.int w)) bOp
 
 def ppTerm : Terminator → String
   | .br lbl => "br label %" ++ lbl

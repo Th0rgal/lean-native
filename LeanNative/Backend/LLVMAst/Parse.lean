@@ -75,6 +75,17 @@ def WellFormedRawOp (ty : LLVMType) : Operand → Prop
   | .poison => True
   | .aggNil | .aggCons _ _ => False
 
+/-- Operand at `<N x iW>` in the proved roundtrip fragment: a register, a global,
+    `zeroinitializer`, or `poison`. Aggregate vector constants are excluded; splats are
+    built with `insertelement` instead. It is the vector analogue of `WellFormedOp`,
+    which rejects `aggCons` in non-aggregate positions. -/
+def VecOperandWellFormed (_n : Nat) (_w : IntWidth) : Operand → Prop
+  | .reg r => ValidIdent r
+  | .global g => ValidIdent g
+  | .constZero => True
+  | .poison => True
+  | _ => False
+
 /-- Well-formedness of an `LLVMInstr` for exact `ppInstr`/`parseInstr` roundtrip. -/
 def WellFormedInstr : LLVMInstr → Prop
   | .alloca dst _ align => ValidIdent dst ∧ ValidAlign align
@@ -124,6 +135,8 @@ def WellFormedInstr : LLVMInstr → Prop
     ValidIdent dst ∧ WellFormedOp ty aggOp ∧ WellFormedOp elemTy elemOp
   | .extractvalue dst ty aggOp _ =>
     ValidIdent dst ∧ WellFormedOp ty aggOp
+  | .vbin dst _ n w aOp bOp =>
+    ValidIdent dst ∧ VecOperandWellFormed n w aOp ∧ VecOperandWellFormed n w bOp
 
 /-- Well-formedness of a `Terminator` for exact `ppTerm`/`parseTerm` roundtrip. -/
 def WellFormedTerm : Terminator → Prop
@@ -445,6 +458,64 @@ def parseNatTail : Nat → List Char → Option (List Nat × List Char)
     some (n :: more, r2)
   | _ + 1, cs => some ([], cs)
 
+def parseVBinOp : List Char → Option (VBinOp × List Char)
+  | 'a' :: 'd' :: 'd' :: rest => some (.add, rest)
+  | 's' :: 'u' :: 'b' :: rest => some (.sub, rest)
+  | 'm' :: 'u' :: 'l' :: rest => some (.mul, rest)
+  | 'a' :: 'n' :: 'd' :: rest => some (.and_, rest)
+  | 'o' :: 'r' :: rest => some (.or_, rest)
+  | 'x' :: 'o' :: 'r' :: rest => some (.xor, rest)
+  | 's' :: 'h' :: 'l' :: rest => some (.shl, rest)
+  | 'l' :: 's' :: 'h' :: 'r' :: rest => some (.lshr, rest)
+  | 'a' :: 's' :: 'h' :: 'r' :: rest => some (.ashr, rest)
+  | _ => none
+
+/-- The element list after the opening `<`: `iW v0, iW v1, …>`. -/
+def parseVecOperTail (w : IntWidth) : Nat → List Char → Option (Operand × List Char)
+  | 0, '>' :: rest => some (.aggNil, rest)
+  | 1, cs => do
+    let (w', r1) ← parseIntWidth cs
+    if w' ≠ w then none else
+      let r2 ← parseLit [' '] r1
+      let (op, r3) ← parseOp (.int w) r2
+      match r3 with
+      | '>' :: rest => some (.aggCons op .aggNil, rest)
+      | _ => none
+  | k + 2, cs => do
+    let (w', r1) ← parseIntWidth cs
+    if w' ≠ w then none else
+      let r2 ← parseLit [' '] r1
+      let (op, r3) ← parseOp (.int w) r2
+      let r4 ← parseLit [',', ' '] r3
+      let (more, r5) ← parseVecOperTail w (k + 1) r4
+      some (.aggCons op more, r5)
+  | _, _ => none
+
+/-- Operand at `<N x iW>` in the proved fragment: a plain operand (register, global,
+    `zeroinitializer`, `poison`). -/
+def parseVecOperand (n : Nat) (w : IntWidth) (cs : List Char) :
+    Option (Operand × List Char) :=
+  parseOp (.vec n (.int w)) cs
+
+def parseVecShiftInt (_op : VBinOp) (_dst : RegName) (mk : Nat → IntWidth → Operand → Operand → LLVMInstr)
+    (cs : List Char) : Option (LLVMInstr × List Char) := do
+  let r1 ← parseLit [' '] cs
+  let (vty, r2) ← parseTypeFull r1
+  match vty with
+  | .vec n (.int w) =>
+    let r3 ← parseLit [' '] r2
+    let (a, r4) ← parseVecOperand n w r3
+    let r5 ← parseLit [',', ' '] r4
+    let (b, r6) ← parseVecOperand n w r5
+    some (mk n w a b, r6)
+  | _ => none
+
+def parseVecBinInt (op : VBinOp) (dst : RegName) (scalar : Option (LLVMInstr × List Char))
+    (cs : List Char) : Option (LLVMInstr × List Char) :=
+  match scalar with
+  | some r => some r
+  | none => parseVecShiftInt op dst (.vbin dst op) cs
+
 def parseBinInt (mk : OverflowFlags → IntWidth → Operand → Operand → LLVMInstr)
     (cs : List Char) : Option (LLVMInstr × List Char) := do
   let (fl, r1) := parseOverflowFlags cs
@@ -513,19 +584,19 @@ def parseDstInstrRhs (dst : RegName) (cs : List Char) : Option (LLVMInstr × Lis
     let (ptrOp, r7) ← parseOp (.ptr as_) r6
     let (al, r8) := parseAlign r7
     some (.load dst vol ty ptrOp al as_, r8)
-  | 'a' :: 'd' :: 'd' :: rest => parseBinInt (.add dst) rest
-  | 's' :: 'u' :: 'b' :: rest => parseBinInt (.sub dst) rest
-  | 'm' :: 'u' :: 'l' :: rest => parseBinInt (.mul dst) rest
+  | 'a' :: 'd' :: 'd' :: rest => parseVecBinInt .add dst (parseBinInt (.add dst) rest) rest
+  | 's' :: 'u' :: 'b' :: rest => parseVecBinInt .sub dst (parseBinInt (.sub dst) rest) rest
+  | 'm' :: 'u' :: 'l' :: rest => parseVecBinInt .mul dst (parseBinInt (.mul dst) rest) rest
   | 'u' :: 'd' :: 'i' :: 'v' :: rest => parseExactBinInt (.udiv dst) rest
   | 's' :: 'd' :: 'i' :: 'v' :: rest => parseExactBinInt (.sdiv dst) rest
   | 'u' :: 'r' :: 'e' :: 'm' :: rest => parsePlainBinInt (.urem dst) rest
   | 's' :: 'r' :: 'e' :: 'm' :: rest => parsePlainBinInt (.srem dst) rest
-  | 'a' :: 'n' :: 'd' :: rest => parsePlainBinInt (.and_ dst) rest
-  | 'o' :: 'r' :: rest => parsePlainBinInt (.or_ dst) rest
-  | 'x' :: 'o' :: 'r' :: rest => parsePlainBinInt (.xor dst) rest
-  | 's' :: 'h' :: 'l' :: rest => parseBinInt (.shl dst) rest
-  | 'l' :: 's' :: 'h' :: 'r' :: rest => parseExactBinInt (.lshr dst) rest
-  | 'a' :: 's' :: 'h' :: 'r' :: rest => parseExactBinInt (.ashr dst) rest
+  | 'a' :: 'n' :: 'd' :: rest => parseVecBinInt .and_ dst (parsePlainBinInt (.and_ dst) rest) rest
+  | 'o' :: 'r' :: rest => parseVecBinInt .or_ dst (parsePlainBinInt (.or_ dst) rest) rest
+  | 'x' :: 'o' :: 'r' :: rest => parseVecBinInt .xor dst (parsePlainBinInt (.xor dst) rest) rest
+  | 's' :: 'h' :: 'l' :: rest => parseVecBinInt .shl dst (parseBinInt (.shl dst) rest) rest
+  | 'l' :: 's' :: 'h' :: 'r' :: rest => parseVecBinInt .lshr dst (parseExactBinInt (.lshr dst) rest) rest
+  | 'a' :: 's' :: 'h' :: 'r' :: rest => parseVecBinInt .ashr dst (parseExactBinInt (.ashr dst) rest) rest
   | 'i' :: 'c' :: 'm' :: 'p' :: ' ' :: rest => do
     let (pred, r1) ← parseICmp rest
     let r2 ← parseLit [' '] r1

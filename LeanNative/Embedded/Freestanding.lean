@@ -26,7 +26,7 @@ def isFreestandingModule (arch : EmbeddedArch) (m : LLVMModule) : Bool :=
         | .bitcast .. | .ptrtoint .. | .inttoptr ..
         | .load .. | .store .. | .getelementptr .. | .atomicrmw ..
         | .insertelement .. | .extractelement .. | .shufflevector ..
-        | .insertvalue .. | .extractvalue .. => true
+        | .insertvalue .. | .extractvalue .. | .vbin .. => true
 
 theorem isFreestandingModule_triple {arch : EmbeddedArch} {m : LLVMModule}
     (h : isFreestandingModule arch m = true) :

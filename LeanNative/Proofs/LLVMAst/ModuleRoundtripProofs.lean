@@ -1056,6 +1056,55 @@ private theorem parsePlainBinInt_append (mk : IntWidth → Operand → Operand �
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
   rw [parseOp_raw_append (.int w) bOp rest hb hni hnd]
 
+private theorem ppBareVal_vec_eq {n : Nat} {w : IntWidth} {op : Operand}
+    (h : VecOperandWellFormed n w op) :
+    PP.ppBareVal (.vec n (.int w)) op = PP.ppVal op := by
+  cases op with
+  | reg _ | global _ | constZero | poison => rfl
+  | aggNil => exact False.elim h
+  | aggCons _ _ => exact False.elim h
+  | constInt _ _ => exact False.elim h
+  | constFloat _ _ => exact False.elim h
+  | constNull => exact False.elim h
+  | constUndef => exact False.elim h
+
+private theorem vecOperand_toRaw {n : Nat} {w : IntWidth} {op : Operand}
+    (h : VecOperandWellFormed n w op) : WellFormedRawOp (.vec n (.int w)) op := by
+  cases op with
+  | reg _ | global _ | constZero | poison => exact h
+  | aggNil | aggCons _ _ | constInt _ _ | constFloat _ _ | constNull | constUndef => exact False.elim h
+
+private theorem parseVecOperand_append (n : Nat) (w : IntWidth) (op : Operand) (rest : List Char)
+    (hwf : VecOperandWellFormed n w op) (hni : NotIdentHead rest) (hnd : NotDigitHead rest) :
+    Parse.parseVecOperand n w ((PP.ppBareVal (.vec n (.int w)) op).toList ++ rest) = some (op, rest) := by
+  rw [ppBareVal_vec_eq hwf]
+  show Parse.parseOp (.vec n (.int w)) ((PP.ppVal op).toList ++ rest) = some (op, rest)
+  exact parseOp_raw_append (.vec n (.int w)) op rest (vecOperand_toRaw hwf) hni hnd
+
+private theorem parseVecShiftInt_append (mk : Nat → IntWidth → Operand → Operand → LLVMInstr)
+    (n : Nat) (w : IntWidth) (aOp bOp : Operand) (rest : List Char)
+    (ha : VecOperandWellFormed n w aOp) (hb : VecOperandWellFormed n w bOp)
+    (hni : NotIdentHead rest) (hnd : NotDigitHead rest) :
+    Parse.parseVecShiftInt .add "" mk
+      ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++ PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++
+        PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) =
+      some (mk n w aOp bOp, rest) := by
+  rw [ppBareVal_vec_eq ha, ppBareVal_vec_eq hb]
+  simp only [str_append_toList, List.append_assoc, tl_sp, tl_comma, List.cons_append, List.nil_append]
+  simp only [Parse.parseVecShiftInt]
+  simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
+  rcases op_head_ne_a (.vec n (.int w)) aOp (vecOperand_toRaw ha) with ⟨c, cs, hca, hop⟩
+  have hsuf : PP.ValidTypeSuffix (' ' :: ((PP.ppVal aOp).toList ++ ',' :: ' ' :: ((PP.ppVal bOp).toList ++ rest))) := by
+    rw [hop, List.cons_append]; exact .spaceNeA c _ hca
+  rw [parseTypeFull_append (.vec n (.int w)) _ hsuf]
+  simp only [Bind.bind, Option.bind, Parse.parseLit, beq_self_eq_true, ↓reduceIte]
+  rw [show (PP.ppVal aOp).toList ++ (',' :: ' ' :: ((PP.ppVal bOp).toList ++ rest)) =
+      (PP.ppBareVal (.vec n (.int w)) aOp).toList ++ (',' :: ' ' :: ((PP.ppVal bOp).toList ++ rest)) by rw [ppBareVal_vec_eq ha]]
+  rw [parseVecOperand_append n w aOp _ ha (by simp [NotIdentHead, isIdentChar]) (by simp [NotDigitHead, isDigitChar])]
+  simp only [Bind.bind, Option.bind, Parse.parseLit, beq_self_eq_true, ↓reduceIte]
+  rw [show (PP.ppVal bOp).toList ++ rest = (PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest by rw [ppBareVal_vec_eq hb]]
+  rw [parseVecOperand_append n w bOp rest hb hni hnd]
+
 private theorem parseFloatBin_append (mk : FloatWidth → Operand → Operand → LLVMInstr)
     (fw : FloatWidth) (aOp bOp : Operand) (rest : List Char)
     (ha : WellFormedRawOp (.float fw) aOp) (hb : WellFormedRawOp (.float fw) bOp)
@@ -1247,6 +1296,125 @@ private theorem parseDst_extVal (dst : RegName) (cs : List Char) :
           let (idxs, r2) ← Parse.parseNatTail (r1.length + 1) r1
           some (.extractvalue dst ty aggOp idxs, r2)) := rfl
 
+private theorem parseVecBinInt_none {op : VBinOp} {dst : RegName}
+    {scalar : Option (LLVMInstr × List Char)} {cs : List Char} (h : scalar = none) :
+    Parse.parseVecBinInt op dst scalar cs = Parse.parseVecShiftInt op dst (.vbin dst op) cs := by
+  simp [Parse.parseVecBinInt, h]
+
+private theorem vecTail_chars (n : Nat) (w : IntWidth) (aOp bOp : Operand) (rest : List Char) :
+    ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++ PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++
+      PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) =
+      ' ' :: '<' :: TargetIR.natDigits n ++ ' ' :: 'x' :: ' ' :: PP.typeChars (.int w) ++
+      '>' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) aOp).toList ++
+      ',' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest := by
+  simp [PP.ppType, PP.typeChars, str_append_toList, tl_sp, tl_comma, List.append_assoc]
+
+private theorem parseIntWidth_none_lt (rest : List Char) :
+    Parse.parseIntWidth ('<' :: rest) = none := rfl
+
+private theorem parseBinInt_none_vec
+    (mk : OverflowFlags → IntWidth → Operand → Operand → LLVMInstr)
+    (n : Nat) (w : IntWidth) (aOp bOp : Operand) (rest : List Char) :
+    Parse.parseBinInt mk
+      ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++ PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++
+        PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) = none := by
+  rw [vecTail_chars n w aOp bOp rest]
+  simp only [Parse.parseBinInt]
+  have hfl : Parse.parseOverflowFlags (' ' :: '<' :: TargetIR.natDigits n ++ ' ' :: 'x' :: ' ' ::
+      PP.typeChars (.int w) ++ '>' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) aOp).toList ++
+      ',' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) =
+    (.none, ' ' :: '<' :: TargetIR.natDigits n ++ ' ' :: 'x' :: ' ' :: PP.typeChars (.int w) ++
+      '>' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) aOp).toList ++
+      ',' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) := rfl
+  rw [hfl]
+  simp [Parse.parseLit, parseIntWidth_none_lt]
+
+private theorem parsePlainBinInt_none_vec
+    (mk : IntWidth → Operand → Operand → LLVMInstr)
+    (n : Nat) (w : IntWidth) (aOp bOp : Operand) (rest : List Char) :
+    Parse.parsePlainBinInt mk
+      ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++ PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++
+        PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) = none := by
+  rw [vecTail_chars n w aOp bOp rest]
+  simp [Parse.parsePlainBinInt, Parse.parseLit, parseIntWidth_none_lt]
+
+private theorem parseExactBinInt_none_vec
+    (mk : Bool → IntWidth → Operand → Operand → LLVMInstr)
+    (n : Nat) (w : IntWidth) (aOp bOp : Operand) (rest : List Char) :
+    Parse.parseExactBinInt mk
+      ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++ PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++
+        PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) = none := by
+  rw [vecTail_chars n w aOp bOp rest]
+  simp only [Parse.parseExactBinInt]
+  have hex : Parse.parseExact (' ' :: '<' :: TargetIR.natDigits n ++ ' ' :: 'x' :: ' ' ::
+      PP.typeChars (.int w) ++ '>' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) aOp).toList ++
+      ',' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) =
+    (false, ' ' :: '<' :: TargetIR.natDigits n ++ ' ' :: 'x' :: ' ' :: PP.typeChars (.int w) ++
+      '>' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) aOp).toList ++
+      ',' :: ' ' :: (PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) := rfl
+  rw [hex]
+  simp [Parse.parseLit, parseIntWidth_none_lt]
+
+private theorem parseDst_vbin_add (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('a' :: 'd' :: 'd' :: cs) =
+      Parse.parseVecBinInt .add dst (Parse.parseBinInt (.add dst) cs) cs := rfl
+private theorem parseDst_vbin_sub (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('s' :: 'u' :: 'b' :: cs) =
+      Parse.parseVecBinInt .sub dst (Parse.parseBinInt (.sub dst) cs) cs := rfl
+private theorem parseDst_vbin_mul (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('m' :: 'u' :: 'l' :: cs) =
+      Parse.parseVecBinInt .mul dst (Parse.parseBinInt (.mul dst) cs) cs := rfl
+private theorem parseDst_vbin_and (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('a' :: 'n' :: 'd' :: cs) =
+      Parse.parseVecBinInt .and_ dst (Parse.parsePlainBinInt (.and_ dst) cs) cs := rfl
+private theorem parseDst_vbin_or (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('o' :: 'r' :: cs) =
+      Parse.parseVecBinInt .or_ dst (Parse.parsePlainBinInt (.or_ dst) cs) cs := rfl
+private theorem parseDst_vbin_xor (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('x' :: 'o' :: 'r' :: cs) =
+      Parse.parseVecBinInt .xor dst (Parse.parsePlainBinInt (.xor dst) cs) cs := rfl
+private theorem parseDst_vbin_shl (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('s' :: 'h' :: 'l' :: cs) =
+      Parse.parseVecBinInt .shl dst (Parse.parseBinInt (.shl dst) cs) cs := rfl
+private theorem parseDst_vbin_lshr (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('l' :: 's' :: 'h' :: 'r' :: cs) =
+      Parse.parseVecBinInt .lshr dst (Parse.parseExactBinInt (.lshr dst) cs) cs := rfl
+private theorem parseDst_vbin_ashr (dst : RegName) (cs : List Char) :
+    Parse.parseDstInstrRhs dst ('a' :: 's' :: 'h' :: 'r' :: cs) =
+      Parse.parseVecBinInt .ashr dst (Parse.parseExactBinInt (.ashr dst) cs) cs := rfl
+
+private theorem parseDst_vbin_tail (op : VBinOp) (dst : RegName) (mnem : List Char)
+    (scalar : List Char → Option (LLVMInstr × List Char))
+    (n : Nat) (w : IntWidth) (aOp bOp : Operand) (rest : List Char)
+    (hmnem : (PP.ppVBinOp op).toList = mnem)
+    (hdst_parse : ∀ cs, Parse.parseDstInstrRhs dst (mnem ++ cs) =
+      Parse.parseVecBinInt op dst (scalar cs) cs)
+    (hscalar_none : scalar ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++
+        PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++ PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest) = none)
+    (ha : VecOperandWellFormed n w aOp) (hb : VecOperandWellFormed n w bOp)
+    (hni : NotIdentHead rest) (hnd : NotDigitHead rest) :
+    Parse.parseDstInstrRhs dst ((PP.ppVBinOp op).toList ++
+      ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++ PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++
+        PP.ppBareVal (.vec n (.int w)) bOp).toList ++ rest)) =
+      some (.vbin dst op n w aOp bOp, rest) := by
+  rw [hmnem, hdst_parse, parseVecBinInt_none hscalar_none]
+  exact parseVecShiftInt_append (.vbin dst op) n w aOp bOp rest ha hb hni hnd
+
+private theorem parseInstr_vbin_append (op : VBinOp) (dst : RegName) (n : Nat) (w : IntWidth)
+    (aOp bOp : Operand) (rest : List Char) (hdst : ValidIdent dst)
+    (hparse : Parse.parseDstInstrRhs dst ((PP.ppVBinOp op).toList ++
+      ((" " ++ PP.ppType (.vec n (.int w)) ++ " " ++ PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++
+        PP.ppBareVal (.vec n (.int w)) bOp).toList ++ '\n' :: rest)) =
+      some (.vbin dst op n w aOp bOp, '\n' :: rest)) :
+    Parse.parseInstr ((PP.ppInstr (.vbin dst op n w aOp bOp)).toList ++ '\n' :: rest) =
+      some (.vbin dst op n w aOp bOp, '\n' :: rest) := by
+  have h1 : PP.ppInstr (.vbin dst op n w aOp bOp) =
+      "%" ++ dst ++ " = " ++ (PP.ppVBinOp op ++ (" " ++ PP.ppType (.vec n (.int w)) ++ " " ++
+        PP.ppBareVal (.vec n (.int w)) aOp ++ ", " ++ PP.ppBareVal (.vec n (.int w)) bOp)) := by
+    simp only [PP.ppInstr, String.append_assoc]
+  rw [h1, parseInstr_dst_prefix dst _ _ hdst, str_append_toList, List.append_assoc]
+  exact hparse
+
 private theorem parseInstr_append (ins : LLVMInstr) (rest : List Char)
     (hwf : WellFormedInstr ins) :
     Parse.parseInstr ((PP.ppInstr ins).toList ++ '\n' :: rest) = some (ins, '\n' :: rest) := by
@@ -1334,28 +1502,36 @@ private theorem parseInstr_append (ins : LLVMInstr) (rest : List Char)
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('a' :: 'd' :: 'd' :: ((PP.ppFlags fl ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parseBinInt_append (.add dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_add]
+    rw [parseBinInt_append (.add dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | sub dst fl w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.sub dst fl w aOp bOp) = "%" ++ dst ++ " = " ++ ("sub" ++ (PP.ppFlags fl ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('s' :: 'u' :: 'b' :: ((PP.ppFlags fl ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parseBinInt_append (.sub dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_sub]
+    rw [parseBinInt_append (.sub dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | mul dst fl w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.mul dst fl w aOp bOp) = "%" ++ dst ++ " = " ++ ("mul" ++ (PP.ppFlags fl ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('m' :: 'u' :: 'l' :: ((PP.ppFlags fl ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parseBinInt_append (.mul dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_mul]
+    rw [parseBinInt_append (.mul dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | shl dst fl w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.shl dst fl w aOp bOp) = "%" ++ dst ++ " = " ++ ("shl" ++ (PP.ppFlags fl ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('s' :: 'h' :: 'l' :: ((PP.ppFlags fl ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parseBinInt_append (.shl dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_shl]
+    rw [parseBinInt_append (.shl dst) fl w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | udiv dst ex w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.udiv dst ex w aOp bOp) = "%" ++ dst ++ " = " ++ ("udiv" ++ (PP.ppExact ex ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
@@ -1376,14 +1552,18 @@ private theorem parseInstr_append (ins : LLVMInstr) (rest : List Char)
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('l' :: 's' :: 'h' :: 'r' :: ((PP.ppExact ex ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parseExactBinInt_append (.lshr dst) ex w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_lshr]
+    rw [parseExactBinInt_append (.lshr dst) ex w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | ashr dst ex w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.ashr dst ex w aOp bOp) = "%" ++ dst ++ " = " ++ ("ashr" ++ (PP.ppExact ex ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('a' :: 's' :: 'h' :: 'r' :: ((PP.ppExact ex ++ " " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parseExactBinInt_append (.ashr dst) ex w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_ashr]
+    rw [parseExactBinInt_append (.ashr dst) ex w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | urem dst w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.urem dst w aOp bOp) = "%" ++ dst ++ " = " ++ ("urem" ++ (" " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
@@ -1404,21 +1584,27 @@ private theorem parseInstr_append (ins : LLVMInstr) (rest : List Char)
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('a' :: 'n' :: 'd' :: ((" " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parsePlainBinInt_append (.and_ dst) w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_and]
+    rw [parsePlainBinInt_append (.and_ dst) w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | or_ dst w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.or_ dst w aOp bOp) = "%" ++ dst ++ " = " ++ ("or" ++ (" " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('o' :: 'r' :: ((" " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parsePlainBinInt_append (.or_ dst) w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_or]
+    rw [parsePlainBinInt_append (.or_ dst) w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | xor dst w aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.xor dst w aOp bOp) = "%" ++ dst ++ " = " ++ ("xor" ++ (" " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp)) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
     rw [h1, parseInstr_dst_prefix dst _ _ hdst]
     rw [str_append_toList, List.append_assoc]
     change Parse.parseDstInstrRhs dst ('x' :: 'o' :: 'r' :: ((" " ++ w.pp ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp).toList ++ '\n' :: rest)) = _
-    exact parsePlainBinInt_append (.xor dst) w aOp bOp ('\n' :: rest) ha hb hniNL hndNL
+    rw [parseDst_vbin_xor]
+    rw [parsePlainBinInt_append (.xor dst) w aOp bOp ('\n' :: rest) ha hb hniNL hndNL]
+    rfl
   | icmp dst pred ty aOp bOp =>
     rcases hwf with ⟨hdst, ha, hb⟩
     have h1 : PP.ppInstr (.icmp dst pred ty aOp bOp) = "%" ++ dst ++ " = " ++ ("icmp " ++ PP.ppICmp pred ++ " " ++ PP.ppType ty ++ " " ++ PP.ppVal aOp ++ ", " ++ PP.ppVal bOp) := by simp only [PP.ppInstr, String.append_assoc]; rw [← @String.append_assoc " = "]; rfl
@@ -1752,6 +1938,45 @@ private theorem parseInstr_append (ins : LLVMInstr) (rest : List Char)
     rw [parseTypedOp_append ty aggOp _ hagg htail.1 htail.2]
     simp only [Bind.bind, Option.bind]
     rw [parseNatTail_append idxs ('\n' :: rest) _ (natTail_len_le idxs ('\n' :: rest)) hncNL hndNL]
+  | vbin dst op n w aOp bOp =>
+    rcases hwf with ⟨hdst, ha, hb⟩
+    cases op with
+    | add =>
+      exact parseInstr_vbin_append .add dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .add dst ['a', 'd', 'd'] (Parse.parseBinInt (.add dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_add dst cs) (parseBinInt_none_vec (.add dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | sub =>
+      exact parseInstr_vbin_append .sub dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .sub dst ['s', 'u', 'b'] (Parse.parseBinInt (.sub dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_sub dst cs) (parseBinInt_none_vec (.sub dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | mul =>
+      exact parseInstr_vbin_append .mul dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .mul dst ['m', 'u', 'l'] (Parse.parseBinInt (.mul dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_mul dst cs) (parseBinInt_none_vec (.mul dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | and_ =>
+      exact parseInstr_vbin_append .and_ dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .and_ dst ['a', 'n', 'd'] (Parse.parsePlainBinInt (.and_ dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_and dst cs) (parsePlainBinInt_none_vec (.and_ dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | or_ =>
+      exact parseInstr_vbin_append .or_ dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .or_ dst ['o', 'r'] (Parse.parsePlainBinInt (.or_ dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_or dst cs) (parsePlainBinInt_none_vec (.or_ dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | xor =>
+      exact parseInstr_vbin_append .xor dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .xor dst ['x', 'o', 'r'] (Parse.parsePlainBinInt (.xor dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_xor dst cs) (parsePlainBinInt_none_vec (.xor dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | shl =>
+      exact parseInstr_vbin_append .shl dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .shl dst ['s', 'h', 'l'] (Parse.parseBinInt (.shl dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_shl dst cs) (parseBinInt_none_vec (.shl dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | lshr =>
+      exact parseInstr_vbin_append .lshr dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .lshr dst ['l', 's', 'h', 'r'] (Parse.parseExactBinInt (.lshr dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_lshr dst cs) (parseExactBinInt_none_vec (.lshr dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
+    | ashr =>
+      exact parseInstr_vbin_append .ashr dst n w aOp bOp rest hdst
+        (parseDst_vbin_tail .ashr dst ['a', 's', 'h', 'r'] (Parse.parseExactBinInt (.ashr dst)) n w aOp bOp ('\n' :: rest) rfl
+          (fun cs => parseDst_vbin_ashr dst cs) (parseExactBinInt_none_vec (.ashr dst) n w aOp bOp ('\n' :: rest)) ha hb hniNL hndNL)
 
 private theorem parsePhiArmsAux_append (ty : LLVMType) (arms : List (Operand × BlockLabel))
     (rest : List Char) (fuel : Nat) (hf : arms.length ≤ fuel)
@@ -2154,6 +2379,35 @@ private theorem parsePhi_on_instr_none (ins : LLVMInstr) (rest : List Char)
   | extractvalue dst _ _ _ =>
     simp only [PP.ppInstr, String.append_assoc]
     exact hdst_ne_phi_r dst "extractvalue " _ 'e' _ hwf.1 rfl (by decide)
+  | vbin dst op _ _ _ _ =>
+    cases op with
+    | add =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "add " _ 'a' _ hwf.1 rfl (by decide)
+    | sub =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "sub " _ 's' _ hwf.1 rfl (by decide)
+    | mul =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "mul " _ 'm' _ hwf.1 rfl (by decide)
+    | and_ =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "and " _ 'a' _ hwf.1 rfl (by decide)
+    | or_ =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "or " _ 'o' _ hwf.1 rfl (by decide)
+    | xor =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "xor " _ 'x' _ hwf.1 rfl (by decide)
+    | shl =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "shl " _ 's' _ hwf.1 rfl (by decide)
+    | lshr =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "lshr " _ 'l' _ hwf.1 rfl (by decide)
+    | ashr =>
+      simp only [PP.ppInstr, PP.ppVBinOp, String.append_assoc]
+      exact hdst_ne_phi_r dst "ashr " _ 'a' _ hwf.1 rfl (by decide)
 
 private theorem parsePhi_on_term_none (t : Terminator) (rest : List Char) :
     Parse.parsePhi ((PP.ppTerm t).toList ++ rest) = none := by

@@ -6,6 +6,8 @@ import LeanNative.Backend.TargetIR
 import LeanNative.Backend.LLVMAst
 import LeanNative.Backend.RuntimeAbi
 import LeanNative.Backend.LLVMLower
+import LeanNative.Backend.SimdLower
+import LeanNative.Backend.SimdChoose
 import LeanNative.Backend.VeIRValidator
 import LeanNative.Backend.FastCheck
 import LeanNative.Backend.Semantics
