@@ -13,6 +13,9 @@ Pure-kernel proofs, with no SAT or compiled-code evaluation:
    certified through `withFallback`, and four refuted mutants (`symm` at `.refines`, `.refines`
    congruence through `freeze`, splitting one `freeze` into two without `nonPoison`, oversized
    witness).
+4. `dischargeCtx_sound`: a structurally discharged `CtxFact` (`nonPoison` of a constant,
+   `shiftLt` / `bitsLt` of a constant or `y & const`) holds in every environment, plus the guarded
+   shift / low-mask rewrites with discharged facts and a refuted mask elision without `shiftLt`.
 -/
 
 namespace LeanNative.Proofs.Passes.CongruenceDagProofs
@@ -159,6 +162,76 @@ theorem nonPoison_bits {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env d
   | poison => simp
   | bits w b => intro ⟨hw, hb⟩ _; subst hw; exact ⟨b, rfl, hb⟩
 
+/-! ## Structural guard discharge -/
+
+/-- Masking with `2^j - 1` is the identity on words below `2^j`. -/
+theorem and_lowmask_eq {b c : BitVec 64} {j : Nat} (hb : b.toNat < 2 ^ j)
+    (hc : c.toNat + 1 = 2 ^ j) : b &&& c = b := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, show c.toNat = 2 ^ j - 1 by omega, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.mod_eq_of_lt hb]
+
+theorem widthBound64_pow (w : IntWidth) : ∃ j, (widthBound64 w).toNat = 2 ^ j := by
+  exact match w with
+    | .i1 => ⟨0, rfl⟩ | .i8 => ⟨3, rfl⟩ | .i16 => ⟨4, rfl⟩ | .i32 => ⟨5, rfl⟩
+    | .i64 => ⟨6, rfl⟩ | .i128 => ⟨7, rfl⟩ | .i256 => ⟨8, rfl⟩ | .i512 => ⟨9, rfl⟩
+
+theorem clampWidth_toNat_le (w : IntWidth) (b : BitVec 64) :
+    (clampWidth w b).toNat ≤ b.toNat := by
+  simp only [clampWidth, BitVec.toNat_and]; exact Nat.and_le_left
+
+/-- `bitsUpper` is an inclusive upper bound on the node's defined value in every environment. -/
+theorem bitsUpper_sound {n u : Nat} (h : bitsUpper dag n = some u) {w : IntWidth} {b : BitVec 64}
+    (hv : evalDag env dag n = .bits w b) : b.toNat ≤ u := by
+  unfold bitsUpper at h; split at h
+  · rename_i c _ _ hn; cases h
+    rw [evalDag_node hn] at hv; cases hv; exact Nat.le_refl _
+  · rename_i y k hn; split at h
+    · rename_i c hk; cases h
+      rw [evalDag_node hn, evalDag_const hk] at hv; simp only [evalOp] at hv
+      revert hv; cases evalDag env dag y with
+      | poison => simp [evalBin]
+      | bits _ yb =>
+        simp only [evalBin, VeIRWord.bits.injEq, and_imp]; rintro - rfl
+        refine Nat.le_trans (clampWidth_toNat_le _ _) ?_
+        rw [BitVec.toNat_and]; exact Nat.and_le_right
+    · cases h
+  · cases h
+
+/-- **Discharge soundness.** A structurally discharged guard holds in every environment. -/
+theorem dischargeCtx_sound {c : CtxFact} (h : dischargeCtx dag c = true) : c.Holds env dag := by
+  cases c with
+  | nonPoison n =>
+    simp only [dischargeCtx] at h; split at h
+    · rename_i k hk; simp only [CtxFact.Holds]; rw [evalDag_const hk]; simp
+    · cases h
+  | shiftLt n =>
+    simp only [dischargeCtx] at h; split at h
+    · rename_i u hu; intro w b hv
+      exact Nat.lt_of_le_of_lt (bitsUpper_sound hu hv) (of_decide_eq_true h)
+    · cases h
+  | bitsLt n k =>
+    simp only [dischargeCtx] at h; split at h
+    · rename_i u hu; intro w b hv
+      exact Nat.lt_of_le_of_lt (bitsUpper_sound hu hv) (of_decide_eq_true h)
+    · cases h
+
+theorem ctxHolds_sound {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) {c : CtxFact}
+    (h : ctxHolds dag ctx c = true) : c.Holds env dag := by
+  simp only [ctxHolds, Bool.or_eq_true, decide_eq_true_eq] at h
+  exact h.elim (hctx c) dischargeCtx_sound
+
+/-- A non-poison node satisfying `shiftLt` is a clamped word that is a valid shift amount. -/
+theorem shift_bits {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) {y : Nat}
+    (hy : ctxHolds dag ctx (.nonPoison y) = true) (hs : ctxHolds dag ctx (.shiftLt y) = true) :
+    ∃ b, evalDag env dag y = .bits dag.width b ∧ clampWidth dag.width b = b ∧
+      b.toNat < (widthBound64 dag.width).toNat := by
+  have hw := evalDag_wf (env := env) (dag := dag) y
+  have hp := ctxHolds_sound hctx hy; have hl := ctxHolds_sound hctx hs
+  simp only [CtxFact.Holds] at hp hl; revert hw hp hl; cases evalDag env dag y with
+  | poison => simp
+  | bits w b => intro ⟨hw, hb⟩ _ hl; subst hw; exact ⟨b, rfl, hb, hl _ _ rfl⟩
+
 theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagStep} {f : Fact}
     (hctx : ∀ c ∈ ctx, c.Holds env dag) (hfacts : ∀ g ∈ facts, FactHolds env dag g)
     (h : checkDagStep dag ctx facts s = some f) : FactHolds env dag f := by
@@ -207,6 +280,46 @@ theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagSte
   · -- freeze_nonPoison
     rename_i a _ x _ ha hx; obtain ⟨b, ex, -⟩ := nb hx
     rw [evalDag_node ha, ex]; rfl
+  · -- shift_mask_elim
+    rename_i a b _ op x m ha _ op' x' y' hb _ y k hm _ c hk hc
+    obtain ⟨hop, hop', hx', hy', hcw, hs⟩ := hc
+    rw [evalDag_node ha, evalDag_node hb, evalDag_node hm, evalDag_const hk]
+    simp only [hop', hx', hy']
+    have hl := ctxHolds_sound hctx hs; simp only [CtxFact.Holds] at hl
+    have hwy := wf y; revert hl hwy
+    cases evalDag env dag y with
+    | poison => intro _ _; rcases hop with rfl | rfl <;>
+        cases evalDag env dag x <;> simp [polarityRel, evalOp, evalBin, evalShl, evalLshr]
+    | bits w yb =>
+      rintro hl ⟨rfl, hyb⟩
+      obtain ⟨j, hj⟩ := widthBound64_pow dag.width
+      have hand : yb &&& clampWidth dag.width c = yb :=
+        and_lowmask_eq (hj ▸ hl _ _ rfl) (hj ▸ hcw)
+      simp only [polarityRel, evalOp, evalBin, hand, hyb]
+  · -- freeze_shift
+    rename_i a _ s _ ha _ op x y hs hc
+    obtain ⟨hop, hx, hy, hsl⟩ := hc
+    obtain ⟨yb, ey, hyb, hlt⟩ := shift_bits hctx hy hsl
+    have hpx := ctxHolds_sound hctx hx; simp only [CtxFact.Holds] at hpx
+    rw [evalDag_node ha, evalDag_node hs, ey]
+    have hult : (clampWidth dag.width yb).ult (widthBound64 dag.width) = true := by
+      rw [hyb]; exact decide_eq_true hlt
+    revert hpx; cases evalDag env dag x with
+    | poison => simp
+    | bits _ xb =>
+      intro _; rcases hop with rfl | rfl <;>
+        simp [polarityRel, evalOp, evalShl, evalLshr, evalFreeze, hult]
+  · -- band_lowmask
+    rename_i a j _ y k ha _ c hk _ hc
+    obtain ⟨hcw, hs⟩ := hc
+    rw [evalDag_node ha, evalDag_const hk]
+    have hl := ctxHolds_sound hctx hs; simp only [CtxFact.Holds] at hl
+    have hwy := wf y; revert hl hwy
+    cases evalDag env dag y with
+    | poison => intro _ _; simp [polarityRel, evalOp, evalBin]
+    | bits w yb =>
+      rintro hl ⟨rfl, hyb⟩
+      simp only [polarityRel, evalOp, evalBin, and_lowmask_eq (hl _ _ rfl) hcw, hyb]
 
 theorem runTrace_sound {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) :
     ∀ (steps : List DagStep) (facts out : Array Fact), (∀ g ∈ facts, FactHolds env dag g) →
@@ -303,5 +416,40 @@ theorem oversized_witness_falls_back :
     (dagRewriteGate demoDag demoCtx .eqExact 4).evalGate 8 demoTrace 4 = none ∧
       (dagRewriteGate demoDag demoCtx .eqExact 4).withFallback 8 demoTrace 4 = 8 :=
   ⟨evalGate_rejects_oversized _ _ _ _ (by decide), by decide⟩
+
+/-! ## Discharged guard facts -/
+
+/-- At `i64`: `x << ((y & 63) & 63)` (node 4) and `x << (y & 63)` (node 3); `freeze (x << 5)`
+(node 7); `x << y` (node 9). -/
+def shiftDag : Dag where
+  width := .i64
+  nodes := #[⟨.var 0, 0, 0⟩, ⟨.var 1, 0, 0⟩, ⟨.const 63, 0, 0⟩, ⟨.band, 1, 2⟩, ⟨.band, 3, 2⟩,
+    ⟨.shl, 0, 4⟩, ⟨.shl, 0, 3⟩, ⟨.const 5, 0, 0⟩, ⟨.shl, 0, 7⟩, ⟨.freeze, 8, 0⟩, ⟨.shl, 0, 1⟩]
+
+/-- `shiftLt (y & 63)` is discharged structurally, so the mask is dropped with no caller
+assumption, and the rewrite is exact in every environment. -/
+theorem shift_mask_elim_discharged (env : Nat → VeIRWord) :
+    dischargeCtx shiftDag (.shiftLt 3) = true ∧
+      (dagRewriteGate shiftDag [] .eqExact 4).withFallback 5 [.shift_mask_elim 5 6] 6 = 6 ∧
+      evalDag env shiftDag 5 = evalDag env shiftDag 6 :=
+  ⟨by decide, by decide,
+    checkDagTrace_sound (steps := [.shift_mask_elim 5 6]) (p := .eqExact) (ctx := [])
+      (by simp) (by decide)⟩
+
+/-- `freeze (x << 5) ⟶ x << 5`: `nonPoison 7` and `shiftLt 7` are discharged from the constant,
+only `nonPoison x` is assumed. -/
+theorem freeze_shift_discharged (env : Nat → VeIRWord)
+    (hx : CtxFact.Holds env shiftDag (.nonPoison 0)) :
+    evalDag env shiftDag 9 = evalDag env shiftDag 8 :=
+  checkDagTrace_sound (steps := [.freeze_shift 9]) (p := .eqExact) (ctx := [.nonPoison 0])
+    (by simpa using hx) (by decide)
+
+/-- Without a dischargeable `shiftLt y`, dropping the mask is rejected; it is wrong at `y = 64`. -/
+theorem shift_mask_elim_needs_shiftLt :
+    dischargeCtx shiftDag (.shiftLt 1) = false ∧
+      checkDagStep shiftDag [] #[] (.shift_mask_elim 6 10) = none ∧
+      evalDag (fun i => if i = 0 then .bits .i64 1 else .bits .i64 64) shiftDag 6 ≠
+        evalDag (fun i => if i = 0 then .bits .i64 1 else .bits .i64 64) shiftDag 10 := by
+  decide
 
 end LeanNative.Proofs.Passes.CongruenceDagProofs
