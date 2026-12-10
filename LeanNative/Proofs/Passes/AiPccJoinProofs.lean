@@ -614,6 +614,12 @@ theorem witnessLoop_refines :
     rw [h] at hw
     exact ⟨c', rfl, by simpa using hw, fun _ => certify_refines_top h⟩
 
+/-- Widening at the cutpoint: the solver certifies the doubling loop (guard elided) in 4 rounds. -/
+theorem doublingLoop_certified :
+    (certify (solve 8 AEnv.top doublingLoop 4) AEnv.top doublingLoop).map hasGuard =
+      some false := by
+  decide +kernel
+
 /-- Mutant: with mask `127` the guard `x <u 64` is not provable, so it is kept. -/
 theorem mutant_mask127_guard_kept :
     (certify (solve 8 AEnv.top (maskLoop 127) 8) AEnv.top (maskLoop 127)).map hasGuard =

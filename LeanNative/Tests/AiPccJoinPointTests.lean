@@ -6,7 +6,8 @@ import LeanNative.Proofs.Passes.AiPccJoinProofs
 
 Compile-time `#guard` checks for the `LNIR0` `jp` / `jmp` wiring of the reduced-product checker:
 1. The shift-mask loop is certified and its guard is elided (no unrolling: one `jp` invariant).
-2. The solver widened the loop variable at the cutpoint and kept the loop-invariant bound `64`.
+2. The solver widened the loop variable at the cutpoint and kept the loop-invariant bound `64`;
+   the doubling loop (`p := p + p`) converges only because of widening.
 3. Mutants: mask `127` keeps the guard, a forged cutpoint invariant is rejected, a `jmp` with the
    wrong arity is rejected, and an unprovable `wordEq` guard is kept.
 4. `checkAll` rejects a CFG whose successor escapes the vertex range.
@@ -24,6 +25,7 @@ open LeanNative.Analysis.AiPccJoin
 #guard (witnessCert.inv 7 2).tnum == Tnum.top
 #guard witnessCert.inv 7 1 == Abst.ofConst 64
 #guard witnessCert.params 7 == [2]
+#guard (certify (solve 8 AEnv.top doublingLoop 4) AEnv.top doublingLoop).map hasGuard == some false
 
 #guard (certify (solve 8 AEnv.top (maskLoop 127) 8) AEnv.top (maskLoop 127)).map hasGuard ==
   some true

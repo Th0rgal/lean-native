@@ -386,6 +386,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.witnessLoop_refines
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_mask127_guard_kept
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_forged_invariant_rejected
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.doublingLoop_certified
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

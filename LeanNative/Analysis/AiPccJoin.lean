@@ -252,6 +252,17 @@ def witnessLoop : Code := maskLoop 63
 /-- The solver's certificate for the witness. -/
 def witnessCert : JpCert := solve 8 AEnv.top witnessLoop 8
 
+/-- Doubling loop `p := p + p` from `1`: the plain join chain of `p` never stabilizes (its tnum and
+    interval keep moving), so only the widening at the cutpoint lets the solver converge. -/
+def doublingLoop : Code :=
+  .letLit 0 (.scalar .i64) (wlit 1) <| .letLit 1 (.scalar .i64) (wlit 64) <|
+  .jp 7 [wparam 2]
+    (.letLit 3 (.scalar .i64) (wlit 63) <| .letOp 4 (.scalar .i64) (.band .i64) [2, 3] <|
+      .guard (.wordUlt .i64 4 1)
+        (.letOp 6 (.scalar .i64) (.add .i64) [2, 2] <| .jmp 7 [6])
+        .unreachable)
+    (.jmp 7 [0])
+
 /-- A forged certificate that claims the loop variable stays `0` at the cutpoint. -/
 def forgedCert : JpCert :=
   { witnessCert with inv := fun id => (witnessCert.inv id).set 2 (Abst.ofConst 0) }
