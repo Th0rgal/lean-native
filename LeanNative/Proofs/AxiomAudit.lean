@@ -22,6 +22,7 @@ import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.Passes.DagEmbedProofs
 import LeanNative.Proofs.Passes.AiPccJoinProofs
 import LeanNative.Proofs.Passes.DagLandProofs
+import LeanNative.Proofs.Passes.GuardVectorProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -422,6 +423,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_sound
   , ``LeanNative.Proofs.Passes.DagLandProofs.landCodeWith_sound
   , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_refused
+  , ``LeanNative.Proofs.Passes.orConj_refuted
+  , ``LeanNative.Proofs.Passes.laxUniqueGuard_refuted
+  , ``LeanNative.Proofs.Passes.zextAsSext_refuted
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

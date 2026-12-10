@@ -115,7 +115,7 @@ open LeanNative.Semantics
 #guard evalPrimOp (.sle .i64) [.word .i64 0#64, .word .i64 0xFFFFFFFFFFFFFFFF#64] {}
   == some (.word .i1 0#64)
 
-/-! ## D. Lowering + print/parse roundtrip for both vector families -/
+/-! ## D. Lowering + print/parse round-trip smoke test for both vector families -/
 
 -- Guards on a `.conj` of `.wordUlt` and `.hasTag`, then branches via `cases` and returns.
 def guardConjLNIR0 : LNIR0.Decl := {
