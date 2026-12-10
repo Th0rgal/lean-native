@@ -1,6 +1,6 @@
 {
   "schema": "lean-native/wave1-census/v1",
-  "lean_native_base_commit": "0b54431968782b1bb4bf83eab0b63042f3b294c3",
+  "lean_native_base_commit": "736d063b89b57b6daf0099625e24525a6b2d80dd",
   "backend": "hybrid",
   "threshold_pct": 80.0,
   "command": "scripts/wave1_census.sh <root> <out.jsonl> <src-dirs> (3 jobs, 45 s per module, timeouts retried once alone)",
@@ -9,23 +9,24 @@
     {
       "project": "lean-sys",
       "repo": "https://github.com/Th0rgal/lean-sys",
-      "commit": "d379fd4942c6de27ad73de5610cef63751bf7b84",
-      "modules": 26,
-      "proved": 3603,
-      "fallback": 424,
-      "coverage_pct": 89.47,
+      "commit": "661b5c7097b1cab7c5683a7329e7e49c6e886dc2",
+      "modules": 27,
+      "proved": 3940,
+      "fallback": 440,
+      "coverage_pct": 89.95,
       "above_threshold": true,
       "acceptance": [
         "assembleModule+lowerDeclToFn"
       ],
       "errors": [],
       "fallback_reasons": {
-        "unsafe declaration excluded by policy": 296,
-        "nullary_or_closed_const": 73,
-        "calls_fallback_or_entry": 51,
+        "unsafe declaration excluded by policy": 305,
+        "nullary_or_closed_const": 75,
+        "calls_fallback_or_entry": 56,
         "large Nat literal requires stock/runtime shim": 4
       },
       "missing_runtime_shims": {
+        "lean_native_rt_byte_array_data": 3,
         "lean_native_rt_io_as_task": 2,
         "lean_native_rt_io_wait": 1,
         "lean_native_rt_int32_of_nat": 1,
@@ -42,37 +43,37 @@
           "module": "LeanSys",
           "proved": 210,
           "fallback": 2,
-          "seconds": 0.5
+          "seconds": 0.48
         },
         {
           "module": "LeanSys.Auth",
           "proved": 233,
           "fallback": 17,
-          "seconds": 1.91
+          "seconds": 1.74
         },
         {
           "module": "LeanSys.Codec",
-          "proved": 162,
+          "proved": 172,
           "fallback": 56,
-          "seconds": 2.04
+          "seconds": 1.91
         },
         {
           "module": "LeanSys.Contracts.MetaGate",
           "proved": 0,
           "fallback": 0,
-          "seconds": 0.37
+          "seconds": 0.33
         },
         {
           "module": "LeanSys.Contracts.SpeculativeGate",
           "proved": 10,
           "fallback": 0,
-          "seconds": 0.38
+          "seconds": 0.3
         },
         {
           "module": "LeanSys.Core",
-          "proved": 198,
-          "fallback": 17,
-          "seconds": 16.68
+          "proved": 262,
+          "fallback": 19,
+          "seconds": 21.51
         },
         {
           "module": "LeanSys.Gate",
@@ -84,140 +85,147 @@
           "module": "LeanSys.H2",
           "proved": 127,
           "fallback": 13,
-          "seconds": 1.91
+          "seconds": 1.76
         },
         {
           "module": "LeanSys.H3",
           "proved": 64,
           "fallback": 6,
-          "seconds": 0.69
+          "seconds": 0.67
         },
         {
           "module": "LeanSys.Hash",
           "proved": 28,
           "fallback": 4,
-          "seconds": 0.78
+          "seconds": 0.76
         },
         {
           "module": "LeanSys.Http",
-          "proved": 159,
-          "fallback": 34,
-          "seconds": 2.14
+          "proved": 211,
+          "fallback": 37,
+          "seconds": 3.66
         },
         {
           "module": "LeanSys.JsonRpc",
-          "proved": 8,
+          "proved": 17,
           "fallback": 6,
-          "seconds": 0.53
+          "seconds": 0.45
         },
         {
           "module": "LeanSys.Lsm",
-          "proved": 94,
-          "fallback": 25,
-          "seconds": 1.59
+          "proved": 129,
+          "fallback": 24,
+          "seconds": 3.28
         },
         {
           "module": "LeanSys.Mmap",
-          "proved": 132,
+          "proved": 142,
           "fallback": 21,
-          "seconds": 1.85
+          "seconds": 1.94
         },
         {
           "module": "LeanSys.Par",
           "proved": 137,
           "fallback": 13,
-          "seconds": 4.28
+          "seconds": 3.69
         },
         {
           "module": "LeanSys.Posix",
-          "proved": 366,
-          "fallback": 55,
-          "seconds": 2.3
+          "proved": 396,
+          "fallback": 59,
+          "seconds": 1.97
         },
         {
           "module": "LeanSys.ProcLog",
           "proved": 43,
           "fallback": 6,
-          "seconds": 0.58
+          "seconds": 0.57
         },
         {
           "module": "LeanSys.Quic",
           "proved": 75,
           "fallback": 6,
-          "seconds": 0.74
+          "seconds": 0.69
         },
         {
           "module": "LeanSys.Reactor",
-          "proved": 103,
-          "fallback": 37,
-          "seconds": 1.48
+          "proved": 129,
+          "fallback": 42,
+          "seconds": 1.49
         },
         {
           "module": "LeanSys.Sandbox",
           "proved": 77,
           "fallback": 7,
-          "seconds": 0.82
+          "seconds": 0.75
         },
         {
           "module": "LeanSys.Search",
           "proved": 80,
           "fallback": 32,
-          "seconds": 0.96
+          "seconds": 0.84
         },
         {
           "module": "LeanSys.Spec",
           "proved": 859,
           "fallback": 4,
-          "seconds": 7.57
+          "seconds": 7.98
         },
         {
           "module": "LeanSys.Sse",
-          "proved": 45,
-          "fallback": 7,
-          "seconds": 0.8
+          "proved": 89,
+          "fallback": 9,
+          "seconds": 1.4
         },
         {
           "module": "LeanSys.Store",
-          "proved": 232,
+          "proved": 248,
           "fallback": 32,
-          "seconds": 1.65
+          "seconds": 1.71
         },
         {
           "module": "LeanSys.Table",
           "proved": 54,
           "fallback": 12,
-          "seconds": 0.67
+          "seconds": 0.65
+        },
+        {
+          "module": "LeanSys.Wave3",
+          "proved": 41,
+          "fallback": 1,
+          "seconds": 5.27
         },
         {
           "module": "LeanSys.WebSocket",
           "proved": 93,
           "fallback": 12,
-          "seconds": 0.91
+          "seconds": 0.8
         }
       ]
     },
     {
       "project": "lean-ui",
       "repo": "https://github.com/Th0rgal/lean-ui",
-      "commit": "948bd6f3fe452d9ff7d7b3c0cc83b365f370bdca",
-      "modules": 36,
-      "proved": 3942,
-      "fallback": 606,
-      "coverage_pct": 86.68,
+      "commit": "f86c2c485d174fb69772fc7d06fc739d33449954",
+      "modules": 59,
+      "proved": 5791,
+      "fallback": 787,
+      "coverage_pct": 88.04,
       "above_threshold": true,
       "acceptance": [
         "assembleModule+lowerDeclToFn"
       ],
       "errors": [],
       "fallback_reasons": {
-        "nullary_or_closed_const": 346,
-        "unsafe declaration excluded by policy": 185,
-        "Float/Float32 C-ABI delegated to stock backend": 63,
-        "calls_fallback_or_entry": 11,
+        "nullary_or_closed_const": 444,
+        "unsafe declaration excluded by policy": 244,
+        "Float/Float32 C-ABI delegated to stock backend": 70,
+        "calls_fallback_or_entry": 28,
         "large Nat literal requires stock/runtime shim": 1
       },
       "missing_runtime_shims": {
-        "lean_native_rt_array_propagate_mark": 1
+        "lean_native_rt_array_propagate_mark": 2,
+        "lean_native_rt_int32_of_nat": 1
       },
       "per_module": [
         {
@@ -230,209 +238,347 @@
           "module": "LeanUI.Canary",
           "proved": 32,
           "fallback": 12,
-          "seconds": 0.73
+          "seconds": 0.65
         },
         {
           "module": "LeanUI.Defs",
-          "proved": 247,
+          "proved": 251,
           "fallback": 17,
-          "seconds": 1.34
+          "seconds": 1.2
         },
         {
           "module": "LeanUI.FFI",
-          "proved": 40,
+          "proved": 53,
           "fallback": 0,
-          "seconds": 0.38
+          "seconds": 0.34
+        },
+        {
+          "module": "LeanUI.IndexedLru",
+          "proved": 63,
+          "fallback": 9,
+          "seconds": 0.52
+        },
+        {
+          "module": "LeanUI.Json",
+          "proved": 107,
+          "fallback": 24,
+          "seconds": 0.94
         },
         {
           "module": "LeanUI.Kernel",
           "proved": 77,
           "fallback": 0,
-          "seconds": 0.55
+          "seconds": 0.48
         },
         {
-          "module": "LeanUI.Layout",
-          "proved": 202,
-          "fallback": 11,
-          "seconds": 1.56
+          "module": "LeanUI.Kit",
+          "proved": 0,
+          "fallback": 0,
+          "seconds": 0.28
         },
         {
-          "module": "LeanUI.Runtime",
-          "proved": 192,
-          "fallback": 17,
-          "seconds": 12.44
+          "module": "LeanUI.Kit.AppShell",
+          "proved": 38,
+          "fallback": 12,
+          "seconds": 0.74
         },
         {
-          "module": "LeanUI.Scene",
-          "proved": 221,
-          "fallback": 15,
+          "module": "LeanUI.Kit.CommandPalette",
+          "proved": 31,
+          "fallback": 4,
+          "seconds": 0.91
+        },
+        {
+          "module": "LeanUI.Kit.ContextMenu",
+          "proved": 88,
+          "fallback": 12,
+          "seconds": 1.21
+        },
+        {
+          "module": "LeanUI.Kit.GoldenDemo",
+          "proved": 62,
+          "fallback": 6,
+          "seconds": 0.71
+        },
+        {
+          "module": "LeanUI.Kit.Icons",
+          "proved": 9,
+          "fallback": 4,
           "seconds": 1.78
         },
         {
-          "module": "LeanUI.SelfTest",
-          "proved": 117,
+          "module": "LeanUI.Kit.Media",
+          "proved": 114,
+          "fallback": 16,
+          "seconds": 1.21
+        },
+        {
+          "module": "LeanUI.Kit.Selection",
+          "proved": 63,
+          "fallback": 0,
+          "seconds": 0.47
+        },
+        {
+          "module": "LeanUI.Kit.Shaper",
+          "proved": 42,
           "fallback": 7,
-          "seconds": 1.42
+          "seconds": 0.68
+        },
+        {
+          "module": "LeanUI.Kit.SidebarTree",
+          "proved": 103,
+          "fallback": 14,
+          "seconds": 1.4
+        },
+        {
+          "module": "LeanUI.Kit.Theme",
+          "proved": 111,
+          "fallback": 8,
+          "seconds": 1.18
+        },
+        {
+          "module": "LeanUI.Kit.TokensMain",
+          "proved": 3,
+          "fallback": 2,
+          "seconds": 0.34
+        },
+        {
+          "module": "LeanUI.Kit.Toolbar",
+          "proved": 55,
+          "fallback": 4,
+          "seconds": 0.6
+        },
+        {
+          "module": "LeanUI.Layout",
+          "proved": 225,
+          "fallback": 13,
+          "seconds": 1.53
+        },
+        {
+          "module": "LeanUI.Runtime",
+          "proved": 199,
+          "fallback": 19,
+          "seconds": 12.06
+        },
+        {
+          "module": "LeanUI.Scene",
+          "proved": 275,
+          "fallback": 15,
+          "seconds": 2.31
+        },
+        {
+          "module": "LeanUI.SelfTest",
+          "proved": 137,
+          "fallback": 7,
+          "seconds": 1.43
         },
         {
           "module": "LeanUI.Shaders",
           "proved": 17,
           "fallback": 4,
-          "seconds": 0.43
+          "seconds": 0.41
         },
         {
           "module": "LeanUI.Spec.AtlasSpec",
           "proved": 12,
           "fallback": 0,
-          "seconds": 0.93
+          "seconds": 0.77
         },
         {
           "module": "LeanUI.Spec.DamageSpec",
           "proved": 0,
           "fallback": 0,
-          "seconds": 0.58
+          "seconds": 0.57
+        },
+        {
+          "module": "LeanUI.Spec.EngineV2Spec",
+          "proved": 6,
+          "fallback": 0,
+          "seconds": 1.15
         },
         {
           "module": "LeanUI.Spec.FocusSpec",
           "proved": 0,
           "fallback": 0,
-          "seconds": 0.43
+          "seconds": 0.4
         },
         {
           "module": "LeanUI.Spec.LayoutSpec",
           "proved": 6,
           "fallback": 0,
-          "seconds": 2.17
+          "seconds": 1.63
         },
         {
           "module": "LeanUI.Spec.MutantSuite",
           "proved": 34,
           "fallback": 0,
-          "seconds": 0.56
+          "seconds": 0.41
+        },
+        {
+          "module": "LeanUI.Spec.MutantSuiteV2",
+          "proved": 20,
+          "fallback": 1,
+          "seconds": 0.38
         },
         {
           "module": "LeanUI.Spec.SceneDamageSpec",
           "proved": 2,
           "fallback": 2,
-          "seconds": 0.31
+          "seconds": 0.29
+        },
+        {
+          "module": "LeanUI.Spec.SelectionSpec",
+          "proved": 2,
+          "fallback": 0,
+          "seconds": 0.73
         },
         {
           "module": "LeanUI.Spec.SwapchainSpec",
           "proved": 12,
           "fallback": 0,
-          "seconds": 1.03
+          "seconds": 0.78
+        },
+        {
+          "module": "LeanUI.Spec.WidgetKitSpec",
+          "proved": 0,
+          "fallback": 0,
+          "seconds": 0.48
         },
         {
           "module": "LeanUI.Style",
-          "proved": 155,
-          "fallback": 10,
-          "seconds": 1.56
+          "proved": 188,
+          "fallback": 25,
+          "seconds": 1.62
         },
         {
           "module": "LeanUI.Swapchain",
           "proved": 143,
           "fallback": 16,
-          "seconds": 0.69
+          "seconds": 0.62
         },
         {
           "module": "LeanUI.Text",
-          "proved": 154,
-          "fallback": 73,
-          "seconds": 1.63
+          "proved": 184,
+          "fallback": 72,
+          "seconds": 1.6
+        },
+        {
+          "module": "LeanUI.V2Defs",
+          "proved": 178,
+          "fallback": 7,
+          "seconds": 1.38
         },
         {
           "module": "LeanUI.Vulkan",
           "proved": 404,
           "fallback": 50,
-          "seconds": 4.71
+          "seconds": 4.09
         },
         {
           "module": "LeanUI.VulkanDevice",
           "proved": 98,
           "fallback": 13,
-          "seconds": 6.72
+          "seconds": 5.44
         },
         {
           "module": "LeanUI.VulkanPipeline",
-          "proved": 206,
-          "fallback": 62,
-          "seconds": 7.29
+          "proved": 227,
+          "fallback": 65,
+          "seconds": 6.88
         },
         {
           "module": "LeanUI.VulkanStructs",
           "proved": 183,
           "fallback": 195,
-          "seconds": 1.28
+          "seconds": 1.1
         },
         {
           "module": "LeanUI.VulkanSwapchain",
           "proved": 116,
           "fallback": 17,
-          "seconds": 5.57
+          "seconds": 5.33
         },
         {
           "module": "LeanUI.Wayland",
-          "proved": 202,
-          "fallback": 38,
-          "seconds": 3.08
+          "proved": 249,
+          "fallback": 40,
+          "seconds": 3.98
+        },
+        {
+          "module": "LeanUI.WebView",
+          "proved": 92,
+          "fallback": 10,
+          "seconds": 0.61
+        },
+        {
+          "module": "LeanUI.Widgets.CodeBlock",
+          "proved": 72,
+          "fallback": 2,
+          "seconds": 0.74
         },
         {
           "module": "LeanUI.Widgets.Composer",
-          "proved": 110,
+          "proved": 121,
           "fallback": 1,
-          "seconds": 1.34
+          "seconds": 1.22
         },
         {
           "module": "LeanUI.Widgets.DiffViewer",
-          "proved": 82,
-          "fallback": 6,
-          "seconds": 0.76
+          "proved": 126,
+          "fallback": 9,
+          "seconds": 0.82
         },
         {
           "module": "LeanUI.Widgets.MermaidSvg",
           "proved": 236,
           "fallback": 10,
-          "seconds": 1.34
+          "seconds": 1.29
         },
         {
           "module": "LeanUI.Widgets.Overlays",
-          "proved": 132,
-          "fallback": 3,
-          "seconds": 1.13
+          "proved": 198,
+          "fallback": 4,
+          "seconds": 1.52
         },
         {
           "module": "LeanUI.Widgets.RichText",
-          "proved": 185,
-          "fallback": 8,
-          "seconds": 1.27
+          "proved": 260,
+          "fallback": 18,
+          "seconds": 2.72
+        },
+        {
+          "module": "LeanUI.Widgets.SidebarTree",
+          "proved": 57,
+          "fallback": 2,
+          "seconds": 0.75
         },
         {
           "module": "LeanUI.Widgets.VirtualList",
-          "proved": 64,
+          "proved": 141,
           "fallback": 0,
-          "seconds": 0.54
+          "seconds": 1.64
         },
         {
-          "module": "OrbDesktop.Chrome",
+          "module": "LeanUIDemo.Chrome",
           "proved": 10,
           "fallback": 3,
-          "seconds": 0.43
+          "seconds": 0.47
         },
         {
-          "module": "OrbDesktop.Main",
-          "proved": 67,
+          "module": "LeanUIDemo.Main",
+          "proved": 73,
           "fallback": 7,
-          "seconds": 1.11
+          "seconds": 1.58
         },
         {
-          "module": "OrbDesktop.Screens",
+          "module": "LeanUIDemo.Screens",
           "proved": 18,
           "fallback": 0,
-          "seconds": 0.67
+          "seconds": 0.61
         },
         {
-          "module": "OrbDesktop.State",
-          "proved": 166,
+          "module": "LeanUIDemo.State",
+          "proved": 168,
           "fallback": 9,
           "seconds": 1.0
         }
