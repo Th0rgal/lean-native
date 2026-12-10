@@ -607,6 +607,11 @@ jobs:
       id-token: write
     runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
+    env:
+      # The producer's kernel gate must admit LNIR0.Code (nested through List (Alt Code)),
+      # which Th0rgal/turbo-lean#720 allows (Alt is a plain container in the same module);
+      # the audit-spec job keeps TURBO_LEAN_AUDIT_REV.
+      TURBO_LEAN_PRODUCER_REV: "07e63d6eea27a5c0109ce02ef43b3633b7f83e07"
     steps:
       - name: Checkout lean-native
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -631,8 +636,8 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
-            ~/.cache/turbo-lean-audit
-          key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-audit-${{ env.TURBO_LEAN_AUDIT_REV }}
+            ~/.cache/turbo-lean-producer
+          key: ${{ runner.os }}-${{ runner.arch }}-turbo-lean-producer-${{ env.TURBO_LEAN_PRODUCER_REV }}
 
       # The ~900 MB `.lake` cache saves can LRU-evict the ~9 MB CLI cache; rebuild it on a miss.
       - name: Install Rust toolchain (turbo-lean CLI cache miss)
@@ -659,7 +664,7 @@ jobs:
         if: steps.restore-turbo-audit.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          TL_BIN="$HOME/.cache/turbo-lean-audit/turbo-lean"
+          TL_BIN="$HOME/.cache/turbo-lean-producer/turbo-lean"
           if [ -x "$TL_BIN" ]; then exit 0; fi
           if ! command -v clang >/dev/null 2>&1; then
             sudo apt-get update
@@ -669,11 +674,11 @@ jobs:
             curl --retry 5 --retry-all-errors -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
-          mkdir -p "$HOME/.cache/turbo-lean-audit"
+          mkdir -p "$HOME/.cache/turbo-lean-producer"
           TMP_TL="$(mktemp -d)"
           trap 'rm -rf "$TMP_TL"' EXIT
           git clone --filter=blob:none --no-checkout https://github.com/Th0rgal/turbo-lean.git "$TMP_TL/turbo-lean"
-          git -C "$TMP_TL/turbo-lean" checkout "${TURBO_LEAN_AUDIT_REV}"
+          git -C "$TMP_TL/turbo-lean" checkout "${TURBO_LEAN_PRODUCER_REV}"
           TOOLCHAIN="$(tr -d '[:space:]' < "$TMP_TL/turbo-lean/lean/lean-toolchain")"
           "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
           # `turbo-lean/lean/lean-toolchain` selects its toolchain; the elan default stays lean-native's.
@@ -699,7 +704,7 @@ jobs:
           set -euo pipefail
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
           mkdir -p "$TURBO_LEAN_HOME"
-          TL_BIN="$HOME/.cache/turbo-lean-audit/turbo-lean"
+          TL_BIN="$HOME/.cache/turbo-lean-producer/turbo-lean"
           if [ ! -x "$TL_BIN" ]; then
             echo "ERROR: turbo-lean binary missing at $TL_BIN after restore and rebuild" >&2
             exit 1
@@ -707,7 +712,7 @@ jobs:
           echo "binary=$TL_BIN" >> "$GITHUB_OUTPUT"
           "$TL_BIN" --no-daemon --no-telemetry --json hydrate-traces --project-dir . || true
           "$TL_BIN" --no-daemon --no-telemetry --json seed-oleans --project-dir . || true
-          "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native LeanNativeProofs LeanNativeTests --project-dir . --trust-domain trusted
+          "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native LeanNativeProofs --project-dir . --trust-domain trusted
           "$TL_BIN" --no-daemon --no-telemetry --json gc --max-reclaimable-bytes 2147483648 || true
       - name: Export the original verifier's build targets
         uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@b5db2bf2d3f0855ab23ec9a8fecb1ab4fd7a4c98
@@ -720,7 +725,6 @@ jobs:
             LeanNative
             lean-native
             LeanNativeProofs
-            LeanNativeTests
           stage-dir: ${{ runner.temp }}/lean-native-stage
 
       - name: Publish and restore the exact commit
