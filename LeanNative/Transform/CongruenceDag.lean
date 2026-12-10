@@ -40,7 +40,9 @@ def polarityRel : Polarity → VeIRWord → VeIRWord → Prop
   | .eqExact, src, tgt => src = tgt
   | .refines, src, tgt => wordRefines src tgt
 
-/-- Node operators. `var`/`const` are leaves, `freeze` is unary, the rest are binary. -/
+/-- Node operators. `var`/`const` are leaves, `freeze` is unary, the rest are binary. `shl` and
+`lshr` are LLVM shifts (poison on overshift); `LeanNative.Transform.DagEmbed` encodes LNIR0's
+masked shifts as `shl x (y & (width - 1))`. -/
 inductive DagOp where
   | var (i : Nat)
   | const (c : BitVec 64)
@@ -49,17 +51,21 @@ inductive DagOp where
   | bxor
   | shl
   | freeze
+  | mul
+  | sub
+  | bor
+  | lshr
   deriving DecidableEq, Repr
 
 def DagOp.arity : DagOp → Nat
   | .var _ | .const _ => 0
   | .freeze => 1
-  | .add | .band | .bxor | .shl => 2
+  | .add | .band | .bxor | .shl | .mul | .sub | .bor | .lshr => 2
 
 /-- Poison in an operand yields poison in the result. False for `freeze` (`poison ↦ 0`). -/
 def DagOp.isPoisonMonotone : DagOp → Bool
   | .freeze => false
-  | .var _ | .const _ | .add | .band | .bxor | .shl => true
+  | .var _ | .const _ | .add | .band | .bxor | .shl | .mul | .sub | .bor | .lshr => true
 
 structure DagNode where
   op : DagOp
@@ -83,6 +89,13 @@ def evalShl (w : IntWidth) : VeIRWord → VeIRWord → VeIRWord
     else .poison
   | _, _ => .poison
 
+/-- LLVM `lshr`: poison when the clamped shift amount reaches the width, like `evalShl`. -/
+def evalLshr (w : IntWidth) : VeIRWord → VeIRWord → VeIRWord
+  | .bits _ a, .bits _ b =>
+    if (clampWidth w b).ult (widthBound64 w) then .bits w (clampWidth w (clampWidth w a >>> clampWidth w b))
+    else .poison
+  | _, _ => .poison
+
 /-- LLVM `freeze` (choosing `0`): `.poison ↦ .bits w 0`, defined words unchanged. -/
 def evalFreeze (w : IntWidth) : VeIRWord → VeIRWord
   | .poison => .bits w 0
@@ -96,6 +109,10 @@ def evalOp (env : Nat → VeIRWord) (w : IntWidth) : DagOp → VeIRWord → VeIR
   | .bxor, x, y => evalBin w (· ^^^ ·) x y
   | .shl, x, y => evalShl w x y
   | .freeze, x, _ => evalFreeze w x
+  | .mul, x, y => evalBin w (· * ·) x y
+  | .sub, x, y => evalBin w (· - ·) x y
+  | .bor, x, y => evalBin w (· ||| ·) x y
+  | .lshr, x, y => evalLshr w x y
 
 /-- Evaluate nodes `k, k+1, …` in order, each reading earlier values from `vals`. -/
 def evalFrom (env : Nat → VeIRWord) (w : IntWidth) (vals : Nat → VeIRWord) (k : Nat) :

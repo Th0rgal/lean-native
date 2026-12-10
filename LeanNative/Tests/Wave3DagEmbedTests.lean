@@ -1,0 +1,65 @@
+import LeanNative.Transform.DagEmbed
+import LeanNative.Proofs.Passes.DagEmbedProofs
+
+/-!
+# Wave 3 `LNIR0` to `CongruenceDag` Embedding Regression Suite (`LeanNative.Tests.Wave3DagEmbedTests`)
+
+Compile-time `#guard` checks:
+1. The xxh64 round fragment (`mul`, `add`, `shl`, `lshr`, `bor`) embeds, and its DAG root evaluates
+   to the reference round on concrete words.
+2. A gate-checked rewrite of the root (`add_zero` + `mul` congruence) is accepted.
+3. Mutants: a wrong `rotl` amount is rejected by the gate, `sub` / `bxor` / `band` embed and agree
+   with `BitVec`, and unsupported constructs make `embed` return `none`.
+-/
+
+namespace LeanNative.Tests.Wave3DagEmbedTests
+
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+open LeanNative.Backend.TargetIR
+open LeanNative.Backend.VeIRValidator
+open LeanNative.Transform.CongruenceDag
+open LeanNative.Transform.DagEmbed
+open LeanNative.Proofs.Passes.DagEmbedProofs
+
+def denv (a b : BitVec 64) : Nat → VeIRWord := fun i => if i = 0 then .bits .i64 a else .bits .i64 b
+
+def refRound (acc input : BitVec 64) : BitVec 64 :=
+  let x := acc + input * xxhPrime2
+  ((x <<< 31) ||| (x >>> 33)) * xxhPrime1
+
+def rootValue (c : Code) (a b : BitVec 64) : Option VeIRWord :=
+  (embed c).map fun e => evalDag (denv a b) e.dag e.root
+
+#guard (embed xxhRoundCode).isSome
+#guard rootValue xxhRoundCode 0x0123456789ABCDEF#64 0xFEDCBA9876543210#64 =
+  some (.bits .i64 (refRound 0x0123456789ABCDEF#64 0xFEDCBA9876543210#64))
+#guard rootValue xxhRoundCode 0#64 0xFFFFFFFFFFFFFFFF#64 =
+  some (.bits .i64 (refRound 0#64 0xFFFFFFFFFFFFFFFF#64))
+
+#guard (embed xxhRoundCode).map (fun e => e.rewrite xxhExtra .eqExact 8 xxhTrace 18) = some 18
+#guard (embed xxhRoundCode).map (fun e => e.rewrite xxhExtra .eqExact 4 xxhTrace 18) = some 17
+#guard (embed xxhRoundCode).map (fun e => e.rewrite #[⟨.add, 13, 14⟩] .eqExact 8 xxhTrace 18) = some 17
+
+def subXorAnd : Code :=
+  .letOp 2 (.scalar .i64) (.sub .i64) [0, 1] <|
+  .letOp 3 (.scalar .i64) (.bxor .i64) [2, 0] <|
+  .letOp 4 (.scalar .i64) (.band .i64) [3, 1] <|
+  .letLit 5 (.scalar .i64) (.word .i64 70#64) <|
+  .letOp 6 (.scalar .i64) (.shl .i64) [4, 5] <|
+  .ret 6
+
+#guard rootValue subXorAnd 5#64 9#64 = some (.bits .i64 ((((5#64 - 9#64) ^^^ 5#64) &&& 9#64) <<< 6))
+
+#guard (embed (.ret 7)).map (fun e => (e.dag.nodes.size, e.root, e.inputs)) = some (1, 0, [7])
+#guard (embed (.letOp 2 (.scalar .i64) (.udiv .i64) [0, 1] (.ret 2))).isNone
+#guard (embed (.letOp 2 (.scalar .i64) (.ashr .i64) [0, 1] (.ret 2))).isNone
+#guard (embed (.letOp 2 (.scalar .i64) (.add .i64) [0] (.ret 2))).isNone
+#guard (embed (.letOp 2 (.scalar .i32) (.add .i32) [0, 1] (.ret 2))).isNone
+#guard (embed (.letLit 2 (.scalar .i64) (.word .i32 1#64) (.ret 2))).isNone
+#guard (embed (.letLit 2 (.scalar .i64) (.imm 1) (.ret 2))).isNone
+#guard (embed (.call 2 (.scalar .i64) "f" [0] (.ret 2))).isNone
+#guard (embed (.cases 0 [] (some (.ret 0)))).isNone
+#guard (embed .unreachable).isNone
+
+end LeanNative.Tests.Wave3DagEmbedTests

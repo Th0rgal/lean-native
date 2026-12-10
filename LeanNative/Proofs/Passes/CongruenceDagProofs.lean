@@ -55,7 +55,7 @@ theorem evalOp_wf {env : Nat → VeIRWord} {w : IntWidth} {op : DagOp} {x y : Ve
   | var i => cases h : env i <;> simp [evalOp, evalBin, WordWf, clampWidth, BitVec.and_assoc, h]
   | const c => simp [evalOp, WordWf, clampWidth, BitVec.and_assoc]
   | freeze => cases x <;> simp_all [evalOp, evalFreeze, WordWf, clampWidth]
-  | _ => cases x <;> cases y <;> simp only [evalOp, evalBin, evalShl] <;> (try split) <;>
+  | _ => cases x <;> cases y <;> simp only [evalOp, evalBin, evalShl, evalLshr] <;> (try split) <;>
     simp [WordWf, clampWidth, BitVec.and_assoc]
 
 theorem evalOp_congr {env : Nat → VeIRWord} {w : IntWidth} {op : DagOp} {x y x' y' : VeIRWord}
@@ -136,7 +136,7 @@ theorem evalOp_refines {w : IntWidth} {op : DagOp} {x y x' y' : VeIRWord}
     | (simp at hm; done)
     | (simp; done)
     | (rcases hx with hx | rfl | rfl <;> rcases hy with hy | rfl | rfl <;>
-        first | omega | ((try cases x) <;> (try cases y) <;> simp [evalBin, evalShl]))
+        first | omega | ((try cases x) <;> (try cases y) <;> simp [evalBin, evalShl, evalLshr]))
 
 /-! ## Step and trace soundness -/
 
