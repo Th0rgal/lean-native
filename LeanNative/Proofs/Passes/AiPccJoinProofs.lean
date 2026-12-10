@@ -630,4 +630,99 @@ theorem mutant_mask127_guard_kept :
 theorem mutant_forged_invariant_rejected : certify forgedCert AEnv.top witnessLoop = none := by
   decide +kernel
 
+/-! ## Terminating witness (non-vacuous, kernel-checked)
+
+`witnessLoop` has no exit, so it has no `OmniEval` derivation and `witnessLoop_refines` alone is
+vacuous.  `termWitnessLoop` terminates with `3`; the theorems below show that the certified code
+is reached by a real derivation and still returns `3`, and that the same semantic setting rejects
+a wrong-value mutant (`¬ RefinesOn`). -/
+
+/-- One deterministic `OmniEval` step on closed concrete code. -/
+macro "omni_step" : tactic =>
+  `(tactic| first
+    | refine OmniEval.letLit ?_
+    | refine OmniEval.letOp rfl rfl ?_
+    | refine OmniEval.jp ?_
+    | refine OmniEval.jmp rfl rfl rfl ?_
+    | refine OmniEval.guardTrue rfl ?_
+    | refine OmniEval.guardFalse rfl ?_
+    | exact OmniEval.ret rfl rfl rfl)
+
+/-- A value-equality postcondition on a word is observationally closed. -/
+theorem obsClosed_word (w : BitVec 64) : ObsClosed [] (fun v _ => v = .word .i64 w) := by
+  intro v1 h1 v2 h2 hE hQ
+  subst hQ
+  simp only [ObsEquiv, observe, List.map_nil, Prod.mk.injEq, and_true] at hE
+  cases v2 with
+  | word ty b =>
+    simp only [denote, denoteAux, Option.some.injEq, ValTree.word.injEq] at hE
+    obtain ⟨rfl, hb⟩ := hE
+    rw [i64_clamp, i64_clamp] at hb
+    rw [hb]
+  | imm t => simp [denote, denoteAux] at hE
+  | unit => simp [denote, denoteAux] at hE
+  | ptr a =>
+    simp only [denote, denoteAux] at hE
+    cases hl : h2.lookup? a with
+    | none => simp [hl] at hE
+    | some o =>
+      cases hc : denoteListAux h2.cells.length h2 o.objs with
+      | none => simp [hl, hc] at hE
+      | some cs => simp [hl, hc] at hE
+
+/-- The terminating witness evaluates to `3` (a concrete four-iteration `OmniEval` derivation). -/
+theorem termWitnessLoop_evaluates (prog : ProgEnv) (h : Heap) :
+    OmniEval prog [] [] h termWitnessLoop (fun v _ => v = .word .i64 3#64) := by
+  unfold termWitnessLoop countLoop
+  repeat omni_step
+
+/-- The wrong-bound mutant evaluates to `4`. -/
+theorem termMutantLoop_evaluates (prog : ProgEnv) (h : Heap) :
+    OmniEval prog [] [] h termMutantLoop (fun v _ => v = .word .i64 4#64) := by
+  unfold termMutantLoop countLoop
+  repeat omni_step
+
+/-- The solver certifies the terminating witness: two guards become one (the inner shift-mask
+    guard `(i &&& 63) <u 64` is elided, the loop exit guard `i <u 3` is kept). -/
+theorem termWitnessLoop_certified :
+    guardCount termWitnessLoop = 2 ∧
+      (certify termWitnessCert AEnv.top termWitnessLoop).map guardCount = some 1 ∧
+      (certify termWitnessCert AEnv.top termWitnessLoop).map (· == termWitnessOpt) = some true := by
+  decide +kernel
+
+/-- **Non-vacuous positive witness.**  The certified, guard-elided code `c'` is reached by a real
+    `OmniEval` derivation (through `certify_refines_top`) and still returns `3`. -/
+theorem termWitnessLoop_refines_evaluates :
+    ∃ c', certify termWitnessCert AEnv.top termWitnessLoop = some c' ∧ guardCount c' = 1 ∧
+      (c' == termWitnessOpt) = true ∧
+      ∀ prog h, OmniEval prog [] [] h termWitnessLoop (fun v _ => v = .word .i64 3#64) ∧
+        OmniEval prog [] [] h c' (fun v _ => v = .word .i64 3#64) := by
+  obtain ⟨_, hg, he⟩ := termWitnessLoop_certified
+  cases hc : certify termWitnessCert AEnv.top termWitnessLoop with
+  | none => rw [hc] at hg; exact absurd hg (by simp)
+  | some c' =>
+    rw [hc] at hg he
+    refine ⟨c', rfl, by simpa using hg, by simpa using he, fun prog h => ?_⟩
+    have hE := termWitnessLoop_evaluates prog h
+    exact ⟨hE, certify_refines_top hc [] [] h _ trivial (obsClosed_word _) hE⟩
+
+/-- **Non-vacuity mutant.**  On the same terminating program, changing the exit bound to `4`
+    is not a refinement: the reference returns `3` and the mutant returns `4`. -/
+theorem termMutantLoop_not_refines :
+    ¬ RefinesOn {} {} (fun _ _ _ => True) termWitnessLoop termMutantLoop := by
+  intro hR
+  have hM := hR [] [] {} _ trivial (obsClosed_word 3#64) (termWitnessLoop_evaluates {} {})
+  have hBoth := OmniEval.conj (ExternDet.empty []) hM (termMutantLoop_evaluates {} {})
+  obtain ⟨v, _, h3, h4⟩ := OmniEval.nonempty (ExternSerial.empty []) hBoth
+  rw [h3] at h4
+  exact absurd h4 (by decide)
+
+/-- **Non-vacuity mutant.**  Replacing the terminating witness by `unreachable` is not a
+    refinement (the witness has a derivation, `unreachable` has none). -/
+theorem termWitnessLoop_unreachable_not_refines :
+    ¬ RefinesOn {} {} (fun _ _ _ => True) termWitnessLoop .unreachable := by
+  intro hR
+  have hM := hR [] [] {} _ trivial (obsClosed_word 3#64) (termWitnessLoop_evaluates {} {})
+  cases hM
+
 end LeanNative.Proofs.Passes.AiPccJoinProofs

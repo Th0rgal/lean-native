@@ -22,6 +22,10 @@ abstract invariants living at the `jp` / `jmp` cutpoints:
 Concretization: `AVal a o` says that if `a` claims *initialized*, the variable is bound to an
 `i64` word whose value lies in `a`; `Gam n ρ env` lifts it to the variables below `n`.
 Soundness (`LeanNative.Proofs.Passes.AiPccJoinProofs`) is stated against `OmniEval`.
+
+Scope: `certify` does not require `jmp` targets to be bound by an enclosing `jp`.  An unbound
+`jmp` has no `OmniEval` derivation (no closure is found), so the refinement holds for it
+trivially; the checker only compares its arguments with the certificate and keeps it unchanged.
 -/
 
 namespace LeanNative.Analysis.AiPccJoin
@@ -252,8 +256,10 @@ def witnessLoop : Code := maskLoop 63
 /-- The solver's certificate for the witness. -/
 def witnessCert : JpCert := solve 8 AEnv.top witnessLoop 8
 
-/-- Doubling loop `p := p + p` from `1`: the plain join chain of `p` never stabilizes (its tnum and
-    interval keep moving), so only the widening at the cutpoint lets the solver converge. -/
+/-- Doubling loop `p := p + p` from `1`.  Without widening the solver does not converge: the joined
+    interval of `p` keeps growing (`WInt.size` increases without bound across rounds) even though
+    its tnum already reaches `⊤` by round 4.  Widening at the cutpoint moves the interval straight
+    to `⊤`, so the invariant stabilizes and the shift-mask guard is still elided. -/
 def doublingLoop : Code :=
   .letLit 0 (.scalar .i64) (wlit 1) <| .letLit 1 (.scalar .i64) (wlit 64) <|
   .jp 7 [wparam 2]
@@ -266,5 +272,55 @@ def doublingLoop : Code :=
 /-- A forged certificate that claims the loop variable stays `0` at the cutpoint. -/
 def forgedCert : JpCert :=
   { witnessCert with inv := fun id => (witnessCert.inv id).set 2 (Abst.ofConst 0) }
+
+/-! ## Terminating positive witness
+
+`maskLoop` has no exit (its body ends in `jmp` or `unreachable`), so it has no `OmniEval`
+derivation and any refinement stated about it holds vacuously.  `countLoop` is the reachable,
+terminating witness: it runs `i = 0, 1, 2, ...` up to `limit` and returns `i`. -/
+
+/-- Number of `LNIR0.guard` nodes (cases alternatives are not inspected). -/
+def guardCount : Code → Nat
+  | .letLit _ _ _ k | .letOp _ _ _ _ k | .alloc _ _ _ _ k | .reuse _ _ _ _ _ k
+  | .rcInc _ _ k | .rcDec _ _ k | .call _ _ _ _ k => guardCount k
+  | .jp _ _ body k => guardCount body + guardCount k
+  | .guard _ f g => guardCount f + guardCount g + 1
+  | _ => 0
+
+/-- `c := 64; lim := limit; jp 7 (i) := { guard (i <u lim) { x := i &&& 63;
+    guard (x <u c) { jmp 7 [i + 1] } { unreachable } } { ret i } }; jmp 7 [0]`. -/
+def countLoop (limit : Nat) : Code :=
+  .letLit 0 (.scalar .i64) (wlit 0) <| .letLit 1 (.scalar .i64) (wlit 64) <|
+  .letLit 7 (.scalar .i64) (wlit limit) <|
+  .jp 7 [wparam 2]
+    (.guard (.wordUlt .i64 2 7)
+      (.letLit 3 (.scalar .i64) (wlit 63) <| .letOp 4 (.scalar .i64) (.band .i64) [2, 3] <|
+        .guard (.wordUlt .i64 4 1)
+          (.letLit 5 (.scalar .i64) (wlit 1) <| .letOp 6 (.scalar .i64) (.add .i64) [2, 5] <|
+            .jmp 7 [6])
+          .unreachable)
+      (.ret 2))
+    (.jmp 7 [0])
+
+/-- The terminating witness: counts to `3` and returns `3`. -/
+def termWitnessLoop : Code := countLoop 3
+
+/-- The solver's certificate for the terminating witness. -/
+def termWitnessCert : JpCert := solve 8 AEnv.top termWitnessLoop 8
+
+/-- The expected certified output: the inner shift-mask guard is elided, the exit guard is kept. -/
+def termWitnessOpt : Code :=
+  .letLit 0 (.scalar .i64) (wlit 0) <| .letLit 1 (.scalar .i64) (wlit 64) <|
+  .letLit 7 (.scalar .i64) (wlit 3) <|
+  .jp 7 [wparam 2]
+    (.guard (.wordUlt .i64 2 7)
+      (.letLit 3 (.scalar .i64) (wlit 63) <| .letOp 4 (.scalar .i64) (.band .i64) [2, 3] <|
+        .letLit 5 (.scalar .i64) (wlit 1) <| .letOp 6 (.scalar .i64) (.add .i64) [2, 5] <|
+          .jmp 7 [6])
+      (.ret 2))
+    (.jmp 7 [0])
+
+/-- Mutant of the exit bound (`4` instead of `3`): terminates but returns `4`. -/
+def termMutantLoop : Code := countLoop 4
 
 end LeanNative.Analysis.AiPccJoin
