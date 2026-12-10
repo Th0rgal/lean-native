@@ -320,6 +320,23 @@ theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagSte
     | bits w yb =>
       rintro hl ⟨rfl, hyb⟩
       simp only [polarityRel, evalOp, evalBin, and_lowmask_eq (hl _ _ rfl) hcw, hyb]
+  · -- xor_cancel
+    rename_i p a _ s y ha _ x y' hs hc; obtain ⟨rfl, hp⟩ := hc
+    rw [evalDag_node ha, evalDag_node hs]
+    have hx := wf x; have hy := wf y'
+    have key : ∀ b c : BitVec 64, clampWidth dag.width b = b →
+        clampWidth dag.width (clampWidth dag.width (b ^^^ c) ^^^ c) = b := by
+      intro b c hb; rw [← hb]; simp only [clampWidth]
+      apply BitVec.eq_of_getLsbD_eq; intro i
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor]; cases b.getLsbD i <;> cases c.getLsbD i <;>
+        cases (maskWidth dag.width).getLsbD i <;> simp
+    revert hx hy
+    rcases hp with rfl | hp
+    · cases evalDag env dag x <;> cases evalDag env dag y' <;>
+        simp_all [polarityRel, wordRefines, evalOp, evalBin, WordWf]
+    · obtain ⟨b, hb, -⟩ := nb hp; rw [hb]
+      cases evalDag env dag x <;> cases p <;>
+        simp_all [polarityRel, wordRefines, evalOp, evalBin, WordWf]
 
 theorem runTrace_sound {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) :
     ∀ (steps : List DagStep) (facts out : Array Fact), (∀ g ∈ facts, FactHolds env dag g) →

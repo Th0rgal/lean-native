@@ -7,6 +7,7 @@ import LeanNative.Transform.UnboxScalarTuple
 import LeanNative.Transform.PerceusReuse
 import LeanNative.Transform.WordPeephole
 import LeanNative.Transform.Pipeline
+import LeanNative.Transform.DagLand
 import LeanNative.Backend.FastCheck
 import LeanNative.Backend.LLVMLower
 import LeanNative.Backend.VeIRValidator
@@ -69,6 +70,8 @@ structure OptimizeConeReceipt where
   stage1ModulePath   : String
   stage2CertPath     : String
   certCandidate      : Bool := false
+  dagProposed        : Bool := false
+  dagLanded          : Bool := false
   deriving Repr, DecidableEq, Inhabited
 
 structure OptimizeRunReceipt where
@@ -93,6 +96,8 @@ structure OptimizeRunReceipt where
   certCandidateCount : Nat := 0
   certsEmitted       : Bool := false
   gateReason         : String := ""
+  dagProposedCount   : Nat := 0
+  dagLandedCount     : Nat := 0
   cones              : List OptimizeConeReceipt
   deriving Repr, Inhabited
 
@@ -522,7 +527,8 @@ def coneReceiptToJson (c : OptimizeConeReceipt) : String :=
   s!"\"fast_check_samples\":{c.fastCheckSamples},\"certified\":{c.certified}," ++
   s!"\"input_hash\":{c.inputHash},\"output_hash\":{c.outputHash}," ++
   s!"\"changed_by_passes\":{c.changedByPasses},\"stage1_module\":\"{escJson c.stage1ModulePath}\"," ++
-  s!"\"stage2_cert\":\"{escJson c.stage2CertPath}\",\"cert_candidate\":{c.certCandidate}}"
+  s!"\"stage2_cert\":\"{escJson c.stage2CertPath}\",\"cert_candidate\":{c.certCandidate}," ++
+  s!"\"dag_proposed\":{c.dagProposed},\"dag_landed\":{c.dagLanded}}"
 
 def receiptToJson (r : OptimizeRunReceipt) : String :=
   let conesStr := String.intercalate "," (r.cones.map coneReceiptToJson)
@@ -537,6 +543,7 @@ def receiptToJson (r : OptimizeRunReceipt) : String :=
   s!"\"gate_runs_ok\":{r.gateRunsOk},\"gate_beats_control_2x\":{r.gateBeatsControl2x}," ++
   s!"\"gate_passed\":{r.gatePassed},\"cert_candidate_count\":{r.certCandidateCount}," ++
   s!"\"certs_emitted\":{r.certsEmitted},\"gate_reason\":\"{escJson r.gateReason}\"," ++
+  s!"\"dag_proposed_count\":{r.dagProposedCount},\"dag_landed_count\":{r.dagLandedCount}," ++
   s!"\"cones\":[{conesStr}]}"
 
 /-- Fixed Stage-1/2 artifact and receipt paths that `optimize` owns under `outDir` for source stem `stem`.
@@ -573,21 +580,45 @@ def optimizeSourceStem (srcFile : String) : String :=
 /-- Interleaved A/A + A/B benchmark result `(aaPairs, aaErrors, abSamples)`. -/
 abbrev BenchOutcome := List (Nat × Nat) × Nat × List BenchSample
 
-/-- Wave 3 gated `optimize` pipeline with injectable ingestion and benchmark actions
+/-- A DAG proposal is kept only when FastCheck passed on at least one sample: an unsampled
+    (`samplesTested = 0`) proposal is dropped like a refuted one and never reaches the benchmark. -/
+def proposalSampled (fc : FastCheckResult String) : Bool := fc.passed && fc.samplesTested > 0
+
+/-- The ingested module with the producer's DAG rewrites proposed in every declaration not in `skip`
+    (uncertified: this is what FastCheck and the benchmark measure). -/
+def proposeDagModule (producer : DagEmbed.Embedded → DagLand.Candidate) (skip : List String)
+    (m : Module) : Module :=
+  { m with decls := m.decls.map fun d =>
+      if skip.contains d.name then d else { d with body := DagLand.proposeCode producer d.body } }
+
+/-- The ingested module with the producer's DAG rewrites landed through `CertifiedGate.withAdmission`:
+    a rewrite lands only when `allowed` (the benchmark gate) holds and its certificate checks. -/
+def landDagModule (producer : DagEmbed.Embedded → DagLand.Candidate) (skip : List String)
+    (allowed : Bool) (m : Module) : Module :=
+  { m with decls := m.decls.map fun d =>
+      if skip.contains d.name then d else { d with body := DagLand.landCodeWith producer allowed d.body } }
+
+/-- Wave 3 gated `optimize` pipeline with injectable ingestion, benchmark and DAG producer
     (`runOptimizePipeline` supplies elaboration + real binaries; tests supply pure fakes):
     1. stale Stage-1/2 artifacts and `receipts.json` are removed before anything else (or the run fails
        before deleting anything if one of those paths is a directory or cannot be inspected), so once
        clearing succeeds a rejected `runs`, ingestion failure, FastCheck refutation or gate failure leaves
        none of the six `optimizeArtifactPaths` from a previous run;
     2. `runs < 11` is rejected before ingestion;
-    3. FastCheck refutation throws before benchmarking; only changed, sampled scalar cones are candidates
-       and `bench` runs only if a candidate exists;
-    4. certificates are emitted strictly after `benchmarkGate` passes, for candidate cones only.
+    3. every ingested declaration is embedded into the congruence DAG and the untrusted `producer`
+       proposes a rewrite; a proposal FastCheck refutes or leaves unsampled is dropped (that
+       declaration keeps its code);
+    4. FastCheck refutation of the passes throws before benchmarking; only changed, sampled scalar
+       cones are candidates and `bench` (given the proposed module) runs only if a candidate exists;
+    5. DAG rewrites land strictly after `benchmarkGate` passes and only when their certificate checks
+       (`CertifiedGate.withAdmission`); certificates are emitted only for candidate cones whose landed
+       code is exactly the benchmarked code.
     `certs/receipts.json` is written on completion; a failed gate reports `certified_cone_count = 0`,
     which makes the CLI's existing success condition (`Main.lean`) fail. -/
 def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
     (ingest : IO (Module × List (String × String) × String))
-    (bench : Module → List (String × String) → String → Nat → IO BenchOutcome) :
+    (bench : Module → List (String × String) → String → Nat → IO BenchOutcome)
+    (producer : DagEmbed.Embedded → DagLand.Candidate := DagLand.produce) :
     IO OptimizeRunReceipt := do
   let stem := optimizeSourceStem srcFile
   clearStaleOptimizeArtifacts outDir stem
@@ -595,9 +626,26 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
     throw <| IO.userError s!"[lean-native optimize] --runs {runs} rejected: Wave 3 gate requires N >= {minBenchmarkRuns} interleaved A/A + A/B pairs"
   -- 1. Ingest unoptimized LNIR0 (+ stock C for benchmarking)
   let (rawMod, initFallbacks, stockC) ← ingest
-  let (optMod, _) := Transform.optimizeModule rawMod
 
-  -- 2. Pair each decl with its 4-pass optimized counterpart and run `<1 ms` FastCheck filter once per decl
+  -- 2. Feed every ingested declaration into the congruence DAG: the producer's proposals are
+  --    FastChecked through the 4 passes; a refuted proposal is dropped, never fatal.
+  let nonScalar := rawMod.decls.filterMap fun d =>
+    if !d.params.isEmpty && d.params.all (·.ty == .scalar .i64) && d.retTy == .scalar .i64 then none
+    else some d.name
+  let proposed0 := proposeDagModule producer nonScalar rawMod
+  let opt0 := Transform.optimizeModuleCore proposed0
+  let dagNames := rawMod.decls.filterMap fun d =>
+    match proposed0.findDecl? d.name with
+    | some p => if Code.exactEq p.body d.body then none else some d.name
+    | none => none
+  let refuted := dagNames.filter fun n =>
+    match rawMod.findDecl? n, opt0.findDecl? n with
+    | some dRef, some dOpt => !proposalSampled (fastCheckDeclPair dRef dOpt rawMod.decls opt0.decls)
+    | _, _ => true
+  let candRaw := if refuted.isEmpty then proposed0 else proposeDagModule producer (nonScalar ++ refuted) rawMod
+  let optMod := if refuted.isEmpty then opt0 else Transform.optimizeModuleCore candRaw
+
+  -- 3. Pair each decl with its proposed + 4-pass counterpart and run `<1 ms` FastCheck once per decl
   let mut checkedTriples : List (Decl × Decl × FastCheckResult String) := []
   for dRef in rawMod.decls do
     if let some dOpt := optMod.findDecl? dRef.name then
@@ -609,10 +657,10 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
   IO.FS.createDirAll (outDir / "certs")
   let candidates := checkedTriples.filter fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
 
-  -- 3. Only fast-checked, changed scalar cones reach benchmarking: build baseline (`lake-llvm` `-O2`) vs
-  --    optimized (`hybrid` `-O2`) executables & run `runs`-pair interleaved A/B + A/A benchmark
+  -- 4. Only fast-checked, changed scalar cones reach benchmarking: build baseline (`lake-llvm` `-O2`) vs
+  --    proposed (`hybrid` `-O2`) executables & run `runs`-pair interleaved A/B + A/A benchmark
   let (aaPairs, aaErrors, abSamples) ←
-    if candidates.isEmpty then pure ([], 0, []) else bench rawMod initFallbacks stockC runs
+    if candidates.isEmpty then pure ([], 0, []) else bench candRaw initFallbacks stockC runs
 
   let aa1Med := medianNat (aaPairs.map Prod.fst)
   let aa2Med := medianNat (aaPairs.map Prod.snd)
@@ -638,13 +686,29 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
   let gateReason :=
     if candidates.isEmpty then "not_benchmarked: no fast-checked changed scalar cone" else gate.reason
 
-  -- 4. Only a benchmark win reaches proof: emit Stage-1/2 certificates for changed candidate cones
-  --    strictly after the gate holds. When it fails no certificate is written and
-  --    `certified_cone_count = 0`, so `Main.lean`'s existing exit condition reports failure.
-  let certTriples := selectCertCandidates gate candidates
+  -- 5. Only a benchmark win reaches proof. DAG rewrites land through `withAdmission` (their
+  --    certificate is checked only once the gate holds, and a failed check leaves the ingested code),
+  --    only in candidate cones. Stage-1/2 certificates are emitted for candidate cones whose landed
+  --    code is exactly the benchmarked code. When the gate fails nothing lands, no certificate is
+  --    written and `certified_cone_count = 0`, so `Main.lean`'s exit condition reports failure.
+  let candNames := candidates.map (·.1.name)
+  let landSkip := rawMod.decls.filterMap fun d =>
+    if refuted.contains d.name || !candNames.contains d.name then some d.name else none
+  let landedRaw := landDagModule producer landSkip (gate.passed && !candidates.isEmpty) rawMod
+  let landedOpt := Transform.optimizeModuleCore landedRaw
+  let landedCands := candidates.filter fun (dRef, dOpt, _) =>
+    match landedOpt.findDecl? dRef.name with
+    | some dLand => Decl.exactEq dLand dOpt
+    | none => false
+  let dagLandedNames := landedRaw.decls.filterMap fun d =>
+    match rawMod.findDecl? d.name with
+    | some r => if Code.exactEq r.body d.body then none else some d.name
+    | none => none
+  let dagProposedNames := dagNames.filter (!refuted.contains ·)
+  let certTriples := selectCertCandidates gate landedCands
   let (stage1Path, stage2Path, certifiedNames) ←
     if certTriples.isEmpty then pure ("", "", [])
-    else emitSplitArtifacts outDir stem rawMod.decls optMod.decls certTriples
+    else emitSplitArtifacts outDir stem rawMod.decls landedOpt.decls certTriples
 
   let coneReceipts : List OptimizeConeReceipt := checkedTriples.map fun (dRef, dOpt, fc) =>
     let isCert := certifiedNames.contains dRef.name
@@ -660,7 +724,9 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
       changedByPasses := !Decl.exactEq dRef dOpt
       stage1ModulePath := if isCert then stage1Path else ""
       stage2CertPath := if isCert then stage2Path else ""
-      certCandidate := coneCertEligible dRef dOpt fc }
+      certCandidate := coneCertEligible dRef dOpt fc
+      dagProposed := dagProposedNames.contains dRef.name
+      dagLanded := dagLandedNames.contains dRef.name }
 
   let receipt : OptimizeRunReceipt := {
     sourceFile := srcFile
@@ -684,6 +750,8 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
     certCandidateCount := candidates.length
     certsEmitted := !certifiedNames.isEmpty
     gateReason := gateReason
+    dagProposedCount := dagProposedNames.length
+    dagLandedCount := dagLandedNames.length
     cones := coneReceipts
   }
 

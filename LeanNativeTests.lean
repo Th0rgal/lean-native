@@ -6,3 +6,4 @@ import LeanNative.Tests.Wave3DagEmbedTests
 import LeanNative.Tests.Wave3GateTests
 import LeanNative.Tests.Wave3CtxFactTests
 import LeanNative.Tests.AiPccJoinPointTests
+import LeanNative.Tests.Wave3LandTests
