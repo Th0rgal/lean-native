@@ -77,7 +77,7 @@ jobs:
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@4e9acec3eabf4ec41f6b970204286fd891989d78
 
       - name: Emit the lowering's PTX fixtures
         env:
