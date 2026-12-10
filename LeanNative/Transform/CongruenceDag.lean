@@ -211,7 +211,8 @@ inductive DagStep where
   /-- `a = freeze (x ⊙ y)` ⟶ the shift `⊙ ∈ {shl, lshr}`, under `nonPoison x`, `nonPoison y`
   and `shiftLt y`. -/
   | freeze_shift (a : Nat)
-  /-- `a = y & k` ⟶ `y` when `k = 2^j - 1`, under `bitsLt y (2^j)`. -/
+  /-- `a = y & k` ⟶ `y` when `k = 2^j - 1`, under `bitsLt y (2^j)`. `j > 64` is rejected
+  before `2^j` is computed, so an untrusted `j` cannot force unbounded work. -/
   | band_lowmask (a j : Nat)
 
 def factAt (facts : Array Fact) (i a b : Nat) (p : Polarity) : Bool :=
@@ -273,8 +274,10 @@ def checkDagStep (dag : Dag) (ctx : List CtxFact) (facts : Array Fact) : DagStep
   | .band_lowmask a j => do
     let some ⟨.band, y, k⟩ := nodeAt dag a | none
     let some (.const c) := opAt dag k | none
-    if (clampWidth dag.width c).toNat + 1 = 2 ^ j ∧ ctxHolds dag ctx (.bitsLt y (2 ^ j)) then
-      some ⟨.eqExact, a, y⟩ else none
+    if j ≤ 64 then
+      if (clampWidth dag.width c).toNat + 1 = 2 ^ j ∧ ctxHolds dag ctx (.bitsLt y (2 ^ j)) then
+        some ⟨.eqExact, a, y⟩ else none
+    else none
 
 /-- Run the trace, appending each derived fact. -/
 def runTrace (dag : Dag) (ctx : List CtxFact) : Array Fact → List DagStep → Option (Array Fact)

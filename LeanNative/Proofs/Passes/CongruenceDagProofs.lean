@@ -310,7 +310,7 @@ theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagSte
       intro _; rcases hop with rfl | rfl <;>
         simp [polarityRel, evalOp, evalShl, evalLshr, evalFreeze, hult]
   · -- band_lowmask
-    rename_i a j _ y k ha _ c hk hc
+    rename_i a j _ y k ha _ c hk _ hc
     obtain ⟨hcw, hs⟩ := hc
     rw [evalDag_node ha, evalDag_const hk]
     have hl := ctxHolds_sound hctx hs; simp only [CtxFact.Holds] at hl
