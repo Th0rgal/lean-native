@@ -10,6 +10,10 @@ Compile-time `#guard` checks:
 2. A gate-checked rewrite of the root (`add_zero` + `mul` congruence) is accepted.
 3. Mutants: a wrong `rotl` amount is rejected by the gate, `sub` / `bxor` / `band` embed and agree
    with `BitVec`, and unsupported constructs make `embed` return `none`.
+4. The DAG's LLVM shifts are poison on overshift (`evalShl` / `evalLshr` at amount `64`).
+5. A type annotation that disagrees with the op or literal width is rejected (`letOp`, `letLit`).
+6. Gate-accepted congruence steps through `lshr`, `bor` and `sub`, and a wrong `sub` operand order
+   is rejected.
 -/
 
 namespace LeanNative.Tests.Wave3DagEmbedTests
@@ -61,5 +65,34 @@ def subXorAnd : Code :=
 #guard (embed (.call 2 (.scalar .i64) "f" [0] (.ret 2))).isNone
 #guard (embed (.cases 0 [] (some (.ret 0)))).isNone
 #guard (embed .unreachable).isNone
+
+#guard evalLshr .i64 (.bits .i64 1#64) (.bits .i64 64#64) = .poison
+#guard evalLshr .i64 (.bits .i64 256#64) (.bits .i64 4#64) = .bits .i64 16#64
+#guard evalShl .i64 (.bits .i64 1#64) (.bits .i64 64#64) = .poison
+#guard evalShl .i64 (.bits .i64 1#64) (.bits .i64 63#64) = .bits .i64 0x8000000000000000#64
+
+#guard (embed (.letOp 2 (.scalar .i32) (.add .i64) [0, 1] (.ret 2))).isNone
+#guard (embed (.letOp 2 (.scalar .i64) (.add .i32) [0, 1] (.ret 2))).isNone
+#guard (embed (.letLit 2 (.scalar .i32) (.word .i64 1#64) (.ret 2))).isNone
+#guard (embed (.letLit 2 (.scalar .i32) (.word .i32 1#64) (.ret 2))).isNone
+
+/-- Re-derived `lshr` (18), `bor` (19) and round `mul` (20) over the xxh64 round's nodes. -/
+def lshrBorExtra : Array DagNode := #[⟨.lshr, 4, 11⟩, ⟨.bor, 8, 18⟩, ⟨.mul, 19, 14⟩]
+
+def lshrBorTrace : List DagStep :=
+  [.refl 4, .refl 11, .cong .eqExact 12 18 0 1, .refl 8, .cong .eqExact 13 19 3 2, .refl 14,
+    .cong .eqExact 15 20 4 5, .add_zero 17, .trans 7 6]
+
+#guard (embed xxhRoundCode).map (fun e => e.rewrite lshrBorExtra .eqExact 9 lshrBorTrace 20) = some 20
+#guard (embed xxhRoundCode).map (fun e => e.rewrite lshrBorExtra .refines 9 lshrBorTrace 20) = some 20
+#guard (embed xxhRoundCode).map (fun e => e.rewrite #[⟨.lshr, 4, 7⟩, ⟨.bor, 8, 18⟩, ⟨.mul, 19, 14⟩]
+  .eqExact 9 lshrBorTrace 20) = some 17
+
+def subCode : Code := .letOp 2 (.scalar .i64) (.sub .i64) [0, 1] (.ret 2)
+
+#guard (embed subCode).map (fun e => e.rewrite #[⟨.sub, 0, 1⟩] .eqExact 3
+  [.refl 0, .refl 1, .cong .eqExact 2 3 0 1] 3) = some 3
+#guard (embed subCode).map (fun e => e.rewrite #[⟨.sub, 1, 0⟩] .eqExact 3
+  [.refl 0, .refl 1, .cong .eqExact 2 3 0 1] 3) = some 2
 
 end LeanNative.Tests.Wave3DagEmbedTests

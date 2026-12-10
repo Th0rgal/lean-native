@@ -37,8 +37,12 @@ def reduceOpToVBinOp (op : ReduceOp) : VBinOp :=
 /-! Operands enter already bound (`binInitial` / `unaryInitial`). Indices are
 LLVM `i64` immediates, so an index `≥ 2^64` has no encoding and is rejected
 before emission; likewise a shuffle mask entry `≥ 2^32` has no `i32` encoding
-and `shuffleInstr` refuses it. Every other out-of-range index or mask entry is rejected by
-the LLVM semantics itself (`poison`, which `readVec`/`readScalar` refuse). -/
+and `shuffleInstr` refuses it. An out-of-range extract/insert index is rejected by the LLVM
+semantics itself (`poison`, which `readVec`/`readScalar` refuse). A shuffle mask entry in
+`[2 * lanes, 2^32)` is not poison in clang: it is a verifier error (invalid `shufflevector` mask).
+`shuffleInstr` still builds the instruction; the LLVM evaluator models such an entry as a `poison`
+lane, which `readVec` refuses, so the candidate returns `none` as the contract requires. Emitting that
+instruction into a real module would fail clang's verifier rather than produce poison. -/
 
 def lanewiseCand (op : LaneOp) (s : VecShape) (xs ys : List (BitVec 64)) :
     Option (List (BitVec 64)) := do
