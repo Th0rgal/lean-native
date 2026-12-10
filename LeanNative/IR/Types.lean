@@ -143,8 +143,14 @@ def parse? : String → Option TargetArch
   | "macos-x86_64" | "x86_64-apple-macosx" => some .macosX86_64
   | _ => none
 
+/-- Host target: Darwin keeps `.macosArm64`; Linux is read from the Lean runtime's LLVM triple
+    (`aarch64-*`/`arm64-*` → `.arm64`, `riscv64-*` → `.riscv64`, otherwise `.x86_64`). -/
 def hostDefault : TargetArch :=
-  if System.Platform.isOSX then .macosArm64 else .x86_64
+  let t := System.Platform.target
+  if System.Platform.isOSX then .macosArm64
+  else if t.startsWith "aarch64" || t.startsWith "arm64" then .arm64
+  else if t.startsWith "riscv64" then .riscv64
+  else .x86_64
 
 end TargetArch
 

@@ -243,6 +243,7 @@ structure LLVMFn where
   params : List LLVMParam
   cc : CallingConv := .ccc
   blocks : List LLVMBlock
+  retExtAttr : Option ParamAttr := none
   deriving Repr, DecidableEq, Inhabited
 
 inductive Linkage where

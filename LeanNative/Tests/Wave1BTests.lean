@@ -154,10 +154,11 @@ def siblingAndDeadJpDecl : LNIR0.Decl := {
   body := .ret 0
 } .x86_64).isNone
 
--- 6. D1 regression (SysV extension attributes): runtime-shim and project externs with
---    narrow (`i8`/`i16`) parameters must `declare` with `zeroext`, and native `define`s
---    with narrow returns must print the injected `zeroext` return attribute, so clang
---    `-O2` emits `movzbl`/`movzwl` at call sites instead of leaking dirty upper bits.
+-- 6. D1 regression (C-ABI extension attributes, target-aware): on targets whose C ABI
+--    extends narrow unsigned args/returns (x86-64 SysV, Darwin, RISC-V LP64) the `ExtAttrs`
+--    post-pass marks narrow `declare`/`define` params and returns `zeroext`, so clang `-O2`
+--    emits `movzbl`/`movzwl` at call sites. AArch64 Linux (AAPCS64) gets no attribute: clang
+--    emits none for `uint8_t`/`uint16_t`, and a `zeroext` there drops masks stock C relies on.
 def extAttrSampleU8 : LNIR0.Decl := {
   name := "ext_attr_u8"
   params := [{ id := 0, name := "x", ty := .scalar .i64 }]
@@ -167,23 +168,6 @@ def extAttrSampleU8 : LNIR0.Decl := {
       (.call 2 (.scalar .i32) "lean_native_rt_uint8_to_uint32" [1] (.ret 2))
 }
 
-def extAttrRetU8 : LNIR0.Decl := {
-  name := "ext_attr_ret_u8"
-  params := [{ id := 0, name := "x", ty := .scalar .i16 }]
-  retTy := .scalar .i8
-  body := .letOp 1 (.scalar .i8) (.trunc .i16 .i8) [0] (.ret 1)
-}
-
-#guard match emitDeclLLVM? extAttrSampleU8 .x86_64 with
-  | some ll => (ll.splitOn "declare i32 @lean_native_rt_uint8_to_uint32(i8 zeroext)").length == 2
-  | none => false
-
-#guard match emitModuleLLVM? { moduleName := "ext_attr_m", decls := [extAttrRetU8] } .x86_64 with
-  | some ll => (ll.splitOn "define ccc zeroext i8 @ext_attr_ret_u8").length == 2
-  | none => false
-
--- D1 follow-up: the `ExtAttrs` post-pass output (`declare zeroext i8 @lean_native_rt_is_scalar(ptr)`
--- plus a narrow-param `define`) must parse back, and printing the parse must be the identity.
 def extAttrShimRet : LNIR0.Decl := {
   name := "ext_attr_shim_ret"
   params := [{ id := 0, name := "o", ty := .obj }, { id := 1, name := "w", ty := .scalar .i16 }]
@@ -191,18 +175,43 @@ def extAttrShimRet : LNIR0.Decl := {
   body := .call 2 (.scalar .i8) "lean_native_rt_is_scalar" [0] (.ret 2)
 }
 
-def extAttrShimRetText? : Option String :=
-  LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr?
-    { moduleName := "ext_attr_shim_m", decls := [extAttrShimRet] } .x86_64
+def extAttrWitness : LNIR0.Module :=
+  { moduleName := "ext_attr_m", decls := [extAttrSampleU8, extAttrShimRet] }
 
-#guard match extAttrShimRetText? with
-  | some ll =>
-    (ll.splitOn "declare zeroext i8 @lean_native_rt_is_scalar(ptr)").length == 2 &&
-      (ll.splitOn "i16 zeroext").length == 2 &&
-      (LeanNative.Backend.LLVMAst.parseModule ll).isSome
+def extAttrText? (arch : TargetArch) : Option String :=
+  LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr? extAttrWitness arch
+
+def hasAll (ll : String) (needles : List String) : Bool :=
+  needles.all fun n => (ll.splitOn n).length == 2
+
+def extAttrExpected : List String :=
+  [ "declare i32 @lean_native_rt_uint8_to_uint32(i8 zeroext)",
+    "declare zeroext i8 @lean_native_rt_is_scalar(ptr)",
+    "define ccc zeroext i8 @ext_attr_shim_ret(ptr %v0_0, i16 zeroext %v1_1)" ]
+
+-- Extending targets: every narrow declare/define param and return carries `zeroext`.
+#guard [TargetArch.x86_64, .macosArm64, .macosX86_64, .riscv64].all fun a =>
+  match extAttrText? a with
+  | some ll => hasAll ll extAttrExpected
   | none => false
 
-#guard match extAttrShimRetText? with
+-- AArch64 Linux (AAPCS64): no extension attribute anywhere in the module.
+#guard match extAttrText? .arm64 with
+  | some ll =>
+    (ll.splitOn "zeroext").length == 1 && (ll.splitOn "signext").length == 1 &&
+      hasAll ll [ "declare i32 @lean_native_rt_uint8_to_uint32(i8)",
+                  "declare i8 @lean_native_rt_is_scalar(ptr)",
+                  "define ccc i8 @ext_attr_shim_ret(ptr %v0_0, i16 %v1_1)" ]
+  | none => false
+
+-- The frozen lowering itself carries no extension attributes on any target.
+#guard match emitModuleLLVM? extAttrWitness .x86_64 with
+  | some ll => (ll.splitOn "zeroext").length == 1
+  | none => false
+
+-- The post-pass output parses back, and `ppModule ∘ parseModule` is the identity on it.
+#guard [TargetArch.x86_64, .arm64, .macosArm64].all fun a =>
+  match extAttrText? a with
   | some ll =>
     match LeanNative.Backend.LLVMAst.parseModule ll with
     | some m => LeanNative.Backend.LLVMAst.PP.ppModule m == ll

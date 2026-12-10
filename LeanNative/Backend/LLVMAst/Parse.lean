@@ -171,7 +171,8 @@ def WellFormedFn (fn : LLVMFn) : Prop :=
   ValidIdent fn.name ∧
     (∀ p ∈ fn.params, WellFormedParam p) ∧
     fn.blocks ≠ [] ∧
-    (∀ b ∈ fn.blocks, WellFormedBlock b)
+    (∀ b ∈ fn.blocks, WellFormedBlock b) ∧
+    decide (fn.retExtAttr = none ∨ fn.retExtAttr = some .zeroext ∨ fn.retExtAttr = some .signext) = true
 
 /-- Well-formedness of an `LLVMGlobal`. -/
 def WellFormedGlobal (g : LLVMGlobal) : Prop :=
@@ -906,14 +907,15 @@ def parseFn (cs : List Char) : Option (LLVMFn × List Char) := do
   let r1 ← parseLit ['d', 'e', 'f', 'i', 'n', 'e', ' '] cs
   let (cc, r2) ← parseCC r1
   let r2b ← parseLit [' '] r2
-  let (retTy, r4) ← parseTypeFull (parseExtAttrPrefix r2b).2
+  let (retExtAttr, r2c) := parseExtAttrPrefix r2b
+  let (retTy, r4) ← parseTypeFull r2c
   let r5 ← parseLit [' ', '@'] r4
   let (name, r6) ← parseIdent r5
   let r7 ← parseLit ['('] r6
   let (params, r8) ← parseParamsAux (r7.length + 1) r7
   let r9 ← parseLit [' ', '{', '\n'] r8
   let (blocks, r10) ← parseBlocksAux (r9.length + 1) r9
-  some ({ name, retTy, params, cc, blocks }, r10)
+  some ({ name, retTy, params, cc, blocks, retExtAttr }, r10)
 
 def parseExternParamTys : Nat → List Char → Option ((List LLVMType × List (Option ParamAttr)) × List Char)
   | 0, _ => none

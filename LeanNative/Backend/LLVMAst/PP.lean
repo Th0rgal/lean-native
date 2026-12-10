@@ -397,7 +397,7 @@ def ppParam (p : LLVMParam) : String :=
   ppType p.ty ++ attrs ++ " %" ++ p.name
 
 def ppFn (fn : LLVMFn) : String :=
-  "define " ++ ppCC fn.cc ++ " " ++ ppRetExtAttr (extAttrOfTy fn.retTy) ++ ppType fn.retTy ++ " @" ++ fn.name ++ "(" ++
+  "define " ++ ppCC fn.cc ++ " " ++ ppRetExtAttr fn.retExtAttr ++ ppType fn.retTy ++ " @" ++ fn.name ++ "(" ++
     String.intercalate ", " (fn.params.map ppParam) ++ ") {\n" ++
     String.intercalate "\n" (fn.blocks.map ppBlock) ++ "\n}"
 

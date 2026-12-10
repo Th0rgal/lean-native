@@ -2844,38 +2844,6 @@ private theorem typeChars_head_not_attr (ty : LLVMType) (rest : List Char) :
   | array n et => exact ⟨'[', _, by decide, by decide, rfl⟩
   | vec n et => exact ⟨'<', _, by decide, by decide, rfl⟩
 
-private theorem parseExtAttrPrefix_notZS {c : Char} {cs : List Char} (hc : c ≠ 'z' ∧ c ≠ 's') :
-    (Parse.parseExtAttrPrefix (c :: cs)).2 = c :: cs := by
-  unfold Parse.parseExtAttrPrefix
-  split
-  · rename_i r' heq; injection heq with h1; exact absurd h1 hc.1
-  · rename_i r' heq; injection heq with h1; exact absurd h1 hc.2
-  · rfl
-
-private theorem typeChars_head_parse (ty : LLVMType) (rest : List Char) :
-    (Parse.parseExtAttrPrefix (PP.typeChars ty ++ rest)).2 = PP.typeChars ty ++ rest := by
-  rcases typeChars_head_not_attr ty rest with ⟨c, cs, hz, hs, hhold⟩
-  rw [hhold]; exact parseExtAttrPrefix_notZS ⟨hz, hs⟩
-
-private theorem extAttrOfTy_val (ty : LLVMType) :
-    PP.extAttrOfTy ty = none ∨ PP.extAttrOfTy ty = some .zeroext := by
-  cases ty with
-  | int w => cases w <;> simp [PP.extAttrOfTy]
-  | _ => exact Or.inl rfl
-
-private theorem extAttrOfTy_ret_drop (ty : LLVMType) (rest : List Char) :
-    (Parse.parseExtAttrPrefix ((PP.ppRetExtAttr (PP.extAttrOfTy ty)).toList ++ ((PP.ppType ty).toList ++ rest))).2 =
-      (PP.ppType ty).toList ++ rest := by
-  rw [← List.append_assoc]
-  rcases extAttrOfTy_val ty with h | h
-  · rw [h]; simp only [PP.ppRetExtAttr, tl_empty, List.nil_append]
-    have hc : (PP.ppType ty).toList = PP.typeChars ty := by simp [PP.ppType]
-    rw [hc]; exact typeChars_head_parse ty rest
-  · rw [h]
-    show (Parse.parseExtAttrPrefix ((PP.ppRetExtAttr (some .zeroext)).toList ++ ((PP.ppType ty).toList ++ rest))).2 = _
-    simp only [PP.ppRetExtAttr]
-    rw [tl_zeroextSp]; rfl
-
 private theorem retExtAttr_parse (r : Option ParamAttr) (ty : LLVMType) (rest : List Char)
     (hr : r = none ∨ r = some .zeroext ∨ r = some .signext) :
     Parse.parseExtAttrPrefix ((PP.ppRetExtAttr r).toList ++ ((PP.ppType ty).toList ++ rest)) =
@@ -2896,11 +2864,13 @@ private theorem retExtAttr_parse (r : Option ParamAttr) (ty : LLVMType) (rest : 
 
 private theorem parseFn_append (fn : LLVMFn) (rest : List Char) (hwf : WellFormedFn fn) :
     Parse.parseFn ((PP.ppFn fn).toList ++ rest) = some (fn, rest) := by
-  rcases hwf with ⟨hname, hparams, hne, hblocks⟩
+  rcases hwf with ⟨hname, hparams, hne, hblocks, hretD⟩
+  have hret : fn.retExtAttr = none ∨ fn.retExtAttr = some .zeroext ∨ fn.retExtAttr = some .signext :=
+    of_decide_eq_true hretD
   have h1 : (PP.ppFn fn).toList ++ rest =
       'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' ::
         ((PP.ppCC fn.cc).toList ++ ' ' ::
-        ((PP.ppRetExtAttr (PP.extAttrOfTy fn.retTy)).toList ++ ((PP.ppType fn.retTy).toList ++ ' ' :: '@' ::
+        ((PP.ppRetExtAttr fn.retExtAttr).toList ++ ((PP.ppType fn.retTy).toList ++ ' ' :: '@' ::
           (fn.name.toList ++ '(' :: ((String.intercalate ", " (fn.params.map PP.ppParam)).toList ++
             ')' :: ' ' :: '{' :: '\n' :: ((String.intercalate "\n" (fn.blocks.map PP.ppBlock)).toList ++ '\n' :: '}' :: rest)))))) := by
     simp only [PP.ppFn, str_append_toList, List.append_assoc, tl_define, tl_sp, tl_spAt, tl_lp, tl_rpOpenBr, tl_closeBr, List.cons_append, List.nil_append]
@@ -2909,7 +2879,8 @@ private theorem parseFn_append (fn : LLVMFn) (rest : List Char) (hwf : WellForme
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
   rw [parseCC_append fn.cc _]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
-  rw [extAttrOfTy_ret_drop fn.retTy _]
+  rw [retExtAttr_parse fn.retExtAttr fn.retTy _ hret]
+  simp only []
   rw [parseTypeFull_append fn.retTy _ (.spaceNeA '@' _ (by decide))]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
   rw [parseIdent_append fn.name _ hname (by simp [NotIdentHead, isIdentChar])]
