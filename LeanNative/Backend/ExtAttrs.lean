@@ -12,7 +12,9 @@ its `-O2` callees/callers trust the extension, so every such unannotated `declar
 parameter and return gets `zeroext`. AArch64 AAPCS64 (Linux `.arm64`) leaves the upper bits
 unspecified and clang emits no attribute: there the module is left unchanged, because a
 `zeroext` would make native code drop the masks that stock-C callers/callees rely on.
-An unrecognised host (`.hostUnknown`) is treated the same way: no extension attribute is emitted.
+An unrecognised host (`.hostUnknown`) has no known extension convention (clang does emit `zeroext`
+on many such hosts and their callees rely on it), so emission fails closed with `none`, matching
+`scripts/host_arch.py`, which also refuses unrecognised hosts.
 This runs on the already-verified module after `LLVMLower.lowerModuleChecked`, and its output is
 re-gated through `verifyModuleRoundtrip` (fail-closed `none` if it does not roundtrip).
 -/
@@ -25,7 +27,8 @@ open LeanNative.Backend.LLVMAst
 open LeanNative.Backend.LLVMLower
 
 /-- Whether the target's C ABI zero-extends narrow unsigned arguments and returns, matching
-    `clang --target=<arch.triple>` on `uint8_t`/`uint16_t`/`_Bool`; `false` for `.hostUnknown`. -/
+    `clang --target=<arch.triple>` on `uint8_t`/`uint16_t`/`_Bool`; `false` for `.hostUnknown`,
+    which `verifyAnnotatedExtAttrs?` rejects before this is consulted. -/
 def extendsNarrowArgs : TargetArch → Bool
   | .x86_64 | .riscv64 | .macosArm64 | .macosX86_64 => true
   | .arm64 | .hostUnknown => false
@@ -48,11 +51,19 @@ def annotateExtAttrs (arch : TargetArch) (m : LLVMModule) : LLVMModule :=
       paramExtAttrs := if pa.all (fun a => a.isNone) then [] else pa }
   { m with externs := m.externs.map widenExt, fns := m.fns.map widenFn }
 
+/-- The annotated module re-verified by `verifyModuleRoundtrip`; `none` on `.hostUnknown` (unknown
+    extension convention) or if the annotated module does not roundtrip. -/
+def verifyAnnotatedExtAttrs? (arch : TargetArch) (ll : LLVMModule) : Option LLVMModule :=
+  match arch with
+  | .hostUnknown => none
+  | _ => verifyModuleRoundtrip (annotateExtAttrs arch ll)
+
 /-- Verified LLVM text for an LNIR0 module, with the target's extension attributes applied and the
-    annotated module re-verified by `verifyModuleRoundtrip`. -/
+    annotated module re-verified by `verifyModuleRoundtrip`; fail-closed `none` on `.hostUnknown`. -/
 def emitModuleLLVMExtAttr? (m : LNIR0.Module)
     (arch : TargetArch := TargetArch.hostDefault) : Option String :=
-  ((lowerModuleChecked m arch).bind fun ll => verifyModuleRoundtrip (annotateExtAttrs arch ll)).map
-    PP.ppModule
+  match arch with
+  | .hostUnknown => none
+  | _ => ((lowerModuleChecked m arch).bind (verifyAnnotatedExtAttrs? arch)).map PP.ppModule
 
 end LeanNative.Backend.ExtAttrs

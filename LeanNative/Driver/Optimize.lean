@@ -539,11 +539,13 @@ def receiptToJson (r : OptimizeRunReceipt) : String :=
   s!"\"certs_emitted\":{r.certsEmitted},\"gate_reason\":\"{escJson r.gateReason}\"," ++
   s!"\"cones\":[{conesStr}]}"
 
-/-- Fixed Stage-1/2 artifact and receipt paths that `optimize` owns under `outDir` for source stem `stem`. -/
+/-- Fixed Stage-1/2 artifact and receipt paths that `optimize` owns under `outDir` for source stem `stem`.
+    `receipts.json` comes first, so a failure part-way through deletion never leaves a stale receipt
+    beside missing certificates. -/
 def optimizeArtifactPaths (outDir : System.FilePath) (stem : String) : List System.FilePath :=
-  [outDir / s!"{stem}Optimized.lean", outDir / "certs" / "Certs" / s!"{stem}Cert.lean",
-   outDir / "certs" / "Certs.lean", outDir / "certs" / "lakefile.lean",
-   outDir / "certs" / "lean-toolchain", outDir / "certs" / "receipts.json"]
+  [outDir / "certs" / "receipts.json", outDir / s!"{stem}Optimized.lean",
+   outDir / "certs" / "Certs" / s!"{stem}Cert.lean", outDir / "certs" / "Certs.lean",
+   outDir / "certs" / "lakefile.lean", outDir / "certs" / "lean-toolchain"]
 
 /-- Remove every `optimizeArtifactPaths` entry left by a previous run (regular files and symlinks,
     including dangling ones, via `symlinkMetadata`). All paths are inspected before anything is deleted:

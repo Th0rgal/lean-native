@@ -229,19 +229,22 @@ def extAttrExpected : List String :=
 #guard TargetArch.ofPlatformTarget false "" == .hostUnknown
 #guard !LeanNative.Backend.ExtAttrs.extendsNarrowArgs .hostUnknown
 
--- Unknown host: the post-pass emits no `zeroext`/`signext` anywhere and no x86-64 header.
-#guard match extAttrText? .hostUnknown with
-  | some ll =>
-    (ll.splitOn "zeroext").length == 1 && (ll.splitOn "signext").length == 1 &&
-      (ll.splitOn "x86_64").length == 1 &&
-      hasAll ll [ "declare i32 @lean_native_rt_uint8_to_uint32(i8)",
-                  "declare i8 @lean_native_rt_is_scalar(ptr)",
-                  "define ccc i8 @ext_attr_shim_ret(ptr %v0_0, i16 %v1_1)" ]
-  | none => false
+-- Unknown host: its narrow-integer extension convention is unknown, so native emission fails closed.
+#guard TargetArch.hostUnknown.triple == "" && TargetArch.hostUnknown.dataLayout == ""
+#guard extAttrText? .hostUnknown == none
+#guard (lowerModuleChecked extAttrWitness .hostUnknown).all fun ll =>
+  (LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? .hostUnknown ll).isNone
+
+-- The re-gate rejects a module that does not roundtrip (a function with no blocks).
+def malformedLL : LeanNative.Backend.LLVMAst.LLVMModule :=
+  { fns := [{ name := "bad", retTy := .int .i8, params := [], blocks := [] }] }
+
+#guard (verifyModuleRoundtrip malformedLL).isNone
+#guard (LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? .x86_64 malformedLL).isNone
 
 -- The post-pass output is re-gated by `verifyModuleRoundtrip`: it is exactly the printed,
 -- roundtrip-verified annotated module on every target.
-#guard [TargetArch.x86_64, .arm64, .riscv64, .macosArm64, .macosX86_64, .hostUnknown].all fun a =>
+#guard [TargetArch.x86_64, .arm64, .riscv64, .macosArm64, .macosX86_64].all fun a =>
   match lowerModuleChecked extAttrWitness a with
   | some ll =>
     let ann := LeanNative.Backend.ExtAttrs.annotateExtAttrs a ll

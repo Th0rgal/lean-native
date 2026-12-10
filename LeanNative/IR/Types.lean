@@ -113,7 +113,8 @@ inductive TargetArch where
   | riscv64
   | macosArm64
   | macosX86_64
-  /-- Host whose LLVM triple is not recognised: target-default LLVM header and no ABI-specific attributes. -/
+  /-- Host whose LLVM triple is not recognised: its narrow-integer extension convention is unknown, so
+      native LLVM emission (`ExtAttrs.emitModuleLLVMExtAttr?`) fails closed with `none`. -/
   | hostUnknown
   deriving Repr, DecidableEq, Inhabited, BEq
 
@@ -149,7 +150,7 @@ def parse? : String → Option TargetArch
 
 /-- Target for a Lean runtime LLVM triple `t` (`System.Platform.target`): Darwin keeps `.macosArm64`;
     otherwise `x86_64-*` → `.x86_64`, `aarch64-*`/`arm64-*` → `.arm64`, `riscv64-*` → `.riscv64`, and any
-    other triple → `.hostUnknown` (never an x86-64 guess, so no `zeroext`/`signext` is emitted). -/
+    other triple → `.hostUnknown` (never an x86-64 guess; native emission then refuses with `none`). -/
 def ofPlatformTarget (isOSX : Bool) (t : String) : TargetArch :=
   if isOSX then .macosArm64
   else if t.startsWith "x86_64" then .x86_64

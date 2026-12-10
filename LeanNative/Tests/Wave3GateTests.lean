@@ -96,16 +96,16 @@ def fakeBench (refNs optNs : Nat) (calls : IO.Ref Nat) :
       digestRef := 42, digestOpt := 42, errorCount := 0 : BenchSample }
   return (aa, 0, ab)
 
-/-- The six artifact paths, hardcoded independently of `optimizeArtifactPaths`. -/
+/-- The six artifact paths, hardcoded independently of `optimizeArtifactPaths` (receipt first). -/
 def artifactPaths (outDir : System.FilePath) (stem : String) : List System.FilePath :=
-  [outDir / (stem ++ "Optimized.lean"), outDir / "certs" / "Certs" / (stem ++ "Cert.lean"),
-   outDir / "certs" / "Certs.lean", outDir / "certs" / "lakefile.lean",
-   outDir / "certs" / "lean-toolchain", outDir / "certs" / "receipts.json"]
+  [outDir / "certs" / "receipts.json", outDir / (stem ++ "Optimized.lean"),
+   outDir / "certs" / "Certs" / (stem ++ "Cert.lean"), outDir / "certs" / "Certs.lean",
+   outDir / "certs" / "lakefile.lean", outDir / "certs" / "lean-toolchain"]
 
 #guard (optimizeArtifactPaths "o" "S").map (·.toString) == (artifactPaths "o" "S").map (·.toString)
 #guard (artifactPaths "o" "S").map (·.toString) ==
-  ["o/SOptimized.lean", "o/certs/Certs/SCert.lean", "o/certs/Certs.lean", "o/certs/lakefile.lean",
-   "o/certs/lean-toolchain", "o/certs/receipts.json"]
+  ["o/certs/receipts.json", "o/SOptimized.lean", "o/certs/Certs/SCert.lean", "o/certs/Certs.lean",
+   "o/certs/lakefile.lean", "o/certs/lean-toolchain"]
 
 def seedStale (outDir : System.FilePath) (stem : String) : IO Unit := do
   IO.FS.createDirAll (outDir / "certs" / "Certs")
@@ -133,6 +133,17 @@ def fakeBenchWith (refNs optNs : Nat) (aa : Nat × Nat) (digOpt : UInt64) (sampl
       { round := r, refNs := refNs, optNs := optNs, workUnitsRef := 7, workUnitsOpt := 7,
         digestRef := 42, digestOpt := digOpt, errorCount := sampleErr : BenchSample }
     return ((List.range runs).map fun _ => aa, 0, ab)
+
+/-- Fake benchmark with per-round A/B samples and a fixed A/A error count. -/
+def fakeBenchRounds (sample : Nat → BenchSample) (aaErrors : Nat) (calls : IO.Ref Nat) :
+    Module → List (String × String) → String → Nat → IO BenchOutcome :=
+  fun _ _ _ runs => do
+    calls.modify (· + 1)
+    return ((List.range runs).map fun _ => (1000, 1000), aaErrors, (List.range runs).map sample)
+
+def winSample (r : Nat) : BenchSample :=
+  { round := r, refNs := 1000, optNs := 500, workUnitsRef := 7, workUnitsOpt := 7,
+    digestRef := 42, digestOpt := 42, errorCount := 0 }
 
 /-- A rejected run with no emitted certificate and a fresh receipt (stale files gone). -/
 def checkRejected (label : String) (outDir : System.FilePath) (stem : String)
@@ -295,11 +306,59 @@ def gateE2E : IO Unit := do
       (fun e => pure (match e with | .permissionDenied .. => true | _ => false))
     try
       if denied then
-        expectThrows "permission denied" do
-          let _ ← runOptimizeWith src outN 11 ingestOk (fakeBench 1000 500 calls)
-        check "permission denied keeps Stage-1" (← isStale (outN / (stem ++ "Optimized.lean")))
+        let outcome ← (do let _ ← runOptimizeWith src outN 11 ingestOk (fakeBench 1000 500 calls); pure "succeeded")
+          |>.catchExceptions (fun e => pure (match e with
+            | .permissionDenied .. => "permissionDenied" | _ => s!"other error: {e}"))
+        check s!"(n) EACCES: run fails with permissionDenied (got {outcome})" (outcome == "permissionDenied")
+        check "(n) EACCES: Stage-1 not deleted" (← isStale (outN / (stem ++ "Optimized.lean")))
+      else
+        IO.println "[Wave3Gate e2e] SKIP (n) EACCES: chmod 000 on certs/ did not deny access (running as root?)"
     finally
       let _ ← IO.Process.output { cmd := "chmod", args := #["755", certsDir.toString] }
+
+    -- (o) a second source stem: stale artifacts of that stem are cleared and a win emits under it
+    let src2 := (root / "OtherStem.lean").toString
+    let stem2 := optimizeSourceStem src2
+    check "(o) second stem" (stem2 == "OtherStem")
+    let outO := root / "o"
+    seedStale outO stem2
+    expectThrows "(o) runs=10 second stem" do
+      let _ ← runOptimizeWith src2 outO 10 ingestOk (fakeBench 1000 500 calls)
+    check "(o) second stem: stale artifacts cleared" !(← anyArtifactExists outO stem2)
+    let rO ← runOptimizeWith src2 outO 11 ingestOk (fakeBench 1000 500 calls)
+    check "(o) second stem: win emits" (rO.gatePassed && rO.certifiedConeCount == 1)
+    check "(o) second stem: Stage-1 under stem" (← (outO / "OtherStemOptimized.lean").pathExists)
+    check "(o) second stem: Stage-2 under stem" (← (outO / "certs" / "Certs" / "OtherStemCert.lean").pathExists)
+    check "(o) second stem: no fixture-stem artifact" !(← (outO / s!"{stem}Optimized.lean").pathExists)
+
+    -- (p) per-sample digests agree within each round but differ across rounds
+    let outP := root / "p"
+    seedStale outP stem
+    let rP ← runOptimizeWith src outP 11 ingestOk
+      (fakeBenchRounds (fun r => { winSample r with digestRef := r.toUInt64, digestOpt := r.toUInt64 }) 0 calls)
+    checkRejected "(p) cross-sample digest drift" outP stem rP
+    check "(p) cross-sample digest drift fields" (!rP.digestsMatched && rP.errorCount == 1)
+
+    -- (q) work units mismatch (ref vs opt), then drift across rounds
+    let outQ := root / "q"
+    seedStale outQ stem
+    let rQ ← runOptimizeWith src outQ 11 ingestOk
+      (fakeBenchRounds (fun r => { winSample r with workUnitsOpt := 8 }) 0 calls)
+    checkRejected "(q) work units mismatch" outQ stem rQ
+    check "(q) work units mismatch fields" (!rQ.workUnitsMatched && rQ.errorCount == 0 &&
+      rQ.gateReason == "work_units mismatch")
+    let outQ2 := root / "q2"
+    let rQ2 ← runOptimizeWith src outQ2 11 ingestOk
+      (fakeBenchRounds (fun r => { winSample r with workUnitsRef := r.toUInt64, workUnitsOpt := r.toUInt64 }) 0 calls)
+    checkRejected "(q) cross-sample work units drift" outQ2 stem rQ2
+    check "(q) cross-sample work units drift fields" (!rQ2.workUnitsMatched && rQ2.gateReason == "work_units mismatch")
+
+    -- (r) non-zero A/A errors fail the gate even with a clean A/B win
+    let outR := root / "r"
+    seedStale outR stem
+    let rR ← runOptimizeWith src outR 11 ingestOk (fakeBenchRounds winSample 2 calls)
+    checkRejected "(r) A/A errors" outR stem rR
+    check "(r) A/A errors fields" (rR.errorCount == 2 && rR.gateReason == "error_count 2 != 0")
   finally
     IO.FS.removeDirAll root
 
