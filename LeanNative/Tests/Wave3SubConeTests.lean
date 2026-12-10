@@ -16,7 +16,8 @@ a straight-line cone (join points, guards, `cases`, calls, non-`i64` parameters)
    a refused admission (`allowed = false`) leave the code unchanged and land nothing.
 4. End-to-end `runOptimizeWith` with a test-only `fakeBench`: a sub-cone inside a recursive loop
    declaration with an `obj` parameter lands when the benchmark gate passes and nothing lands when
-   it fails, with `dag_landed_count ≤ dag_proposed_count`.
+   it fails, with `dag_landed_count ≤ dag_proposed_count`; an all-`i64` declaration with a join
+   point is proposed, benchmarked and landed through `fastCheckSubCones`.
 -/
 
 namespace LeanNative.Tests.Wave3SubCone
@@ -265,6 +266,28 @@ def notLowMaskCode : Code :=
   | [d] => Code.exactEq d.body objDecl.body
   | _ => false
 
+/-- Bogus producer retargeting the root to the first input leaf (`(x * y) ... ⟶ x`), uncertified. -/
+def bogusProducer (e : Embedded) : Candidate :=
+  match e.dag.nodes.findIdx? (fun n => match n.op with | .var _ => true | _ => false) with
+  | some j => { tgt := j }
+  | none => { tgt := e.root }
+
+-- the bogus proposal changes the sub-cone, FastCheck refutes it on a sample, and it never lands
+#guard !Code.exactEq (proposeSubCones bogusProducer objDecl.body) objDecl.body
+#guard let fc := fastCheckSubCones bogusProducer objDecl.body
+  !fc.passed && !proposalSampled fc && fc.samplesTested > 0 &&
+    fc.counterexample?.any (·.startsWith "subcone_sample_")
+#guard !(landSubConesWith bogusProducer true objDecl.body).landed
+#guard Code.exactEq (landSubConesWith bogusProducer true objDecl.body).code objDecl.body
+
+-- `subCones` finds the straight-line tail after a `.call`
+def callTailCode : Code := .call 5 i64 "l_f" [0] (redCone 0 5 10)
+#guard (embed callTailCode).isNone
+#guard match subCones callTailCode with
+  | [c] => Code.exactEq c (redCone 0 5 10)
+  | _ => false
+#guard (landSubConesWith produce true callTailCode).landed
+
 /-! ## 4. End-to-end `runOptimizeWith` (fake ingest + test-only `fakeBench`) -/
 
 /-- A recursive loop over an `obj` cursor whose join-point body is a redundant `i64` sub-cone. -/
@@ -288,6 +311,42 @@ def fakeBench (refNs optNs : Nat) (seen : IO.Ref (List Module)) :
     { round := r, refNs := refNs, optNs := optNs, workUnitsRef := 7, workUnitsOpt := 7,
       digestRef := 42, digestOpt := 42, errorCount := 0 : BenchSample }
   return (aa, 0, ab)
+
+/-- An all-`i64` signature whose body has a join point: FastCheck cannot sample it as a whole, so its
+    proposal is checked on its sub-cones. -/
+def i64JpDecl : Decl :=
+  { name := "l_i64Jp"
+    params := [{ id := 0, name := "x", ty := i64 }, { id := 1, name := "y", ty := i64 }]
+    retTy := i64
+    body := jpCode }
+
+def i64JpModule : Module := { moduleName := "SubConeFixture", decls := [i64JpDecl] }
+
+#guard wholeScalarDecl i64JpDecl && !wholeSampledDecl [] i64JpDecl
+#guard (fastCheckDeclPair i64JpDecl i64JpDecl).samplesTested == 0
+#guard proposalSampled (fastCheckSubCones produce i64JpDecl.body)
+
+/-- Two sub-cones in one `obj`-parameter declaration: a redundant `mul` cone and `(x ^ y) ^ y`. -/
+def twoConeDecl : Decl :=
+  { name := "l_twoCone"
+    params := [{ id := 0, name := "o", ty := .obj }, { id := 1, name := "x", ty := i64 },
+      { id := 2, name := "y", ty := i64 }]
+    retTy := i64
+    body := .cases 0 [.ctorAlt 0 [] [] (redCone 1 2 10)]
+      (some (.letOp 20 i64 (.bxor .i64) [1, 2] <| .letOp 21 i64 (.bxor .i64) [20, 2] <| .ret 21)) }
+
+def twoConeModule : Module := { moduleName := "SubConeFixture", decls := [twoConeDecl] }
+
+/-- The default producer, with its certificate dropped on `xor` roots only. -/
+def partialCertProducer (e : Embedded) : Candidate :=
+  match e.dag.nodes[e.root]? with
+  | some ⟨.bxor, _, _⟩ => { produce e with steps := [] }
+  | _ => produce e
+
+-- the partially certified landing differs from both the ingested body and the benchmarked proposal
+#guard !Code.exactEq (landSubConesWith partialCertProducer true twoConeDecl.body).code twoConeDecl.body
+#guard !Code.exactEq (landSubConesWith partialCertProducer true twoConeDecl.body).code
+  (proposeSubCones partialCertProducer twoConeDecl.body)
 
 def check (label : String) (ok : Bool) : IO Unit :=
   unless ok do throw <| IO.userError s!"[Wave3SubCone e2e] FAIL {label}"
@@ -330,6 +389,24 @@ def subConeE2E : IO Unit := do
     let rC ← runOptimizeWith src outC 11 ingest (fakeBench 1000 500 seen) noCert
     check "nocert gate" (rC.gatePassed && rC.dagProposedCount == 1)
     check "nocert lands nothing" (rC.dagLandedCount == 0)
+
+    -- (d) `i64`-signature declaration with a join point: proposed, benchmarked and landed
+    let outD := root / "d"
+    seen.set []
+    let ingestD : IO (Module × List (String × String) × String) := pure (i64JpModule, [], "")
+    let rD ← runOptimizeWith src outD 11 ingestD (fakeBench 1000 500 seen)
+    check "i64 jp benchmarked" ((← seen.get).any fun m =>
+      (m.findDecl? "l_i64Jp").any fun d => !Code.exactEq d.body i64JpDecl.body)
+    check "i64 jp gate" (rD.gatePassed && rD.dagProposedCount > 0 && rD.dagLandedCount > 0)
+    check "i64 jp landed ≤ proposed" (rD.dagLandedCount ≤ rD.dagProposedCount)
+    check "i64 jp cone" ((rD.cones.find? (·.declName == "l_i64Jp")).any fun c => c.dagProposed && c.dagLanded)
+
+    -- (e) partial certificate: the certified landing is not the benchmarked body, so nothing lands
+    let outE := root / "e"
+    let ingestE : IO (Module × List (String × String) × String) := pure (twoConeModule, [], "")
+    let rE ← runOptimizeWith src outE 11 ingestE (fakeBench 1000 500 seen) partialCertProducer
+    check "partial gate" (rE.gatePassed && rE.dagProposedCount == 1)
+    check "partial lands nothing unmeasured" (rE.dagLandedCount == 0 && rE.cones.all (!·.dagLanded))
   finally
     IO.FS.removeDirAll root
 

@@ -592,17 +592,16 @@ def proposeDagModule (producer : DagEmbed.Embedded → DagLand.Candidate) (skip 
   { m with decls := m.decls.map fun d =>
       if skip.contains d.name then d else { d with body := DagLand.proposeSubCones producer d.body } }
 
-/-- The ingested module with the producer's DAG rewrites landed on every straight-line `i64`
-    sub-cone through `CertifiedGate.withAdmission`: a rewrite lands only when `allowed` (the
-    benchmark gate) holds and its certificate checks. -/
-def landDagModule (producer : DagEmbed.Embedded → DagLand.Candidate) (skip : List String)
-    (allowed : Bool) (m : Module) : Module :=
-  { m with decls := m.decls.map fun d =>
-      if skip.contains d.name then d else { d with body := (DagLand.landSubConesWith producer allowed d.body).code } }
-
 /-- A declaration FastCheck samples as a whole: non-empty `i64` parameters and an `i64` result. -/
 def wholeScalarDecl (d : Decl) : Bool :=
   !d.params.isEmpty && d.params.all (·.ty == .scalar .i64) && d.retTy == .scalar .i64
+
+/-- A declaration `fastCheckDeclPair` actually samples as a whole (`samplesTested > 0`): a
+    `wholeScalarDecl` whose body evaluates in the scalar quick-eval subset. An `i64`-signature
+    declaration with join points, `cases`, guards or RC code is not, and its proposals are checked
+    by `fastCheckSubCones` instead. -/
+def wholeSampledDecl (refDecls : List Decl) (d : Decl) : Bool :=
+  wholeScalarDecl d && (evalScalarCodeQuick refDecls 256 (d.params.map fun p => (p.id, 0#64)) d.body).isSome
 
 /-- `<1 ms` FastCheck of the producer's proposal on each straight-line `i64` sub-cone of `body`,
     sampling the sub-cone's free `i64` inputs directly (so declarations with `obj` / `ByteArray` /
@@ -646,8 +645,9 @@ def fastCheckSubCones (producer : DagEmbed.Embedded → DagLand.Candidate) (body
        cones (and sampled sub-cone proposals) are benchmarked, and `bench` (given the proposed
        module) runs only if one exists; Stage-1/2 certificates stay scoped to whole scalar cones;
     5. DAG rewrites land strictly after `benchmarkGate` passes and only when their certificate checks
-       (`CertifiedGate.withAdmission`); certificates are emitted only for candidate cones whose landed
-       code is exactly the benchmarked code.
+       (`CertifiedGate.withAdmission`), and a declaration lands only when its landed body is exactly
+       the benchmarked one; certificates are emitted only for candidate cones whose landed code is
+       exactly the benchmarked code.
     `certs/receipts.json` is written on completion; a failed gate reports `certified_cone_count = 0`,
     which makes the CLI's existing success condition (`Main.lean`) fail. -/
 def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
@@ -675,7 +675,8 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
   let refuted := dagNames.filter fun n =>
     match rawMod.findDecl? n, opt0.findDecl? n with
     | some dRef, some dOpt =>
-      if wholeScalarDecl dRef then !proposalSampled (fastCheckDeclPair dRef dOpt rawMod.decls opt0.decls)
+      if wholeSampledDecl rawMod.decls dRef then
+        !proposalSampled (fastCheckDeclPair dRef dOpt rawMod.decls opt0.decls)
       else !proposalSampled (fastCheckSubCones producer dRef.body)
     | _, _ => true
   let candRaw := if refuted.isEmpty then proposed0 else proposeDagModule producer refuted rawMod
@@ -696,7 +697,7 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
   -- Sub-cone proposals inside declarations that are not whole `i64` cones: benchmarked and landed
   -- like candidates, never certified by Stage-1/2 (which only covers whole scalar cones).
   let subConeNames := rawMod.decls.filterMap fun d =>
-    if dagProposedNames.contains d.name && !wholeScalarDecl d then some d.name else none
+    if dagProposedNames.contains d.name && !wholeSampledDecl rawMod.decls d then some d.name else none
   let benchmarked := !candidates.isEmpty || !subConeNames.isEmpty
 
   -- 4. Only fast-checked, changed scalar cones and sub-cones reach benchmarking: build baseline
@@ -739,9 +740,18 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
   let candNames := candidates.map (·.1.name)
   let landSkip := rawMod.decls.filterMap fun d =>
     if refuted.contains d.name || !dagProposedNames.contains d.name ||
-        (wholeScalarDecl d && !candNames.contains d.name) then some d.name
+        (wholeSampledDecl rawMod.decls d && !candNames.contains d.name) then some d.name
     else none
-  let landedRaw := landDagModule producer landSkip (gate.passed && benchmarked) rawMod
+  -- A declaration lands only with exactly the benchmarked body: one whose certified landing is
+  -- neither its ingested code nor its proposal in `candRaw` (some sub-cone certificate failed) keeps
+  -- its ingested code.
+  let landed0 := DagLand.landDagModule producer landSkip (gate.passed && benchmarked) rawMod
+  let unmeasured := landed0.decls.filterMap fun d =>
+    match rawMod.findDecl? d.name, candRaw.findDecl? d.name with
+    | some r, some p => if Code.exactEq r.body d.body || Code.exactEq p.body d.body then none else some d.name
+    | _, _ => some d.name
+  let landedRaw := if unmeasured.isEmpty then landed0
+    else DagLand.landDagModule producer (landSkip ++ unmeasured) (gate.passed && benchmarked) rawMod
   let landedOpt := Transform.optimizeModuleCore landedRaw
   let landedCands := candidates.filter fun (dRef, dOpt, _) =>
     match landedOpt.findDecl? dRef.name with
@@ -807,9 +817,10 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
     IO.eprintln s!"[lean-native optimize] Wave 3 gate rejected proof emission: {gateReason}"
   return receipt
 
-/-- Build baseline (`lake-llvm` `-O2`) vs optimized (`hybrid` `-O2`, ThinLTO so the hybrid split
-    does not pay cross-module call overhead the single-module baseline never pays) executables and run the
-    `runs`-pair interleaved A/A + A/B benchmark. -/
+/-- Build baseline (`lake-llvm` `-O2`) vs optimized (`hybrid` `-O2`) executables and run the
+    `runs`-pair interleaved A/A + A/B benchmark. The hybrid build uses ThinLTO: `lnir.o` and the
+    runtime shim are bitcode and are optimized together at link time, while `stock.o` is compiled
+    without `-flto`, so calls between stock C and native declarations stay cross-module. -/
 def realOptimizeBench (srcFile : String) (outDir : System.FilePath) (rawMod : Module)
     (initFallbacks : List (String × String)) (stockC : String) (runs : Nat) : IO BenchOutcome := do
   let tmpBinDir := outDir / ".bench_bins"
@@ -817,7 +828,7 @@ def realOptimizeBench (srcFile : String) (outDir : System.FilePath) (rawMod : Mo
   let refBin := (tmpBinDir / "ref_bin").toString
   let optBin := (tmpBinDir / "opt_bin").toString
   let (refMod, refRec) ← classifyFromIngested srcFile rawMod initFallbacks .lakeLlvm TargetArch.hostDefault "off"
-  let (hybMod, hybRec) ← classifyFromIngested srcFile rawMod initFallbacks .hybrid TargetArch.hostDefault "off"
+  let (hybMod, hybRec) ← classifyFromIngested srcFile rawMod initFallbacks .hybrid TargetArch.hostDefault "thin"
   let _ ← buildExecutableFromClassified refMod refRec stockC refBin TargetArch.hostDefault "-O2" "off"
   let _ ← buildExecutableFromClassified hybMod hybRec stockC optBin TargetArch.hostDefault "-O2" "thin"
   let res ← runInterleavedABBenchmark refBin optBin runs

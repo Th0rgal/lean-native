@@ -7,17 +7,25 @@ Closes the `LNIR0 → CongruenceDag → LNIR0` loop for the straight-line `i64` 
 `LeanNative.Transform.DagEmbed`:
 
 1. `produce` is an **untrusted** producer: hash-consing congruence closure over the embedded DAG
-   (`cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`), emitting extra nodes, a
-   bounded trace and a target root.
-2. `landCodeWith` runs the candidate through `dagRewriteGate` via `CertifiedGate.withAdmission`:
+   (`cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`, plus the guarded
+   `CtxFact` rules `shift_mask_elim` (`x ⊙ ((y & 63) & 63)` ⟶ `x ⊙ (y & 63)`) and `band_lowmask`
+   (`y & (2^j - 1)` ⟶ `y` when `dischargeCtx` proves `y < 2^j`; never for `j = 6`)), emitting
+   extra nodes, a bounded trace and a target root.
+2. `landWith` runs the candidate through `dagRewriteGate` via `CertifiedGate.withAdmission`:
    the trace is checked only when the external admission (the Wave 3 benchmark gate) holds, and
    any rejection returns the original code unchanged.
 3. `backMap` is the inverse of `embed`: it re-emits the nodes live from a root as `letLit` /
    `letOp` bindings to fresh variables `base + k`. It accepts only DAGs in the embeddable
    fragment (no `freeze`, shift amounts of the embedded `y & 63` form, var leaves among the
    given inputs) and returns `none` otherwise.
+4. `landSubConesWith` applies `landWith` to every maximal straight-line `i64` sub-cone of a body
+   (`jp` bodies, `guard` branches, `cases` alternatives, tails after calls / heap code);
+   `landDagModule` applies it to every non-skipped declaration of a module, which is what the
+   `optimize` driver lands. `proposeSubCones` / `subCones` are the uncertified proposal and the
+   sub-cone list FastCheck samples.
 
-Soundness (`backMap_sound`, `backMap_embed_roundtrip`, `landCodeWith_sound`) is proved against
+Soundness (`backMap_sound`, `backMap_embed_roundtrip`, `landWith_sound`,
+`landSubConesWith_sound_prog`, `landDagModule_sound`, `landDagModule_refinesOn`) is proved against
 `OmniEval` in `LeanNative.Proofs.Passes.DagLandProofs`.
 -/
 
@@ -361,6 +369,13 @@ def landSubConesAlts (producer : Embedded → Candidate) (allowed : Bool) :
     (.litAlt lit r.code :: t.1, r.embedded || t.2.1, r.certified || t.2.2.1, r.landed || t.2.2.2)
 
 end
+
+/-- The module with `landSubConesWith` applied to every declaration body not in `skip`: the
+transformation the `optimize` driver performs. -/
+def landDagModule (producer : Embedded → Candidate) (skip : List String) (allowed : Bool) (m : Module) :
+    Module :=
+  { m with decls := m.decls.map fun d =>
+      if skip.contains d.name then d else { d with body := (landSubConesWith producer allowed d.body).code } }
 
 mutual
 

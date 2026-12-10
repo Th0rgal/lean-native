@@ -340,7 +340,7 @@ theorem evalPrimOp_embedOp_words {op : PrimOp} {d : DagOp} {m : Bool} (hop : emb
     intro s1 s2 a b hs
     cases s1 <;> cases s2 <;> first | exact ⟨⟨a, rfl⟩, ⟨b, rfl⟩⟩ | exact absurd hs (by decide)
   cases op <;> simp only [embedOp, reduceCtorEq] at hop <;>
-    (rename_i s; cases s <;> simp only [embedOp, reduceCtorEq] at hop) <;>
+    (rename_i s; cases s <;> simp only [reduceCtorEq] at hop) <;>
     (cases va <;> cases vb <;> simp only [evalPrimOp, reduceCtorEq] at hv <;>
       (split at hv
        · exact hw _ _ _ _ (by assumption)
@@ -511,8 +511,8 @@ theorem landJps_find (f : Code → Code) (id : JoinPointId) {i : JoinPointId} {p
   | .mk i' ps' ce' cj' b' :: rest, h => by
     rw [landJps_cons]
     by_cases hi : i' = id
-    · subst hi; simp [List.find?_cons, JPEntry.id] at h ⊢; obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h; simp
-    · simp [List.find?_cons, JPEntry.id, hi] at h ⊢; exact landJps_find f id rest h
+    · subst hi; simp [JPEntry.id] at h ⊢; obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h; simp
+    · simp [JPEntry.id, hi] at h ⊢; exact landJps_find f id rest h
 
 /-- Alternative body map. -/
 def mapAlt (f : Code → Code) : Alt Code → Alt Code
@@ -724,5 +724,191 @@ theorem landSubConesWith_not_admitted (producer : Embedded → Candidate) (allow
 theorem landSubConesWith_not_admitted_landed (producer : Embedded → Candidate) (allowed : Bool) (c : Code)
     (h : allowed = false) : (landSubConesWith producer allowed c).landed = false := by
   subst h; exact (landSubConesWith_refused producer c).2
+
+
+/-! ## Module-level landing
+
+`landDagModule` rewrites every non-skipped declaration at once, so a landed body's internal calls
+resolve to landed callees. The theorems below relate the original program to the landed one. -/
+
+/-- Embeddable code performs no calls, so it never reads the program environment. -/
+theorem embedCode_prog_indep {prog prog' : ProgEnv} :
+    ∀ (c : Code) (s : EmbedState) (env : VarEnv) (jps : JPEnv) (h : Heap) (Q : Val → Heap → Prop),
+      (embedCode s c).isSome → OmniEval prog env jps h c Q → OmniEval prog' env jps h c Q
+  | .letLit dst ty lit k, s, env, jps, h, Q, he, hev => by
+    simp only [embedCode] at he
+    split at he
+    · cases hev with
+      | letLit hk => exact .letLit (embedCode_prog_indep k _ _ jps h Q he hk)
+    · cases he
+  | .letOp dst ty op args k, s, env, jps, h, Q, he, hev => by
+    simp only [embedCode] at he
+    split at he
+    · cases hev with
+      | letOp h1 h2 hk => exact .letOp h1 h2 (embedCode_prog_indep k _ _ jps h Q he hk)
+    · cases he
+  | .ret y, _, _, _, _, _, _, hev => by
+    cases hev with
+    | ret h1 h2 h3 => exact .ret h1 h2 h3
+  | .alloc .., _, _, _, _, _, he, _ | .reuse .., _, _, _, _, _, he, _
+  | .rcInc .., _, _, _, _, _, he, _ | .rcDec .., _, _, _, _, _, he, _
+  | .call .., _, _, _, _, _, he, _ | .cases .., _, _, _, _, _, he, _
+  | .jp .., _, _, _, _, _, he, _ | .jmp .., _, _, _, _, _, he, _
+  | .guard .., _, _, _, _, _, he, _ | .unreachable, _, _, _, _, _, he, _ => by
+    simp [embedCode] at he
+
+/-- `landOr` on a cone that embeds refines the original under any program and join-point
+environment. -/
+theorem landOr_embedded_refines_prog (producer : Embedded → Candidate) (allowed : Bool) {c : Code}
+    {e : Embedded} (he : embed c = some e) (rec : Unit → LandResult) {prog prog' : ProgEnv} {env : VarEnv}
+    {jps jps' : JPEnv} {h : Heap} {Q : Val → Heap → Prop} (hev : OmniEval prog env jps h c Q) :
+    OmniEval prog' env jps' h (landOr producer allowed c rec).code Q := by
+  have hs : (embedCode {} c).isSome := by
+    unfold embed at he; cases hc : embedCode {} c <;> simp [hc] at he ⊢
+  exact landOr_embedded_refines producer allowed he rec (embedCode_prog_indep c {} env jps h Q hs hev)
+
+/-- **Sub-cone landing soundness across programs.** If every internal callee of `prog'` is the
+`prog` declaration with the same parameters and a body landed by `landSubConesWith` (under its own
+gate decision `b`, `false` for a skipped declaration), and external calls are unchanged, then
+whatever the original code does under `prog`, the landed code does under `prog'`. -/
+theorem landSubConesWith_sound_prog (producer : Embedded → Candidate) {prog prog' : ProgEnv}
+    (hext : prog'.extCall = prog.extCall)
+    (hsome : ∀ fn d, prog.decls.find? (·.name == fn) = some d →
+      ∃ d' b, prog'.decls.find? (·.name == fn) = some d' ∧ d'.params = d.params ∧
+        d'.body = (landSubConesWith producer b d.body).code)
+    (hnone : ∀ fn, prog.decls.find? (·.name == fn) = none → prog'.decls.find? (·.name == fn) = none)
+    {env : VarEnv} {jps : JPEnv} {h : Heap} {c : Code} {Q : Val → Heap → Prop}
+    (hev : OmniEval prog env jps h c Q) : ∀ allowed : Bool,
+    OmniEval prog' env (landJps (fun c => (landSubConesWith producer allowed c).code) jps) h
+      (landSubConesWith producer allowed c).code Q := by
+  induction hev with
+  | ret h1 h2 h3 => exact fun _ => .ret h1 h2 h3
+  | @letLit env jps h dst ty lit k Q hk ih =>
+    intro allowed
+    cases he : embed (.letLit dst ty lit k) with
+    | some e =>
+      simp only [landSubConesWith]
+      exact landOr_embedded_refines_prog producer allowed he _ (.letLit hk)
+    | none =>
+      simp only [landSubConesWith, landOr_none producer allowed he, LandResult.wrap]
+      exact .letLit (ih allowed)
+  | @letOp env jps h dst ty op args argVals v k Q h1 h2 hk ih =>
+    intro allowed
+    cases he : embed (.letOp dst ty op args k) with
+    | some e =>
+      simp only [landSubConesWith]
+      exact landOr_embedded_refines_prog producer allowed he _ (.letOp h1 h2 hk)
+    | none =>
+      simp only [landSubConesWith, landOr_none producer allowed he, LandResult.wrap]
+      exact .letOp h1 h2 (ih allowed)
+  | alloc h1 h2 h3 _ ih =>
+    intro allowed; simp only [landSubConesWith, LandResult.wrap]; exact .alloc h1 h2 h3 (ih allowed)
+  | reuse h1 h2 h3 h4 _ ih =>
+    intro allowed; simp only [landSubConesWith, LandResult.wrap]; exact .reuse h1 h2 h3 h4 (ih allowed)
+  | rcInc h1 h2 _ ih =>
+    intro allowed; simp only [landSubConesWith, LandResult.wrap]; exact .rcInc h1 h2 (ih allowed)
+  | rcDec h1 h2 _ ih =>
+    intro allowed; simp only [landSubConesWith, LandResult.wrap]; exact .rcDec h1 h2 (ih allowed)
+  | callInternal h1 h2 h3 _ _ ihB ihK =>
+    intro allowed
+    obtain ⟨d', b, hf', hp, hb⟩ := hsome _ _ h2
+    simp only [landSubConesWith, LandResult.wrap]
+    have hbody := ihB b
+    rw [landJps_nil, ← hb] at hbody
+    exact .callInternal h1 hf' (by rw [hp]; exact h3) hbody fun v hm hq => ihK v hm hq allowed
+  | callExtern h1 h2 h3 _ ih =>
+    intro allowed
+    simp only [landSubConesWith, LandResult.wrap]
+    exact .callExtern h1 (hnone _ h2) (by rw [hext]; exact h3) fun v hm hq => ih v hm hq allowed
+  | @cases env jps h scrut scrutVal alts d env' branch Q h1 h2 _ ih =>
+    intro allowed
+    rw [landSubConesWith_cases_code]
+    refine .cases h1 ?_ (ih allowed)
+    rw [matchCases_mapAlt, h2]; rfl
+  | @jp env jps h id params body k Q _ ih =>
+    intro allowed
+    simp only [landSubConesWith, LandResult.combine]
+    refine .jp ?_
+    simpa only [landJps, landJps_filter] using ih allowed
+  | @jmp env jps h id args argVals params capEnv capJps body env' Q h1 h2 h3 _ ih =>
+    intro allowed
+    simp only [landSubConesWith]
+    refine .jmp h1 (landJps_find _ id jps h2) h3 ?_
+    simpa only [landJps, landJps_filter] using ih allowed
+  | guardTrue h1 _ ih =>
+    intro allowed; simp only [landSubConesWith, LandResult.combine]; exact .guardTrue h1 (ih allowed)
+  | guardFalse h1 _ ih =>
+    intro allowed; simp only [landSubConesWith, LandResult.combine]; exact .guardFalse h1 (ih allowed)
+
+/-- Declaration lookup in `landDagModule`: the original declaration, landed unless skipped. -/
+theorem find?_landDagModule (producer : Embedded → Candidate) (skip : List String) (allowed : Bool)
+    (fn : String) : ∀ ds : List Decl,
+    (ds.map fun d => if skip.contains d.name then d
+      else { d with body := (landSubConesWith producer allowed d.body).code }).find? (·.name == fn) =
+    (ds.find? (·.name == fn)).map fun d => if skip.contains d.name then d
+      else { d with body := (landSubConesWith producer allowed d.body).code }
+  | [] => rfl
+  | d :: ds => by
+    have ih := find?_landDagModule producer skip allowed fn ds
+    by_cases hs : skip.contains d.name = true <;> by_cases hn : (d.name == fn) = true <;>
+      simp_all [List.find?_cons]
+
+/-- Every declaration of `landDagModule` is the original one with the same parameters and a body
+landed by `landSubConesWith` (under `allowed`, or `false` for a skipped declaration). -/
+theorem landDagModule_decl (producer : Embedded → Candidate) (skip : List String) (allowed : Bool)
+    (m : Module) (fn : String) (d : Decl) (hd : m.decls.find? (·.name == fn) = some d) :
+    ∃ d' b, (landDagModule producer skip allowed m).decls.find? (·.name == fn) = some d' ∧
+      d'.params = d.params ∧ d'.body = (landSubConesWith producer b d.body).code := by
+  simp only [landDagModule]
+  rw [find?_landDagModule, hd]
+  by_cases hs : skip.contains d.name = true
+  · exact ⟨d, false, congrArg some (ite_eq_left hs), rfl, (landSubConesWith_refused producer d.body).1.symm⟩
+  · exact ⟨_, allowed, congrArg some (ite_eq_right hs), rfl, rfl⟩
+
+theorem landDagModule_none (producer : Embedded → Candidate) (skip : List String) (allowed : Bool)
+    (m : Module) (fn : String) (hd : m.decls.find? (·.name == fn) = none) :
+    (landDagModule producer skip allowed m).decls.find? (·.name == fn) = none := by
+  simp only [landDagModule]
+  rw [find?_landDagModule, hd]; rfl
+
+/-- **Module-level landing soundness.** Under the program of `landDagModule` (every non-skipped
+declaration landed simultaneously, same external calls), the landed code refines the original
+code under the program of `m`, for every producer and every gate decision. -/
+theorem landDagModule_sound (producer : Embedded → Candidate) (skip : List String) (allowed : Bool)
+    (m : Module) (ext : String → List Val → Heap → (Val → Heap → Prop) → Prop) {env : VarEnv}
+    {jps : JPEnv} {h : Heap} {c : Code} {Q : Val → Heap → Prop}
+    (hev : OmniEval { decls := m.decls, extCall := ext } env jps h c Q) :
+    OmniEval { decls := (landDagModule producer skip allowed m).decls, extCall := ext } env
+      (landJps (fun c => (landSubConesWith producer allowed c).code) jps) h
+      (landSubConesWith producer allowed c).code Q :=
+  landSubConesWith_sound_prog producer (prog := { decls := m.decls, extCall := ext })
+    (prog' := { decls := (landDagModule producer skip allowed m).decls, extCall := ext }) rfl
+    (landDagModule_decl producer skip allowed m) (landDagModule_none producer skip allowed m) hev allowed
+
+/-- **Module-level refinement.** Every declaration of `m` is refined (`RefinesOn`, on every admitted
+configuration) by its counterpart in `landDagModule`, with all callees landed simultaneously. -/
+theorem landDagModule_refinesOn (producer : Embedded → Candidate) (skip : List String) (allowed : Bool)
+    (m : Module) (ext : String → List Val → Heap → (Val → Heap → Prop) → Prop)
+    (Admitted : List Addr → VarEnv → Heap → Prop) {fn : String} {d : Decl}
+    (hd : m.decls.find? (·.name == fn) = some d) :
+    ∃ d', (landDagModule producer skip allowed m).decls.find? (·.name == fn) = some d' ∧
+      d'.params = d.params ∧
+      RefinesOn { decls := m.decls, extCall := ext }
+        { decls := (landDagModule producer skip allowed m).decls, extCall := ext } Admitted d.body d'.body := by
+  obtain ⟨d', b, hf, hp, hb⟩ := landDagModule_decl producer skip allowed m fn d hd
+  refine ⟨d', hf, hp, fun _ _ _ _ _ _ hev => ?_⟩
+  have := landSubConesWith_sound_prog producer (prog := { decls := m.decls, extCall := ext })
+    (prog' := { decls := (landDagModule producer skip allowed m).decls, extCall := ext }) rfl
+    (landDagModule_decl producer skip allowed m) (landDagModule_none producer skip allowed m) hev b
+  rwa [landJps_nil, ← hb] at this
+
+/-- A failed benchmark gate (`allowed = false`) leaves every declaration of the module unchanged. -/
+theorem landDagModule_not_admitted (producer : Embedded → Candidate) (skip : List String) (m : Module) :
+    (landDagModule producer skip false m).decls = m.decls := by
+  simp only [landDagModule, (landSubConesWith_refused producer _).1]
+  conv => rhs; rw [← List.map_id m.decls]
+  congr 1
+  funext d
+  split <;> rfl
 
 end LeanNative.Proofs.Passes.DagLandProofs
