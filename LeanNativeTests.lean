@@ -8,3 +8,4 @@ import LeanNative.Tests.Wave3CtxFactTests
 import LeanNative.Tests.AiPccJoinPointTests
 import LeanNative.Tests.Wave3LandTests
 import LeanNative.Tests.AxiomConeTests
+import LeanNative.Tests.GuardPrimVectors
