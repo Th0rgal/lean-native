@@ -387,6 +387,15 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_mask127_guard_kept
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_forged_invariant_rejected
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.doublingLoop_certified
+  , ``LeanNative.Proofs.Passes.guardOkB_sound
+  , ``LeanNative.Proofs.Passes.AGuard.checkB_soundN
+  , ``LeanNative.Proofs.Passes.Abst.reduce_sound
+  , ``LeanNative.Proofs.Passes.Abst.join_sound
+  , ``LeanNative.Proofs.Passes.mutant_and_bound_too_tight
+  , ``LeanNative.Proofs.Passes.mutant_ofNat_unclamped
+  , ``LeanNative.Proofs.Passes.mutant_wint_leB_swapped
+  , ``LeanNative.Proofs.Passes.checkAll_guards_hold
+  , ``LeanNative.Proofs.Passes.mutant_open_cfg_rejected
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
