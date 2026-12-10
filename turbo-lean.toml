@@ -27,6 +27,11 @@ forbid_namespaces = [
 [axioms]
 allow = ["*._native.bv_decide.ax_*"]
 
+# Test modules assert over the environment with top-level `run_cmd`; turbo-lean builds them
+# (never cached) instead of refusing them. Only listed modules may import them.
+[hygiene]
+test_modules = ["LeanNative.Tests.*", "LeanNativeTests"]
+
 [cache]
 url = "https://cas.lean.ci"
 auto_pull = true
