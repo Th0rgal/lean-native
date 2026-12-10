@@ -214,6 +214,8 @@ inductive DagStep where
   /-- `a = y & k` ⟶ `y` when `k = 2^j - 1`, under `bitsLt y (2^j)`. `j > 64` is rejected
   before `2^j` is computed, so an untrusted `j` cannot force unbounded work. -/
   | band_lowmask (a j : Nat)
+  /-- `a = (x ^ y) ^ y` ⟶ `x`; exact only under `nonPoison y`. -/
+  | xor_cancel (p : Polarity) (a : Nat)
 
 def factAt (facts : Array Fact) (i a b : Nat) (p : Polarity) : Bool :=
   match facts[i]? with
@@ -278,6 +280,10 @@ def checkDagStep (dag : Dag) (ctx : List CtxFact) (facts : Array Fact) : DagStep
       if (clampWidth dag.width c).toNat + 1 = 2 ^ j ∧ ctxHolds dag ctx (.bitsLt y (2 ^ j)) then
         some ⟨.eqExact, a, y⟩ else none
     else none
+  | .xor_cancel p a => do
+    let some ⟨.bxor, s, y⟩ := nodeAt dag a | none
+    let some ⟨.bxor, x, y'⟩ := nodeAt dag s | none
+    if y' = y ∧ (p = .refines ∨ .nonPoison y ∈ ctx) then some ⟨p, a, x⟩ else none
 
 /-- Run the trace, appending each derived fact. -/
 def runTrace (dag : Dag) (ctx : List CtxFact) : Array Fact → List DagStep → Option (Array Fact)

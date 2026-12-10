@@ -4,7 +4,8 @@
 An untrusted producer (e-graph saturation, rewrite search) emits a candidate `α` plus a witness
 `ω`. `evalGate` rejects any witness larger than `maxWitnessSize` *before* running `check`, so
 an adversarial producer cannot make the checker do unbounded work. `withFallback` returns the
-candidate only when the gate accepts it, and the unoptimized `input` otherwise.
+candidate only when the gate accepts it, and the unoptimized `input` otherwise. `withAdmission`
+additionally requires an external admission (the benchmark gate) before the checker runs.
 -/
 
 namespace LeanNative.Transform
@@ -27,6 +28,11 @@ def evalGate (g : CertifiedGate α ω) (input : α) (w : ω) (cand : α) : Optio
 /-- The accepted candidate, or `input` unchanged when the gate rejects it. -/
 def withFallback (g : CertifiedGate α ω) (input : α) (w : ω) (cand : α) : α :=
   (g.evalGate input w cand).getD input
+
+/-- `withFallback` behind an external admission decision (e.g. the Wave 3 benchmark gate): the
+checker only runs once `admit` holds, and `input` is returned unchanged otherwise. -/
+def withAdmission (g : CertifiedGate α ω) (admit : Bool) (input : α) (w : ω) (cand : α) : α :=
+  if admit then g.withFallback input w cand else input
 
 end CertifiedGate
 
