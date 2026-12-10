@@ -9,7 +9,9 @@ Hash-consed, topologically ordered (`arg < nodeId`) expression DAGs over poison-
 polarities: `eqExact` (`src = tgt`) and `refines` (`src = .poison ∨ tgt = src`).
 
 A trace is a list of `DagStep`s. Each step derives one `Fact` `(pol, lhs, rhs)` from earlier
-facts, from the DAG structure, and from assumed contextual `CtxFact`s. `.symm` is only accepted
+facts, from the DAG structure, and from contextual `CtxFact`s, each either assumed by the caller or
+discharged structurally by `dischargeCtx` (`shiftLt` / `bitsLt` guard the shift and low-mask
+rewrites). `.symm` is only accepted
 at `.eqExact`. `.cong` at `.refines` is only accepted through poison-monotone operators, so it is
 rejected under `freeze`; `.cong` of two distinct `freeze` nodes additionally needs `nonPoison` of
 the operand, since each `freeze` may independently choose a value for poison. Soundness is proved in `LeanNative.Proofs.Passes.CongruenceDagProofs`.
@@ -132,13 +134,51 @@ def nodeAt (dag : Dag) (a : Nat) : Option DagNode :=
 
 def opAt (dag : Dag) (a : Nat) : Option DagOp := (nodeAt dag a).map (·.op)
 
-/-- Contextual assumptions discharged by the caller on the concrete environment. -/
+/-- Contextual guard facts. Each is either discharged structurally by `dischargeCtx` (for every
+environment) or assumed by the caller on the concrete environment. `shiftLt` and `bitsLt` only
+constrain the node's *defined* value (a poison node satisfies them vacuously). -/
 inductive CtxFact where
   | nonPoison (nodeId : Nat)
+  /-- The node's defined value is a valid shift amount: `< width`. -/
+  | shiftLt (nodeId : Nat)
+  /-- The node's defined value is `< bound`. -/
+  | bitsLt (nodeId : Nat) (bound : Nat)
   deriving DecidableEq, Repr
 
 def CtxFact.Holds (env : Nat → VeIRWord) (dag : Dag) : CtxFact → Prop
   | .nonPoison n => evalDag env dag n ≠ .poison
+  | .shiftLt n => ∀ w b, evalDag env dag n = .bits w b → b.toNat < (widthBound64 dag.width).toNat
+  | .bitsLt n u => ∀ w b, evalDag env dag n = .bits w b → b.toNat < u
+
+/-- Structural inclusive upper bound on node `n`'s defined value: a constant, or `y & const`. -/
+def bitsUpper (dag : Dag) (n : Nat) : Option Nat :=
+  match nodeAt dag n with
+  | some ⟨.const c, _, _⟩ => some (clampWidth dag.width c).toNat
+  | some ⟨.band, _, k⟩ =>
+    match opAt dag k with
+    | some (.const c) => some (clampWidth dag.width c).toNat
+    | _ => none
+  | _ => none
+
+/-- Discharge a guard fact from the DAG structure alone; `true` means it holds in every
+environment. Undischargeable facts must stay caller assumptions. -/
+def dischargeCtx (dag : Dag) : CtxFact → Bool
+  | .nonPoison n =>
+    match opAt dag n with
+    | some (.const _) => true
+    | _ => false
+  | .shiftLt n =>
+    match bitsUpper dag n with
+    | some u => decide (u < (widthBound64 dag.width).toNat)
+    | none => false
+  | .bitsLt n b =>
+    match bitsUpper dag n with
+    | some u => decide (u < b)
+    | none => false
+
+/-- A guard is available if it is assumed in `ctx` or discharged structurally. -/
+def ctxHolds (dag : Dag) (ctx : List CtxFact) (c : CtxFact) : Bool :=
+  decide (c ∈ ctx) || dischargeCtx dag c
 
 /-- Derived judgment `polarityRel pol (evalDag lhs) (evalDag rhs)`. -/
 structure Fact where
@@ -165,6 +205,14 @@ inductive DagStep where
   | shl_masked_nonPoison (a : Nat)
   /-- `a = freeze x` ⟶ `x` under `nonPoison x`. -/
   | freeze_nonPoison (a : Nat)
+  /-- `a = x ⊙ (y & (width - 1))` ⟶ `b = x ⊙ y` for a shift `⊙ ∈ {shl, lshr}`, under
+  `shiftLt y`. -/
+  | shift_mask_elim (a b : Nat)
+  /-- `a = freeze (x ⊙ y)` ⟶ the shift `⊙ ∈ {shl, lshr}`, under `nonPoison x`, `nonPoison y`
+  and `shiftLt y`. -/
+  | freeze_shift (a : Nat)
+  /-- `a = y & k` ⟶ `y` when `k = 2^j - 1`, under `bitsLt y (2^j)`. -/
+  | band_lowmask (a j : Nat)
 
 def factAt (facts : Array Fact) (i a b : Nat) (p : Polarity) : Bool :=
   match facts[i]? with
@@ -208,6 +256,25 @@ def checkDagStep (dag : Dag) (ctx : List CtxFact) (facts : Array Fact) : DagStep
   | .freeze_nonPoison a => do
     let some ⟨.freeze, x, _⟩ := nodeAt dag a | none
     if .nonPoison x ∈ ctx then some ⟨.eqExact, a, x⟩ else none
+  | .shift_mask_elim a b => do
+    let some ⟨op, x, m⟩ := nodeAt dag a | none
+    let some ⟨op', x', y'⟩ := nodeAt dag b | none
+    let some ⟨.band, y, k⟩ := nodeAt dag m | none
+    let some (.const c) := opAt dag k | none
+    if (op = .shl ∨ op = .lshr) ∧ op' = op ∧ x' = x ∧ y' = y ∧
+        (clampWidth dag.width c).toNat + 1 = (widthBound64 dag.width).toNat ∧
+        ctxHolds dag ctx (.shiftLt y) then some ⟨.eqExact, a, b⟩ else none
+  | .freeze_shift a => do
+    let some ⟨.freeze, s, _⟩ := nodeAt dag a | none
+    let some ⟨op, x, y⟩ := nodeAt dag s | none
+    if (op = .shl ∨ op = .lshr) ∧ ctxHolds dag ctx (.nonPoison x) ∧
+        ctxHolds dag ctx (.nonPoison y) ∧ ctxHolds dag ctx (.shiftLt y) then
+      some ⟨.eqExact, a, s⟩ else none
+  | .band_lowmask a j => do
+    let some ⟨.band, y, k⟩ := nodeAt dag a | none
+    let some (.const c) := opAt dag k | none
+    if (clampWidth dag.width c).toNat + 1 = 2 ^ j ∧ ctxHolds dag ctx (.bitsLt y (2 ^ j)) then
+      some ⟨.eqExact, a, y⟩ else none
 
 /-- Run the trace, appending each derived fact. -/
 def runTrace (dag : Dag) (ctx : List CtxFact) : Array Fact → List DagStep → Option (Array Fact)

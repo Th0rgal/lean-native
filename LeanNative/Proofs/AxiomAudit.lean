@@ -364,6 +364,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.DagEmbedProofs.xxhRound_rewrite_sound
   , ``LeanNative.Proofs.Passes.DagEmbedProofs.xxhRound_wrong_rewrite_rejected
   , ``LeanNative.Proofs.Passes.DagEmbedProofs.embed_rejects_unsupported
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.and_lowmask_eq
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.bitsUpper_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.dischargeCtx_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.ctxHolds_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.shift_bits
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.shift_mask_elim_discharged
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.freeze_shift_discharged
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.shift_mask_elim_needs_shiftLt
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

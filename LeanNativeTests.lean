@@ -4,3 +4,4 @@ import LeanNative.Tests.Wave2CoreSimdTests
 import LeanNative.Tests.Wave1CoverageTests
 import LeanNative.Tests.Wave3DagEmbedTests
 import LeanNative.Tests.Wave3GateTests
+import LeanNative.Tests.Wave3CtxFactTests
