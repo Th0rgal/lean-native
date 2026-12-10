@@ -658,7 +658,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@8b9ba3006cd2c6ebc7571bc4274d254ee0d52362
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@07e63d6eea27a5c0109ce02ef43b3633b7f83e07
 
       - name: Build pinned Th0rgal/turbo-lean CLI (cache miss)
         if: steps.restore-turbo-audit.outputs.cache-hit != 'true'
@@ -715,7 +715,7 @@ jobs:
           "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native LeanNativeProofs --project-dir . --trust-domain trusted
           "$TL_BIN" --no-daemon --no-telemetry --json gc --max-reclaimable-bytes 2147483648 || true
       - name: Export the original verifier's build targets
-        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@b5db2bf2d3f0855ab23ec9a8fecb1ab4fd7a4c98
+        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@07e63d6eea27a5c0109ce02ef43b3633b7f83e07
         env:
           TURBO_LEAN_HOME: ${{ runner.temp }}/turbo-lean-home
         with:
