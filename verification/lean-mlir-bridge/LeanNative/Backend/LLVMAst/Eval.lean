@@ -627,6 +627,53 @@ def gepResult (st : ExecState) (dst : RegName) (inbounds_ : Bool) (ty : LLVMType
         else
           .inr (bindReg st dst (.ptr (BitVec.ofNat 64 resAddr.toNat)))
 
+/-- `poison` detection for vector values: top-level `poison` or any poison lane. -/
+def vecPoison : LLVMVal → Bool
+  | .poison => true
+  | .aggCons h t => vecPoison h || vecPoison t
+  | .aggNil => false
+  | _ => false
+
+/-- One lane of a vector binop. `none` = lane overflow or ill-typed: a single poison
+    lane, which `vbinValue` turns the whole vector into `poison`. -/
+def vbinLane? (op : VBinOp) (w : IntWidth) : LLVMVal → LLVMVal → Option LLVMVal
+  | .bits wa va, .bits wb vb =>
+    if ha : wa = w then
+      if hb : wb = w then
+        let a := ha ▸ va
+        let b := hb ▸ vb
+        match op with
+        | .add => some (.bits w (a + b))
+        | .sub => some (.bits w (a - b))
+        | .mul => some (.bits w (a * b))
+        | .and_ => some (.bits w (a &&& b))
+        | .or_ => some (.bits w (a ||| b))
+        | .xor => some (.bits w (a ^^^ b))
+        | .shl => if w.bits ≤ b.toNat then none else some (.bits w (a <<< b))
+        | .lshr => if w.bits ≤ b.toNat then none else some (.bits w (a >>> b))
+        | .ashr => if w.bits ≤ b.toNat then none else some (.bits w (a.sshiftRight b.toNat))
+      else none
+    else none
+  | _, _ => none
+
+def seqOpt : List (Option LLVMVal) → Option (List LLVMVal)
+  | [] => some []
+  | none :: _ => none
+  | some v :: rest => (seqOpt rest).map (v :: ·)
+
+def vbinValue (n : Nat) (op : VBinOp) (w : IntWidth) (st : ExecState)
+    (aOp bOp : Operand) : Option LLVMVal :=
+  let ty : LLVMType := .vec n (.int w)
+  let a := evalTypedOperand st ty aOp
+  let b := evalTypedOperand st ty bOp
+  if vecPoison a || vecPoison b then some .poison
+  else match a.toList?, b.toList? with
+    | some xs, some ys =>
+      match (seqOpt (xs.zipWith (vbinLane? op w) ys)).map LLVMVal.agg with
+      | some r => some r
+      | none => some .poison
+    | _, _ => none
+
 def intrinsicResult (callee : GlobalSym) (args : List LLVMVal) : Option LLVMVal :=
   match callee, args with
   | "llvm.uadd.with.overflow.i64", [.bits .i64 a, .bits .i64 b] =>
@@ -884,6 +931,10 @@ def stepInstrBy
       match getAt aval idxs with
       | none => .inl (.ub "extractvalue index out of range")
       | some v => .inr (bindReg st dst v)
+  | .vbin dst op n w aOp bOp =>
+    match vbinValue n op w st aOp bOp with
+    | some v => .inr (bindReg st dst v)
+    | none => .inl (.ub "vbin non-vector operand")
 where
   getAt : LLVMVal → List Nat → Option LLVMVal
     | v, [] => some v

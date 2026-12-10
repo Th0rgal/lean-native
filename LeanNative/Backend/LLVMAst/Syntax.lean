@@ -146,6 +146,10 @@ def structFieldOffset (packed : Bool) (fs : LLVMTypeFields) (idx : Nat) : Option
 
 end LLVMType
 
+inductive VBinOp where
+  | add | sub | mul | and_ | or_ | xor | shl | lshr | ashr
+  deriving Repr, DecidableEq, Inhabited
+
 inductive Operand where
   | reg : RegName → Operand
   | global : GlobalSym → Operand
@@ -203,6 +207,7 @@ inductive LLVMInstr where
   | shufflevector : RegName → Nat → Nat → LLVMType → Operand → Operand → List Nat → LLVMInstr
   | insertvalue : RegName → LLVMType → Operand → LLVMType → Operand → List Nat → LLVMInstr
   | extractvalue : RegName → LLVMType → Operand → List Nat → LLVMInstr
+  | vbin : RegName → VBinOp → Nat → IntWidth → Operand → Operand → LLVMInstr
   deriving Repr, DecidableEq, Inhabited
 
 inductive Terminator where

@@ -18,6 +18,7 @@ import LeanNative.Semantics.Wave2Specs
 import LeanNative.Proofs.Passes.CongruenceDagProofs
 import LeanNative.Proofs.Passes.FirewallProofs
 import LeanNative.Proofs.Passes.AiPccProofs
+import LeanNative.Proofs.SimdLoweringProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -334,6 +335,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.checkAll_sound
   , ``LeanNative.Proofs.Passes.witness_shiftMask
   , ``LeanNative.Proofs.Passes.shiftMask_witness
+  , ``LeanNative.Proofs.SimdLowering.lanewiseCand_contract
+  , ``LeanNative.Proofs.SimdLowering.extractInsertCand_contract
+  , ``LeanNative.Proofs.SimdLowering.shuffleCand_contract
+  , ``LeanNative.Proofs.SimdLowering.reduceCand_contract
+  , ``LeanNative.Proofs.SimdLowering.shiftLane_facts
+  , ``LeanNative.Proofs.SimdLowering.shiftCand_contract
+  , ``LeanNative.Backend.SimdChoose.simdChoice_le_saturation
+  , ``LeanNative.Backend.SimdChoose.simdPayoff_mono_ops
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
