@@ -100,18 +100,13 @@ jobs:
             sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
           fi
 
-      - name: Restore Lean toolchain & Lake build cache
+      # Only the toolchain is restored: modules come from cas.lean.ci through turbo-lean.
+      - name: Restore Lean toolchain
         id: restore-lean-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: |
-            ~/.elan
-            .lake/packages
-            .lake/build
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
+          path: ~/.elan
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-elan-v1-${{ hashFiles('lean-toolchain') }}
 
       - name: Restore external turbo-lean CLI cache (read-only)
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -202,26 +197,15 @@ jobs:
               g('init', '-q'); g('remote', 'add', 'origin', p['url'])
               g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
           PY
-          LEAN_NUM_THREADS=1 lake env true
           grep -E '^(MemTotal|MemAvailable|SwapTotal|CommitLimit|Committed_AS):' /proc/meminfo | tr -s ' ' | paste -sd ' '; echo "vm.overcommit_memory=$(cat /proc/sys/vm/overcommit_memory)"
-          # Build the published targets through turbo-lean first, so modules main published to
-          # cas.lean.ci (same turbo-lean revision as the publish job's producer) are reused, not
-          # recompiled; Lake then replays them and builds the rest (tests, opt-in targets).
-          tl0=$(date +%s)
-          if LEAN_NUM_THREADS=1 lake build --no-build LeanNative lean-native LeanNativeProofs >/dev/null 2>&1; then
-            # The restored .lake already covers the published targets: turbo-lean would only
-            # re-verify them (~95 s), so leave the rest to Lake.
-            echo "Published targets up to date in the restored .lake; skipping turbo-lean"
-          elif LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --max-memory-mb 6144 --json \
-              build LeanNative lean-native LeanNativeProofs --project-dir . --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" \
-              > "$RUNNER_TEMP/turbo-lean-build.json"; then
-            grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
-          else
-            echo "::warning::turbo-lean build failed; Lake builds every module"
-          fi
-          echo "[timing] turbo-lean build: $(($(date +%s) - tl0))s"
-          lake build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}"
-          echo "[timing] lake build: $(($(date +%s) - t0))s"
+          # turbo-lean is the only build path: modules main published to cas.lean.ci (same
+          # turbo-lean revision as the publish job's producer) are reused, the rest compiled,
+          # and the `lean-native` executable linked into .lake/build/bin.
+          LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --max-memory-mb 6144 --json \
+            build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}" --project-dir . \
+            --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" > "$RUNNER_TEMP/turbo-lean-build.json"
+          grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
+          echo "[timing] turbo-lean build: $(($(date +%s) - t0))s"
 
       - name: Run TCB/twins/TRUSTED.md lint, self-tests, FastCheck, and BackendMode checks
         run: |
@@ -262,15 +246,12 @@ jobs:
           python3 scripts/check_runtime_abi_sync.py --self-test
           python3 scripts/check_runtime_abi_sync.py
 
-      - name: Save Lean toolchain & Lake build cache (cache miss)
+      - name: Save Lean toolchain (cache miss)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: |
-            ~/.elan
-            .lake/packages
-            .lake/build
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
+          path: ~/.elan
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-elan-v1-${{ hashFiles('lean-toolchain') }}
 
   turbo-lean-audit:
     name: Tier-0 turbo-lean audit-spec (cached)
