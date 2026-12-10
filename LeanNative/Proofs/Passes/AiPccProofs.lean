@@ -963,9 +963,18 @@ theorem checkAll_sound {g : Cfg} {n fuel : Nat} {order : List Nat} {init : AEnv}
   cases hc : check g n order fuel init with
   | none => simp [hc] at h
   | some I =>
-    simp only [hc] at h
-    rw [List.all_eq_true] at h
-    exact ⟨I, rfl, check_sound hc, fun v hv => h v (List.mem_range.mpr hv)⟩
+    simp only [hc, Bool.and_eq_true] at h
+    have h2 := h.2
+    rw [List.all_eq_true] at h2
+    exact ⟨I, rfl, check_sound hc, fun v hv => h2 v (List.mem_range.mpr hv)⟩
+
+/-- `checkAll` also certifies that the CFG is closed (entry and all successors in range). -/
+theorem checkAll_closed {g : Cfg} {n fuel : Nat} {order : List Nat} {init : AEnv}
+    (h : checkAll g n order fuel init = true) :
+    g.entry < g.nv ∧ ∀ w, w < g.nv → ∀ v, v ∈ g.succ w → v < g.nv := by
+  unfold checkAll closedB at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at h
+  exact ⟨h.1.1, fun w hw v hv => h.1.2 w hw v hv⟩
 
 /-- Positive witness: the checker verifies `x := b &&& 63` guarded by `x < 64`. -/
 theorem witness_shiftMask : checkAll witnessCfg 2 [0, 1] 3 AEnv.top = true := by decide

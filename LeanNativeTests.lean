@@ -5,3 +5,4 @@ import LeanNative.Tests.Wave1CoverageTests
 import LeanNative.Tests.Wave3DagEmbedTests
 import LeanNative.Tests.Wave3GateTests
 import LeanNative.Tests.Wave3CtxFactTests
+import LeanNative.Tests.AiPccJoinPointTests

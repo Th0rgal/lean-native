@@ -20,6 +20,7 @@ import LeanNative.Proofs.Passes.FirewallProofs
 import LeanNative.Proofs.Passes.AiPccProofs
 import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.Passes.DagEmbedProofs
+import LeanNative.Proofs.Passes.AiPccJoinProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -372,6 +373,19 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.CongruenceDagProofs.shift_mask_elim_discharged
   , ``LeanNative.Proofs.Passes.CongruenceDagProofs.freeze_shift_discharged
   , ``LeanNative.Proofs.Passes.CongruenceDagProofs.shift_mask_elim_needs_shiftLt
+  , ``LeanNative.Proofs.Passes.checkAll_closed
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.ana_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.certify_refines
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.certify_refines_top
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.gdA_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.bind_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.Abst.widen_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.AEnv.widen_sound
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.Abst.widen_rank
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.witnessLoop_certified
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.witnessLoop_refines
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_mask127_guard_kept
+  , ``LeanNative.Proofs.Passes.AiPccJoinProofs.mutant_forged_invariant_rejected
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
