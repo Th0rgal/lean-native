@@ -168,8 +168,8 @@ e-graph / conjecture  ->  fast-check (<1 ms)  ->  benchmark (N ≥ 11, ≥ 2x A/
   $O(|E|)$ time under Alive2 two-polarity refinement (`eqExact` vs. `refines` over
   `VeIRWord` `.poison`/`.bits`, enforcing `isPoisonMonotone` on `.refines` congruence steps
   and exact equality on `.symm` / `freeze`) plus contextual `CtxFact` guard discharge —
-  replacing whole-cone `bv_decide` SAT calls with **pure-kernel (`only [propext]`,
-  `0 bv_decide`)** proofs for algebraic and bitwise rewrites.
+  replacing whole-cone `bv_decide` SAT calls with **pure-kernel (`propext`, `Classical.choice`,
+  `Quot.sound` only, `0 bv_decide`)** proofs for algebraic and bitwise rewrites.
 - **Kernel-reduction & proof-scaling idioms (`LeanNative/Transform/Firewall.lean`)**:
   Single-scrutinee `.casesOn` checkers (`0 .match_k` splitter auxiliaries, `0 ._unsafe_rec`),
   `@Nat.rec` $2^k$ binary-doubling fuel (`runPow2`), `IndexedCut`, and goal-directed

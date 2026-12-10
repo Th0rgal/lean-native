@@ -29,7 +29,7 @@ These targets sit outside `[verify] protected_paths` in [`turbo-lean.toml`](turb
 
 | Target ID | Disjoint Footprint (Outside Protected Paths) | Deliverable & Win Metric |
 | :--- | :--- | :--- |
-| **`LN-A5`** | `LeanNative/Certs/**` *(excluding `F2Simd.lean`)*, `plugins/**`, `LeanNative/Tests/**` | **Dogfood `@[csimp]` Cones & 3-Way LCNF Differential Vectors**: Measured speedup (`N >= 11`, `ab_gain >= 2 * aa_spread`, `error_count = 0`) on `xxh64Slice` / `JsonTape` / SDF layout cones, or new 3-way (`OmniEval` vs. `lnir` vs. stock C) differential & mutant-refutation vectors. |
+| *(none open)* | — | `LN-A5` delivered (see below). Propose a new disjoint target in a PR to this file. |
 
 ### Track B — TCB & Boundary Hardening (`tier:spec-or-tcb-delta`, requires 30-second `## Spec Brief`)
 
@@ -37,13 +37,13 @@ These targets touch `[verify] protected_paths` intentionally to harden the compi
 
 | Target ID | Disjoint Footprint | Deliverable & Verification Gate |
 | :--- | :--- | :--- |
-| **`LN-B1`** | `LeanNative/Proofs/AxiomAudit.lean`, `LeanNative/Driver/Optimize.lean` | **`.opaqueInfo` Cone Audit & Statement-Origin Separation**: Direct kernel `ConstantInfo` DAG walk in `#verify_lean_native_axioms` rejecting non-sysroot `.opaqueInfo`, `isPartial`, and `isUnsafe` constants (closing `Lean.collectAxioms`'s `.opaqueInfo` body-skipping gap), plus binding Stage-2 `certs/` theorem endpoints directly to ingested `LNIR0.Decl` terms. |
+| *(none open)* | — | `LN-B1` delivered (see below). Propose a new disjoint target in a PR to this file. |
 
 ---
 
 ### Delivered targets
 
-[LN-A1 (#17)](https://github.com/Th0rgal/lean-native/pull/17), [LN-A2 (#21)](https://github.com/Th0rgal/lean-native/pull/21), [LN-A3 (#20)](https://github.com/Th0rgal/lean-native/pull/20), [LN-A4 (#16)](https://github.com/Th0rgal/lean-native/pull/16), [LN-B2 (#18)](https://github.com/Th0rgal/lean-native/pull/18).
+[LN-A1 (#17)](https://github.com/Th0rgal/lean-native/pull/17), [LN-A2 (#21)](https://github.com/Th0rgal/lean-native/pull/21), [LN-A3 (#20)](https://github.com/Th0rgal/lean-native/pull/20), [LN-A4 (#16)](https://github.com/Th0rgal/lean-native/pull/16), [LN-B2 (#18)](https://github.com/Th0rgal/lean-native/pull/18), LN-A5 ([#43](https://github.com/Th0rgal/lean-native/pull/43) dogfood `@[csimp]` kernels, [#46](https://github.com/Th0rgal/lean-native/pull/46) differential vectors, [#50](https://github.com/Th0rgal/lean-native/pull/50) sub-cone landing), LN-B1 ([#47](https://github.com/Th0rgal/lean-native/pull/47) `auditCone`, defence in depth: `collectAxioms` already enters opaque values in v4.36 and stays authoritative). Wave 3 contracts: [`SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md`](SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md).
 
 ## 3. 7-Day Expiring Claims Protocol (No Permanent Locks)
 
