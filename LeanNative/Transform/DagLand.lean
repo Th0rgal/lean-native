@@ -151,8 +151,10 @@ def lowMaskBits? (dag : Dag) (k : Nat) : Option Nat :=
 /-- Algebraic simplification of node `c = op a b` (operands already canonical): the rewritten
 node and the step deriving `c ≡ it`. Context facts exist only for embedded nodes (`< base`).
 `band_lowmask` and `shift_mask_elim` fire only when `dischargeCtx` proves their guard
-structurally. A doubly shift-masked amount `(y & 63) & 63` is left to `shift_mask_elim` at its
-shift, which lowers back to `x ⊙ (y & 63)`. -/
+structurally. A `& 63` mask is never folded by `band_lowmask`: it may be the shift-amount mask
+`embed` emits (`x << (3 & 63)`), and `backMap` only lowers shifts whose amount keeps that form; a
+doubly shift-masked amount `(y & 63) & 63` is left to `shift_mask_elim` at its shift, which lowers
+back to `x ⊙ (y & 63)`. -/
 def simplify (s : ProdState) (c : Nat) (n : DagNode) : ProdState × Option (Nat × DagStep) :=
   match n.op with
   | .add =>
@@ -163,7 +165,7 @@ def simplify (s : ProdState) (c : Nat) (n : DagNode) : ProdState × Option (Nat 
       let dag : Dag := ⟨.i64, s.nodes⟩
       match lowMaskBits? dag n.rhs with
       | some j =>
-        if j == 6 && (shiftSrc? dag n.lhs).isSome then (s, none)
+        if j == 6 then (s, none)
         else if dischargeCtx dag (.bitsLt n.lhs (2 ^ j)) then (s, some (n.lhs, .band_lowmask c j))
         else (s, none)
       | none => (s, none)
@@ -308,7 +310,7 @@ def LandResult.wrap (r : LandResult) (f : Code → Code) : LandResult :=
   ⟨f r.code, r.embedded, r.certified, r.landed⟩
 
 /-- Rebuild a node around two landed sub-results. -/
-def LandResult.wrap2 (r s : LandResult) (f : Code → Code → Code) : LandResult :=
+def LandResult.combine (r s : LandResult) (f : Code → Code → Code) : LandResult :=
   ⟨f r.code s.code, r.embedded || s.embedded, r.certified || s.certified, r.landed || s.landed⟩
 
 mutual
@@ -336,9 +338,9 @@ def landSubConesWith (producer : Embedded → Candidate) (allowed : Bool) : Code
       ⟨.cases scrut t.1 (some r.code), t.2.1 || r.embedded, t.2.2.1 || r.certified, t.2.2.2 || r.landed⟩
     | none => ⟨.cases scrut t.1 none, t.2.1, t.2.2.1, t.2.2.2⟩
   | .jp id params body k =>
-    (landSubConesWith producer allowed body).wrap2 (landSubConesWith producer allowed k) (.jp id params)
+    (landSubConesWith producer allowed body).combine (landSubConesWith producer allowed k) (.jp id params)
   | .guard cond fast refFallback =>
-    (landSubConesWith producer allowed fast).wrap2 (landSubConesWith producer allowed refFallback)
+    (landSubConesWith producer allowed fast).combine (landSubConesWith producer allowed refFallback)
       (.guard cond)
   | .jmp id args => ⟨.jmp id args, false, false, false⟩
   | .ret x => ⟨.ret x, false, false, false⟩

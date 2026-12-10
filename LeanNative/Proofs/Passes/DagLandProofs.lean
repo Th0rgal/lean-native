@@ -605,7 +605,7 @@ theorem landSubConesWith_sound_jps (producer : Embedded → Candidate) (allowed 
     refine .cases h1 ?_ ih
     rw [matchCases_mapAlt, h2]; rfl
   | @jp env jps h id params body k Q _ ih =>
-    simp only [landSubConesWith, LandResult.wrap2]
+    simp only [landSubConesWith, LandResult.combine]
     refine .jp ?_
     simpa only [landJps, landJps_filter] using ih
   | @jmp env jps h id args argVals params capEnv capJps body env' Q h1 h2 h3 _ ih =>
@@ -613,9 +613,9 @@ theorem landSubConesWith_sound_jps (producer : Embedded → Candidate) (allowed 
     refine .jmp h1 (landJps_find _ id jps h2) h3 ?_
     simpa only [landJps, landJps_filter] using ih
   | guardTrue h1 _ ih =>
-    simp only [landSubConesWith, LandResult.wrap2]; exact .guardTrue h1 ih
+    simp only [landSubConesWith, LandResult.combine]; exact .guardTrue h1 ih
   | guardFalse h1 _ ih =>
-    simp only [landSubConesWith, LandResult.wrap2]; exact .guardFalse h1 ih
+    simp only [landSubConesWith, LandResult.combine]; exact .guardFalse h1 ih
 
 /-- **Sub-cone landing soundness.** At the top level (empty join-point environment) the landed
 code refines the original for every producer and every gate decision. -/
@@ -691,11 +691,11 @@ theorem landSubConesWith_refused (producer : Embedded → Candidate) :
   | .jp id params body k => by
     have h1 := landSubConesWith_refused producer body
     have h2 := landSubConesWith_refused producer k
-    simp [landSubConesWith, LandResult.wrap2, h1.1, h1.2, h2.1, h2.2]
+    simp [landSubConesWith, LandResult.combine, h1.1, h1.2, h2.1, h2.2]
   | .guard cond fast fb => by
     have h1 := landSubConesWith_refused producer fast
     have h2 := landSubConesWith_refused producer fb
-    simp [landSubConesWith, LandResult.wrap2, h1.1, h1.2, h2.1, h2.2]
+    simp [landSubConesWith, LandResult.combine, h1.1, h1.2, h2.1, h2.2]
   | .jmp id args => by simp [landSubConesWith]
   | .ret x => by simp [landSubConesWith]
   | .unreachable => by simp [landSubConesWith]
