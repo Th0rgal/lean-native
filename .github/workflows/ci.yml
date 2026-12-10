@@ -714,6 +714,8 @@ jobs:
           "$TL_BIN" --no-daemon --no-telemetry --json seed-oleans --project-dir . || true
           "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native LeanNativeProofs --project-dir . --trust-domain trusted
           "$TL_BIN" --no-daemon --no-telemetry --json gc --max-reclaimable-bytes 2147483648 || true
+      - name: Ensure zstd for compressed cone packs
+        run: command -v zstd >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd; }
       - name: Export the original verifier's build targets
         uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@07e63d6eea27a5c0109ce02ef43b3633b7f83e07
         env:
