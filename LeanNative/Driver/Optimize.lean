@@ -693,7 +693,8 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
   --    written and `certified_cone_count = 0`, so `Main.lean`'s exit condition reports failure.
   let candNames := candidates.map (·.1.name)
   let landSkip := rawMod.decls.filterMap fun d =>
-    if refuted.contains d.name || !candNames.contains d.name then some d.name else none
+    if refuted.contains d.name || nonScalar.contains d.name || !candNames.contains d.name then some d.name
+    else none
   let landedRaw := landDagModule producer landSkip (gate.passed && !candidates.isEmpty) rawMod
   let landedOpt := Transform.optimizeModuleCore landedRaw
   let landedCands := candidates.filter fun (dRef, dOpt, _) =>
@@ -761,7 +762,8 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
     IO.eprintln s!"[lean-native optimize] Wave 3 gate rejected proof emission: {gateReason}"
   return receipt
 
-/-- Build baseline (`lake-llvm` `-O2`) vs optimized (`hybrid` `-O2`) executables and run the
+/-- Build baseline (`lake-llvm` `-O2`) vs optimized (`hybrid` `-O2`, ThinLTO so the hybrid split
+    does not pay cross-module call overhead the single-module baseline never pays) executables and run the
     `runs`-pair interleaved A/A + A/B benchmark. -/
 def realOptimizeBench (srcFile : String) (outDir : System.FilePath) (rawMod : Module)
     (initFallbacks : List (String × String)) (stockC : String) (runs : Nat) : IO BenchOutcome := do
@@ -772,7 +774,7 @@ def realOptimizeBench (srcFile : String) (outDir : System.FilePath) (rawMod : Mo
   let (refMod, refRec) ← classifyFromIngested srcFile rawMod initFallbacks .lakeLlvm TargetArch.hostDefault "off"
   let (hybMod, hybRec) ← classifyFromIngested srcFile rawMod initFallbacks .hybrid TargetArch.hostDefault "off"
   let _ ← buildExecutableFromClassified refMod refRec stockC refBin TargetArch.hostDefault "-O2" "off"
-  let _ ← buildExecutableFromClassified hybMod hybRec stockC optBin TargetArch.hostDefault "-O2" "off"
+  let _ ← buildExecutableFromClassified hybMod hybRec stockC optBin TargetArch.hostDefault "-O2" "thin"
   let res ← runInterleavedABBenchmark refBin optBin runs
   try IO.FS.removeDirAll tmpBinDir catch _ => pure ()
   pure res
