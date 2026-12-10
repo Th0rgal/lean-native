@@ -122,7 +122,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@2f793f515f9854dd9d77b041d3a09e9db0af57bf
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
 
       - name: Pull rolling turbo-lean-cache Pre-Release (read-only)
         env:
@@ -279,7 +279,7 @@ jobs:
       # The same pinned turbo-lean release binary the build and cache jobs use (no source build).
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@2f793f515f9854dd9d77b041d3a09e9db0af57bf
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
 
       - name: Run turbo-lean audit-spec across LeanNative/**
         run: |
@@ -332,7 +332,7 @@ jobs:
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@2f793f515f9854dd9d77b041d3a09e9db0af57bf
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -443,7 +443,7 @@ jobs:
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@2f793f515f9854dd9d77b041d3a09e9db0af57bf
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -534,7 +534,7 @@ jobs:
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@2f793f515f9854dd9d77b041d3a09e9db0af57bf
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -619,7 +619,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@2f793f515f9854dd9d77b041d3a09e9db0af57bf
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
 
       - name: Build trusted Lean targets
         id: producer
@@ -666,7 +666,7 @@ jobs:
       - name: Ensure zstd for compressed cone packs
         run: command -v zstd >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd; }
       - name: Export the original verifier's build targets
-        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@2f793f515f9854dd9d77b041d3a09e9db0af57bf
+        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@f8249202fbd752f662c6a21fb149215c98ed9f6b
         env:
           TURBO_LEAN_HOME: ${{ runner.temp }}/turbo-lean-home
         with:
