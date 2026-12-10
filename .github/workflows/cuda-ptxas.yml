@@ -58,17 +58,11 @@ jobs:
           "$PTXAS" --version
           echo "PTXAS=$PTXAS" >> "$GITHUB_ENV"
 
-      - name: Restore Lean toolchain & Lake build cache
+      - name: Restore Lean toolchain
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: |
-            ~/.elan
-            .lake/packages
-            .lake/build
-          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lakefile.lean', 'lake-manifest.json') }}-
-            ${{ runner.os }}-${{ runner.arch }}-lean-native-v2-${{ hashFiles('lean-toolchain') }}-
+          path: ~/.elan
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-elan-v1-${{ hashFiles('lean-toolchain') }}
 
       - name: Setup Lean 4 toolchain
         run: |
@@ -81,15 +75,43 @@ jobs:
           "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
+      - name: Install pinned turbo-lean
+        id: cas-client
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@f8249202fbd752f662c6a21fb149215c98ed9f6b
+
       - name: Emit the lowering's PTX fixtures
+        env:
+          CLIENT: ${{ steps.cas-client.outputs.binary }}
+          LEANCI_CACHE_PROXY_URL: https://cas.lean.ci
+          LEANCI_CACHE_PROXY_TOKEN: ""
+          TURBO_LEAN_REMOTE_TOKEN: ""
+          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}
         run: |
           set -euo pipefail
           export LEAN_NUM_THREADS=2
-          lake build LeanNative.CUDA.PTXFixtures
+          export TURBO_LEAN_HOME="$RUNNER_TEMP/turbo-lean-home" TURBO_LEAN_NO_AUTO_PULL=1
+          mkdir -p "$TURBO_LEAN_HOME"
+          TRUST_DOMAIN=untrusted; [ "$TRUSTED" = "true" ] && TRUST_DOMAIN=trusted
+          python3 - <<'PY'
+          import json, os, subprocess
+          m = json.load(open('lake-manifest.json'))
+          for p in m['packages']:
+              d = os.path.join(m.get('packagesDir', '.lake/packages'), p['name'].strip('«»'))
+              if p['type'] != 'git' or os.path.isdir(os.path.join(d, '.git')):
+                  continue
+              g = lambda *a: subprocess.run(['git', '-C', d, *a], check=True)
+              os.makedirs(d, exist_ok=True)
+              g('init', '-q'); g('remote', 'add', 'origin', p['url'])
+              g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
+          PY
+          "$CLIENT" --no-daemon --no-telemetry --json cache pull --project-dir . --tag turbo-lean-cache --trust-domain "$TRUST_DOMAIN" \
+            || echo "::warning::turbo-lean cache pull skipped"
+          "$CLIENT" --no-daemon --no-telemetry --json build LeanNative.CUDA.PTXFixtures --project-dir . --trust-domain "$TRUST_DOMAIN" > /dev/null
           printf '%s\n' 'import LeanNative.CUDA.PTXFixtures' \
             'def main (args : List String) : IO UInt32 :=' \
             '  LeanNative.CUDA.emitMapPTXFixtures (args.headD "ptx-out")' > "$RUNNER_TEMP/emit.lean"
-          lake env lean --run "$RUNNER_TEMP/emit.lean" "$RUNNER_TEMP/ptx"
+          LEAN_PATH="$PWD/.lake/build/lib/lean:$PWD/.lake/packages/lean-sys/.lake/build/lib/lean" \
+            lean --run "$RUNNER_TEMP/emit.lean" "$RUNNER_TEMP/ptx"
           test "$(ls "$RUNNER_TEMP"/ptx/*.ptx | wc -l)" -ge 5
 
       - name: Assemble every fixture; require 0 errors
