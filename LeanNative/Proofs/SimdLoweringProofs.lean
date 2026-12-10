@@ -16,6 +16,11 @@ with the real LLVM-vector lowering of `LeanNative.Backend.SimdLower`:
 * `reduceCand_contract : simdReduceContract reduceCand` — `extractelement` +
   scalar-op left fold seeded with lane `0`.
 
+Five implementation mutants are refuted against the same contracts
+(`carryAddMutant_not_contract`, `unmaskedShiftMutant_not_contract`,
+`wrapExtractMutant_not_contract`, `wrapShuffleMutant_not_contract`,
+`dropLaneReduceMutant_not_contract`).
+
 Every candidate runs the LLVM evaluator (`execInstrsBy`) on the emitted
 instructions; the proofs simulate those runs lane by lane. All theorems are
 pure-kernel (no `bv_decide`, no `native_decide`): the shift-lane identity
@@ -624,7 +629,16 @@ theorem extractInsertCand_contract : simdExtractInsertContract extractCand inser
 
 theorem shuffleCand_eq (s : VecShape) (xs ys : List (BitVec 64)) (mask : List Nat) :
     shuffleCand s xs ys mask = (elemWidth s.elem).bind fun w =>
-      (runSeq (binInitial w xs ys) (shuffleInstr w s.lanes mask)).bind (readVec s.elem) := rfl
+      (shuffleInstr w s.lanes mask).bind fun ins =>
+        (runSeq (binInitial w xs ys) ins).bind (readVec s.elem) := rfl
+
+theorem shuffleInstr_of_lt {w : IntWidth} {n : Nat} {mask : List Nat}
+    (h : ∀ j ∈ mask, j < 2 ^ 32) :
+    shuffleInstr w n mask =
+      some [.shufflevector outReg n n (.int w) (.reg aReg) (.reg bReg) mask] := by
+  have hall : mask.all (fun j => decide (j < 2 ^ 32)) = true := by
+    simp only [List.all_eq_true, decide_eq_true_eq]; exact h
+  simp [shuffleInstr, hall]
 
 theorem shuffleCand_contract : simdShuffleContract shuffleCand := by
   intro s xs ys mask hs hx hy
@@ -634,10 +648,12 @@ theorem shuffleCand_contract : simdShuffleContract shuffleCand := by
   have hb := evalTyped_vecReg (binInitial_b w xs ys) s.lanes
   have hst := step_shuffle (binInitial w xs ys) outReg s.lanes s.lanes (.int w) _ _ _ _ mask ha hb
   rw [← List.map_append] at hst
-  have hrun : runSeq (binInitial w xs ys) (shuffleInstr w s.lanes mask) =
+  have h32 := (lanes_bounds_of_portable hs).2
+  have hrun : runSeq (binInitial w xs ys)
+      [.shufflevector outReg s.lanes s.lanes (.int w) (.reg aReg) (.reg bReg) mask] =
       some (bindReg (binInitial w xs ys) outReg (LLVMVal.agg (mask.map fun i =>
         ((xs ++ ys).map (laneVal w)).getD i .poison))) := by
-    rw [shuffleInstr, runSeq_cons [] hst]; rfl
+    rw [runSeq_cons [] hst]; rfl
   refine ⟨fun hAll => ?_, fun ⟨j, hj, hge⟩ => ?_⟩
   · have hmap : (mask.map fun i => ((xs ++ ys).map (laneVal w)).getD i .poison) =
         (mask.map fun j => (xs ++ ys).getD j 0).map (laneVal w) := by
@@ -658,8 +674,10 @@ theorem shuffleCand_contract : simdShuffleContract shuffleCand := by
     have hr := readVec_of hwb (st := bindReg (binInitial w xs ys) outReg
       (vecVal w (mask.map fun j => (xs ++ ys).getD j 0))) (lookup_bind_self _ _ _) hcl
     refine ⟨mask.map fun j => (xs ++ ys).getD j 0, ?_, by simp, fun k j hk => ?_⟩
-    · rw [shuffleCand_eq, hw]
-      simp only [Option.bind, hrun, hmap]
+    · have hg := shuffleInstr_of_lt (w := w) (n := s.lanes) (mask := mask)
+        (fun j hj => by have := hAll j hj; omega)
+      rw [shuffleCand_eq, hw]
+      simp only [Option.bind, hg, hrun, hmap]
       exact hr
     · have hjlt : j < 2 * s.lanes := hAll j (List.mem_of_getElem? hk)
       have hjl : j < (xs ++ ys).length := by omega
@@ -670,8 +688,15 @@ theorem shuffleCand_contract : simdShuffleContract shuffleCand := by
     have hpos : (mask.map fun i => ((xs ++ ys).map (laneVal w)).getD i .poison).mapM
         (laneOfVal s.elem) = none :=
       mapM_none_of_mem (a := LLVMVal.poison) (List.mem_map.mpr ⟨j, hj, hpoisonJ⟩) rfl
-    rw [shuffleCand_eq, hw]
-    simp only [Option.bind, hrun, readVec, lookup_bind_self, lanesOfVal, toList_agg, hpos]
+    by_cases hall : ∀ j ∈ mask, j < 2 ^ 32
+    · rw [shuffleCand_eq, hw]
+      simp only [Option.bind, shuffleInstr_of_lt hall, hrun, readVec, lookup_bind_self,
+        lanesOfVal, toList_agg, hpos]
+    · have hne : mask.all (fun j => decide (j < 2 ^ 32)) = false :=
+        Bool.eq_false_iff.mpr fun hb => hall (by simpa only [List.all_eq_true, decide_eq_true_eq] using hb)
+      have hg : shuffleInstr w s.lanes mask = none := by simp [shuffleInstr, hne]
+      rw [shuffleCand_eq, hw]
+      simp only [Option.bind, hg]
 
 /-! ## Reductions -/
 
@@ -778,5 +803,84 @@ theorem reduceCand_contract : simdReduceContract reduceCand := by
     rw [reduceInstrs, runSeq_cons _ he]; exact hrun
   simp [reduceCand, hw, hrun', readScalarAt, hres, scalarLaneOfVal, laneOfVal_laneVal hwb hcl,
     reduceRef?, foldlM_total (laneRef_laneFn op.toLaneOp s.elem)]
+
+/-! ## Implementation mutants (CONTRIBUTING rule 4)
+
+Each mutant perturbs the lowering and is refuted in the kernel against the frozen
+contract it breaks. The shift, extract, shuffle and reduction mutants run the real
+emitted LLVM sequences through the evaluator. -/
+/-- `<2 x i64>` add as one 128-bit add: lane `0` carries into lane `1`. -/
+def carryAddMutant (op : LaneOp) (s : VecShape) (xs ys : List (BitVec 64)) :
+    Option (List (BitVec 64)) :=
+  match op, xs, ys with
+  | .add, [x0, x1], [y0, y1] =>
+    let r : BitVec 128 := (x1 ++ x0) + (y1 ++ y0)
+    some [r.extractLsb' 0 64, r.extractLsb' 64 64]
+  | _, _, _ => lanewiseCand op s xs ys
+
+theorem carryAddMutant_not_contract : ¬ simdLanewiseContract carryAddMutant := by
+  intro hC
+  obtain ⟨zs, hz, _, hLane⟩ :=
+    hC .add v2i64 [0xFFFFFFFFFFFFFFFF#64, 0#64] [1#64, 0#64] (by decide) (by vec_wf) (by vec_wf)
+  have hMut : carryAddMutant .add v2i64 [0xFFFFFFFFFFFFFFFF#64, 0#64] [1#64, 0#64] =
+      some [0#64, 1#64] := by decide
+  rw [hMut] at hz
+  cases hz
+  have h1 := hLane 1 (by decide)
+  revert h1
+  decide
+
+/-- Vector shift without the `bits-1` mask: an over-wide lane amount is `poison`. -/
+def unmaskedShiftMutant (op : ShiftOp) (s : VecShape) (xs ys : List (BitVec 64)) :
+    Option (List (BitVec 64)) := do
+  let w ← elemWidth s.elem
+  let st ← runSeq (binInitial w xs ys)
+    [.vbin outReg (shiftOpToVBinOp op) s.lanes w (.reg aReg) (.reg bReg)]
+  readVec s.elem st
+
+theorem unmaskedShiftMutant_not_contract : ¬ simdShiftContract unmaskedShiftMutant := by
+  intro hC
+  obtain ⟨zs, hz, _⟩ :=
+    hC .shl v2i64 [1#64, 1#64] [64#64, 0#64] (by decide) (by vec_wf) (by vec_wf)
+  have hMut : unmaskedShiftMutant .shl v2i64 [1#64, 1#64] [64#64, 0#64] = none := by decide
+  rw [hMut] at hz
+  cases hz
+
+/-- Extract wraps an out-of-range index modulo the lane count. -/
+def wrapExtractMutant (s : VecShape) (xs : List (BitVec 64)) (i : Nat) : Option (BitVec 64) :=
+  extractCand s xs (i % s.lanes)
+
+theorem wrapExtractMutant_not_contract :
+    ¬ simdExtractInsertContract wrapExtractMutant insertCand := by
+  intro hC
+  have h := ((hC v2i64 [5#64, 6#64] 3 0#64 (by decide) (by vec_wf)
+    (by simp [ScalarTy.clamp, ScalarTy.mask64, v2i64])).2 (by decide)).1
+  revert h
+  decide
+
+/-- Shuffle wraps mask entries modulo `2 * lanes`. -/
+def wrapShuffleMutant (s : VecShape) (xs ys : List (BitVec 64)) (mask : List Nat) :
+    Option (List (BitVec 64)) :=
+  shuffleCand s xs ys (mask.map (· % (2 * s.lanes)))
+
+theorem wrapShuffleMutant_not_contract : ¬ simdShuffleContract wrapShuffleMutant := by
+  intro hC
+  have h := (hC v2i64 [5#64, 6#64] [7#64, 8#64] [5] (by decide) (by vec_wf) (by vec_wf)).2
+    ⟨5, by simp, by decide⟩
+  revert h
+  decide
+
+/-- Reduction chain that folds only `lanes - 1` lanes (drops the last). -/
+def dropLaneReduceMutant (op : ReduceOp) (s : VecShape) (xs : List (BitVec 64)) :
+    Option (BitVec 64) := do
+  let w ← elemWidth s.elem
+  let st ← runSeq (unaryInitial w xs) (reduceInstrs (reduceOpToVBinOp op) w (s.lanes - 1))
+  readScalarAt s.elem (accReg (s.lanes - 2)) st
+
+theorem dropLaneReduceMutant_not_contract : ¬ simdReduceContract dropLaneReduceMutant := by
+  intro hC
+  have h := hC .add v2i64 [1#64, 2#64] (by decide) (by vec_wf)
+  revert h
+  decide
 
 end LeanNative.Proofs.SimdLowering

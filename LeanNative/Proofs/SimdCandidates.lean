@@ -36,7 +36,8 @@ def reduceOpToVBinOp (op : ReduceOp) : VBinOp :=
 
 /-! Operands enter already bound (`binInitial` / `unaryInitial`). Indices are
 LLVM `i64` immediates, so an index `≥ 2^64` has no encoding and is rejected
-before emission; every other out-of-range index or mask entry is rejected by
+before emission; likewise a shuffle mask entry `≥ 2^32` has no `i32` encoding
+and `shuffleInstr` refuses it. Every other out-of-range index or mask entry is rejected by
 the LLVM semantics itself (`poison`, which `readVec`/`readScalar` refuse). -/
 
 def lanewiseCand (op : LaneOp) (s : VecShape) (xs ys : List (BitVec 64)) :
@@ -67,7 +68,8 @@ def insertCand (s : VecShape) (xs : List (BitVec 64)) (i : Nat) (v : BitVec 64) 
 def shuffleCand (s : VecShape) (xs ys : List (BitVec 64)) (mask : List Nat) :
     Option (List (BitVec 64)) := do
   let w ← elemWidth s.elem
-  let st ← runSeq (binInitial w xs ys) (shuffleInstr w s.lanes mask)
+  let ins ← shuffleInstr w s.lanes mask
+  let st ← runSeq (binInitial w xs ys) ins
   readVec s.elem st
 
 def reduceCand (op : ReduceOp) (s : VecShape) (xs : List (BitVec 64)) :
