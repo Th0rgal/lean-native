@@ -570,6 +570,10 @@ def optimizeSourceStem (srcFile : String) : String :=
 /-- Interleaved A/A + A/B benchmark result `(aaPairs, aaErrors, abSamples)`. -/
 abbrev BenchOutcome := List (Nat × Nat) × Nat × List BenchSample
 
+/-- A DAG proposal is kept only when FastCheck passed on at least one sample: an unsampled
+    (`samplesTested = 0`) proposal is dropped like a refuted one and never reaches the benchmark. -/
+def proposalSampled (fc : FastCheckResult String) : Bool := fc.passed && fc.samplesTested > 0
+
 /-- The ingested module with the producer's DAG rewrites proposed in every declaration not in `skip`
     (uncertified: this is what FastCheck and the benchmark measure). -/
 def proposeDagModule (producer : DagEmbed.Embedded → DagLand.Candidate) (skip : List String)
@@ -590,7 +594,8 @@ def landDagModule (producer : DagEmbed.Embedded → DagLand.Candidate) (skip : L
        path (rejected `runs`, ingestion failure, FastCheck refutation, gate failure) leaves no stale cert;
     2. `runs < 11` is rejected before ingestion;
     3. every ingested declaration is embedded into the congruence DAG and the untrusted `producer`
-       proposes a rewrite; a proposal FastCheck refutes is dropped (that declaration keeps its code);
+       proposes a rewrite; a proposal FastCheck refutes or leaves unsampled is dropped (that
+       declaration keeps its code);
     4. FastCheck refutation of the passes throws before benchmarking; only changed, sampled scalar
        cones are candidates and `bench` (given the proposed module) runs only if a candidate exists;
     5. DAG rewrites land strictly after `benchmarkGate` passes and only when their certificate checks
@@ -623,7 +628,7 @@ def runOptimizeWith (srcFile : String) (outDir : System.FilePath) (runs : Nat)
     | none => none
   let refuted := dagNames.filter fun n =>
     match rawMod.findDecl? n, opt0.findDecl? n with
-    | some dRef, some dOpt => !(fastCheckDeclPair dRef dOpt rawMod.decls opt0.decls).passed
+    | some dRef, some dOpt => !proposalSampled (fastCheckDeclPair dRef dOpt rawMod.decls opt0.decls)
     | _, _ => true
   let candRaw := if refuted.isEmpty then proposed0 else proposeDagModule producer (nonScalar ++ refuted) rawMod
   let optMod := if refuted.isEmpty then opt0 else Transform.optimizeModuleCore candRaw

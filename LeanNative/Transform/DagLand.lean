@@ -201,6 +201,11 @@ def liveCost (dag : Dag) (root : Nat) : Nat :=
       | some ⟨.var _, _, _⟩ => false
       | _ => true
 
+/-- `root` is a node id and every node's operands are topologically earlier node ids, so
+`liveMask` / `liveCost` never index out of range on untrusted producer output. -/
+def inBounds (dag : Dag) (root : Nat) : Bool :=
+  root < dag.nodes.size && (List.range dag.nodes.size).all fun k => (nodeAt dag k).isSome
+
 /-! ## Landing -/
 
 /-- Result of landing one straight-line body. -/
@@ -233,7 +238,8 @@ def proposeCode (producer : Embedded → Candidate) (c : Code) : Code :=
   | none => c
   | some e =>
     let cand := producer e
-    if cand.tgt == e.root || liveCost (e.extend cand.extra) cand.tgt ≥ liveCost e.dag e.root then c
+    if !inBounds (e.extend cand.extra) cand.tgt || cand.tgt == e.root ||
+        liveCost (e.extend cand.extra) cand.tgt ≥ liveCost e.dag e.root then c
     else (backMap (e.extend cand.extra) e.inputs (c.maxVar + 1) cand.tgt).getD c
 
 def proposeModule (producer : Embedded → Candidate) (m : Module) : Module :=

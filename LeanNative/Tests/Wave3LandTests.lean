@@ -95,6 +95,37 @@ def wrongProducer (e : Embedded) : Candidate :=
 -- `backMap` refuses `freeze` (outside the embeddable fragment)
 #guard (backMap ⟨.i64, #[⟨.var 0, 0, 0⟩, ⟨.freeze, 0, 0⟩]⟩ [0] 10 1).isNone
 
+-- `sub` operand order survives `backMap ∘ embed` (`y - x`, not `x - y`)
+def subCode : Code := .letOp 2 i64 (.sub .i64) [1, 0] <| .ret 2
+#guard (embed subCode).any fun e =>
+  (backMap e.dag e.inputs (subCode.maxVar + 1) e.root).any fun c' =>
+    agrees subCode c' && match c' with
+      | .letOp _ _ (.sub .i64) [1, 0] (.ret _) => true
+      | _ => false
+#guard evalQ subCode 1 2 == some 1#64
+
+-- `xor_cancel` at `.eqExact` needs `nonPoison y` in `ctx`; `.refines` does not
+def xorDag : Dag := ⟨.i64, #[⟨.var 0, 0, 0⟩, ⟨.var 1, 0, 0⟩, ⟨.bxor, 0, 1⟩, ⟨.bxor, 2, 1⟩]⟩
+#guard (checkDagStep xorDag [] #[] (.xor_cancel .eqExact 3)).isNone
+#guard (checkDagStep xorDag [.nonPoison 0] #[] (.xor_cancel .eqExact 3)).isNone
+#guard (checkDagStep xorDag [.nonPoison 1] #[] (.xor_cancel .eqExact 3)).isSome
+#guard (checkDagStep xorDag [] #[] (.xor_cancel .refines 3)).isSome
+#guard !checkDagTrace xorDag [] [.xor_cancel .eqExact 3] .eqExact 3 0
+
+-- out-of-range producer output fails closed in `proposeCode` (no `set!` out of bounds)
+def farTgtProducer (_ : Embedded) : Candidate := { tgt := 999 }
+def badOperandProducer (e : Embedded) : Candidate :=
+  { extra := #[⟨.add, 0, 500⟩], tgt := e.dag.nodes.size }
+#guard Code.exactEq (proposeCode farTgtProducer redCode) redCode
+#guard Code.exactEq (proposeCode badOperandProducer redCode) redCode
+#guard Code.exactEq (landWith farTgtProducer true redCode).code redCode
+#guard Code.exactEq (landWith badOperandProducer true redCode).code redCode
+
+-- unsampled FastCheck results never let a DAG proposal through to the benchmark
+#guard !proposalSampled { passed := true, samplesTested := 0, counterexample? := none }
+#guard !proposalSampled { passed := false, samplesTested := 3, counterexample? := some "s" }
+#guard proposalSampled { passed := true, samplesTested := 256, counterexample? := none }
+
 /-! ## 3. Positive witness: HotPoly `l_hotStep` -/
 
 #guard (landWith produce true hotStepCode).landed
