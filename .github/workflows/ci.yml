@@ -201,9 +201,17 @@ jobs:
           # turbo-lean is the only build path: modules main published to cas.lean.ci (same
           # turbo-lean revision as the publish job's producer) are reused, the rest compiled,
           # and the `lean-native` executable linked into .lake/build/bin.
-          LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --max-memory-mb 6144 --json \
-            build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}" --project-dir . \
-            --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" > "$RUNNER_TEMP/turbo-lean-build.json"
+          # DIAGNOSTIC (temporary): build each target separately and report every refusal.
+          for t in LeanNative lean-native LeanNativeProofs LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded LeanNativeTests; do
+            if LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --max-memory-mb 6144 --json \
+                build "$t" --project-dir . --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" > "$RUNNER_TEMP/tl-$t.json" 2> "$RUNNER_TEMP/tl-$t.err"; then
+              echo "DIAG $t OK $(grep -E '"modules_(cached|compiled)"' "$RUNNER_TEMP/tl-$t.json" | tr -d ' \n')"
+            else
+              echo "DIAG $t FAIL"; grep -E "Error|Caused|violation|forbidden|rejected|unsupported|Unsupported|not supported" "$RUNNER_TEMP/tl-$t.err" | head -8 | sed "s/^/DIAG $t: /"
+            fi
+          done
+          ls -la .lake/build/bin || true
+          exit 1
           grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
           echo "[timing] turbo-lean build: $(($(date +%s) - t0))s"
 
