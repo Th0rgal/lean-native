@@ -14,5 +14,8 @@ import LeanNative.Proofs.IngestAndLoweringProofs
 import LeanNative.Proofs.Equivalence.CutpointSim
 import LeanNative.Proofs.Equivalence.DisposableSpec
 import LeanNative.Proofs.Passes.PassProofsAndMutants
+import LeanNative.Proofs.Passes.CongruenceDagProofs
+import LeanNative.Proofs.Passes.FirewallProofs
+import LeanNative.Proofs.Passes.AiPccProofs
 import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Proofs.AxiomAudit

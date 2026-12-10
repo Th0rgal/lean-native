@@ -15,6 +15,9 @@ import LeanNative.Proofs.Wave1ClosureLoweringProofs
 import LeanNative.Proofs.Wave1MutationLoweringProofs
 import LeanNative.Proofs.Wave1SliceWorldLoweringProofs
 import LeanNative.Semantics.Wave2Specs
+import LeanNative.Proofs.Passes.CongruenceDagProofs
+import LeanNative.Proofs.Passes.FirewallProofs
+import LeanNative.Proofs.Passes.AiPccProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -296,6 +299,41 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.loweredIoLL_roundtrip
   , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.unincrementedPush_lowered_not_post
   , ``LeanNative.Proofs.Wave1SliceWorldLoweringProofs.retainedWorld_not_aligned_and_rejected
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.evalGate_rejects_oversized
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.evalGate_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.withFallback_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.checkDagStep_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.runTrace_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.checkDagTrace_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.dagRewriteGate_sound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.demo_rewrite_certified
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.xor_self_needs_ctx
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.symm_refines_unsound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.cong_freeze_refines_unsound
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.cong_freeze_split_rejected
+  , ``LeanNative.Proofs.Passes.CongruenceDagProofs.oversized_witness_falls_back
+  , ``LeanNative.Proofs.Passes.Firewall.iff
+  , ``LeanNative.Proofs.Passes.Firewall.mono
+  , ``LeanNative.Proofs.Passes.IndexedCut.chain_sound
+  , ``LeanNative.Proofs.Passes.ite_elim_imp_sound
+  , ``LeanNative.Proofs.Passes.bool_cond_elim_sound
+  , ``LeanNative.Proofs.Passes.iterN_add
+  , ``LeanNative.Proofs.Passes.iterNOpt_add
+  , ``LeanNative.Proofs.Passes.runPow2_succ
+  , ``LeanNative.Proofs.Passes.runPow2Opt_succ
+  , ``LeanNative.Proofs.Passes.runPow2_eq_iterN
+  , ``LeanNative.Proofs.Passes.runPow2Opt_eq_iterNOpt
+  , ``LeanNative.Proofs.Passes.iterNOpt_fixed
+  , ``LeanNative.Proofs.Passes.runPow2Opt_fixed
+  , ``LeanNative.Proofs.Passes.iterN_succ_count
+  , ``LeanNative.Proofs.Passes.runPow2_reaches_1024
+  , ``LeanNative.Proofs.Passes.iterN_misses_1024
+  , ``LeanNative.Proofs.Passes.postFixB_sound
+  , ``LeanNative.Proofs.Passes.Reach_mem_of_postFix
+  , ``LeanNative.Proofs.Passes.check_sound
+  , ``LeanNative.Proofs.Passes.checkAll_sound
+  , ``LeanNative.Proofs.Passes.witness_shiftMask
+  , ``LeanNative.Proofs.Passes.shiftMask_witness
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
