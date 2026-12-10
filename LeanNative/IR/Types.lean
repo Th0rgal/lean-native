@@ -113,6 +113,9 @@ inductive TargetArch where
   | riscv64
   | macosArm64
   | macosX86_64
+  /-- Host whose LLVM triple is not recognised: its narrow-integer extension convention is unknown, so
+      native LLVM emission (`ExtAttrs.emitModuleLLVMExtAttr?`) fails closed with `none`. -/
+  | hostUnknown
   deriving Repr, DecidableEq, Inhabited, BEq
 
 namespace TargetArch
@@ -123,6 +126,7 @@ def triple : TargetArch → String
   | .riscv64     => "riscv64-unknown-linux-gnu"
   | .macosArm64  => "arm64-apple-macosx"
   | .macosX86_64 => "x86_64-apple-macosx"
+  | .hostUnknown => ""
 
 def dataLayout : TargetArch → String
   | .x86_64      => "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
@@ -130,10 +134,11 @@ def dataLayout : TargetArch → String
   | .riscv64     => "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128"
   | .macosArm64  => "e-m:o-i64:64-i128:128-n32:64-S128"
   | .macosX86_64 => "e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+  | .hostUnknown => ""
 
 def isDarwin : TargetArch → Bool
   | .macosArm64 | .macosX86_64 => true
-  | .x86_64 | .arm64 | .riscv64 => false
+  | .x86_64 | .arm64 | .riscv64 | .hostUnknown => false
 
 def parse? : String → Option TargetArch
   | "x86_64" | "x86_64-unknown-linux-gnu" => some .x86_64
@@ -143,14 +148,19 @@ def parse? : String → Option TargetArch
   | "macos-x86_64" | "x86_64-apple-macosx" => some .macosX86_64
   | _ => none
 
-/-- Host target: Darwin keeps `.macosArm64`; Linux is read from the Lean runtime's LLVM triple
-    (`aarch64-*`/`arm64-*` → `.arm64`, `riscv64-*` → `.riscv64`, otherwise `.x86_64`). -/
-def hostDefault : TargetArch :=
-  let t := System.Platform.target
-  if System.Platform.isOSX then .macosArm64
+/-- Target for a Lean runtime LLVM triple `t` (`System.Platform.target`): Darwin keeps `.macosArm64`;
+    otherwise `x86_64-*` → `.x86_64`, `aarch64-*`/`arm64-*` → `.arm64`, `riscv64-*` → `.riscv64`, and any
+    other triple → `.hostUnknown` (never an x86-64 guess; native emission then refuses with `none`). -/
+def ofPlatformTarget (isOSX : Bool) (t : String) : TargetArch :=
+  if isOSX then .macosArm64
+  else if t.startsWith "x86_64" then .x86_64
   else if t.startsWith "aarch64" || t.startsWith "arm64" then .arm64
   else if t.startsWith "riscv64" then .riscv64
-  else .x86_64
+  else .hostUnknown
+
+/-- Host target, from the Lean runtime's LLVM triple via `ofPlatformTarget`. -/
+def hostDefault : TargetArch :=
+  ofPlatformTarget System.Platform.isOSX System.Platform.target
 
 end TargetArch
 

@@ -539,23 +539,33 @@ def receiptToJson (r : OptimizeRunReceipt) : String :=
   s!"\"certs_emitted\":{r.certsEmitted},\"gate_reason\":\"{escJson r.gateReason}\"," ++
   s!"\"cones\":[{conesStr}]}"
 
-/-- Fixed Stage-1/2 artifact and receipt paths that `optimize` owns under `outDir` for source stem `stem`. -/
+/-- Fixed Stage-1/2 artifact and receipt paths that `optimize` owns under `outDir` for source stem `stem`.
+    `receipts.json` comes first, so a failure part-way through deletion never leaves a stale receipt
+    beside missing certificates. -/
 def optimizeArtifactPaths (outDir : System.FilePath) (stem : String) : List System.FilePath :=
-  [outDir / s!"{stem}Optimized.lean", outDir / "certs" / "Certs" / s!"{stem}Cert.lean",
-   outDir / "certs" / "Certs.lean", outDir / "certs" / "lakefile.lean",
-   outDir / "certs" / "lean-toolchain", outDir / "certs" / "receipts.json"]
+  [outDir / "certs" / "receipts.json", outDir / s!"{stem}Optimized.lean",
+   outDir / "certs" / "Certs" / s!"{stem}Cert.lean", outDir / "certs" / "Certs.lean",
+   outDir / "certs" / "lakefile.lean", outDir / "certs" / "lean-toolchain"]
 
 /-- Remove every `optimizeArtifactPaths` entry left by a previous run (regular files and symlinks,
-    including dangling ones, via `symlinkMetadata`); a directory at one of these paths is an error. -/
+    including dangling ones, via `symlinkMetadata`). All paths are inspected before anything is deleted:
+    if any path is a directory the run fails and nothing is removed. Only `NotFound` counts as absent;
+    any other IO error (e.g. permission denied) propagates as a failure. -/
 def clearStaleOptimizeArtifacts (outDir : System.FilePath) (stem : String) : IO Unit := do
+  let mut present : List System.FilePath := []
   for stale in optimizeArtifactPaths outDir stem do
-    let md? ← (some <$> stale.symlinkMetadata).catchExceptions (fun _ => pure none)
+    let md? ← try some <$> stale.symlinkMetadata catch e =>
+      match e with
+      | .noFileOrDirectory .. => pure none
+      | _ => throw e
     match md? with
     | none => pure ()
     | some md =>
       if md.type == .dir then
-        throw <| IO.userError s!"[lean-native optimize] refusing to run: `{stale}` is a directory"
-      IO.FS.removeFile stale
+        throw <| IO.userError s!"[lean-native optimize] refusing to run: `{stale}` is a directory; no artifact was deleted"
+      present := present ++ [stale]
+  for stale in present do
+    IO.FS.removeFile stale
 
 def optimizeSourceStem (srcFile : String) : String :=
   ((System.FilePath.mk srcFile).fileStem).getD "Target"
@@ -565,8 +575,10 @@ abbrev BenchOutcome := List (Nat × Nat) × Nat × List BenchSample
 
 /-- Wave 3 gated `optimize` pipeline with injectable ingestion and benchmark actions
     (`runOptimizePipeline` supplies elaboration + real binaries; tests supply pure fakes):
-    1. stale Stage-1/2 artifacts and `receipts.json` are removed before anything else, so every exit
-       path (rejected `runs`, ingestion failure, FastCheck refutation, gate failure) leaves no stale cert;
+    1. stale Stage-1/2 artifacts and `receipts.json` are removed before anything else (or the run fails
+       before deleting anything if one of those paths is a directory or cannot be inspected), so once
+       clearing succeeds a rejected `runs`, ingestion failure, FastCheck refutation or gate failure leaves
+       none of the six `optimizeArtifactPaths` from a previous run;
     2. `runs < 11` is rejected before ingestion;
     3. FastCheck refutation throws before benchmarking; only changed, sampled scalar cones are candidates
        and `bench` runs only if a candidate exists;

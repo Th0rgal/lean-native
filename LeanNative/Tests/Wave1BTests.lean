@@ -218,4 +218,38 @@ def extAttrExpected : List String :=
     | none => false
   | none => false
 
+-- Host detection: an unrecognised `System.Platform.target` maps to `.hostUnknown`, never `.x86_64`.
+#guard TargetArch.ofPlatformTarget false "x86_64-unknown-linux-gnu" == .x86_64
+#guard TargetArch.ofPlatformTarget false "aarch64-unknown-linux-gnu" == .arm64
+#guard TargetArch.ofPlatformTarget false "arm64-unknown-linux-gnu" == .arm64
+#guard TargetArch.ofPlatformTarget false "riscv64-unknown-linux-gnu" == .riscv64
+#guard TargetArch.ofPlatformTarget true "arm64-apple-darwin" == .macosArm64
+#guard TargetArch.ofPlatformTarget false "powerpc64le-unknown-linux-gnu" == .hostUnknown
+#guard TargetArch.ofPlatformTarget false "s390x-ibm-linux" == .hostUnknown
+#guard TargetArch.ofPlatformTarget false "" == .hostUnknown
+#guard !LeanNative.Backend.ExtAttrs.extendsNarrowArgs .hostUnknown
+
+-- Unknown host: its narrow-integer extension convention is unknown, so native emission fails closed.
+#guard TargetArch.hostUnknown.triple == "" && TargetArch.hostUnknown.dataLayout == ""
+#guard extAttrText? .hostUnknown == none
+#guard (lowerModuleChecked extAttrWitness .hostUnknown).all fun ll =>
+  (LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? .hostUnknown ll).isNone
+
+-- The re-gate rejects a module that does not roundtrip (a function with no blocks).
+def malformedLL : LeanNative.Backend.LLVMAst.LLVMModule :=
+  { fns := [{ name := "bad", retTy := .int .i8, params := [], blocks := [] }] }
+
+#guard (verifyModuleRoundtrip malformedLL).isNone
+#guard (LeanNative.Backend.ExtAttrs.verifyAnnotatedExtAttrs? .x86_64 malformedLL).isNone
+
+-- The post-pass output is re-gated by `verifyModuleRoundtrip`: it is exactly the printed,
+-- roundtrip-verified annotated module on every target.
+#guard [TargetArch.x86_64, .arm64, .riscv64, .macosArm64, .macosX86_64].all fun a =>
+  match lowerModuleChecked extAttrWitness a with
+  | some ll =>
+    let ann := LeanNative.Backend.ExtAttrs.annotateExtAttrs a ll
+    (verifyModuleRoundtrip ann).isSome &&
+      extAttrText? a == (verifyModuleRoundtrip ann).map LeanNative.Backend.LLVMAst.PP.ppModule
+  | none => false
+
 end LeanNative.Tests.Wave1BTests
