@@ -94,9 +94,13 @@ turbo-lean build
 ./.lake/build/bin/lean-native emit-llvm
 
 # 4. Run offline `lean-native optimize` (Wave 3 gate: FastCheck -> N >= 11 A/B benchmark -> @[csimp] + certs/).
-#    Always writes certs/receipts.json; emits certificates and exits 0 only when the benchmark wins
-#    (error_count = 0, ab_gain_permille >= 2 * aa_spread_permille). `--runs` < 11 is rejected. Exit 1 with
-#    gate_reason in receipts.json is the expected outcome when the optimized build does not beat the baseline.
+#    First deletes the six previous-run artifacts (<Stem>Optimized.lean, certs/Certs/<Stem>Cert.lean,
+#    certs/Certs.lean, certs/lakefile.lean, certs/lean-toolchain, certs/receipts.json); if any of them is a
+#    directory or cannot be inspected, it fails without deleting any. It then fails with no receipts.json on
+#    `--runs` < 11, ingestion failure, FastCheck refutation or a benchmark crash. Otherwise it writes a fresh
+#    certs/receipts.json and emits certificates (exit 0) only when the benchmark wins (N >= 11, error_count = 0,
+#    matching work units and digests, ab_gain_permille > 0 and >= 2 * aa_spread_permille); a gate failure
+#    exits 1 with gate_reason in receipts.json, the expected outcome when the optimized build does not win.
 ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/lean-native-opt --runs 11 \
   || jq '{gate_passed, gate_reason, certified_cone_count}' /tmp/lean-native-opt/certs/receipts.json
 

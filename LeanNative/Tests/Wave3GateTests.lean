@@ -122,7 +122,7 @@ def countArtifacts (outDir : System.FilePath) (stem : String) : IO Nat :=
   (artifactPaths outDir stem).foldlM (fun n p => do pure (if ← artifactExists p then n + 1 else n)) 0
 
 def isStale (path : System.FilePath) : IO Bool := do
-  pure ((← IO.FS.readFile path).splitOn "old_csimp").length == 2
+  pure (((← IO.FS.readFile path).splitOn "old_csimp").length == 2)
 
 /-- Fake benchmark with configurable per-sample digests and errors and A/A pairs. -/
 def fakeBenchWith (refNs optNs : Nat) (aa : Nat × Nat) (digOpt : UInt64) (sampleErr : Nat)
