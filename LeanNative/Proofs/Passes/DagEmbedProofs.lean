@@ -418,7 +418,11 @@ theorem embed_gate_sound {c : Code} {e : Embedded} (he : embed c = some e) {denv
     · cases hg
     · exact hg
 
-/-! ## Positive witness: an xxh64 round -/
+/-! ## Positive witness: an xxh64 round
+
+`xxhRoundCode` is a hand-written `LNIR0` fragment modelled on one xxh64 round. It is not extracted
+from `LeanSys.Hash.xxh64Slice`, which does not embed (it uses `projObj` and join points); no theorem
+here covers `xxh64Slice` itself. -/
 
 def xxhPrime1 : BitVec 64 := 0x9E3779B185EBCA87#64
 def xxhPrime2 : BitVec 64 := 0xC2B2AE3D27D4EB4F#64
@@ -457,7 +461,7 @@ theorem xxhRound_rewrite_accepted :
     (embed xxhRoundCode).map (fun e => e.rewrite xxhExtra .eqExact 8 xxhTrace 18) = some 18 := by
   decide
 
-/-- End to end: for every `i64` inputs, the gate-selected node `16` evaluates to exactly the word
+/-- End to end: for every `i64` inputs, the gate-selected node `18` evaluates to exactly the word
 `xxhRoundCode` returns under `OmniEval`. -/
 theorem xxhRound_rewrite_sound (a b : BitVec 64) :
     ∃ e, embed xxhRoundCode = some e ∧ e.rewrite xxhExtra .eqExact 8 xxhTrace 18 = 18 ∧

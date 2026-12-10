@@ -16,7 +16,7 @@ open LeanNative.IR
 vector op replaces `n` scalar ops, saving `n - 1` per op. -/
 def expectedPayoff (ops n : Nat) : Nat := ops * (n - 1)
 
-/-- First saturation-bounded prefix count whose payoff exceeds `threshold`,
+/-- First saturation-bounded prefix count whose payoff reaches `threshold`,
 or `saturation` when no prefix does. The search stops at `saturation`. -/
 def chooseLanes (saturation threshold count lanes : Nat) : Nat :=
   if saturation ≤ count then saturation

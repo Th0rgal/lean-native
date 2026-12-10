@@ -25,7 +25,8 @@
 
 - **Layering:** `SimdChoose` and `SimdLower` live in the clean core (`LeanNative.Backend`, already
   globbed) and import `IR.Types` / `LLVMAst` only (the `layering` lint forbids `LeanNative.Semantics`
-  in core). The `LaneOp`/`ShiftOp`/`ReduceOp` → `VBinOp` maps and the five candidates live in
+  in core). The `LaneOp`/`ShiftOp`/`ReduceOp` → `VBinOp` maps and the six candidates (`lanewiseCand`, `shiftCand`,
+  `extractCand`, `insertCand`, `shuffleCand`, `reduceCand`) live in
   `LeanNative.Proofs.SimdCandidates`. `LNIRType` stays `scalar`/`obj`/`unit` and
   `LLVMLower.lean` stays untouched: the vector must be a runtime value rather than an LNIR0 type, so
   lane selection is a lowering choice recorded by `SimdChoose`, not a type.
@@ -89,7 +90,10 @@
     `LeanNative/Proofs/SimdLoweringProofs.lean`, registered in `pureKernelTheorems`, replayed by `#guard`s in
     `LeanNative/Tests/Wave2CoreSimdTests.lean`):** `carryAddMutant_not_contract`,
     `unmaskedShiftMutant_not_contract`, `wrapExtractMutant_not_contract`, `wrapShuffleMutant_not_contract`,
-    `dropLaneReduceMutant_not_contract`. Concrete traces:
+    `dropLaneReduceMutant_not_contract`. Concrete traces below are the `#guard` inputs in
+    `Wave2CoreSimdTests.lean`, not the kernel theorems' witnesses: the theorems refute each mutant on
+    their own `v2i64` inputs (the same as the `#guard` for `carryAddMutant` and `wrapExtractMutant`;
+    `shl [1, 1]` by `[64, 0]`, shuffle mask `[5]` and reduction of `[1, 2]` for the other three):
     `carryAddMutant` (one 128-bit add: `[2^64-1, 0] + [1, 0]` gives `[0, 1]`, the lowering gives `[0, 0]`);
     `unmaskedShiftMutant` (`shl <16 x i8>` by `9` without the mask is `poison`, hence `none`; the masked
     lowering returns a vector); `wrapExtractMutant` (index `3` on a 2-lane vector wraps to lane `1`; the
@@ -108,7 +112,7 @@
       instruction: lanes are combined with `zipWith`, so mismatched operands are truncated, not rejected.
       The contracts only cover `VecWF` inputs (exactly `s.lanes` lanes), where the two agree.
     - **Register names (must fix before `LLVMLower` wiring).** `SimdLower` uses fixed register names
-      (`%ln.simd.a`, `%ln.simd.out`, `%ln.simd.splat`, `%ln.simd.masked`, `%ln.simd.tmpname.*`). Two S1
+      (`%ln.simd.a`, `%ln.simd.b`, `%ln.simd.out`, `%ln.simd.splat`, `%ln.simd.masked`, `%ln.simd.tmpname.*`). Two S1
       sequences emitted into one function would define the same register twice, which is not valid SSA.
       The proofs run each sequence in its own state, so they do not see this. Before any `LLVMLower` path
       emits these sequences, the names must take a per-site unique suffix.
