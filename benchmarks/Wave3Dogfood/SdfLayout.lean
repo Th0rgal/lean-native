@@ -259,7 +259,6 @@ def scene : Array (Rect × CornerRadii) := #[
 /-- Rasterize every scene rect over its bounding box plus a 2 px exterior apron (interior,
     straight-edge, corner and exterior pixels), folding the `roundedClipCov`-style coverage and
     the raw distance into an FNV digest. Returns `(digest, pixel count)`. -/
-@[specialize]
 def rasterDigest (sdf : Rect → CornerRadii → Int → Int → Int) (frames : Nat) : UInt64 × Nat :=
   Id.run do
   let mut acc : UInt64 := 0xcbf29ce484222325
@@ -277,3 +276,10 @@ def rasterDigest (sdf : Rect → CornerRadii → Int → Int → Int) (frames : 
   return (acc, cnt)
 
 end Wave3Dogfood.Sdf
+
+/-- Bench harness: prints `<work_units> <error_count> <digest>`; the error count is `1` if the centre
+    pixel of a `10×10` rounded rect is not reported strictly inside. -/
+def main : IO Unit := do
+  let (d, n) := Wave3Dogfood.Sdf.rasterDigest Wave3Dogfood.Sdf.sdfRoundedRect16Ref 4
+  let bad := if Wave3Dogfood.Sdf.sdfRoundedRect16Ref ⟨0, 0, 10, 10⟩ (2, 2, 2, 2) 5 5 < 0 then 0 else 1
+  IO.println s!"{n} {bad} {d}"

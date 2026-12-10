@@ -1,0 +1,110 @@
+{
+  "protocol": {
+    "warmup_pairs": 1,
+    "aa_pairs": 11,
+    "ab_pairs": 11,
+    "ab_order": "alternating (even rounds ref first)",
+    "median": "medianNat",
+    "gate": "runs>=11, error_count=0, work_units/digest matched, ab_gain_permille>0, ab_gain_permille>=2*aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate)",
+    "ref": "<target>.lean with @[csimp] attributes removed",
+    "opt": "<target>.lean unchanged",
+    "compile": "lean T.lean -c T.c && leanc -O3 -mbranches-within-32B-boundaries T.c -o T",
+    "command": "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+  },
+  "environment": {
+    "lean": "4.36.0 (611c117bfaf7)",
+    "leanc": "clang 23.1.1",
+    "cpu": "Intel Core i7-7700 @ 3.60GHz (Skylake, 8 threads)",
+    "kernel": "Linux 6.8.0-147-generic",
+    "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc"
+  },
+  "axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "targets": [
+    {
+      "kernel": "LeanSys.Hash.xxh64Slice",
+      "upstream": "Th0rgal/lean-sys@661b5c7097b1cab7c5683a7329e7e49c6e886dc2 LeanSys/Hash.lean:71, LeanSys/Wave3.lean:117-554",
+      "csimp": [
+        "Wave3Dogfood.Xxh64.readWord64LE_csimp",
+        "Wave3Dogfood.Xxh64.xxh64Slice_csimp"
+      ],
+      "plain": [
+        "Wave3Dogfood.Xxh64.xxh64SliceRef_eq_shipped"
+      ],
+      "target": "Xxh64Slice",
+      "runs": 11,
+      "aa_pairs": 11,
+      "ab_samples": 11,
+      "aa_ref1_median_ns": 149168599,
+      "aa_ref2_median_ns": 148445069,
+      "aa_spread_permille": 4,
+      "ab_ref_median_ns": 149410243,
+      "ab_opt_median_ns": 75188234,
+      "ab_gain_permille": 496,
+      "work_units": 12288,
+      "digest": 14426894524807665714,
+      "error_count": 0,
+      "work_units_matched": true,
+      "digests_matched": true,
+      "gate_passed": true,
+      "speedup_x1000": 1987
+    },
+    {
+      "kernel": "LeanSys.Codec.JsonTape.indexJsonObject + scanQuotedString",
+      "upstream": "Th0rgal/lean-sys@661b5c7097b1cab7c5683a7329e7e49c6e886dc2 LeanSys/Codec.lean:63-190, LeanSys/Wave3.lean:562-1257",
+      "csimp": [
+        "Wave3Dogfood.Json.scanJsonQuote_csimp",
+        "Wave3Dogfood.Json.indexJsonObject_csimp"
+      ],
+      "plain": [],
+      "target": "JsonTape",
+      "runs": 11,
+      "aa_pairs": 11,
+      "ab_samples": 11,
+      "aa_ref1_median_ns": 169088892,
+      "aa_ref2_median_ns": 168970791,
+      "aa_spread_permille": 0,
+      "ab_ref_median_ns": 168768693,
+      "ab_opt_median_ns": 121750210,
+      "ab_gain_permille": 278,
+      "work_units": 81920,
+      "digest": 13948681426310292037,
+      "error_count": 0,
+      "work_units_matched": true,
+      "digests_matched": true,
+      "gate_passed": true,
+      "speedup_x1000": 1386
+    },
+    {
+      "kernel": "LeanUI.Vulkan.sdfRoundedRect16",
+      "upstream": "Th0rgal/lean-ui@f86c2c485d174fb69772fc7d06fc739d33449954 lean/LeanUI/Vulkan.lean:220-330, lean/LeanUI/Defs.lean:16",
+      "csimp": [
+        "Wave3Dogfood.Sdf.sdfRoundedRect16_csimp"
+      ],
+      "plain": [
+        "Wave3Dogfood.Sdf.isqrt_mul_self",
+        "Wave3Dogfood.Sdf.outLenFast_eq"
+      ],
+      "target": "SdfLayout",
+      "runs": 11,
+      "aa_pairs": 11,
+      "ab_samples": 11,
+      "aa_ref1_median_ns": 168090679,
+      "aa_ref2_median_ns": 167855456,
+      "aa_spread_permille": 1,
+      "ab_ref_median_ns": 169035497,
+      "ab_opt_median_ns": 104366031,
+      "ab_gain_permille": 382,
+      "work_units": 976096,
+      "digest": 16670035283432416697,
+      "error_count": 0,
+      "work_units_matched": true,
+      "digests_matched": true,
+      "gate_passed": true,
+      "speedup_x1000": 1619
+    }
+  ]
+}
