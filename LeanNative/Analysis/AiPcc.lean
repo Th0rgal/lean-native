@@ -394,8 +394,19 @@ def join (a b : Abst) : Abst :=
     stride := StridedCong.hull a.stride b.stride
     init := Init.join a.init b.init }
 
-/-- Widening: intervals widen, the other components join. -/
-def widen (a b : Abst) : Abst := join a b
+/-- Widening: each component keeps `a` when `b` is already below it (computable order) and
+    otherwise jumps to that component's top; initializedness joins (height 2).  Every component
+    either stays or becomes top, so `rank` strictly drops on every change (termination). -/
+def widen (a b : Abst) : Abst :=
+  { tnum := if b.tnum.leB a.tnum then a.tnum else Tnum.top
+    wint := if b.wint.leB a.wint then a.wint else WInt.top
+    stride := if b.stride.leB a.stride then a.stride else StridedCong.top
+    init := Init.join a.init b.init }
+
+/-- Widening rank: number of components not yet at top. -/
+def rank (a : Abst) : Nat :=
+  (if a.tnum = Tnum.top then 0 else 1) + (if a.wint = WInt.top then 0 else 1) +
+    (if a.stride = StridedCong.top then 0 else 1) + (if a.init = .maybe then 0 else 1)
 
 end Abst
 
@@ -606,11 +617,19 @@ def guardOkB (g : Cfg) (I : Inv) (v : Nat) : Bool :=
   | none => true
   | some gd => gd.checkB (Block.transfer (g.blocks v) (I v))
 
-/-- The full PCC verdict: a verified post-fixpoint that discharges every block guard. -/
+/-- The CFG is closed: the entry and every successor are vertices (`< nv`).  Without this an
+    out-of-range vertex escapes both the post-fixpoint and the guard checks. -/
+def closedB (g : Cfg) : Bool :=
+  decide (g.entry < g.nv) &&
+    (List.range g.nv).all fun w => (g.succ w).all fun v => decide (v < g.nv)
+
+/-- The full PCC verdict: a closed CFG with a verified post-fixpoint that discharges every block
+    guard. -/
 def checkAll (g : Cfg) (n : Nat) (order : List Nat) (fuel : Nat) (init : AEnv) : Bool :=
-  match check g n order fuel init with
-  | some I => (List.range g.nv).all fun v => guardOkB g I v
-  | none => false
+  closedB g &&
+    match check g n order fuel init with
+    | some I => (List.range g.nv).all fun v => guardOkB g I v
+    | none => false
 
 /-- Concrete reachability: the entry state, and one block step along a CFG edge. -/
 inductive Reach (g : Cfg) (σ0 : CEnv) : Nat → CEnv → Prop where
