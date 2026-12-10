@@ -742,7 +742,20 @@ jobs:
           "$CLIENT" --no-daemon --json import "$RUNNER_TEMP/lean-native-stage/cache.tlpack" --allow-unattested-trusted
           "$CLIENT" --no-daemon --no-telemetry --json cache push --scope "$RUNNER_TEMP/lean-native-stage/scope.json" --project-dir . --tag turbo-lean-cache --keep 5
 
-          export TURBO_LEAN_HOME="$(mktemp -d "$RUNNER_TEMP/lean-native-verify.XXXXXX")"
-          "$CLIENT" --no-daemon --json cache pull --url https://cas.lean.ci --repo Th0rgal/lean-native --branch main --project-dir . --trust-domain untrusted |
-            tee "$RUNNER_TEMP/lean-native-restore.json"
-          jq -e --arg sha "$GITHUB_SHA" '.source == "cas" and .commit == $sha and .imported_actions > 0 and .imported_blobs > 0' "$RUNNER_TEMP/lean-native-restore.json"
+          # The branch index can take a few seconds to show a new commit; until then a pull
+          # selects its parent ("selection": "ancestor"). Retry from an empty store before failing.
+          for attempt in 1 2 3 4 5 6; do
+            export TURBO_LEAN_HOME="$(mktemp -d "$RUNNER_TEMP/lean-native-verify.XXXXXX")"
+            "$CLIENT" --no-daemon --json cache pull --url https://cas.lean.ci --repo Th0rgal/lean-native --branch main --project-dir . --trust-domain untrusted |
+              tee "$RUNNER_TEMP/lean-native-restore.json"
+            if jq -e --arg sha "$GITHUB_SHA" '.source == "cas" and .commit == $sha and .imported_actions > 0 and .imported_blobs > 0' "$RUNNER_TEMP/lean-native-restore.json"; then
+              exit 0
+            fi
+            # A newer main commit may already have replaced this one.
+            if [ "$(git ls-remote https://github.com/Th0rgal/lean-native.git refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+              echo "A newer main commit owns the index; the publication above succeeded."
+              exit 0
+            fi
+            sleep 20
+          done
+          exit 1
