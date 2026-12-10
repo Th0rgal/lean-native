@@ -471,17 +471,22 @@ def containsSection (text : String) (sect : String) : Bool :=
 def certFingerprintPrefix : String := "-- lnir_decl_fingerprints "
 
 /-- The cone name declared by a line that declares some `<name>_lnir_ref` (a `def`, `abbrev`,
-`theorem`, `opaque` or `axiom` keyword followed by that identifier, in any layout), paired with
-whether the line has the canonical rendered form `private def <name>_lnir_ref ` at column 0.
-A namespace-qualified identifier is reduced to its last component. -/
+`theorem`, `opaque`, `axiom`, `instance` or `structure` keyword followed by that identifier, in
+any layout), paired with whether the line has the canonical rendered form
+`private def <name>_lnir_ref ` at column 0. A namespace-qualified identifier is reduced to its last
+component. A name wrapped in guillemets, a `{` or `[` directly after the name, and a declaration
+whose body continues on the next line are recognized and reported as non-canonical, so the precheck
+fails closed on them. What a line-based scanner still treats as absent is a declaration whose
+keyword and identifier are split across separate lines. -/
 def certRefDeclName? (line : String) : Option (String × Bool) :=
-  let toks := (line.split (fun c => c == ' ' || c == '\t')).toList.map toString |>.filter (!·.isEmpty)
+  let toks := (line.split (fun c =>
+    c == ' ' || c == '\t' || c == '«' || c == '»' || c == '{' || c == '[' || c == '\n')).toList.map toString |>.filter (!·.isEmpty)
   let suffix := "_lnir_ref"
   let rec go : List String → Option String
     | kw :: tok :: rest =>
       let ident := ((tok.splitOn "(").headD "").splitOn ":" |>.headD ""
       let ident := (ident.splitOn ".").getLastD ""
-      if ["def", "abbrev", "theorem", "opaque", "axiom"].contains kw &&
+      if ["def", "abbrev", "theorem", "opaque", "axiom", "instance", "structure"].contains kw &&
           ident.endsWith suffix && ident.length > suffix.length then
         some (toString (ident.take (ident.length - suffix.length)))
       else go (tok :: rest)
@@ -491,7 +496,9 @@ def certRefDeclName? (line : String) : Option (String × Bool) :=
 /-- Per-cone sections of a Stage-2 certificate file: each `<name>_lnir_ref` declaration paired with
 the fingerprint line directly above it. The fingerprint is `none` (so the precheck fails closed)
 when there is no fingerprint line directly above, or when the declaration line is not in the
-canonical rendered form (indented, extra spaces, not `private`, another keyword). -/
+canonical rendered form (indented, extra spaces, not `private`, another keyword, a guillemet
+name, a `{` or `[` directly after the name, or a declaration whose body continues on the next
+line). A declaration whose keyword and identifier are split across separate lines is not seen. -/
 def certFingerprintsByName (text : String) : List (String × Option String) := Id.run do
   let mut out : Array (String × Option String) := #[]
   let mut prev : String := ""
@@ -502,7 +509,8 @@ def certFingerprintsByName (text : String) : List (String × Option String) := I
   return out.toList
 
 /-- Pre-write check: the cones (by exact name) whose section in `existing` carries a fingerprint
-line other than the canonical one. Cones absent from `existing` are not reported. -/
+line other than the canonical one, has no fingerprint line directly above its declaration, or
+declares `<name>_lnir_ref` in a non-canonical form. Cones absent from `existing` are not reported. -/
 def certPrecheckMismatches (existing : String) (sections : List (String × String)) : List String :=
   let onDisk := certFingerprintsByName existing
   sections.filterMap fun (cleanName, sect) =>

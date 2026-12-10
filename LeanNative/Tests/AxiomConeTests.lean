@@ -19,7 +19,11 @@ statement-origin binding:
    from that inductive's recursor.
 4. Certificate binding: the canonical endpoint render is deterministic, carries the ingested
    declarations' fingerprints on its first line, and the containment check used by the
-   fail-closed gates accepts the exact section and refuses a tampered one.
+   fail-closed gates accepts the exact section and refuses a tampered one. The precheck probes
+   below cover swapped fingerprints, missing fingerprint lines, and non-canonical declarations
+   (indentation, extra spaces, another keyword, a guillemet name, `{` or `[` directly after the
+   name, and a declaration whose body continues on the next line). A declaration whose keyword and
+   identifier are split across separate lines is still treated as absent.
 -/
 
 namespace LeanNative.Tests.AxiomCone
@@ -152,7 +156,7 @@ def coneProbeDeclDrift : Decl :=
 
 /-- Two cones whose names are suffix-related (`a` / `ba`), for the per-name precheck probes. -/
 def coneProbeA : Decl := { coneProbeDecl with name := "a" }
-def coneProbeBA : Decl := { coneProbeDecl with name := "ba", body := .ret 0, recursive := true }
+def coneProbeBA : Decl := { coneProbeDecl with name := "ba", recursive := true }
 
 def coneProbeSect (d : Decl) : String :=
   String.intercalate "\n" ((renderCertEndpoints d d [] []).getD [])
@@ -212,6 +216,20 @@ def coneProbeAWithDef (defLine : String) : String :=
 #guard certPrecheckMismatches (coneProbeAWithDef "def a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
          [("a", coneProbeSect coneProbeA)] == ["a"]
 #guard certPrecheckMismatches (coneProbeAWithDef "private abbrev a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+-- Fail-closed edge forms: a guillemet name, `{` or `[` directly after the name, a declaration
+-- split across lines, and the `instance` / `structure` keywords are mismatches, not absences.
+#guard certPrecheckMismatches (coneProbeAWithDef "private def «a_lnir_ref» (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "private def a_lnir_ref{v_0 : BitVec 64} : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "private def a_lnir_ref[v_0 : BitVec 64] : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "private def a_lnir_ref\n (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "instance a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "structure a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
          [("a", coneProbeSect coneProbeA)] == ["a"]
 
 end LeanNative.Tests.AxiomCone
