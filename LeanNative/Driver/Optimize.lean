@@ -470,25 +470,34 @@ def containsSection (text : String) (sect : String) : Bool :=
 
 def certFingerprintPrefix : String := "-- lnir_decl_fingerprints "
 
-/-- The cone name declared by a `private def <name>_lnir_ref ...` line, if the line is one. -/
-def certRefDeclName? (line : String) : Option String :=
-  match line.splitOn "private def " with
-  | ["", rest] =>
-    let tok := (rest.splitOn " ").headD ""
-    let suffix := "_lnir_ref"
-    if tok.endsWith suffix && tok.length > suffix.length then
-      some (toString (tok.take (tok.length - suffix.length)))
-    else none
-  | _ => none
+/-- The cone name declared by a line that declares some `<name>_lnir_ref` (a `def`, `abbrev`,
+`theorem`, `opaque` or `axiom` keyword followed by that identifier, in any layout), paired with
+whether the line has the canonical rendered form `private def <name>_lnir_ref ` at column 0.
+A namespace-qualified identifier is reduced to its last component. -/
+def certRefDeclName? (line : String) : Option (String × Bool) :=
+  let toks := (line.split (fun c => c == ' ' || c == '\t')).toList.map toString |>.filter (!·.isEmpty)
+  let suffix := "_lnir_ref"
+  let rec go : List String → Option String
+    | kw :: tok :: rest =>
+      let ident := ((tok.splitOn "(").headD "").splitOn ":" |>.headD ""
+      let ident := (ident.splitOn ".").getLastD ""
+      if ["def", "abbrev", "theorem", "opaque", "axiom"].contains kw &&
+          ident.endsWith suffix && ident.length > suffix.length then
+        some (toString (ident.take (ident.length - suffix.length)))
+      else go (tok :: rest)
+    | _ => none
+  (go toks).map fun n => (n, line.startsWith s!"private def {n}{suffix} ")
 
-/-- Per-cone sections of a Stage-2 certificate file: each `<name>_lnir_ref` definition paired with
-the fingerprint line directly above it (`none` when there is none). -/
+/-- Per-cone sections of a Stage-2 certificate file: each `<name>_lnir_ref` declaration paired with
+the fingerprint line directly above it. The fingerprint is `none` (so the precheck fails closed)
+when there is no fingerprint line directly above, or when the declaration line is not in the
+canonical rendered form (indented, extra spaces, not `private`, another keyword). -/
 def certFingerprintsByName (text : String) : List (String × Option String) := Id.run do
   let mut out : Array (String × Option String) := #[]
   let mut prev : String := ""
   for line in text.splitOn "\n" do
-    if let some n := certRefDeclName? line then
-      out := out.push (n, if prev.startsWith certFingerprintPrefix then some prev else none)
+    if let some (n, canonical) := certRefDeclName? line then
+      out := out.push (n, if canonical && prev.startsWith certFingerprintPrefix then some prev else none)
     prev := line
   return out.toList
 
@@ -576,9 +585,11 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
   stage1Blocks := stage1Blocks ++ [s!"end {stem}Optimized\n"]
   stage2Blocks := stage2Blocks ++ [s!"end {stem}Certs\n"]
 
-  -- Statement-origin binding, pre-write: a certificate file already on disk in which a cone's own
-  -- section (matched by exact name) carries a fingerprint line other than the canonical render of
-  -- the ingested declarations is refused, never silently replaced or trusted.
+  -- Pre-write check, defensive only: in the `optimize` pipeline `clearStaleOptimizeArtifacts`
+  -- deletes the certificate file before this function runs, so stale files are cleared, not
+  -- refused, and this branch does not fire there. It only matters for a caller that invokes
+  -- `emitSplitArtifacts` over an existing file. Soundness of the emitted certificate rests on the
+  -- post-write readback below.
   if ← stage2CertPath.pathExists then
     let existing ← IO.FS.readFile stage2CertPath
     for cleanName in certPrecheckMismatches existing certSections do

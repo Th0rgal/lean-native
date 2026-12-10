@@ -15,7 +15,8 @@ statement-origin binding:
    collector-era escape hatches and admits the registered pure axioms, and the hidden-body
    constant the first audit run surfaced is walked rather than rejected.
    End to end, a theorem reaching a local `axiom` through an instance and an auxiliary def is
-   rejected, and the constructor-list and recursor edges reach it from an inductive.
+   rejected, the constructor-list edge reaches it from an inductive, and a smoke test reaches it
+   from that inductive's recursor.
 4. Certificate binding: the canonical endpoint render is deterministic, carries the ingested
    declarations' fingerprints on its first line, and the containment check used by the
    fail-closed gates accepts the exact section and refuses a tampered one.
@@ -175,10 +176,42 @@ def coneProbeSwapped : String :=
 -- Swapped fingerprint lines: both fingerprints still occur in the file, but each is attached to
 -- the wrong cone, so the per-name precheck refuses both.
 #guard certPrecheckMismatches coneProbeSwapped coneProbeSections == ["a", "ba"]
--- A file holding only `ba` with a stale fingerprint: `a` is not matched through `ba_lnir_ref`.
+-- A file holding only `ba`, with `ba`'s canonical fingerprint: `a` is not matched through
+-- `ba_lnir_ref`, so it is reported absent rather than mismatched.
 #guard certPrecheckMismatches (coneProbeSect coneProbeBA)
          [("a", coneProbeSect coneProbeA)] == []
+-- The same file checked against a drifted `ba` (`recursive := false`): its fingerprint differs.
 #guard certPrecheckMismatches (coneProbeSect coneProbeBA)
          [("ba", coneProbeSect { coneProbeBA with recursive := false })] == ["ba"]
+
+def coneProbeALines : List String := (coneProbeSect coneProbeA).splitOn "\n"
+
+-- Fail-closed: no fingerprint line above the def.
+#guard certPrecheckMismatches (String.intercalate "\n" (coneProbeALines.drop 1))
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+-- Fail-closed: a line between the fingerprint and the def.
+#guard certPrecheckMismatches
+         (String.intercalate "\n" (coneProbeALines.take 1 ++ ["-- interposed"] ++ coneProbeALines.drop 1))
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+-- Fail-closed: a duplicate def where one copy carries a bad fingerprint.
+#guard certPrecheckMismatches
+         (coneProbeSect coneProbeA ++ "\n" ++
+          String.intercalate "\n" (coneProbeFp coneProbeBA :: coneProbeALines.drop 1))
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+
+/-- `a`'s section with its def line replaced by `defLine`, fingerprint kept directly above. -/
+def coneProbeAWithDef (defLine : String) : String :=
+  String.intercalate "\n" (coneProbeALines.take 1 ++ [defLine] ++ coneProbeALines.drop 2)
+
+#guard coneProbeALines[1]? == some "private def a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :="
+-- Fail-closed: non-canonical declarations of `a_lnir_ref` count as a mismatch, not as absent.
+#guard certPrecheckMismatches (coneProbeAWithDef "  private def a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "private  def a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "def a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
+#guard certPrecheckMismatches (coneProbeAWithDef "private abbrev a_lnir_ref (v_0 : BitVec 64) : BitVec 64 :=")
+         [("a", coneProbeSect coneProbeA)] == ["a"]
 
 end LeanNative.Tests.AxiomCone
