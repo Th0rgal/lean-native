@@ -189,7 +189,7 @@ def runMain (args : List String) : IO UInt32 := do
       let llText ← match positionalInput? rest with
         | some srcPath =>
           let (mod, _, _) ← classifyAndEmitSource srcPath .hybrid arch "off"
-          let some txt := emitModuleLLVM? mod arch
+          let some txt := LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr? mod arch
             | throw <| IO.userError "[lean-native] emit-llvm failed: no declarations lowered"
           pure txt
         | none =>

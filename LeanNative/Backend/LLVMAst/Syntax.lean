@@ -262,6 +262,8 @@ structure LLVMExtern where
   name : GlobalSym
   retTy : LLVMType
   paramTys : List LLVMType
+  retExtAttr : Option ParamAttr := none
+  paramExtAttrs : List (Option ParamAttr) := []
   deriving Repr, DecidableEq, Inhabited
 
 structure LLVMModule where

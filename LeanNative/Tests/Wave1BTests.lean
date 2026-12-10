@@ -154,4 +154,32 @@ def siblingAndDeadJpDecl : LNIR0.Decl := {
   body := .ret 0
 } .x86_64).isNone
 
+-- 6. D1 regression (SysV extension attributes): runtime-shim and project externs with
+--    narrow (`i8`/`i16`) parameters must `declare` with `zeroext`, and native `define`s
+--    with narrow returns must print the injected `zeroext` return attribute, so clang
+--    `-O2` emits `movzbl`/`movzwl` at call sites instead of leaking dirty upper bits.
+def extAttrSampleU8 : LNIR0.Decl := {
+  name := "ext_attr_u8"
+  params := [{ id := 0, name := "x", ty := .scalar .i64 }]
+  retTy := .scalar .i32
+  body :=
+    .letOp 1 (.scalar .i8) (.trunc .i64 .i8) [0]
+      (.call 2 (.scalar .i32) "lean_native_rt_uint8_to_uint32" [1] (.ret 2))
+}
+
+def extAttrRetU8 : LNIR0.Decl := {
+  name := "ext_attr_ret_u8"
+  params := [{ id := 0, name := "x", ty := .scalar .i16 }]
+  retTy := .scalar .i8
+  body := .letOp 1 (.scalar .i8) (.trunc .i16 .i8) [0] (.ret 1)
+}
+
+#guard match emitDeclLLVM? extAttrSampleU8 .x86_64 with
+  | some ll => (ll.splitOn "declare i32 @lean_native_rt_uint8_to_uint32(i8 zeroext)").length == 2
+  | none => false
+
+#guard match emitModuleLLVM? { moduleName := "ext_attr_m", decls := [extAttrRetU8] } .x86_64 with
+  | some ll => (ll.splitOn "define ccc zeroext i8 @ext_attr_ret_u8").length == 2
+  | none => false
+
 end LeanNative.Tests.Wave1BTests

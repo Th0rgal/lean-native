@@ -219,7 +219,8 @@ def mutLLVM : LLVMModule :=
                 { name := "lean_native_rt_ctor_set_tag",
                   retTy := LeanNative.Backend.LLVMAst.LLVMType.void,
                   paramTys := [LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
-                               LeanNative.Backend.LLVMAst.LLVMType.int (LeanNative.Backend.TargetIR.IntWidth.i8)] }],
+                               LeanNative.Backend.LLVMAst.LLVMType.int (LeanNative.Backend.TargetIR.IntWidth.i8)],
+                  paramExtAttrs := [none, some .zeroext] }],
     fns := [{ name := "l_mutFoo",
               retTy := LeanNative.Backend.LLVMAst.LLVMType.ptr 0,
               params := [{ name := "v0_0", ty := LeanNative.Backend.LLVMAst.LLVMType.ptr 0, attrs := [] },
@@ -362,7 +363,7 @@ def mutLLVM : LLVMModule :=
 
 theorem mutLLVM_wf : WellFormed mutLLVM := by
   simp only [WellFormed, WellFormedFn, WellFormedBlock, WellFormedInstr, WellFormedTerm, WellFormedOp,
-    WellFormedRawOp, WellFormedParam, WellFormedExtern, WellFormedPhi, WellFormedGlobal, mutLLVM,
+    WellFormedRawOp, WellFormedParam, WellFormedExtern, KnownExtAttrs, WellFormedPhi, WellFormedGlobal, mutLLVM,
     List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, true_and, ne_eq,
     reduceCtorEq, not_false_eq_true, Option.some.injEq, forall_eq']
   repeat' constructor

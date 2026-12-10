@@ -1,3 +1,5 @@
+import LeanNative.Backend.ExtAttrs
+
 /-!
 # Backend Mode & Structured Dispatch Receipts (`LeanNative.Driver.BackendMode`)
 

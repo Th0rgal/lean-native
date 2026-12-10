@@ -348,7 +348,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     let ltoFlags : Array String := if ltoMode == "thin" then #["-flto=thin"] else #[]
 
     if !nativeMod.decls.isEmpty then
-      let some llText := emitModuleLLVM? nativeMod arch
+      let some llText := LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr? nativeMod arch
         | throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
       IO.FS.writeFile llOutPath llText
       let lnirObj := (workDir / "lnir.o").toString

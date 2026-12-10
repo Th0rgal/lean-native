@@ -15,6 +15,7 @@ import LeanNative.Lint.Twins
 import LeanNative.Lint.TrustedGate
 import LeanNative.Lint.Runner
 import LeanNative.Driver.BackendMode
+import LeanNative.Backend.ExtAttrs
 import LeanNative.Driver.BuildExe
 import LeanNative.Driver.Census
 import LeanNative.Driver.Optimize

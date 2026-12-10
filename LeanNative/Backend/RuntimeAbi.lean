@@ -1,5 +1,5 @@
 import LeanNative.Backend.TargetIR
-import LeanNative.Backend.LLVMAst.Syntax
+import LeanNative.Backend.LLVMAst.PP
 
 /-!
 # Closed Runtime-ABI Registry (`LeanNative.Backend.RuntimeAbi`)
@@ -199,6 +199,8 @@ def validateRuntimeShimCall (sym : String) (argTys : List LLVMType) (retTy : LLV
   | some abi => abi.paramTys == argTys && abi.retTy == retTy
 
 def toLLVMExtern (abi : RuntimeShimAbi) : LLVMExtern :=
-  { name := abi.symbol, retTy := abi.retTy, paramTys := abi.paramTys }
+  { name := abi.symbol, retTy := abi.retTy, paramTys := abi.paramTys,
+    paramExtAttrs := if (abi.paramTys.map PP.extAttrOfTy).all (fun a => a.isNone) then []
+      else abi.paramTys.map PP.extAttrOfTy }
 
 end LeanNative.Backend.RuntimeAbi
