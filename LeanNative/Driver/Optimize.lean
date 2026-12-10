@@ -436,7 +436,11 @@ def cleanNameOf (d : Decl) : String :=
 `LNIR0.Decl` pair. The leading fingerprint line binds the section to the ingested terms'
 structural hashes (the same values the run receipt records per cone), so a certificate file
 whose endpoints drift from the ingested declarations is detectable byte-for-byte. Returns
-`none` exactly when either endpoint body has no `BitVec 64` rendering. -/
+`none` exactly when either endpoint body has no `BitVec 64` rendering.
+
+The fingerprint check built on this render is regenerate-and-readback, not authentication: the
+fingerprint is a non-cryptographic FNV-1a hash, and the pipeline only compares the file it reads
+back against the section it just rendered. It catches drift, not a deliberate forgery. -/
 def renderCertEndpoints (dRef dOpt : Decl) (refDecls optDecls : List Decl) :
     Option (List String) := do
   let bvRefLines ← renderBitVecCertBody? dRef.body refDecls
