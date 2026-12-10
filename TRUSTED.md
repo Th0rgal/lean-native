@@ -101,6 +101,20 @@ host CPU hardware.
   `EmitC` refuses to emit (`failed to emit extern application`); the adhoc entry is installed on a
   real declaration with `Lean.externAttr.setParam` and the environment is restored afterwards.
 
+### Cone-audit rejection fixture
+
+`LeanNative/Tests/AxiomConeTests.lean`, 217 lines
+
+- **Does:** Declares a local `axiom coneProbeAxiom` and asserts at elaboration time that
+  `auditCone` rejects a theorem reaching it through an instance and an auxiliary definition, and an
+  inductive reaching it through its constructor list. A regression smoke test also checks that the
+  walk reaches it from the inductive's recursor; this does not isolate the `recInfo.all` edge,
+  because the recursor's type already names the inductive.
+- **Trusted:** The axiom is a test fixture only. It is not in `pureKernelTheorems` or
+  `bvDecideTheorems`, and no shipped or registered declaration depends on it.
+- **Not tested:** Nothing beyond the probes above; the fixture is not imported by
+  `LeanNative` or `LeanNativeProofs`.
+
 ## Bitvector SAT + LRAT kernel certificates (`bv_decide`)
 
 ### `lnir_wp`, lowering, Two-Mode Equivalence witnesses, word peepholes, and `VeIR` leaf LLVM proofs
