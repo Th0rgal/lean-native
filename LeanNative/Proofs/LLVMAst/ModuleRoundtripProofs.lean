@@ -2822,20 +2822,65 @@ private theorem blocks_len_le (bs : List LLVMBlock) (rest : List Char) :
       simp only [List.map_cons, str_intercalate_cons, str_append_toList, tl_nl, List.length_append, List.length_cons] at ih ⊢
       omega
 
+
+private theorem tl_spZeroext : " zeroext".toList = [' ','z','e','r','o','e','x','t'] := rfl
+private theorem tl_spSignext : " signext".toList = [' ','s','i','g','n','e','x','t'] := rfl
+private theorem tl_zeroextSp : "zeroext ".toList = ['z','e','r','o','e','x','t',' '] := rfl
+private theorem tl_signextSp : "signext ".toList = ['s','i','g','n','e','x','t',' '] := rfl
+
+private theorem typeChars_head_not_attr (ty : LLVMType) (rest : List Char) :
+    ∃ c cs, c ≠ 'z' ∧ c ≠ 's' ∧ PP.typeChars ty ++ rest = c :: cs := by
+  cases ty with
+  | void => exact ⟨'v', _, by decide, by decide, rfl⟩
+  | int w => cases w <;> exact ⟨'i', _, by decide, by decide, rfl⟩
+  | float fw =>
+    cases fw with
+    | f32 => exact ⟨'f', _, by decide, by decide, rfl⟩
+    | f64 => exact ⟨'d', _, by decide, by decide, rfl⟩
+  | ptr as =>
+    cases h0 : as == 0 <;> simp [PP.typeChars, h0]
+  | structFields pk fs =>
+    cases pk <;> cases fs <;> simp [PP.typeChars]
+  | array n et => exact ⟨'[', _, by decide, by decide, rfl⟩
+  | vec n et => exact ⟨'<', _, by decide, by decide, rfl⟩
+
+private theorem retExtAttr_parse (r : Option ParamAttr) (ty : LLVMType) (rest : List Char)
+    (hr : r = none ∨ r = some .zeroext ∨ r = some .signext) :
+    Parse.parseExtAttrPrefix ((PP.ppRetExtAttr r).toList ++ ((PP.ppType ty).toList ++ rest)) =
+      (r, (PP.ppType ty).toList ++ rest) := by
+  rcases hr with rfl | rfl | rfl
+  · simp only [PP.ppRetExtAttr, tl_empty, List.nil_append]
+    have hc : (PP.ppType ty).toList = PP.typeChars ty := by simp [PP.ppType]
+    rw [hc]
+    rcases typeChars_head_not_attr ty rest with ⟨c, cs, hz, hs, hhold⟩
+    rw [hhold]
+    unfold Parse.parseExtAttrPrefix
+    split
+    · rename_i r' heq; injection heq with h1; exact absurd h1 hz
+    · rename_i r' heq; injection heq with h1; exact absurd h1 hs
+    · rfl
+  · simp only [PP.ppRetExtAttr]; rw [tl_zeroextSp]; rfl
+  · simp only [PP.ppRetExtAttr]; rw [tl_signextSp]; rfl
+
 private theorem parseFn_append (fn : LLVMFn) (rest : List Char) (hwf : WellFormedFn fn) :
     Parse.parseFn ((PP.ppFn fn).toList ++ rest) = some (fn, rest) := by
-  rcases hwf with ⟨hname, hparams, hne, hblocks⟩
+  rcases hwf with ⟨hname, hparams, hne, hblocks, hretD⟩
+  have hret : fn.retExtAttr = none ∨ fn.retExtAttr = some .zeroext ∨ fn.retExtAttr = some .signext :=
+    of_decide_eq_true hretD
   have h1 : (PP.ppFn fn).toList ++ rest =
       'd' :: 'e' :: 'f' :: 'i' :: 'n' :: 'e' :: ' ' ::
-        ((PP.ppCC fn.cc).toList ++ ' ' :: ((PP.ppType fn.retTy).toList ++ ' ' :: '@' ::
+        ((PP.ppCC fn.cc).toList ++ ' ' ::
+        ((PP.ppRetExtAttr fn.retExtAttr).toList ++ ((PP.ppType fn.retTy).toList ++ ' ' :: '@' ::
           (fn.name.toList ++ '(' :: ((String.intercalate ", " (fn.params.map PP.ppParam)).toList ++
-            ')' :: ' ' :: '{' :: '\n' :: ((String.intercalate "\n" (fn.blocks.map PP.ppBlock)).toList ++ '\n' :: '}' :: rest))))) := by
+            ')' :: ' ' :: '{' :: '\n' :: ((String.intercalate "\n" (fn.blocks.map PP.ppBlock)).toList ++ '\n' :: '}' :: rest)))))) := by
     simp only [PP.ppFn, str_append_toList, List.append_assoc, tl_define, tl_sp, tl_spAt, tl_lp, tl_rpOpenBr, tl_closeBr, List.cons_append, List.nil_append]
   rw [h1]
   simp only [Parse.parseFn]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
   rw [parseCC_append fn.cc _]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
+  rw [retExtAttr_parse fn.retExtAttr fn.retTy _ hret]
+  simp only []
   rw [parseTypeFull_append fn.retTy _ (.spaceNeA '@' _ (by decide))]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
   rw [parseIdent_append fn.name _ hname (by simp [NotIdentHead, isIdentChar])]
@@ -2844,11 +2889,40 @@ private theorem parseFn_append (fn : LLVMFn) (rest : List Char) (hwf : WellForme
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
   rw [parseBlocksAux_append fn.blocks rest _ (blocks_len_le fn.blocks rest) hne hblocks]
 
+private theorem parseExtAttrSuffix_at_rpar (r1 : List Char) :
+    (Parse.parseExtAttrSuffix (')' :: r1)) = (none, ')' :: r1) := rfl
+
+private theorem parseExtAttrSuffix_at_comma (r1 : List Char) :
+    (Parse.parseExtAttrSuffix (',' :: ' ' :: r1)) = (none, ',' :: ' ' :: r1) := rfl
+
+private theorem ppExtAttr_suffix_rpar (a : Option ParamAttr) (rest : List Char)
+    (h : a = none ∨ a = some .zeroext ∨ a = some .signext) :
+    Parse.parseExtAttrSuffix ((PP.ppExtAttr a).toList ++ ')' :: rest) = (a, ')' :: rest) := by
+  rcases h with rfl | rfl | rfl
+  · rfl
+  · show Parse.parseExtAttrSuffix (" zeroext".toList ++ ')' :: rest) = _
+    rw [tl_spZeroext]; rfl
+  · show Parse.parseExtAttrSuffix (" signext".toList ++ ')' :: rest) = _
+    rw [tl_spSignext]; rfl
+
+private theorem ppExtAttr_suffix_comma (a : Option ParamAttr) (rest : List Char)
+    (h : a = none ∨ a = some .zeroext ∨ a = some .signext) :
+    Parse.parseExtAttrSuffix ((PP.ppExtAttr a).toList ++ ',' :: ' ' :: rest) = (a, ',' :: ' ' :: rest) := by
+  rcases h with rfl | rfl | rfl
+  · rfl
+  · show Parse.parseExtAttrSuffix (" zeroext".toList ++ ',' :: ' ' :: rest) = _
+    rw [tl_spZeroext]; rfl
+  · show Parse.parseExtAttrSuffix (" signext".toList ++ ',' :: ' ' :: rest) = _
+    rw [tl_spSignext]; rfl
+
 private theorem parseExternParamTys_step_done (f : Nat) (cs r1 : List Char) (ty : LLVMType)
-    (hne : ∀ r, cs ≠ ')' :: r) (h : Parse.parseTypeFull cs = some (ty, ')' :: r1)) :
-    Parse.parseExternParamTys (f + 1) cs = some ([ty], r1) := by
+    (a : Option ParamAttr) (aRest : List Char)
+    (hne : ∀ r, cs ≠ ')' :: r)
+    (h : Parse.parseTypeFull cs = some (ty, aRest))
+    (hsuf : Parse.parseExtAttrSuffix aRest = (a, ')' :: r1)) :
+    Parse.parseExternParamTys (f + 1) cs = some (([ty], [a]), r1) := by
   cases cs with
-  | nil => simp [Parse.parseExternParamTys, h]
+  | nil => simp [Parse.parseExternParamTys, h, hsuf]
   | cons c cs =>
     by_cases hc : c = ')'
     · subst hc; exact absurd rfl (hne cs)
@@ -2856,14 +2930,17 @@ private theorem parseExternParamTys_step_done (f : Nat) (cs r1 : List Char) (ty 
       split
       · omega
       · rename_i r heq; injection heq with h1; exact absurd h1 hc
-      · simp [h]
+      · simp [h, hsuf]
 
 private theorem parseExternParamTys_step_more (f : Nat) (cs r1 : List Char) (ty : LLVMType)
-    (hne : ∀ r, cs ≠ ')' :: r) (h : Parse.parseTypeFull cs = some (ty, ',' :: ' ' :: r1)) :
+    (a : Option ParamAttr) (aRest : List Char)
+    (hne : ∀ r, cs ≠ ')' :: r)
+    (h : Parse.parseTypeFull cs = some (ty, aRest))
+    (hsuf : Parse.parseExtAttrSuffix aRest = (a, ',' :: ' ' :: r1)) :
     Parse.parseExternParamTys (f + 1) cs =
-      Option.bind (Parse.parseExternParamTys f r1) (fun q => some (ty :: q.1, q.2)) := by
+      Option.bind (Parse.parseExternParamTys f r1) (fun q => some ((ty :: q.1.1, a :: q.1.2), q.2)) := by
   cases cs with
-  | nil => simp [Parse.parseExternParamTys, h]
+  | nil => simp [Parse.parseExternParamTys, h, hsuf]
   | cons c cs =>
     by_cases hc : c = ')'
     · subst hc; exact absurd rfl (hne cs)
@@ -2871,71 +2948,212 @@ private theorem parseExternParamTys_step_more (f : Nat) (cs r1 : List Char) (ty 
       split
       · omega
       · rename_i r heq; injection heq with h1; exact absurd h1 hc
-      · rename_i fuel' _ h1 _; injection h1 with hf; subst hf; simp [h]
+      · rename_i fuel' _ h1 _; injection h1 with hf; subst hf; simp [h, hsuf]
 
-private theorem parseExternParamTys_append (tys : List LLVMType) (rest : List Char)
-    (fuel : Nat) (hf : tys.length < fuel) :
+private theorem parseExternParams_append (tys : List LLVMType) (es : List (Option ParamAttr))
+    (hlen : es.length = tys.length)
+    (hes : ∀ a ∈ es, a = none ∨ a = some .zeroext ∨ a = some .signext)
+    (rest : List Char) (fuel : Nat) (hf : tys.length < fuel) :
     Parse.parseExternParamTys fuel
-      ((String.intercalate ", " (tys.map PP.ppType)).toList ++ ')' :: rest) =
-      some (tys, rest) := by
-  induction tys generalizing fuel with
+      ((String.intercalate ", " ((tys.zip es).map (fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2))).toList ++ ')' :: rest) =
+      some ((tys, es), rest) := by
+  induction tys generalizing es fuel with
   | nil =>
+    have hesNil : es = [] := by cases es <;> simp_all
+    subst hesNil
     cases fuel with
     | zero => omega
     | succ f => rfl
   | cons ty ts ih =>
-    cases fuel with
-    | zero => omega
-    | succ f =>
-      have hhd : ∀ t r, (PP.ppType ty).toList ++ t ≠ ')' :: r := by
-        intro t r h
-        have hc : (PP.ppType ty).toList = PP.typeChars ty := by simp [PP.ppType]
-        rw [hc] at h
-        exact typeChars_head_ne_rp ty t r h
-      cases ts with
-      | nil =>
-        simp only [List.map_cons, List.map_nil, str_intercalate_cons]
-        exact parseExternParamTys_step_done f _ rest ty (hhd (')' :: rest))
-          (parseTypeFull_append ty (')' :: rest) (.closeParen rest))
-      | cons ty2 ts2 =>
-        simp only [List.map_cons]
-        rw [str_intercalate_cons2]
-        simp only [str_append_toList, List.append_assoc]
-        rw [parseExternParamTys_step_more f _ _ ty (hhd _)
-          (by simpa only [tl_comma, List.cons_append, List.nil_append] using
-            parseTypeFull_append ty _ (by simp [tl_comma]; exact .comma _))]
-        have hrec := ih f (by simp at hf; omega)
-        simp only [List.map_cons] at hrec
-        rw [hrec]; rfl
+    cases es with
+    | nil => simp at hlen
+    | cons a as =>
+      cases fuel with
+      | zero => omega
+      | succ f =>
+        have hhd : ∀ t r, (PP.ppType ty).toList ++ t ≠ ')' :: r := by
+          intro t r hh
+          have hc : (PP.ppType ty).toList = PP.typeChars ty := by simp [PP.ppType]
+          rw [hc] at hh
+          exact typeChars_head_ne_rp ty t r hh
+        have ha : a = none ∨ a = some .zeroext ∨ a = some .signext :=
+          hes a (by simp)
+        have has : ∀ x ∈ as, x = none ∨ x = some .zeroext ∨ x = some .signext :=
+          fun x hx => hes x (List.mem_cons_of_mem _ hx)
+        cases hts : ts with
+        | nil =>
+          have hasNil : as = [] := by cases as <;> simp_all
+          subst hasNil
+          simp only [List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.map_nil,
+            str_intercalate_cons, str_append_toList, List.append_assoc]
+          exact parseExternParamTys_step_done f _ rest ty a ((PP.ppExtAttr a).toList ++ ')' :: rest)
+            (hhd _)
+            (parseTypeFull_append ty ((PP.ppExtAttr a).toList ++ ')' :: rest) (by
+              rcases ha with rfl | rfl | rfl
+              · simp only [PP.ppExtAttr]; exact .closeParen rest
+              · simp [PP.ppExtAttr, tl_spZeroext, str_append_toList]; exact .spaceNeA 'z' _ (by decide)
+              · simp [PP.ppExtAttr, tl_spSignext, str_append_toList]; exact .spaceNeA 's' _ (by decide)))
+            (ppExtAttr_suffix_rpar a rest ha)
+        | cons ty2 ts2 =>
+          subst hts
+          have hasPair : ∃ b bs, as = b :: bs := by
+            cases as with
+            | nil => simp at hlen
+            | cons b bs => exact ⟨b, bs, rfl⟩
+          rcases hasPair with ⟨b, bs, rfl⟩
+          have hrec := ih (b :: bs) (by simp_all) (fun x hx => has x hx) f (by simp at hf; omega)
+          simp only [List.zip_cons_cons, List.map_cons] at hrec ⊢
+          rw [str_intercalate_cons2]
+          simp only [str_append_toList, List.append_assoc, tl_comma, List.cons_append, List.nil_append]
+          rw [parseExternParamTys_step_more f _ _ ty a
+            ((PP.ppExtAttr a).toList ++ (',' :: ' ' :: ((String.intercalate ", "
+              ((PP.ppType ty2 ++ PP.ppExtAttr b) :: (ts2.zip bs).map fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2)).toList ++ ')' :: rest)))
+            (fun r hh => hhd _ r hh)
+            (parseTypeFull_append ty _ (by
+              rcases ha with rfl | rfl | rfl
+              · simp only [PP.ppExtAttr]; exact .comma _
+              · simp [PP.ppExtAttr, tl_spZeroext, str_append_toList]; exact .spaceNeA 'z' _ (by decide)
+              · simp [PP.ppExtAttr, tl_spSignext, str_append_toList]; exact .spaceNeA 's' _ (by decide)))
+            (ppExtAttr_suffix_comma a _ ha)]
+          rw [hrec]; rfl
 
-private theorem externParamTys_len_le (tys : List LLVMType) (rest : List Char) :
-    tys.length < ((String.intercalate ", " (tys.map PP.ppType)).toList ++ ')' :: rest).length + 1 := by
-  induction tys with
+private theorem externParams_len_le (tys : List LLVMType) (es : List (Option ParamAttr))
+    (hlen : es.length = tys.length) (rest : List Char) :
+    tys.length <
+      ((String.intercalate ", " ((tys.zip es).map (fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2))).toList ++
+        ')' :: rest).length + 1 := by
+  induction tys generalizing es with
   | nil => simp
   | cons ty ts ih =>
-    cases ts with
+    cases es with
+    | nil => simp at hlen
+    | cons a as =>
+      cases ts with
+      | nil =>
+        simp only [List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.map_nil, str_intercalate_cons,
+          List.length_append, List.length_cons, List.length_nil]
+        omega
+      | cons ty2 ts2 =>
+        have hasPair : ∃ b bs, as = b :: bs := by
+          cases as with | nil => simp at hlen | cons b bs => exact ⟨b, bs, rfl⟩
+        rcases hasPair with ⟨b, bs, rfl⟩
+        have hrec := ih (b :: bs) (by simp_all)
+        simp only [List.zip_cons_cons, List.map_cons, str_intercalate_cons2, str_append_toList,
+          List.length_append, List.length_cons] at hrec ⊢
+        have hcomma : ", ".toList.length = 2 := rfl
+        omega
+
+private def extParams (e : LLVMExtern) : List (Option ParamAttr) :=
+  (e.paramExtAttrs ++ List.replicate e.paramTys.length none).take e.paramTys.length
+
+private theorem extParams_length (e : LLVMExtern)
+    (h : e.paramExtAttrs = [] ∨ e.paramExtAttrs.length = e.paramTys.length) :
+    (extParams e).length = e.paramTys.length := by
+  unfold extParams
+  rcases h with h | h
+  · rw [h]; simp
+  · simp [List.length_take, h]
+
+private theorem zip_take_right (xs : List LLVMType) (ys : List (Option ParamAttr)) :
+    xs.zip ys = xs.zip (ys.take xs.length) := by
+  induction xs generalizing ys with
+  | nil => rfl
+  | cons x xs ih =>
+    cases ys with
+    | nil => rfl
+    | cons y ys => simpa using ih ys
+
+private theorem extParams_str (e : LLVMExtern) :
+    (e.paramTys.zip (e.paramExtAttrs ++ List.replicate e.paramTys.length none)).map
+      (fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2) =
+    (e.paramTys.zip (extParams e)).map (fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2) := by
+  simp only [extParams]
+  rw [zip_take_right]
+
+private theorem extParams_known (e : LLVMExtern)
+    (h : ∀ a ∈ e.paramExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext) :
+    ∀ a ∈ extParams e, a = none ∨ a = some .zeroext ∨ a = some .signext := by
+  intro a ha
+  have hm : a ∈ e.paramExtAttrs ++ List.replicate e.paramTys.length none := by
+    unfold extParams at ha
+    exact List.mem_of_mem_take ha
+  rcases List.mem_append.mp hm with h1 | h1
+  · exact h a h1
+  · have hnone : a = none := by
+      simp only [List.mem_replicate] at h1
+      exact h1.2
+    exact Or.inl hnone
+
+private theorem extParams_eq (e : LLVMExtern)
+    (hlen : e.paramExtAttrs = [] ∨ e.paramExtAttrs.length = e.paramTys.length) :
+    extParams e = if e.paramExtAttrs = [] then List.replicate e.paramTys.length none else e.paramExtAttrs := by
+  rcases hlen with h | h
+  · simp only [extParams, h, List.nil_append]
+    rw [List.take_replicate]; simp [h]
+  · have htake :
+        (e.paramExtAttrs ++ List.replicate e.paramTys.length none).take e.paramTys.length =
+          e.paramExtAttrs := by
+      rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    unfold extParams
+    rw [htake]
+    by_cases hh : e.paramExtAttrs = []
+    · rw [hh]
+      have : e.paramTys.length = 0 := by rw [← h, hh]; rfl
+      simp [this]
+    · simp [hh]
+
+private theorem extParams_parse (e : LLVMExtern)
+    (hall : ¬ e.paramExtAttrs.all (fun a => a.isNone) ∨ e.paramExtAttrs = [])
+    (hlen : e.paramExtAttrs = [] ∨ e.paramExtAttrs.length = e.paramTys.length) :
+    (if e.paramTys.isEmpty then ([] : List (Option ParamAttr))
+     else if (extParams e).all (fun a => a.isNone) then [] else extParams e) = e.paramExtAttrs := by
+  rw [extParams_eq e hlen]
+  rcases hlen with h | hl
+  · rw [h]; cases e.paramTys with
+    | nil => rfl
+    | cons t ts => simp
+  · cases hnn : e.paramTys with
     | nil =>
-      simp only [List.map_cons, List.map_nil, str_intercalate_cons, List.length_append, List.length_cons, List.length_nil]
-      omega
-    | cons ty2 ts2 =>
-      simp only [List.map_cons, str_intercalate_cons, str_append_toList, tl_comma, List.length_append, List.length_cons] at ih ⊢
-      omega
+      have h0 : e.paramExtAttrs.length = 0 := by rw [hl, hnn]; rfl
+      have : e.paramExtAttrs = [] := List.length_eq_zero_iff.mp h0
+      simp only [this, hnn]
+      rfl
+    | cons t ts =>
+      by_cases hh : e.paramExtAttrs = []
+      · simp [hh]
+      · simp only [hh, ↓reduceIte, List.isEmpty_cons]
+        rcases hall with hall | hall
+        · simp [hall]
+        · exact absurd hall hh
 
 private theorem parseExtern_append (e : LLVMExtern) (rest : List Char) (hwf : WellFormedExtern e) :
     Parse.parseExtern ((PP.ppExtern e).toList ++ rest) = some (e, rest) := by
+  rcases hwf with ⟨hname, hretD, hesD, hallD, hlenD⟩
+  have hret : e.retExtAttr = none ∨ e.retExtAttr = some .zeroext ∨ e.retExtAttr = some .signext :=
+    of_decide_eq_true hretD
+  have hes : ∀ a ∈ e.paramExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext := of_decide_eq_true hesD
+  have hall : ¬ e.paramExtAttrs.all (fun a => a.isNone) ∨ e.paramExtAttrs = [] := of_decide_eq_true hallD
+  have hlen : e.paramExtAttrs = [] ∨ e.paramExtAttrs.length = e.paramTys.length := of_decide_eq_true hlenD
   have h1 : (PP.ppExtern e).toList ++ rest =
       'd' :: 'e' :: 'c' :: 'l' :: 'a' :: 'r' :: 'e' :: ' ' ::
+        ((PP.ppRetExtAttr e.retExtAttr).toList ++
         ((PP.ppType e.retTy).toList ++ ' ' :: '@' :: (e.name.toList ++ '(' ::
-          ((String.intercalate ", " (e.paramTys.map PP.ppType)).toList ++ ')' :: rest))) := by
+          ((String.intercalate ", " ((e.paramTys.zip (e.paramExtAttrs ++ List.replicate e.paramTys.length none)).map
+            fun p => PP.ppType p.1 ++ PP.ppExtAttr p.2)).toList ++ ')' :: rest)))) := by
     simp only [PP.ppExtern, str_append_toList, List.append_assoc, tl_declare, tl_spAt, tl_lp, tl_rp, List.cons_append, List.nil_append]
   rw [h1]
   simp only [Parse.parseExtern]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
+  rw [retExtAttr_parse e.retExtAttr e.retTy _ hret]
+  simp only []
   rw [parseTypeFull_append e.retTy _ (.spaceNeA '@' _ (by decide))]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
-  rw [parseIdent_append e.name _ hwf (by simp [NotIdentHead, isIdentChar])]
+  rw [parseIdent_append e.name _ hname (by simp [NotIdentHead, isIdentChar])]
   simp only [Parse.parseLit, beq_self_eq_true, ↓reduceIte, Bind.bind, Option.bind]
-  rw [parseExternParamTys_append e.paramTys rest _ (externParamTys_len_le e.paramTys rest)]
+  rw [extParams_str e, parseExternParams_append e.paramTys (extParams e) (extParams_length e hlen)
+    (extParams_known e hes) rest _ (externParams_len_le e.paramTys (extParams e) (extParams_length e hlen) rest)]
+  simp only []
+  rw [extParams_parse e hall hlen]
 
 private theorem parseGlobal_append (g : LLVMGlobal) (rest : List Char)
     (hwf : WellFormedGlobal g)

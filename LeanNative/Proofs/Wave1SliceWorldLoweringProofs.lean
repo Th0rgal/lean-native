@@ -490,7 +490,7 @@ def sliceLL : LLVMModule :=
                                        Operand.reg "v2_2")) }] }] }
 
 theorem sliceLL_wellFormed : WellFormed sliceLL := by
-  simp only [WellFormed, sliceLL, WellFormedExtern, WellFormedFn, WellFormedParam,
+  simp only [WellFormed, sliceLL, WellFormedExtern, KnownExtAttrs, WellFormedFn, WellFormedParam,
     WellFormedBlock, WellFormedPhi, WellFormedInstr, WellFormedOp, WellFormedTerm,
     List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, true_and,
     ne_eq, reduceCtorEq, not_false_eq_true, Option.some.injEq, forall_eq', List.cons_ne_nil]
@@ -573,7 +573,7 @@ def loweredIoLL : LLVMModule :=
                                        Operand.reg "jphi0_2")) }] }] }
 
 theorem loweredIoLL_wellFormed : WellFormed loweredIoLL := by
-  simp only [WellFormed, loweredIoLL, WellFormedExtern, WellFormedFn, WellFormedParam,
+  simp only [WellFormed, loweredIoLL, WellFormedExtern, KnownExtAttrs, WellFormedFn, WellFormedParam,
     WellFormedBlock, WellFormedPhi, WellFormedInstr, WellFormedOp, WellFormedTerm,
     List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, true_and,
     ne_eq, reduceCtorEq, not_false_eq_true, Option.some.injEq, forall_eq', List.cons_ne_nil]

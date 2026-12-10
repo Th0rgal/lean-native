@@ -256,7 +256,7 @@ def closureLLVM : LLVMModule :=
 
 theorem closureLLVM_wf : WellFormed closureLLVM := by
   simp only [WellFormed, WellFormedFn, WellFormedBlock, WellFormedInstr, WellFormedTerm, WellFormedOp,
-    WellFormedRawOp, WellFormedParam, WellFormedExtern, WellFormedPhi, WellFormedGlobal, closureLLVM,
+    WellFormedRawOp, WellFormedParam, WellFormedExtern, KnownExtAttrs, WellFormedPhi, WellFormedGlobal, closureLLVM,
     List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, true_and, ne_eq,
     reduceCtorEq, not_false_eq_true, Option.some.injEq, forall_eq']
   repeat' constructor

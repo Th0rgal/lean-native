@@ -41,6 +41,22 @@ def ppAttr : ParamAttr → String
   | .zeroext => "zeroext" | .signext => "signext" | .noalias => "noalias" | .noundef => "noundef"
   | .readonly => "readonly" | .writeonly => "writeonly" | .nocapture => "nocapture"
 
+def ppExtAttr : Option ParamAttr → String
+  | some .zeroext => " zeroext"
+  | some .signext => " signext"
+  | _ => ""
+
+def ppRetExtAttr : Option ParamAttr → String
+  | some .zeroext => "zeroext "
+  | some .signext => "signext "
+  | _ => ""
+
+def extAttrOfTy : LLVMType → Option ParamAttr
+  | .int .i1 => some .zeroext
+  | .int .i8 => some .zeroext
+  | .int .i16 => some .zeroext
+  | _ => none
+
 def ppLinkage : Linkage → String
   | .external => "" | .private_ => "private " | .internal => "internal " | .weakOdr => "weak_odr "
 
@@ -381,7 +397,7 @@ def ppParam (p : LLVMParam) : String :=
   ppType p.ty ++ attrs ++ " %" ++ p.name
 
 def ppFn (fn : LLVMFn) : String :=
-  "define " ++ ppCC fn.cc ++ " " ++ ppType fn.retTy ++ " @" ++ fn.name ++ "(" ++
+  "define " ++ ppCC fn.cc ++ " " ++ ppRetExtAttr fn.retExtAttr ++ ppType fn.retTy ++ " @" ++ fn.name ++ "(" ++
     String.intercalate ", " (fn.params.map ppParam) ++ ") {\n" ++
     String.intercalate "\n" (fn.blocks.map ppBlock) ++ "\n}"
 
@@ -396,7 +412,9 @@ def ppGlobal (g : LLVMGlobal) : String :=
   "@" ++ g.name ++ " = " ++ link ++ kind ++ body ++ ppAlign g.align
 
 def ppExtern (e : LLVMExtern) : String :=
-  "declare " ++ ppType e.retTy ++ " @" ++ e.name ++ "(" ++ String.intercalate ", " (e.paramTys.map ppType) ++ ")"
+  "declare " ++ ppRetExtAttr e.retExtAttr ++ ppType e.retTy ++ " @" ++ e.name ++ "(" ++
+    String.intercalate ", " ((e.paramTys.zip (e.paramExtAttrs ++ List.replicate e.paramTys.length none)).map
+      fun (ty, a) => ppType ty ++ ppExtAttr a) ++ ")"
 
 def ppModule (m : LLVMModule) : String :=
   String.intercalate "\n" ([

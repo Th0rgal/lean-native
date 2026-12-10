@@ -243,6 +243,7 @@ structure LLVMFn where
   params : List LLVMParam
   cc : CallingConv := .ccc
   blocks : List LLVMBlock
+  retExtAttr : Option ParamAttr := none
   deriving Repr, DecidableEq, Inhabited
 
 inductive Linkage where
@@ -262,6 +263,8 @@ structure LLVMExtern where
   name : GlobalSym
   retTy : LLVMType
   paramTys : List LLVMType
+  retExtAttr : Option ParamAttr := none
+  paramExtAttrs : List (Option ParamAttr) := []
   deriving Repr, DecidableEq, Inhabited
 
 structure LLVMModule where

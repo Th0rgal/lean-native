@@ -171,7 +171,8 @@ def WellFormedFn (fn : LLVMFn) : Prop :=
   ValidIdent fn.name ∧
     (∀ p ∈ fn.params, WellFormedParam p) ∧
     fn.blocks ≠ [] ∧
-    (∀ b ∈ fn.blocks, WellFormedBlock b)
+    (∀ b ∈ fn.blocks, WellFormedBlock b) ∧
+    decide (fn.retExtAttr = none ∨ fn.retExtAttr = some .zeroext ∨ fn.retExtAttr = some .signext) = true
 
 /-- Well-formedness of an `LLVMGlobal`. -/
 def WellFormedGlobal (g : LLVMGlobal) : Prop :=
@@ -180,9 +181,17 @@ def WellFormedGlobal (g : LLVMGlobal) : Prop :=
      | none => g.linkage = .external
      | some op => WellFormedOp g.ty op)
 
+/-- Return and parameter extension attributes the printer/parser roundtrip carries on an
+    external declaration: only `zeroext`/`signext`, with all-`none` params normalized to `[]`. -/
+def KnownExtAttrs (e : LLVMExtern) : Prop :=
+  decide (e.retExtAttr = none ∨ e.retExtAttr = some .zeroext ∨ e.retExtAttr = some .signext) = true ∧
+    decide (∀ a ∈ e.paramExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext) = true ∧
+    decide (¬ e.paramExtAttrs.all (fun a => a.isNone) ∨ e.paramExtAttrs = []) = true ∧
+    decide (e.paramExtAttrs = [] ∨ e.paramExtAttrs.length = e.paramTys.length) = true
+
 /-- Well-formedness of an `LLVMExtern`. -/
 def WellFormedExtern (e : LLVMExtern) : Prop :=
-  ValidIdent e.name
+  ValidIdent e.name ∧ KnownExtAttrs e
 
 /-- Top-level `LLVMAst.WellFormed` predicate for Spec Card L4-2 (`ppModule_roundtrip`). -/
 def WellFormed (m : LLVMModule) : Prop :=
@@ -851,39 +860,53 @@ def parseBlocksAux : Nat → List Char → Option (List LLVMBlock × List Char)
       some (b :: more, r2)
     | _ => none
 
+def parseExtAttrPrefix : List Char → Option ParamAttr × List Char
+  | 'z' :: 'e' :: 'r' :: 'o' :: 'e' :: 'x' :: 't' :: ' ' :: rest => (some .zeroext, rest)
+  | 's' :: 'i' :: 'g' :: 'n' :: 'e' :: 'x' :: 't' :: ' ' :: rest => (some .signext, rest)
+  | cs => (none, cs)
+
+def parseExtAttrSuffix : List Char → Option ParamAttr × List Char
+  | ' ' :: 'z' :: 'e' :: 'r' :: 'o' :: 'e' :: 'x' :: 't' :: rest => (some .zeroext, rest)
+  | ' ' :: 's' :: 'i' :: 'g' :: 'n' :: 'e' :: 'x' :: 't' :: rest => (some .signext, rest)
+  | cs => (none, cs)
+
 def parseFn (cs : List Char) : Option (LLVMFn × List Char) := do
   let r1 ← parseLit ['d', 'e', 'f', 'i', 'n', 'e', ' '] cs
   let (cc, r2) ← parseCC r1
-  let r3 ← parseLit [' '] r2
-  let (retTy, r4) ← parseTypeFull r3
+  let r2b ← parseLit [' '] r2
+  let (retExtAttr, r2c) := parseExtAttrPrefix r2b
+  let (retTy, r4) ← parseTypeFull r2c
   let r5 ← parseLit [' ', '@'] r4
   let (name, r6) ← parseIdent r5
   let r7 ← parseLit ['('] r6
   let (params, r8) ← parseParamsAux (r7.length + 1) r7
   let r9 ← parseLit [' ', '{', '\n'] r8
   let (blocks, r10) ← parseBlocksAux (r9.length + 1) r9
-  some ({ name, retTy, params, cc, blocks }, r10)
+  some ({ name, retTy, params, cc, blocks, retExtAttr }, r10)
 
-def parseExternParamTys : Nat → List Char → Option (List LLVMType × List Char)
+def parseExternParamTys : Nat → List Char → Option ((List LLVMType × List (Option ParamAttr)) × List Char)
   | 0, _ => none
-  | _ + 1, ')' :: rest => some ([], rest)
+  | _ + 1, ')' :: rest => some (([], []), rest)
   | fuel + 1, cs => do
-    let (ty, r1) ← parseTypeFull cs
+    let (ty, r0) ← parseTypeFull cs
+    let (a, r1) := parseExtAttrSuffix r0
     match r1 with
-    | ')' :: rest => some ([ty], rest)
+    | ')' :: rest => some (([ty], [a]), rest)
     | ',' :: ' ' :: rest =>
-      let (more, r2) ← parseExternParamTys fuel rest
-      some (ty :: more, r2)
+      let (q, r2) ← parseExternParamTys fuel rest
+      some ((ty :: q.1, a :: q.2), r2)
     | _ => none
 
 def parseExtern (cs : List Char) : Option (LLVMExtern × List Char) := do
   let r1 ← parseLit ['d', 'e', 'c', 'l', 'a', 'r', 'e', ' '] cs
-  let (retTy, r2) ← parseTypeFull r1
+  let (retExtAttr, r1b) := parseExtAttrPrefix r1
+  let (retTy, r2) ← parseTypeFull r1b
   let r3 ← parseLit [' ', '@'] r2
   let (name, r4) ← parseIdent r3
   let r5 ← parseLit ['('] r4
-  let (paramTys, r6) ← parseExternParamTys (r5.length + 1) r5
-  some ({ name, retTy, paramTys }, r6)
+  let (q, r6) ← parseExternParamTys (r5.length + 1) r5
+  let pa := if q.1.isEmpty then [] else if q.2.all (fun a => a.isNone) then [] else q.2
+  some ({ name, retTy, paramTys := q.1, retExtAttr, paramExtAttrs := pa }, r6)
 
 def parseGlobalLinkage : List Char → (Linkage × Bool) × List Char
   | 'e' :: 'x' :: 't' :: 'e' :: 'r' :: 'n' :: 'a' :: 'l' :: ' ' :: rest => ((.external, true), rest)
