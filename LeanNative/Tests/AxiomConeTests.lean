@@ -109,9 +109,12 @@ run_cmd do
   let vsInd := auditCone env [``ConeProbeInd]
   unless vsInd.contains (``coneProbeAxiom, "unregistered axiom-grade declaration") do
     throwError "ctor edge: the cone audit should reach the axiom through the inductive's constructor list, found {renderConeViolations vsInd}"
+  -- Regression smoke test only: it does not isolate the `recInfo.all` edge. A recursor's type
+  -- always names every inductive of its block (the major premise and one motive per sibling), so
+  -- the type edge already reaches what `all` lists, and no fixture can make `all` necessary.
   let vsRec := auditCone env [``ConeProbeInd.rec]
   unless vsRec.contains (``coneProbeAxiom, "unregistered axiom-grade declaration") do
-    throwError "rec edge: the cone audit should reach the axiom through the recursor, found {renderConeViolations vsRec}"
+    throwError "rec smoke: the cone audit should reach the axiom from the recursor, found {renderConeViolations vsRec}"
 
 /-- Minimal renderable declaration pair for the certificate-binding probes. -/
 def coneProbeDecl : Decl :=
@@ -124,7 +127,8 @@ def coneProbeDecl : Decl :=
 #guard containsSection "abcdef" "cde" == true
 #guard containsSection "abcdef" "xyz" == false
 #guard cleanNameOf coneProbeDecl == "probe_cone_identity"
-/-- Same parameters as `coneProbeDecl`, different body: a drifted declaration. -/
+/-- Same name, parameters and body as `coneProbeDecl`, but `recursive := true`: a drifted
+declaration. -/
 def coneProbeDeclDrift : Decl :=
   { coneProbeDecl with recursive := true }
 
@@ -144,5 +148,37 @@ def coneProbeDeclDrift : Decl :=
          containsSection ("prefix\n" ++ sect ++ "\nsuffix") sect &&
          !containsSection ("prefix\n" ++ sect.drop 1 ++ "\nsuffix") sect
        | none => false
+
+/-- Two cones whose names are suffix-related (`a` / `ba`), for the per-name precheck probes. -/
+def coneProbeA : Decl := { coneProbeDecl with name := "a" }
+def coneProbeBA : Decl := { coneProbeDecl with name := "ba", body := .ret 0, recursive := true }
+
+def coneProbeSect (d : Decl) : String :=
+  String.intercalate "\n" ((renderCertEndpoints d d [] []).getD [])
+
+def coneProbeSections : List (String × String) :=
+  [("a", coneProbeSect coneProbeA), ("ba", coneProbeSect coneProbeBA)]
+
+def coneProbeFp (d : Decl) : String := ((coneProbeSect d).splitOn "\n").headD ""
+
+/-- Swap the first line of each rendered section: each cone now carries the other's fingerprint. -/
+def coneProbeSwapped : String :=
+  let a := (coneProbeSect coneProbeA).splitOn "\n"
+  let ba := (coneProbeSect coneProbeBA).splitOn "\n"
+  String.intercalate "\n" ((coneProbeFp coneProbeBA :: a.drop 1) ++ (coneProbeFp coneProbeA :: ba.drop 1))
+
+#guard coneProbeFp coneProbeA != coneProbeFp coneProbeBA
+#guard certFingerprintsByName (coneProbeSect coneProbeA) == [("a", some (coneProbeFp coneProbeA))]
+-- An untouched file passes.
+#guard certPrecheckMismatches (coneProbeSect coneProbeA ++ "\n" ++ coneProbeSect coneProbeBA)
+         coneProbeSections == []
+-- Swapped fingerprint lines: both fingerprints still occur in the file, but each is attached to
+-- the wrong cone, so the per-name precheck refuses both.
+#guard certPrecheckMismatches coneProbeSwapped coneProbeSections == ["a", "ba"]
+-- A file holding only `ba` with a stale fingerprint: `a` is not matched through `ba_lnir_ref`.
+#guard certPrecheckMismatches (coneProbeSect coneProbeBA)
+         [("a", coneProbeSect coneProbeA)] == []
+#guard certPrecheckMismatches (coneProbeSect coneProbeBA)
+         [("ba", coneProbeSect { coneProbeBA with recursive := false })] == ["ba"]
 
 end LeanNative.Tests.AxiomCone

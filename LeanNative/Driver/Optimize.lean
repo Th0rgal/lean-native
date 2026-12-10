@@ -468,6 +468,38 @@ def renderCertEndpoints (dRef dOpt : Decl) (refDecls optDecls : List Decl) :
 def containsSection (text : String) (sect : String) : Bool :=
   (text.splitOn sect).length > 1
 
+def certFingerprintPrefix : String := "-- lnir_decl_fingerprints "
+
+/-- The cone name declared by a `private def <name>_lnir_ref ...` line, if the line is one. -/
+def certRefDeclName? (line : String) : Option String :=
+  match line.splitOn "private def " with
+  | ["", rest] =>
+    let tok := (rest.splitOn " ").headD ""
+    let suffix := "_lnir_ref"
+    if tok.endsWith suffix && tok.length > suffix.length then
+      some (toString (tok.take (tok.length - suffix.length)))
+    else none
+  | _ => none
+
+/-- Per-cone sections of a Stage-2 certificate file: each `<name>_lnir_ref` definition paired with
+the fingerprint line directly above it (`none` when there is none). -/
+def certFingerprintsByName (text : String) : List (String × Option String) := Id.run do
+  let mut out : Array (String × Option String) := #[]
+  let mut prev : String := ""
+  for line in text.splitOn "\n" do
+    if let some n := certRefDeclName? line then
+      out := out.push (n, if prev.startsWith certFingerprintPrefix then some prev else none)
+    prev := line
+  return out.toList
+
+/-- Pre-write check: the cones (by exact name) whose section in `existing` carries a fingerprint
+line other than the canonical one. Cones absent from `existing` are not reported. -/
+def certPrecheckMismatches (existing : String) (sections : List (String × String)) : List String :=
+  let onDisk := certFingerprintsByName existing
+  sections.filterMap fun (cleanName, sect) =>
+    let fpLine := (sect.splitOn "\n").headD ""
+    if onDisk.any (fun (n, fp) => n == cleanName && fp != some fpLine) then some cleanName else none
+
 /-- Emit Stage-1 pure-Lean C-FFI-free `@[csimp]` module (`0` compiler deps, verifiable by stock `lake build`)
     and Stage-2/3 `certs/` Lake package with `private theorem` `bv_decide` certificates, returning
     `(stage1Path, stage2Path, certifiedDeclNames)`. -/
@@ -544,16 +576,14 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
   stage1Blocks := stage1Blocks ++ [s!"end {stem}Optimized\n"]
   stage2Blocks := stage2Blocks ++ [s!"end {stem}Certs\n"]
 
-  -- Statement-origin binding, pre-write: a certificate file already on disk whose fingerprint
-  -- lines differ from the canonical render of the ingested declarations is refused, never
-  -- silently replaced or trusted.
+  -- Statement-origin binding, pre-write: a certificate file already on disk in which a cone's own
+  -- section (matched by exact name) carries a fingerprint line other than the canonical render of
+  -- the ingested declarations is refused, never silently replaced or trusted.
   if ← stage2CertPath.pathExists then
     let existing ← IO.FS.readFile stage2CertPath
-    for (cleanName, sect) in certSections do
-      let fpLine := (sect.splitOn "\n").headD ""
-      if containsSection existing s!"{cleanName}_lnir_ref" && !containsSection existing fpLine then
-        throw <| IO.userError
-          s!"[lean-native optimize] fail-closed: existing certificate for `{cleanName}` does not match the ingested declaration fingerprints"
+    for cleanName in certPrecheckMismatches existing certSections do
+      throw <| IO.userError
+        s!"[lean-native optimize] fail-closed: existing certificate for `{cleanName}` does not match the ingested declaration fingerprints"
 
   IO.FS.writeFile stage1Path (String.intercalate "\n" stage1Blocks)
   IO.FS.writeFile stage2CertPath (String.intercalate "\n" stage2Blocks)

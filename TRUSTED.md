@@ -103,7 +103,7 @@ host CPU hardware.
 
 ### Cone-audit rejection fixture
 
-`LeanNative/Tests/AxiomConeTests.lean`, 148 lines
+`LeanNative/Tests/AxiomConeTests.lean`, 184 lines
 
 - **Does:** Declares a local `axiom coneProbeAxiom` and asserts at elaboration time that
   `auditCone` rejects a theorem reaching it through an instance and an auxiliary definition, and an
