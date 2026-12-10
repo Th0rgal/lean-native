@@ -34,8 +34,8 @@ open LeanNative.Proofs.Passes.DagEmbedProofs
 /-- `withAdmission` is as sound as `withFallback`: any reflexive relation implied by the checker
 holds between the input and the result, whatever the admission decision. -/
 theorem withAdmission_sound {α ω : Type} (g : CertifiedGate α ω) (R : α → α → Prop)
-    (hrefl : ∀ a, R a a) (hcheck : ∀ i w c, g.check i w c = true → R i c) (admit : Bool)
-    (input : α) (w : ω) (cand : α) : R input (g.withAdmission admit input w cand) := by
+    (hrefl : ∀ a, R a a) (hcheck : ∀ i w c, g.check i w c = true → R i c) (allowed : Bool)
+    (input : α) (w : ω) (cand : α) : R input (g.withAdmission allowed input w cand) := by
   unfold CertifiedGate.withAdmission; split
   · exact withFallback_sound g R hrefl hcheck input cand w
   · exact hrefl input
@@ -251,9 +251,9 @@ theorem backMap_embed_equivOn {c c' : Code} {e : Embedded} (he : embed c = some 
 /-- **Landing soundness.** For every untrusted producer and every benchmark-gate decision, the
 code `landWith` returns is `OmniEval`-equivalent to the original on every environment holding
 `i64` words on the embedded inputs: a rejected certificate (or a refused admission) leaves `c`. -/
-theorem landWith_sound (producer : Embedded → Candidate) (admit : Bool) (c : Code) {env : VarEnv}
+theorem landWith_sound (producer : Embedded → Candidate) (allowed : Bool) (c : Code) {env : VarEnv}
     (hin : ∀ e, embed c = some e → ∀ x ∈ e.inputs, ∃ b, env.lookup? x = some (.word .i64 b)) :
-    ∀ prog jps h Q, OmniEval prog env jps h (landWith producer admit c).code Q ↔ OmniEval prog env jps h c Q := by
+    ∀ prog jps h Q, OmniEval prog env jps h (landWith producer allowed c).code Q ↔ OmniEval prog env jps h c Q := by
   unfold landWith
   cases he : embed c with
   | none => exact fun _ _ _ _ => Iff.rfl
@@ -267,9 +267,9 @@ theorem landWith_sound (producer : Embedded → Candidate) (admit : Bool) (c : C
     (fun a b => polarityRel .eqExact (evalDag (wordEnv env) (e.extend cand.extra) a)
       (evalDag (wordEnv env) (e.extend cand.extra) b))
     (fun _ => polarityRel_refl _ _) (fun _ _ _ hc => checkDagTrace_sound (embedded_ctx_holds he cand.extra hag) hc)
-    admit e.root cand.steps cand.tgt
+    allowed e.root cand.steps cand.tgt
   generalize (dagRewriteGate (e.extend cand.extra) e.ctx .eqExact (maxSteps e)).withAdmission
-    admit e.root cand.steps cand.tgt = tgt at hgate ⊢
+    allowed e.root cand.steps cand.tgt = tgt at hgate ⊢
   simp only [polarityRel] at hgate
   rw [extend_eval_lt e cand.extra _ hr, hv] at hgate
   split
@@ -281,10 +281,10 @@ theorem landWith_sound (producer : Embedded → Candidate) (admit : Bool) (c : C
     exact fun prog jps h Q => (hev' prog jps h Q).trans (hev prog jps h Q).symm
   · exact fun _ _ _ _ => Iff.rfl
 
-theorem landCodeWith_sound (producer : Embedded → Candidate) (admit : Bool) (c : Code) {env : VarEnv}
+theorem landCodeWith_sound (producer : Embedded → Candidate) (allowed : Bool) (c : Code) {env : VarEnv}
     (hin : ∀ e, embed c = some e → ∀ x ∈ e.inputs, ∃ b, env.lookup? x = some (.word .i64 b)) :
-    ∀ prog jps h Q, OmniEval prog env jps h (landCodeWith producer admit c) Q ↔ OmniEval prog env jps h c Q :=
-  landWith_sound producer admit c hin
+    ∀ prog jps h Q, OmniEval prog env jps h (landCodeWith producer allowed c) Q ↔ OmniEval prog env jps h c Q :=
+  landWith_sound producer allowed c hin
 
 /-- A refused admission never changes the code, whatever the producer proposes. -/
 theorem landWith_not_admitted (producer : Embedded → Candidate) (c : Code) :

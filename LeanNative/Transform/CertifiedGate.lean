@@ -30,9 +30,9 @@ def withFallback (g : CertifiedGate α ω) (input : α) (w : ω) (cand : α) : �
   (g.evalGate input w cand).getD input
 
 /-- `withFallback` behind an external admission decision (e.g. the Wave 3 benchmark gate): the
-checker only runs once `admit` holds, and `input` is returned unchanged otherwise. -/
-def withAdmission (g : CertifiedGate α ω) (admit : Bool) (input : α) (w : ω) (cand : α) : α :=
-  if admit then g.withFallback input w cand else input
+checker only runs once `allowed` holds, and `input` is returned unchanged otherwise. -/
+def withAdmission (g : CertifiedGate α ω) (allowed : Bool) (input : α) (w : ω) (cand : α) : α :=
+  if allowed then g.withFallback input w cand else input
 
 end CertifiedGate
 

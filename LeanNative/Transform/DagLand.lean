@@ -211,15 +211,15 @@ structure LandResult where
   certified : Bool
   landed : Bool
 
-/-- Land `producer`'s candidate for `c` when `admit` holds AND the trace checks AND it lowers
+/-- Land `producer`'s candidate for `c` when `allowed` holds AND the trace checks AND it lowers
 back to `LNIR0` with fewer live nodes; otherwise return `c` unchanged. -/
-def landWith (producer : Embedded → Candidate) (admit : Bool) (c : Code) : LandResult :=
+def landWith (producer : Embedded → Candidate) (allowed : Bool) (c : Code) : LandResult :=
   match embed c with
   | none => ⟨c, false, false, false⟩
   | some e =>
     let cand := producer e
     let tgt := (dagRewriteGate (e.extend cand.extra) e.ctx .eqExact (maxSteps e)).withAdmission
-      admit e.root cand.steps cand.tgt
+      allowed e.root cand.steps cand.tgt
     if tgt == e.root || liveCost (e.extend cand.extra) tgt ≥ liveCost e.dag e.root then
       ⟨c, true, tgt != e.root, false⟩
     else match backMap (e.extend cand.extra) e.inputs (c.maxVar + 1) tgt with
@@ -239,11 +239,11 @@ def proposeCode (producer : Embedded → Candidate) (c : Code) : Code :=
 def proposeModule (producer : Embedded → Candidate) (m : Module) : Module :=
   { m with decls := m.decls.map fun d => { d with body := proposeCode producer d.body } }
 
-def landCodeWith (producer : Embedded → Candidate) (admit : Bool) (c : Code) : Code :=
-  (landWith producer admit c).code
+def landCodeWith (producer : Embedded → Candidate) (allowed : Bool) (c : Code) : Code :=
+  (landWith producer allowed c).code
 
 /-- Land the default producer's rewrites in every declaration body. -/
-def landModule (producer : Embedded → Candidate) (admit : Bool) (m : Module) : Module :=
-  { m with decls := m.decls.map fun d => { d with body := landCodeWith producer admit d.body } }
+def landModule (producer : Embedded → Candidate) (allowed : Bool) (m : Module) : Module :=
+  { m with decls := m.decls.map fun d => { d with body := landCodeWith producer allowed d.body } }
 
 end LeanNative.Transform.DagLand

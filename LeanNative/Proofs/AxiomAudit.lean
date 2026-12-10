@@ -21,6 +21,7 @@ import LeanNative.Proofs.Passes.AiPccProofs
 import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.Passes.DagEmbedProofs
 import LeanNative.Proofs.Passes.AiPccJoinProofs
+import LeanNative.Proofs.Passes.DagLandProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -403,6 +404,24 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termWitnessLoop_refines_evaluates
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termMutantLoop_not_refines
   , ``LeanNative.Proofs.Passes.AiPccJoinProofs.termWitnessLoop_unreachable_not_refines
+  , ``LeanNative.Proofs.Passes.DagLandProofs.withAdmission_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.withAdmission_false
+  , ``LeanNative.Proofs.Passes.DagLandProofs.embedOp_binOp
+  , ``LeanNative.Proofs.Passes.DagLandProofs.nodeVar_var
+  , ``LeanNative.Proofs.Passes.DagLandProofs.nodeVar_nonVar
+  , ``LeanNative.Proofs.Passes.DagLandProofs.shiftSrc_spec
+  , ``LeanNative.Proofs.Passes.DagLandProofs.nodeAt_of_get
+  , ``LeanNative.Proofs.Passes.DagLandProofs.BInv.skip
+  , ``LeanNative.Proofs.Passes.DagLandProofs.BInv.bind
+  , ``LeanNative.Proofs.Passes.DagLandProofs.backNode_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.backFrom_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.backMap_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.wordEnv_agree
+  , ``LeanNative.Proofs.Passes.DagLandProofs.backMap_embed_roundtrip
+  , ``LeanNative.Proofs.Passes.DagLandProofs.backMap_embed_equivOn
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landCodeWith_sound
+  , ``LeanNative.Proofs.Passes.DagLandProofs.landWith_not_admitted
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
