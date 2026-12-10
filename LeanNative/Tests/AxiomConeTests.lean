@@ -22,7 +22,8 @@ statement-origin binding:
    fail-closed gates accepts the exact section and refuses a tampered one. The precheck probes
    below cover swapped fingerprints, missing fingerprint lines, and non-canonical declarations
    (indentation, extra spaces, another keyword, a guillemet name, `{` or `[` directly after the
-   name, and a declaration split across lines).
+   name, and a declaration whose body continues on the next line). A declaration whose keyword and
+   identifier are split across separate lines is still treated as absent.
 -/
 
 namespace LeanNative.Tests.AxiomCone

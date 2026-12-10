@@ -474,8 +474,10 @@ def certFingerprintPrefix : String := "-- lnir_decl_fingerprints "
 `theorem`, `opaque`, `axiom`, `instance` or `structure` keyword followed by that identifier, in
 any layout), paired with whether the line has the canonical rendered form
 `private def <name>_lnir_ref ` at column 0. A namespace-qualified identifier is reduced to its last
-component. Forms the tokenizer cannot read as a declaration are treated as absent: a name wrapped
-in guillemets, a `{` or `[` directly after the name, and a declaration split across lines. -/
+component. A name wrapped in guillemets, a `{` or `[` directly after the name, and a declaration
+whose body continues on the next line are recognized and reported as non-canonical, so the precheck
+fails closed on them. What a line-based scanner still treats as absent is a declaration whose
+keyword and identifier are split across separate lines. -/
 def certRefDeclName? (line : String) : Option (String × Bool) :=
   let toks := (line.split (fun c =>
     c == ' ' || c == '\t' || c == '«' || c == '»' || c == '{' || c == '[' || c == '\n')).toList.map toString |>.filter (!·.isEmpty)
@@ -495,7 +497,8 @@ def certRefDeclName? (line : String) : Option (String × Bool) :=
 the fingerprint line directly above it. The fingerprint is `none` (so the precheck fails closed)
 when there is no fingerprint line directly above, or when the declaration line is not in the
 canonical rendered form (indented, extra spaces, not `private`, another keyword, a guillemet
-name, a `{` or `[` directly after the name, or a declaration split across lines). -/
+name, a `{` or `[` directly after the name, or a declaration whose body continues on the next
+line). A declaration whose keyword and identifier are split across separate lines is not seen. -/
 def certFingerprintsByName (text : String) : List (String × Option String) := Id.run do
   let mut out : Array (String × Option String) := #[]
   let mut prev : String := ""
