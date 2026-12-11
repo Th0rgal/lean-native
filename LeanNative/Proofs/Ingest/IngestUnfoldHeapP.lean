@@ -249,71 +249,17 @@ theorem simHP_ctorAlloc {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgE
   have hvs' : argVals (dropToks S ρ) args = some vs := by
     rw [← hvs]; unfold argVals
     exact mapM_argVal_congr _ (fun a ha => argVal_dropToks a (fun fv e => hargS fv (e ▸ ha)))
-  refine ctorFields_sim hc hw hA.toDrop hvs' hlen (fun env1 hA1 _ hm hsc => ?_)
+  refine ctorFields_sim hc hw hA.toDrop hvs' hlen (fun env1 hA1 _ hm hsc _ => ?_)
   have hA1' : VarAgreeEx ctx1 S ρ env1 :=
     VarAgreeEx.of_lookup_eq hA1 (fun fv hS => (lookup_dropToks hS ρ).symm)
   exact .alloc hm hsc hal (ih n _ _ _ _ hk (allocVar_wf hw1 _ _)
     (hP.alloc _ (by simp) (hP.bump (ctorFields_bump hc) hp)) (hA1'.bindV hw1 _ _ _))
 
-/-! ## `reset` / `dec t 1` (the consumer kept in the fragment; `reuse` is out by `noReuse`) -/
+/-! ## `reset` / `reuse`
 
-theorem simHP_resetDecExcl {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgEnv} {jpsN : JPEnv}
-    {S : List FVarId} {ρ : LEnv} {h hL h2 : Heap}
-    {dR : Lean.Compiler.LCNF.LetDecl .impure} {nR : Nat} {y : FVarId} {a : Addr} {o : HeapObj}
-    {chk : Bool} {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
-    (hvR : dR.value = .reset nR y) (hyS : y ∉ S) (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
-    (hrc : o.rc = 1) (hrel : releaseFields h a nR = some hL)
-    (hdec : heapRcDec hL (.ptr a) 1 = some h2)
-    (ih : SimIHP P progN jpsN S (ρ.bind dR.fvarId (.ptr a)) h2 k Q)
-    (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
-    (hl : lowerImpureCode (n + 1) ctx (.let dR (.dec dR.fvarId 1 chk false none k)) = .ok (cd, ctx'))
-    (hw : CtxWF ctx) (hp : P ctx) (hA : VarAgreeEx ctx S ρ env) : OmniEval progN env jpsN h cd Q := by
-  obtain ⟨srcId, sty, k1, hlk, hk1, rfl⟩ := lower_let_reset_inv hvR hl
-  cases n with
-  | zero => exact absurd hk1 (lower_zero _ _ _)
-  | succ n =>
-  obtain ⟨vid, ty, k', hlv, hk, rfl⟩ := lower_dec_inv hk1
-  have hvid : vid = ctx.nextVar := by
-    simp [IngestCtx.recordReset, IngestCtx.allocVar, IngestCtx.lookupVar?, fvarId_beq_self] at hlv
-    exact hlv.1.symm
-  subst hvid
-  have hsrc : env.lookup? srcId = some (.ptr a) := hA.lookup hyS hy hlk
-  have hwfa : valWellFormed h (.ptr a) = true := by simp [valWellFormed, Heap.isLive, ha]
-  refine .letOp (argVals := [.ptr a]) (v := .ptr a) (by simp [hsrc]) (by simp [evalPrimOp, hwfa]) ?_
-  refine .rcDec (venv_lookup_bind_self _ _ _) (reset_dec_lcnf ha hrc hrel hdec) ?_
-  exact ih n _ _ _ _ hk (recordReset_wf (allocVar_wf hw _ _) _ _)
-    (hP.reset _ _ (hP.alloc _ (by simp) hp))
-    (VarAgreeEx.of_vars rfl (hA.bindV hw dR.fvarId .obj _))
-
-theorem simHP_resetDecShared {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgEnv} {jpsN : JPEnv}
-    {S : List FVarId} {ρ : LEnv} {h h1 h2 : Heap}
-    {dR : Lean.Compiler.LCNF.LetDecl .impure} {nR : Nat} {y : FVarId} {a : Addr} {o : HeapObj}
-    {chk : Bool} {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
-    (hvR : dR.value = .reset nR y) (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
-    (hd1 : heapRcDec h (.ptr a) 1 = some h1)
-    (hd2 : heapRcDec h1 (.imm 0) 1 = some h2)
-    (ih : SimIHP P progN jpsN (dR.fvarId :: S) (ρ.bind dR.fvarId (.imm 0)) h2 k Q)
-    (hyS : y ∉ S)
-    (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
-    (hl : lowerImpureCode (n + 1) ctx (.let dR (.dec dR.fvarId 1 chk false none k)) = .ok (cd, ctx'))
-    (hw : CtxWF ctx) (hp : P ctx) (hA : VarAgreeEx ctx S ρ env) : OmniEval progN env jpsN h cd Q := by
-  obtain ⟨srcId, sty, k1, hlk, hk1, rfl⟩ := lower_let_reset_inv hvR hl
-  cases n with
-  | zero => exact absurd hk1 (lower_zero _ _ _)
-  | succ n =>
-  obtain ⟨vid, ty, k', hlv, hk, rfl⟩ := lower_dec_inv hk1
-  have hvid : vid = ctx.nextVar := by
-    simp [IngestCtx.recordReset, IngestCtx.allocVar, IngestCtx.lookupVar?, fvarId_beq_self] at hlv
-    exact hlv.1.symm
-  subst hvid
-  have hsrc : env.lookup? srcId = some (.ptr a) := hA.lookup hyS hy hlk
-  have hwfa : valWellFormed h (.ptr a) = true := by simp [valWellFormed, Heap.isLive, ha]
-  have h21 : h2 = h1 := by
-    simp only [heapRcDec, heapRcDecAux, Option.some.injEq] at hd2; exact hd2.symm
-  subst h21
-  refine .letOp (argVals := [.ptr a]) (v := .ptr a) (by simp [hsrc]) (by simp [evalPrimOp, hwfa]) ?_
-  refine .rcDec (venv_lookup_bind_self _ _ _) hd1 ?_
-  exact ih n _ _ _ _ hk (recordReset_wf (allocVar_wf hw _ _) _ _)
-    (hP.reset _ _ (hP.alloc _ (by simp) hp)) (hA.bindTok hw _ _ _ _)
+With the faithful `reset` lowering (`prover/trackC-reset-faithful`) the `reset`/`reuse` steps are
+`IngestSimReset.simR_resetExcl` / `simR_resetShared` / `simR_reuseAlloc` / `simR_reuseInPlace`; a
+following `dec t 1` is the ordinary `dec` step, since the token variable holds `LCNFEval`'s token value.
+-/
 
 end LeanNative.Proofs.Ingest

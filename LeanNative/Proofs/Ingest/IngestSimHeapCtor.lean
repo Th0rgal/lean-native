@@ -170,7 +170,8 @@ theorem ctorFields_sim {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap} {
     (hc : ctorFields ctx c args = .ok (ov, sv, ctx2, wrap)) (hw : CtxWF ctx) (hA : VarAgree ctx ρ env)
     (hvs : args.mapM (argVal ρ) = some vs) (hlen : vs.length = c.size)
     (hK : ∀ env1, VarAgree ctx2 ρ env1 → FrameBelow ctx.nextVar env env1 → ov.mapM env1.lookup? = some vs →
-      sv.mapM (scalarRead env1) = some (ctorScalarArea c) → OmniEval progN env1 jpsN h K Q) :
+      sv.mapM (scalarRead env1) = some (ctorScalarArea c) → (∀ x ∈ ov, x < ctx2.nextVar) →
+      OmniEval progN env1 jpsN h K Q) :
     OmniEval progN env jpsN h (wrap K) Q := by
   have hb2 := ctorFields_bump hc
   obtain ⟨sv0, ctx1, w0, hs, rfl, rfl, rfl⟩ := ctorFields_inv hc
@@ -189,10 +190,11 @@ theorem ctorFields_sim {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap} {
   have htake : ids.take c.size = ids := List.take_of_length_le (by omega)
   simp only [List.foldl_nil, List.nil_append, htake] at hK hb2 ⊢
   refine simH_resolveArgs args ctx ids c1 w1 env vs hr hw hA hvs (fun env1 hF hm hb => ?_)
-  refine zeroScalars_sim _ c1 env1 (fun env2 hF2 hm2 => hK env2 ?_ (hF.trans hF2 (resolveArgs_bump args ctx hr).2) ?_ ?_)
+  refine zeroScalars_sim _ c1 env1 (fun env2 hF2 hm2 => hK env2 ?_ (hF.trans hF2 (resolveArgs_bump args ctx hr).2) ?_ ?_ ?_)
   · exact VarAgree.ofBump hb2 ((hF.trans hF2 (resolveArgs_bump args ctx hr).2).agree hA hw)
   · rw [mapM_frame hF2 ids hb]; exact hm
   · rw [hm2, ctorScalarArea_eq]
+  · exact fun x hx => Nat.lt_of_lt_of_le (hb x hx) (zeroScalars_bump _ c1).2
 
 theorem simH_ctorAlloc {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap}
     {d : Lean.Compiler.LCNF.LetDecl .impure} {c : Lean.Compiler.LCNF.CtorInfo}
@@ -210,7 +212,7 @@ theorem simH_ctorAlloc {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap
     cases h1 : (c.size == 0) <;> cases h2 : (c.usize == 0) <;> cases h3 : (c.ssize == 0) <;> simp_all
   obtain ⟨ov, sv, ctx1, wrap, k', hc, hk, rfl⟩ := lower_let_ctor_alloc_inv hv hb.1 hb.2 hz' hl
   have hw1 : CtxWF ctx1 := (ctorFields_bump hc).wf hw
-  refine ctorFields_sim hc hw hA hvs hlen (fun env1 hA1 _ hm hsc => ?_)
+  refine ctorFields_sim hc hw hA hvs hlen (fun env1 hA1 _ hm hsc _ => ?_)
   exact .alloc hm hsc hal (ih n _ _ _ _ hk (allocVar_wf hw1 _ _)
     (hPc.2.2.2 _ _ _ (by simp) (hPc.2.1 _ _ (ctorFields_bump hc) hP)) (varAgreeEx_nil.2 (hA1.bind hw1 _ _ _)))
 

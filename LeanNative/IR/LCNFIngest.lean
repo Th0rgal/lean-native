@@ -18,7 +18,8 @@ Deterministic, fuel-bounded (zero `partial`) 1-to-1 lowering from upstream
 - `LitValue` → `LNIR0.Code.letLit`
 - `LetValue.{oproj,uproj,sproj,box,unbox,isShared}` → `LNIR0.Code.letOp`
 - `LetValue.ctor` → `LNIR0.Code.letLit (.imm cidx)` (nullary) or `LNIR0.Code.alloc`
-- `LetValue.reset` + `LetValue.reuse` → `LNIR0.Code.reuse`
+- `LetValue.reset` → `isUniqueObj` guard: field release + token `x`, or `rcDec x` + token `box(0)`, merged by a `jp`
+- `LetValue.reuse` → `isUniqueObj` guard on the token: in-place `ctor_set`(+`set_tag` iff `upd`), or `alloc`, merged by a `jp`
 - `LetValue.fap` → scalar `LNIR0.Code.letOp` for primitive word intrinsics, else `LNIR0.Code.call`
   (toolchain `@[extern]` callees through `lean_native_rt_*` shims, project FFI directly);
   a nullary non-extern callee is a C data global or once-cell, read through the
@@ -82,6 +83,11 @@ def allocVar (ctx : IngestCtx) (fv : FVarId) (ty : LNIRType) : VarId × IngestCt
 def allocTemp (ctx : IngestCtx) : VarId × IngestCtx :=
   let id := ctx.nextVar
   (id, { ctx with nextVar := id + 1 })
+
+/-- A join point with no LCNF counterpart (the `reset`/`reuse` merge). -/
+def allocJpTemp (ctx : IngestCtx) : JoinPointId × IngestCtx :=
+  let id := ctx.nextJp
+  (id, { ctx with nextJp := id + 1 })
 
 def allocJp (ctx : IngestCtx) (fv : FVarId) : JoinPointId × IngestCtx :=
   let id := ctx.nextJp
@@ -355,6 +361,38 @@ def bindParams (ctx : IngestCtx) (ps : List (Lean.Compiler.LCNF.Param .impure)) 
       let lp : LNIR0.Param := { id := vid, name := p.binderName.toString, ty := ty, borrow := p.borrow }
       .ok (acc ++ [lp], c', wrap)
 
+/-- `lean_ctor_release(x, i)` for each `i` in `is`: read field `i`, drop it, store `lean_box(0)`. -/
+def releaseFieldsCode (x : VarId) : List Nat → IngestCtx → (Code → Code) × IngestCtx
+  | [], ctx => (id, ctx)
+  | i :: is, ctx =>
+    let (f, c1) := ctx.allocTemp
+    let (iv, c2) := c1.allocTemp
+    let (z, c3) := c2.allocTemp
+    let (u, c4) := c3.allocTemp
+    let (w, c5) := releaseFieldsCode x is c4
+    ((fun k => .letOp f .obj (.projObj i) [x] (.rcDec f 1
+      (.letLit iv (.scalar .i32) (.word .i32 (BitVec.ofNat 64 i)) (.letLit z .obj (.imm 0)
+      (.call u .unit "lean_native_rt_ctor_set" [x, iv, z] (w k)))))), c5)
+
+/-- `lean_ctor_set(x, i, y)` for each `(y, i)`. -/
+def ctorSetCode (x : VarId) : List (VarId × Nat) → IngestCtx → (Code → Code) × IngestCtx
+  | [], ctx => (id, ctx)
+  | (y, i) :: rest, ctx =>
+    let (iv, c1) := ctx.allocTemp
+    let (u, c2) := c1.allocTemp
+    let (w, c3) := ctorSetCode x rest c2
+    ((fun k => .letLit iv (.scalar .i32) (.word .i32 (BitVec.ofNat 64 i))
+      (.call u .unit "lean_native_rt_ctor_set" [x, iv, y] (w k))), c3)
+
+/-- `lean_ctor_set_tag(x, t)` when a tag is given. -/
+def setTagCode (x : VarId) : Option Nat → IngestCtx → (Code → Code) × IngestCtx
+  | none, ctx => (id, ctx)
+  | some t, ctx =>
+    let (tv, c1) := ctx.allocTemp
+    let (u, c2) := c1.allocTemp
+    ((fun k => .letLit tv (.scalar .i8) (.word .i8 (BitVec.ofNat 64 t))
+      (.call u .unit "lean_native_rt_ctor_set_tag" [x, tv] k)), c2)
+
 /-- `lean_native_rt_ctor_set*` shim and `.scalar` width for an `sset` of LCNF type `ty`. -/
 def ssetShim? (ty : Lean.Expr) : Except String (String × ScalarTy) := do
   match ← classifyImpureType? ty with
@@ -492,20 +530,37 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
           let (dst, ctx2) := ctx1.allocVar letDecl.fvarId .obj
           let (k', ctx3) ← lowerImpureCode fuel ctx2 k
           .ok (wrap (.alloc dst cinfo.cidx objVars scalarVars k'), ctx3)
-      | .reset _ srcFv _ =>
+      | .reset n srcFv _ =>
+        -- `EmitC.emitReset`: `if (lean_is_exclusive(x)) { lean_ctor_release(x, i) for i < n; z = x }
+        -- else { lean_dec_ref(x); z = lean_box(0) }`; both arms jump to the continuation `jp`.
         let some (srcId, _) := ctx.lookupVar? srcFv
           | .error s!"unbound reset source {repr srcFv}"
-        let (dst, ctx1) := ctx.allocVar letDecl.fvarId .obj
-        let ctx2 := ctx1.recordReset letDecl.fvarId srcId
-        let (k', ctx3) ← lowerImpureCode fuel ctx2 k
-        .ok (.letOp dst .obj .copy [srcId] k', ctx3)
-      | .reuse slotFv cinfo _ args _ =>
-        let some slotId := ctx.lookupResetSlot? slotFv
+        let (rel, ctx1) := releaseFieldsCode srcId (List.range n) ctx
+        let (zt, ctx2) := ctx1.allocTemp
+        let (jpId, ctx3) := ctx2.allocJpTemp
+        let (tok, ctx4) := ctx3.allocVar letDecl.fvarId .obj
+        let (k', ctx5) ← lowerImpureCode fuel ctx4 k
+        .ok (.jp jpId [{ id := tok, ty := .obj }] k'
+          (.guard (.isUniqueObj srcId) (rel (.jmp jpId [srcId]))
+            (.rcDec srcId 1 (.letLit zt .obj (.imm 0) (.jmp jpId [zt])))), ctx5)
+      | .reuse slotFv cinfo upd args _ =>
+        -- `EmitC.emitReuse`: a scalar token (`lean_box(0)`, shared path) allocates; an exclusive token
+        -- is overwritten in place: `lean_ctor_set` of each object field, tag written iff `upd`,
+        -- scalar area kept.
+        let some (slotId, _) := ctx.lookupVar? slotFv
           | .error s!"unbound reuse slot {repr slotFv}"
         let (objVars, scalarVars, ctx1, wrap) ← ctorFields ctx cinfo args.toList
-        let (dst, ctx2) := ctx1.allocVar letDecl.fvarId .obj
-        let (k', ctx3) ← lowerImpureCode fuel ctx2 k
-        .ok (wrap (.reuse dst slotId cinfo.cidx objVars scalarVars k'), ctx3)
+        let (sets, ctx2) := ctorSetCode slotId (objVars.zip (List.range objVars.length)) ctx1
+        let (tagCode, ctx3) := setTagCode slotId (if upd then some cinfo.cidx else none) ctx2
+        let (dIn, ctx4) := ctx3.allocTemp
+        let (dAl, ctx5) := ctx4.allocTemp
+        let (jpId, ctx6) := ctx5.allocJpTemp
+        let (dst, ctx7) := ctx6.allocVar letDecl.fvarId .obj
+        let (k', ctx8) ← lowerImpureCode fuel ctx7 k
+        .ok (wrap (.jp jpId [{ id := dst, ty := .obj }] k'
+          (.guard (.isUniqueObj slotId)
+            (sets (tagCode (.letOp dIn .obj .copy [slotId] (.jmp jpId [dIn]))))
+            (.alloc dAl cinfo.cidx objVars scalarVars (.jmp jpId [dAl])))), ctx8)
       | .box boxExpr srcFv _ =>
         let some (srcId, srcTy) := ctx.lookupVar? srcFv
           | .error s!"unbound box source {repr srcFv}"

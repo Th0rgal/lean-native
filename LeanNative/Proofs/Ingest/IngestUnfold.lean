@@ -137,18 +137,23 @@ theorem lower_let_isShared_inv {n : Nat} {ctx ctx' : IngestCtx} {ld : Lean.Compi
 theorem lower_let_reset_inv {n : Nat} {ctx ctx' : IngestCtx} {ld : Lean.Compiler.LCNF.LetDecl .impure} {k}
     {c : LNIR0.Code} {sz : Nat} {srcFv : FVarId} {ch}
     (hv : ld.value = .reset sz srcFv ch) (h : lowerImpureCode (n + 1) ctx (.let ld k) = .ok (c, ctx')) :
-    ∃ srcId sty k', ctx.lookupVar? srcFv = some (srcId, sty) ∧
-      lowerImpureCode n ((ctx.allocVar ld.fvarId .obj).2.recordReset ld.fvarId srcId) k = .ok (k', ctx') ∧
-      c = .letOp ctx.nextVar .obj .copy [srcId] k' := by
+    ∃ srcId sty rel c1 k', ctx.lookupVar? srcFv = some (srcId, sty) ∧
+      releaseFieldsCode srcId (List.range sz) ctx = (rel, c1) ∧
+      lowerImpureCode n (c1.allocTemp.2.allocJpTemp.2.allocVar ld.fvarId .obj).2 k = .ok (k', ctx') ∧
+      c = .jp c1.nextJp [{ id := c1.nextVar + 1, ty := .obj }] k'
+        (.guard (.isUniqueObj srcId) (rel (.jmp c1.nextJp [srcId]))
+          (.rcDec srcId 1 (.letLit c1.nextVar .obj (.imm 0) (.jmp c1.nextJp [c1.nextVar])))) := by
   simp only [lowerImpureCode] at h
   obtain ⟨dstTy, -, h⟩ := bind_ok.1 h
   rw [hv] at h
   simp only at h
   split at h
   · rename_i srcId sty hl
+    generalize hr : releaseFieldsCode srcId (List.range sz) ctx = r at h
+    obtain ⟨rel, c1⟩ := r
     obtain ⟨⟨k', c2⟩, hk, h⟩ := bind_ok.1 h
     simp only [Except.ok.injEq, Prod.mk.injEq] at h
-    exact ⟨srcId, sty, k', hl, by rw [hk, h.2], h.1.symm⟩
+    exact ⟨srcId, sty, rel, c1, k', hl, hr, by rw [hk, h.2], h.1.symm⟩
   · simp at h
 
 theorem lower_let_uproj_inv {n : Nat} {ctx ctx' : IngestCtx} {ld : Lean.Compiler.LCNF.LetDecl .impure} {k}
@@ -543,20 +548,30 @@ theorem lower_let_reuse_inv {n : Nat} {ctx ctx' : IngestCtx} {ld : Lean.Compiler
     {k} {c : LNIR0.Code} {slotFv : FVarId} {cinfo : Lean.Compiler.LCNF.CtorInfo} {upd} {args} {pf}
     (hv : ld.value = .reuse slotFv cinfo upd args pf)
     (h : lowerImpureCode (n + 1) ctx (.let ld k) = .ok (c, ctx')) :
-    ∃ slotId objVars scalarVars ctx1 wrap k', ctx.lookupResetSlot? slotFv = some slotId ∧
+    ∃ slotId sty objVars scalarVars ctx1 wrap sets c2 tagc c3 k', ctx.lookupVar? slotFv = some (slotId, sty) ∧
       ctorFields ctx cinfo args.toList = .ok (objVars, scalarVars, ctx1, wrap) ∧
-      lowerImpureCode n (ctx1.allocVar ld.fvarId .obj).2 k = .ok (k', ctx') ∧
-      c = wrap (.reuse ctx1.nextVar slotId cinfo.cidx objVars scalarVars k') := by
+      ctorSetCode slotId (objVars.zip (List.range objVars.length)) ctx1 = (sets, c2) ∧
+      setTagCode slotId (if upd then some cinfo.cidx else none) c2 = (tagc, c3) ∧
+      lowerImpureCode n (c3.allocTemp.2.allocTemp.2.allocJpTemp.2.allocVar ld.fvarId .obj).2 k = .ok (k', ctx') ∧
+      c = wrap (.jp c3.nextJp [{ id := c3.nextVar + 2, ty := .obj }] k'
+        (.guard (.isUniqueObj slotId)
+          (sets (tagc (.letOp c3.nextVar .obj .copy [slotId] (.jmp c3.nextJp [c3.nextVar]))))
+          (.alloc (c3.nextVar + 1) cinfo.cidx objVars scalarVars (.jmp c3.nextJp [c3.nextVar + 1])))) := by
   simp only [lowerImpureCode] at h
   obtain ⟨dstTy, -, h⟩ := bind_ok.1 h
   rw [hv] at h
   simp only at h
   split at h
-  · rename_i slotId hl
+  · rename_i slotId sty hl
     obtain ⟨⟨objVars, scalarVars, ctx1, wrap⟩, hc, h⟩ := bind_ok.1 h
-    obtain ⟨⟨k', c2⟩, hk, h⟩ := bind_ok.1 h
+    generalize hs : ctorSetCode slotId (objVars.zip (List.range objVars.length)) ctx1 = r at h
+    obtain ⟨sets, c2⟩ := r
+    generalize ht : setTagCode slotId (if upd then some cinfo.cidx else none) c2 = r at h
+    obtain ⟨tagc, c3⟩ := r
+    obtain ⟨⟨k', c4⟩, hk, h⟩ := bind_ok.1 h
     simp only [Except.ok.injEq, Prod.mk.injEq] at h
-    exact ⟨slotId, objVars, scalarVars, ctx1, wrap, k', hl, hc, by rw [hk, h.2], h.1.symm⟩
+    exact ⟨slotId, sty, objVars, scalarVars, ctx1, wrap, sets, c2, tagc, c3, k', hl, hc, hs, ht,
+      by rw [hk, h.2], h.1.symm⟩
   · simp at h
 
 /-- `box` of a source whose variable already has a scalar type `s`. -/
@@ -848,6 +863,22 @@ theorem ctorFields_bump {ctx : IngestCtx} {cinfo} {args} {ov sv ctx' w}
   rw [← h.2.2.1]; exact (splitCtorArgs_bump hs).trans (zeroScalars_bump _ _)
 
 /-- `ctx'` is a well-formed extension of `ctx` with both counters raised. -/
+theorem releaseFieldsCode_bump (x : VarId) : ∀ (is : List Nat) (ctx : IngestCtx),
+    BumpOf ctx (releaseFieldsCode x is ctx).2
+  | [], ctx => BumpOf.refl ctx
+  | _ :: is, ctx =>
+    ((((BumpOf.allocTemp _).trans (BumpOf.allocTemp _)).trans (BumpOf.allocTemp _)).trans
+      (BumpOf.allocTemp _)).trans (releaseFieldsCode_bump x is _)
+
+theorem ctorSetCode_bump (x : VarId) : ∀ (ys : List (VarId × Nat)) (ctx : IngestCtx),
+    BumpOf ctx (ctorSetCode x ys ctx).2
+  | [], ctx => BumpOf.refl ctx
+  | _ :: ys, ctx => ((BumpOf.allocTemp _).trans (BumpOf.allocTemp _)).trans (ctorSetCode_bump x ys _)
+
+theorem setTagCode_bump (x : VarId) : ∀ (t : Option Nat) (ctx : IngestCtx), BumpOf ctx (setTagCode x t ctx).2
+  | none, ctx => BumpOf.refl ctx
+  | some _, ctx => (BumpOf.allocTemp _).trans (BumpOf.allocTemp _)
+
 def Grows (ctx ctx' : IngestCtx) : Prop :=
   CtxWF ctx' ∧ ctx.nextVar ≤ ctx'.nextVar ∧ ctx.nextJp ≤ ctx'.nextJp
 
@@ -857,6 +888,9 @@ theorem Grows.trans {a b c : IngestCtx} (h1 : Grows a b) (h2 : Grows b c) : Grow
 theorem BumpOf.grows {a b : IngestCtx} (h : BumpOf a b) (hw : CtxWF a) : Grows a b := by
   refine ⟨h.wf hw, h.2, ?_⟩
   rw [h.1]; exact Nat.le_refl _
+
+theorem allocJpTemp_grows {ctx : IngestCtx} (hw : CtxWF ctx) : Grows ctx ctx.allocJpTemp.2 :=
+  ⟨bump_wf hw (Nat.le_refl _) (Nat.le_succ _), Nat.le_refl _, Nat.le_succ _⟩
 
 theorem allocVar_grows {ctx : IngestCtx} (hw : CtxWF ctx) (fv : FVarId) (ty : LNIRType) :
     Grows ctx (ctx.allocVar fv ty).2 :=
@@ -1054,6 +1088,9 @@ theorem lower_grows : ∀ (n : Nat) (ctx : IngestCtx) (code : Lean.Compiler.LCNF
       have av : ∀ ty, Grows ctx (ctx.allocVar ld.fvarId ty).2 := fun ty => allocVar_grows hw _ ty
       have bav : ∀ {c1 : IngestCtx} ty, BumpOf ctx c1 → Grows ctx (c1.allocVar ld.fvarId ty).2 :=
         fun ty hb => (hb.grows hw).trans (allocVar_grows (hb.wf hw) _ ty)
+      have bjv : ∀ {c1 : IngestCtx}, BumpOf ctx c1 → Grows ctx (c1.allocJpTemp.2.allocVar ld.fvarId .obj).2 :=
+        fun hb => ((hb.grows hw).trans (allocJpTemp_grows (hb.wf hw))).trans
+          (allocVar_grows (allocJpTemp_grows (hb.wf hw)).1 _ _)
       cases hv : ld.value with
       | lit lv => obtain ⟨_, _, _, _, hk, _⟩ := lower_let_lit_inv hv h; exact cont (av _) hk
       | erased => obtain ⟨_, hk, _⟩ := lower_let_erased_inv hv h; exact cont (av _) hk
@@ -1066,14 +1103,20 @@ theorem lower_grows : ∀ (n : Nat) (ctx : IngestCtx) (code : Lean.Compiler.LCNF
         obtain ⟨_, _, _, _, _, _, hk, _⟩ := lower_let_unbox_inv hv h; exact cont (av _) hk
       | box bx srcFv pf => obtain ⟨_, hk⟩ := lower_let_box_cont hv h; exact cont (av _) hk
       | reset sz srcFv ch =>
-        obtain ⟨_, _, _, _, hk, _⟩ := lower_let_reset_inv hv h
-        have g := av .obj
-        exact cont ⟨recordReset_wf g.1 _ _, g.2.1, g.2.2⟩ hk
+        obtain ⟨srcId, _, _, _, _, _, hr, hk, _⟩ := lower_let_reset_inv hv h
+        have b := releaseFieldsCode_bump srcId (List.range sz) ctx
+        rw [hr] at b
+        exact cont (bjv (b.trans (BumpOf.allocTemp _))) hk
       | proj _ _ _ hp => cases hp
       | const _ _ _ hp => cases hp
       | reuse slotFv cinfo upd args pf =>
-        obtain ⟨_, _, _, _, _, _, _, hc, hk, _⟩ := lower_let_reuse_inv hv h
-        exact cont (bav _ (ctorFields_bump hc)) hk
+        obtain ⟨slotId, _, ov, _, ctx1, _, _, c2, _, _, _, _, hc, hs, ht, hk, _⟩ := lower_let_reuse_inv hv h
+        have b1 := ctorSetCode_bump slotId (ov.zip (List.range ov.length)) ctx1
+        have b3 := setTagCode_bump slotId (if upd then some cinfo.cidx else none) c2
+        rw [hs] at b1
+        rw [ht] at b3
+        have b2 := b1.trans b3
+        exact cont (bjv ((((ctorFields_bump hc).trans b2).trans (BumpOf.allocTemp _)).trans (BumpOf.allocTemp _))) hk
       | ctor cinfo args pf =>
         cases hf : (cinfo.name == ``Bool.false)
         · cases ht : (cinfo.name == ``Bool.true)
@@ -1224,11 +1267,14 @@ theorem lower_succ : ∀ (n : Nat) (ctx : IngestCtx) (code : Lean.Compiler.LCNF.
         by_cases hb : s'.bits ≤ 32 <;>
           simp [lowerImpureCode, hty', hv, hl, hb, S _ _ _ _ hk, bind, Except.bind] <;> rfl
       | reset sz srcFv ch =>
-        obtain ⟨srcId, sty, k', hl, hk, rfl⟩ := lower_let_reset_inv hv h
-        simp [lowerImpureCode, hty, hv, hl, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+        obtain ⟨srcId, sty, rel, c1, k', hl, hr, hk, rfl⟩ := lower_let_reset_inv hv h
+        simp [lowerImpureCode, hty, hv, hl, hr, S _ _ _ _ hk, bind, Except.bind] <;>
+          simp [IngestCtx.allocTemp, IngestCtx.allocJpTemp, IngestCtx.allocVar]
       | reuse slotFv cinfo upd args pf =>
-        obtain ⟨slotId, ov, sv, ctx1, wrap, k', hl, hc, hk, rfl⟩ := lower_let_reuse_inv hv h
-        simp [lowerImpureCode, hty, hv, hl, hc, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+        obtain ⟨slotId, sty, ov, sv, ctx1, wrap, sets, c2, tagc, c3, k', hl, hc, hs, ht, hk, rfl⟩ :=
+          lower_let_reuse_inv hv h
+        simp [lowerImpureCode, hty, hv, hl, hc, hs, ht, S _ _ _ _ hk, bind, Except.bind] <;>
+          simp [IngestCtx.allocTemp, IngestCtx.allocJpTemp, IngestCtx.allocVar]
       | ctor cinfo args pf =>
         cases hf : (cinfo.name == ``Bool.false)
         · cases ht : (cinfo.name == ``Bool.true)
