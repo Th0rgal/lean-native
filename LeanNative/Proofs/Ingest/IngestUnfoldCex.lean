@@ -76,4 +76,43 @@ theorem cex_omni_stuck (progN : ProgEnv) (env : VarEnv) (jps : JPEnv) (h : Heap)
           decide
         simp [matchCases, LNIR0.Lit.normalized, evalLit, hne] at hm
 
+/-! ## Second gap: `Bool` constructors are lowered by name, evaluated by `cidx`
+
+`LCNFEval.ctorBool` binds `.word .i8 cidx`; `ingest` emits `0`/`1` from the constructor *name*. A
+`CtorInfo` named `Bool.false` with `cidx = 1` (nothing in `InFragment` relates the two) separates them:
+the source returns the word `1`, the lowering the word `0`. -/
+
+def ciBadFalse : Lean.Compiler.LCNF.CtorInfo :=
+  { name := ``Bool.false, cidx := 1, size := 0, usize := 0, ssize := 0 }
+
+def cexBool : Lean.Compiler.LCNF.Code .impure :=
+  .let ⟨fx, `x, .const ``Bool [], .ctor ciBadFalse #[]⟩ (.return fx)
+
+theorem cexBool_inFragment : InFragment cexBool = true := by decide
+
+theorem cexBool_lcnf (prog : LProg) (h : Heap) :
+    LCNFEval prog [] [] h cexBool (fun v _ => v = .word .i8 1#64) := by
+  refine .ctorBool rfl (by decide) ?_
+  exact .ret (v := .word .i8 (BitVec.ofNat 64 1)) (by decide) rfl rfl
+
+theorem cexBool_lower (pfx : String) (cs : List (Lean.Name × CalleeInfo)) :
+    lowerImpureCode 16384 { pkgPfx := pfx, callees := cs } cexBool =
+      .ok (.letLit 0 (.scalar .i8) (.word .i8 0#64) (.ret 0),
+           { vars := [(fx, 0, .scalar .i8)], nextVar := 1, pkgPfx := pfx, callees := cs }) := by
+  rfl
+
+/-- The lowering can only return the word `0`. -/
+theorem cexBool_omni (progN : ProgEnv) (env : VarEnv) (jps : JPEnv) (h : Heap) :
+    ¬ OmniEval progN env jps h (.letLit 0 (.scalar .i8) (.word .i8 0#64) (.ret 0))
+        (fun v _ => v = .word .i8 1#64) := by
+  intro hE
+  cases hE with
+  | letLit hE =>
+    cases hE with
+    | ret hx _ hQ =>
+      simp [VarEnv.lookup?, VarEnv.bind, evalLit] at hx
+      subst hx
+      revert hQ
+      decide
+
 end LeanNative.Proofs.Ingest.Cex
