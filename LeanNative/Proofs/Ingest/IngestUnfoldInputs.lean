@@ -73,3 +73,65 @@ theorem cexA_inputs_rejected : ¬ InputsConform CexConf.declA [.imm 0] {} := by
 theorem cexA_inputs_ok : InputsConform CexConf.declA [.word .i8 0] {} := ⟨by decide, rfl⟩
 
 end LeanNative.Proofs.Ingest
+
+namespace LeanNative.Proofs.Ingest
+
+open LeanNative.IR LeanNative.IR.LCNFIngest LeanNative.Semantics
+open LeanNative.Semantics.LCNFImpure
+
+/-- **Γ ↔ ctx class link.** A declared type in C1's typing classes is classified by ingest at the
+    corresponding `LNIRType` (`lnirCls`). This is what ties `valClsB v (Γ x)` to the `LNIR0` variable type
+    ingest records for `x` (`allocVar fv ty` with `ty` from `classifyImpureType?`). -/
+theorem classify_of_tclsOf {ty : Lean.Expr} {c : TCls} (h : tclsOf? ty = some c) :
+    ∃ t, classifyImpureType? ty = .ok t ∧ lnirCls t = c := by
+  cases ty with
+  | const n us =>
+    simp only [tclsOf?, scalarOfType?, isVoidType] at h
+    simp only [classifyImpureType?]
+    by_cases hF : (n == ``Float || n == ``Float32) = true
+    · simp [hF] at h
+    · simp only [hF, Bool.false_eq_true, ↓reduceIte] at h
+      simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hF
+      by_cases h8 : n = ``UInt8 ∨ n = ``Bool
+      · rcases h8 with rfl | rfl <;> simp at h <;> subst h <;> exact ⟨_, rfl, rfl⟩
+      by_cases h16 : n = ``UInt16
+      · subst h16; simp at h; subst h; exact ⟨_, rfl, rfl⟩
+      by_cases h32 : n = ``UInt32
+      · subst h32; simp at h; subst h; exact ⟨_, rfl, rfl⟩
+      by_cases h64 : n = ``UInt64
+      · subst h64; simp at h; subst h; exact ⟨_, rfl, rfl⟩
+      by_cases hus : n = ``USize
+      · subst hus; simp at h; subst h; exact ⟨_, rfl, rfl⟩
+      simp only [not_or] at h8
+      have hb : ∀ m : Lean.Name, n ≠ m → (n == m) = false := fun m hm => by simpa using hm
+      simp only [hb _ h8.1, hb _ h8.2, hb _ h16, hb _ h32, hb _ h64, hb _ hus, Bool.or_false,
+        Bool.false_eq_true, ↓reduceIte] at h ⊢
+      have hf1 : (n == `Float) = false := hb _ hF.1
+      have hf2 : (n == `Float32) = false := hb _ hF.2
+      by_cases hv : n = ``lcVoid
+      · subst hv; simp at h; subst h; refine ⟨.unit, ?_, rfl⟩; simp [hf1, hf2]
+      · simp only [hb _ hv, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+        subst h
+        refine ⟨.obj, ?_, rfl⟩
+        simp [hf1, hf2, hb _ hv]
+  | _ =>
+    simp only [tclsOf?] at h
+    simp only [classifyImpureType?]
+    revert h
+    generalize Lean.Expr.getAppFn _ = f
+    intro h
+    cases f with
+    | const n us =>
+      simp only at h ⊢
+      split at h
+      · cases h
+      · rename_i hn
+        cases h
+        refine ⟨.obj, ?_, rfl⟩
+        simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hn
+        have hb : ∀ m : Lean.Name, n ≠ m → (n == m) = false := fun m hm => by simpa using hm
+        simp [hb _ hn.1.1.1.1.1.1.1.1, hb _ hn.1.1.1.1.1.1.1.2, hb _ hn.1.1.1.1.1.1.2, hb _ hn.1.1.1.1.1.2,
+          hb _ hn.1.1.1.1.2, hb _ hn.1.1.1.2, hb _ hn.1.1.2, hb _ hn.1.2, hb _ hn.2]
+    | _ => cases h; exact ⟨.obj, rfl, rfl⟩
+
+end LeanNative.Proofs.Ingest
