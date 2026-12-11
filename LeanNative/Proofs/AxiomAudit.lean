@@ -57,6 +57,12 @@ import LeanNative.Proofs.Passes.PerceusPass
 import LeanNative.Proofs.Passes.InlineDanglingReject
 import LeanNative.Proofs.Passes.InlineShiftEnv
 import LeanNative.Proofs.Passes.InlineShift
+import LeanNative.Proofs.Passes.InlComp
+import LeanNative.Proofs.Lowering.LowerCallMod
+import LeanNative.Proofs.Lowering.PipeLower
+import LeanNative.Proofs.Lowering.PipeLowerDecl
+import LeanNative.Proofs.Ingest.IngestCert
+import LeanNative.Proofs.Lowering.ObjDec
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -981,6 +987,15 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.InlineShift.sjps_find
   , ``LeanNative.Proofs.Passes.InlineShift.sjps_find_none
   , ``LeanNative.Proofs.Passes.InlineShift.tail_filter
+  , ``LeanNative.Proofs.Lowering.LowerSim.pipeline_lower_sim
+  , ``LeanNative.Proofs.Lowering.LowerSim.pipeline_lower_sim_fn
+  , ``LeanNative.Proofs.Lowering.LowerSim.pipeline_lower_sim_decl
+  , ``LeanNative.Proofs.Lowering.LowerSim.callWit_end_to_end
+  , ``LeanNative.Proofs.Lowering.LowerSim.declWit_end_to_end
+  , ``LeanNative.Proofs.Passes.InlOwn.optimizeModule_modRefinesOn_own
+  , ``LeanNative.Proofs.Lowering.LowerSim.lower_sim_call_closed
+  , ``LeanNative.Proofs.Ingest.ingest_validated_unique
+  , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
