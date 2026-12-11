@@ -284,8 +284,17 @@ def parsePtrAddrSpace : List Char → Option (AddrSpace × List Char)
   | 'p' :: 't' :: 'r' :: rest => some (0, rest)
   | _ => none
 
+/-- Fuel tried first by `parseTypeFull`: enough for every type nested ≤ 64 deep,
+and O(1) to set up (no `cs.length` walk over the rest of the module per type). -/
+def parseTypeFastFuel : Nat := 64
+
+/-- Parse a type. Tries the constant fuel `parseTypeFastFuel` first and only falls
+back to the length-bounded fuel when that fails; by `parseType_fuel_mono` this
+never changes a successful result. -/
 def parseTypeFull (cs : List Char) : Option (LLVMType × List Char) :=
-  PP.parseType (cs.length + 1) cs
+  match PP.parseType parseTypeFastFuel cs with
+  | some r => some r
+  | none => PP.parseType (cs.length + 1) cs
 
 def parseOverflowFlags : List Char → OverflowFlags × List Char
   | ' ' :: 'n' :: 's' :: 'w' :: ' ' :: 'n' :: 'u' :: 'w' :: rest => (.nswNuw, rest)
