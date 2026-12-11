@@ -3,6 +3,7 @@ import LeanNative.IR.LNIR0
 import LeanNative.Backend.TargetIR
 import LeanNative.Backend.LLVMAst
 import LeanNative.Backend.RuntimeAbi
+import LeanNative.Backend.LowerFragment
 
 /-!
 # Verified-Only `LNIR0 → LLVMAst` Lowering (`LeanNative.Backend.LLVMLower`)
@@ -1017,6 +1018,11 @@ def assembleModule (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LL
 /-- Lower a complete `LNIR0.Module` to an `LLVMAst.LLVMModule` that survives `PP.ppModule` + `parseModule`. -/
 def lowerModuleChecked (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule :=
   (assembleModule m arch).bind verifyModuleRoundtrip
+
+/-- Fail-closed lowering (Spec Brief #149, Change 1): `none` outside the checked scalar fragment
+`lfModule`, otherwise `lowerModuleChecked`. The default path `lowerModuleChecked` is unchanged. -/
+def lowerModuleVerified (m : LNIR0.Module) (arch : TargetArch := .x86_64) : Option LLVMModule :=
+  if LeanNative.Proofs.Lowering.LowerSim.lfModule m then lowerModuleChecked m arch else none
 
 def lowerDeclChecked (d : LNIR0.Decl) (arch : TargetArch := .x86_64) : Option LLVMModule :=
   lowerModuleChecked { moduleName := d.name, decls := [d] } arch
