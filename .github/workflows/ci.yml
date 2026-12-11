@@ -72,7 +72,7 @@ jobs:
     name: Tier-0 Blocking PR Gate (x86_64, <3 min)
     needs: changes
     if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max4c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Fail closed unless classify succeeded
@@ -86,18 +86,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install clang & LLVM 18 tools (skip on warm lean.ci images)
+      - name: Install clang, ccache & LLVM 18 tools (skip on warm lean.ci images)
         run: |
           set -euo pipefail
           if command -v clang >/dev/null 2>&1 \
+            && command -v ccache >/dev/null 2>&1 \
             && command -v llvm-as-18 >/dev/null 2>&1 \
             && command -v jq >/dev/null 2>&1 \
             && command -v python3 >/dev/null 2>&1; then
-            echo "clang, llvm-as-18, jq, and python3 already present; skipping apt-get"
+            echo "clang, ccache, llvm-as-18, jq, and python3 already present; skipping apt-get"
           else
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends build-essential clang libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
+            sudo apt-get install -y --no-install-recommends build-essential clang ccache libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
           fi
+
+      - name: Restore native C object cache (ccache)
+        id: restore-ccache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/lean-native-ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-ccache-v1-${{ hashFiles('lean-toolchain') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-lean-native-ccache-v1-${{ hashFiles('lean-toolchain') }}-
 
       # Only the toolchain is restored: modules come from cas.lean.ci through turbo-lean.
       - name: Restore Lean toolchain
@@ -122,7 +132,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@818ce58f548d3ad32deb9e762ae2da6d880f16d3
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
 
       - name: Pull rolling turbo-lean-cache Pre-Release (read-only)
         env:
@@ -190,9 +200,22 @@ jobs:
           # turbo-lean is the only build path: modules main published to cas.lean.ci (same
           # turbo-lean revision as the publish job's producer) are reused, the rest compiled,
           # and the `lean-native` executable linked into .lake/build/bin.
-          LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --max-memory-mb 6144 --json \
+          LEAN_BIN_DIR="$(dirname "$("$HOME/.elan/bin/elan" which lean)")"
+          mkdir -p "$RUNNER_TEMP/lean-cc" "$RUNNER_TEMP/lean-native-ccache"
+          printf '%s\n' '#!/bin/sh' "exec ccache \"$LEAN_BIN_DIR/clang\" \"\$@\"" > "$RUNNER_TEMP/lean-cc/clang"
+          chmod 755 "$RUNNER_TEMP/lean-cc/clang"
+          export LEAN_CC="$RUNNER_TEMP/lean-cc/clang"
+          export CCACHE_DIR="$RUNNER_TEMP/lean-native-ccache"
+          export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
+          export CCACHE_NOHASHDIR=1
+          export CCACHE_COMPILERCHECK=content
+          export CCACHE_NODIRECT=1
+          export CCACHE_MAXSIZE=1G
+          ccache -z || true
+          LEAN_NUM_THREADS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --json \
             build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}" --project-dir . \
             --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" > "$RUNNER_TEMP/turbo-lean-build.json"
+          ccache -s || true
           grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
           echo "[timing] turbo-lean build: $(($(date +%s) - t0))s"
 
@@ -234,6 +257,13 @@ jobs:
           set -euo pipefail
           python3 scripts/check_runtime_abi_sync.py --self-test
           python3 scripts/check_runtime_abi_sync.py
+
+      - name: Save native C object cache (main push)
+        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/lean-native-ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-lean-native-ccache-v1-${{ hashFiles('lean-toolchain') }}-${{ github.sha }}
 
       - name: Save Lean toolchain (cache miss)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
@@ -279,7 +309,7 @@ jobs:
       # The same pinned turbo-lean release binary the build and cache jobs use (no source build).
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@818ce58f548d3ad32deb9e762ae2da6d880f16d3
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
 
       - name: Run turbo-lean audit-spec across LeanNative/**
         run: |
@@ -332,7 +362,7 @@ jobs:
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@818ce58f548d3ad32deb9e762ae2da6d880f16d3
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -372,7 +402,7 @@ jobs:
               g('init', '-q'); g('remote', 'add', 'origin', p['url'])
               g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
           PY
-          LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build "${targets[@]}" --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
+          LEAN_NUM_THREADS=2 "$TL_BIN" --no-daemon --no-telemetry --json build "${targets[@]}" --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
 
   tier1-bridges:
     name: Tier-1 External bridge sync (non-blocking)
@@ -443,7 +473,7 @@ jobs:
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@818ce58f548d3ad32deb9e762ae2da6d880f16d3
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -476,7 +506,7 @@ jobs:
               g('init', '-q'); g('remote', 'add', 'origin', p['url'])
               g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
           PY
-          LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native LeanNativeProofs LeanNativeTests --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
+          LEAN_NUM_THREADS=2 "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native LeanNativeProofs LeanNativeTests --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
           ./.lake/build/bin/lean-native lint
           ./.lake/build/bin/lean-native self-test
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid"'
@@ -534,7 +564,7 @@ jobs:
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@818ce58f548d3ad32deb9e762ae2da6d880f16d3
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -570,13 +600,13 @@ jobs:
               g('init', '-q'); g('remote', 'add', 'origin', p['url'])
               g('fetch', '-q', '--depth', '1', 'origin', p['rev']); g('checkout', '-q', '--detach', 'FETCH_HEAD')
           PY
-          LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
+          LEAN_NUM_THREADS=2 "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native --project-dir . --trust-domain "$TL_TRUST_DOMAIN"
           ./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt_ci --runs 11
           jq -e '.runs == 11 and .error_count == 0 and .work_units_matched == true and .digests_matched == true and .certified_cone_count >= 2' /tmp/opt_ci/certs/receipts.json
           grep -q "@\[csimp\] theorem hotCone_csimp" /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
           grep -q "private theorem hotCone_lnir_veir_cert" /tmp/opt_ci/certs/Certs/HotPolyBenchmarkCert.lean
           lean /tmp/opt_ci/HotPolyBenchmarkOptimized.lean
-          LEAN_NUM_THREADS=1 TURBO_LEAN_JOBS=2 "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build --project-dir /tmp/opt_ci/certs --trust-domain "$TL_TRUST_DOMAIN"
+          LEAN_NUM_THREADS=2 "$TL_BIN" --no-daemon --no-telemetry --json build --project-dir /tmp/opt_ci/certs --trust-domain "$TL_TRUST_DOMAIN"
 
   publish-cache:
     name: Push Rolling turbo-lean-cache Pre-Release (main push only)
@@ -590,7 +620,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && 'lean-auto-max4c-max10g-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout lean-native
@@ -619,7 +649,7 @@ jobs:
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@818ce58f548d3ad32deb9e762ae2da6d880f16d3
+        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
 
       - name: Build trusted Lean targets
         id: producer
@@ -632,8 +662,7 @@ jobs:
           TURBO_LEAN_NO_DAEMON: "1"
           TURBO_LEAN_TELEMETRY: "off"
           TURBO_LEAN_NO_AUTO_PULL: "1"
-          TURBO_LEAN_JOBS: "2"
-          LEAN_NUM_THREADS: "1"
+          LEAN_NUM_THREADS: "2"
         run: |
           set -euo pipefail
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
@@ -661,12 +690,12 @@ jobs:
           echo "binary=$TL_BIN" >> "$GITHUB_OUTPUT"
           "$TL_BIN" --no-daemon --no-telemetry --json hydrate-traces --project-dir . || true
           "$TL_BIN" --no-daemon --no-telemetry --json seed-oleans --project-dir . || true
-          "$TL_BIN" --no-daemon --no-telemetry --max-memory-mb 6144 --json build LeanNative lean-native LeanNativeProofs --project-dir . --trust-domain trusted
+          "$TL_BIN" --no-daemon --no-telemetry --json build LeanNative lean-native LeanNativeProofs LeanNativeTests --project-dir . --trust-domain trusted
           "$TL_BIN" --no-daemon --no-telemetry --json gc --max-reclaimable-bytes 2147483648 || true
       - name: Ensure zstd for compressed cone packs
         run: command -v zstd >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd; }
       - name: Export the original verifier's build targets
-        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@818ce58f548d3ad32deb9e762ae2da6d880f16d3
+        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
         env:
           TURBO_LEAN_HOME: ${{ runner.temp }}/turbo-lean-home
         with:
@@ -676,6 +705,7 @@ jobs:
             LeanNative
             lean-native
             LeanNativeProofs
+            LeanNativeTests
           stage-dir: ${{ runner.temp }}/lean-native-stage
 
       - name: Publish and restore the exact commit
