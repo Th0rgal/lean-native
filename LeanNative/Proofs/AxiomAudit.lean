@@ -65,6 +65,15 @@ import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Lowering.ObjDec
 import LeanNative.Semantics.LCNFEval
 import LeanNative.Proofs.Ingest.LCNFEvalWit
+import LeanNative.Proofs.Ingest.IngestUnfoldHyp
+import LeanNative.Proofs.Ingest.IngestUnfoldCexCall
+import LeanNative.Proofs.Ingest.IngestSimHeap
+import LeanNative.Proofs.Ingest.IngestSimHeapCtor
+import LeanNative.Proofs.Ingest.IngestSimHeapReset
+import LeanNative.Proofs.Ingest.IngestSimHeapShared
+import LeanNative.Proofs.Ingest.IngestSimPrim
+import LeanNative.Proofs.Ingest.IngestSimPrimStep
+import LeanNative.Proofs.Ingest.IngestSimPrimWorld
 import LeanNative.Proofs.Ingest.PrimAgree
 import LeanNative.Proofs.Ingest.IngestRelLCNF
 import LeanNative.Proofs.Ingest.IngestRelParams
@@ -1013,12 +1022,33 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldParamsVoid_iff
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldParamsVoid_counterexample
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldCexDecl_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.reuseTagDecl_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.reuseTag_only_noReuse
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.declInFragment_noReuse
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_val
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_cmp
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_none_of_match_none
   , ``LeanNative.Proofs.Ingest.reset_reuse_lcnf
   , ``LeanNative.Proofs.Ingest.bindParams_varRel
   , ``LeanNative.Proofs.Ingest.ingest_sound_SL
+  , ``LeanNative.Proofs.Ingest.simH_uproj
+  , ``LeanNative.Proofs.Ingest.simH_sproj
+  , ``LeanNative.Proofs.Ingest.simH_unboxWide
+  , ``LeanNative.Proofs.Ingest.simH_setTag
+  , ``LeanNative.Proofs.Ingest.simH_uset
+  , ``LeanNative.Proofs.Ingest.simH_sset
+  , ``LeanNative.Proofs.Ingest.simH_oset
+  , ``LeanNative.Proofs.Ingest.simH_ctorAlloc
+  , ``LeanNative.Proofs.Ingest.simH_resetReuseExcl
+  , ``LeanNative.Proofs.Ingest.reset_dec_lcnf
+  , ``LeanNative.Proofs.Ingest.simH_resetDecExcl
+  , ``LeanNative.Proofs.Ingest.simH_resetDecShared
+  , ``LeanNative.Proofs.Ingest.simH_resetReuseShared
+  , ``LeanNative.Proofs.Ingest.sim_fapPrim
+  , ``LeanNative.Proofs.Ingest.lcnfScalarFap_some_of_match
+  , ``LeanNative.Proofs.Ingest.bpFold_agree_world
+  , ``LeanNative.Proofs.Ingest.decl_entry_world
+  , ``LeanNative.Proofs.Ingest.ingest_sound_SL_world
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 

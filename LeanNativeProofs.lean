@@ -26,3 +26,12 @@ import LeanNative.Proofs.SimdCandidates
 import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.AxiomAudit
 import LeanNative.Proofs.Ingest.LCNFEvalWit
+import LeanNative.Proofs.Ingest.IngestUnfoldHyp
+import LeanNative.Proofs.Ingest.IngestUnfoldCexCall
+import LeanNative.Proofs.Ingest.IngestSimHeap
+import LeanNative.Proofs.Ingest.IngestSimHeapCtor
+import LeanNative.Proofs.Ingest.IngestSimHeapReset
+import LeanNative.Proofs.Ingest.IngestSimHeapShared
+import LeanNative.Proofs.Ingest.IngestSimPrim
+import LeanNative.Proofs.Ingest.IngestSimPrimStep
+import LeanNative.Proofs.Ingest.IngestSimPrimWorld
