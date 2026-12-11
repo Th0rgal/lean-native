@@ -69,7 +69,8 @@ def HeapMem (φ : AddrMap) (h : Heap) (σ : ByteMem) : Prop :=
   (∀ a o, h.lookup? a = some o →
       σ.readBytesAt (φ a) 8 = bytes8 (BitVec.ofNat 64 o.rc) ∧
       σ.readBytesAt (φ a + 8) 8 = bytes8 (BitVec.ofNat 64 o.objs.length) ∧
-      ∀ i v, o.objs[i]? = some v → ∃ p, ValBits φ v p ∧ σ.readBytesAt (φ a + 16 + 8 * i) 8 = bytes8 p)
+      ∀ i v, o.objs[i]? = some v → ∃ p, ValBits φ v p ∧ σ.readBytesAt (φ a + 16 + 8 * i) 8 = bytes8 p) ∧
+  (∀ a o, h.lookup? a = some o → φ a + objSize o ≤ σ.nextAlloc)
 
 abbrev Oracle := GlobalSym → List LLVMVal → ByteMem → Option ExtResult
 
@@ -100,9 +101,18 @@ def ShimOwn (oracle : Oracle) : Prop :=
 
 /-! ## A concrete oracle (non-vacuity witness) -/
 
+/-- Bump allocation: the next 8-aligned address strictly above `nextAlloc`. -/
+def allocBase (σ : ByteMem) : Nat := (σ.nextAlloc / 8 + 1) * 8
+
+/-- Memory after allocating a `k`-field cell: bump `nextAlloc`, write `rc = 1` and `|objs| = k`. -/
+def allocMem (σ : ByteMem) (k : Nat) : ByteMem :=
+  let a := allocBase σ
+  (({ σ with nextAlloc := a + 16 + 8 * k } : ByteMem).writeBytesAt a (bytes8 1#64)).writeBytesAt (a + 8)
+    (bytes8 (BitVec.ofNat 64 k))
+
 /-- Concrete shim model: `box`/`unbox` as `2n+1` tagging, and `inc`/`dec` as an in-place update of
-the 8-byte `rc` word (odd words are scalars and left untouched). This model does **not** free cells:
-on `rc = 1`, `dec` returns `none`. -/
+the 8-byte `rc` word (odd words are scalars and left untouched), and `alloc_ctor` as bump allocation.
+This model does **not** free cells: on `rc = 1`, `dec` returns `none`. -/
 def rtOracle : Oracle := fun f args σ =>
   if f == "lean_native_rt_box" then
     match args with
@@ -119,6 +129,11 @@ def rtOracle : Oracle := fun f args σ =>
       else match decode8 (σ.readBytesAt p.toNat 8) with
         | some r => some { dst := none, mem := σ.writeBytesAt p.toNat (bytes8 (r + 1)) }
         | none => none
+    | _ => none
+  else if f == "lean_native_rt_alloc_ctor" then
+    match args with
+    | [.bits .i32 _, .bits .i32 k, .bits .i32 _] =>
+      some { dst := some (.ptr (BitVec.ofNat 64 (allocBase σ))), mem := allocMem σ k.toNat }
     | _ => none
   else if f == "lean_native_rt_dec" then
     match args with
@@ -158,15 +173,28 @@ theorem lookup_writeCell_iff (h : Heap) (a b : Addr) (o ob : HeapObj) (ho : 1 �
   · subst hb; rw [lookup_writeCell _ _ _ ho]; simp [eq_comm]
   · rw [lookup_writeCell_ne _ _ _ _ (Ne.symm hb)]; simp [hb]
 
+theorem writeBytesAt_nextAlloc (m : ByteMem) (base : Nat) (bs : List MemByte) :
+    (m.writeBytesAt base bs).nextAlloc = m.nextAlloc := by
+  induction bs generalizing m base with
+  | nil => rfl
+  | cons b bs ih => simp only [ByteMem.writeBytesAt]; rw [ih]; rfl
+
+theorem readBytesAt_cells (m m' : ByteMem) (hc : m'.cells = m.cells) (base n : Nat) :
+    m'.readBytesAt base n = m.readBytesAt base n := by
+  induction n generalizing base with
+  | zero => rfl
+  | succ n ih =>
+    simp only [ByteMem.readBytesAt, ByteMem.readByte, ByteMem.readAt, hc, ih]
+
 /-- Writing a cell's `rc` word (same `objs`) preserves `HeapMem` for the updated heap. -/
 theorem heapMem_setRc {φ : AddrMap} {h : Heap} {σ : ByteMem} {a : Addr} {o : HeapObj} (k : Nat)
     (H : HeapMem φ h σ) (hl : h.lookup? a = some o) (hk : 1 ≤ k) :
     HeapMem φ (h.writeCell a { o with rc := k })
       (σ.writeBytesAt (φ a) (bytes8 (BitVec.ofNat 64 k))) := by
-  obtain ⟨H1, H2, H3⟩ := H
+  obtain ⟨H1, H2, H3, H4⟩ := H
   have hlk := fun b ob => lookup_writeCell_iff h a b { o with rc := k } ob hk
   have hsz : objSize { o with rc := k } = objSize o := rfl
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro b ob hb
     rcases (hlk b ob).1 hb with ⟨rfl, rfl⟩ | ⟨_, hb⟩
     · rw [hsz]; exact H1 _ _ hl
@@ -210,6 +238,11 @@ theorem heapMem_setRc {φ : AddrMap} {h : Heap} {σ : ByteMem} {a : Addr} {o : H
         rw [ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
           rw [hlen]; exact disj_sub hd (Nat.le_refl _) (by omega) (by omega) (by omega))]
         exact hr
+  · intro b ob hb
+    rw [writeBytesAt_nextAlloc]
+    rcases (hlk b ob).1 hb with ⟨rfl, rfl⟩ | ⟨_, hb⟩
+    · rw [hsz]; exact H4 _ _ hl
+    · exact H4 _ _ hb
 
 theorem toNat_ptr {φ : AddrMap} {h : Heap} {σ : ByteMem} {a : Addr} {o : HeapObj}
     (H : HeapMem φ h σ) (hl : h.lookup? a = some o) :
@@ -247,7 +280,7 @@ theorem rtOracle_inc : ∀ φ h σ v lv h', HeapMem φ h σ → ValRel φ v lv �
     subst hp
     obtain ⟨o, hl, rfl⟩ := heapRcInc_ptr_one hi
     obtain ⟨ht, he⟩ := toNat_ptr H hl
-    have hr := (H.2.2 _ _ hl).1
+    have hr := (H.2.2.1 _ _ hl).1
     refine ⟨σ.writeBytesAt (φ a) (bytes8 (BitVec.ofNat 64 (o.rc + 1))), ?_, heapMem_setRc _ H hl (by omega)⟩
     have hadd : BitVec.ofNat 64 o.rc + 1#64 = BitVec.ofNat 64 (o.rc + 1) := by
       apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, Nat.add_mod]
@@ -293,7 +326,7 @@ theorem rtOracle_dec_shared : ∀ φ h σ v lv h', HeapMem φ h σ → ValRel φ
       obtain ⟨h1, hlt⟩ := hsh a o rfl hl
       rw [heapRcDec_ptr_one_shared hl h1 hd]
       obtain ⟨ht, he⟩ := toNat_ptr H hl
-      have hr := (H.2.2 _ _ hl).1
+      have hr := (H.2.2.1 _ _ hl).1
       refine ⟨σ.writeBytesAt (φ a) (bytes8 (BitVec.ofNat 64 (o.rc - 1))), ?_, heapMem_setRc _ H hl (by omega)⟩
       have hrt : (BitVec.ofNat 64 o.rc).toNat = o.rc := by
         rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hlt
@@ -304,5 +337,53 @@ theorem rtOracle_dec_shared : ∀ φ h σ v lv h', HeapMem φ h σ → ValRel φ
       simp only [rtOracle, ht, he, hr, decode8_bytes8]
       simp [hrt, h1]
       rw [hsub]
+
+/-- Writing outside every live region preserves the `HeapMem` read facts. -/
+theorem heapMem_frame {φ : AddrMap} {h : Heap} {σ σ' : ByteMem}
+    (H : HeapMem φ h σ) (hna : σ.nextAlloc ≤ σ'.nextAlloc)
+    (hread : ∀ q n, q + n ≤ σ.nextAlloc → σ'.readBytesAt q n = σ.readBytesAt q n) :
+    HeapMem φ h σ' := by
+  obtain ⟨H1, H2, H3, H4⟩ := H
+  refine ⟨H1, H2, ?_, fun a o hl => Nat.le_trans (H4 a o hl) hna⟩
+  intro a o hl
+  have h4 := H4 a o hl
+  unfold objSize at h4
+  obtain ⟨R1, R2, R3⟩ := H3 a o hl
+  refine ⟨by rw [hread _ _ (by omega)]; exact R1, by rw [hread _ _ (by omega)]; exact R2, ?_⟩
+  intro i v hv
+  have hi : i < o.objs.length := (List.getElem?_eq_some_iff.1 hv).1
+  obtain ⟨p, hp, hr⟩ := R3 i v hv
+  exact ⟨p, hp, by rw [hread _ _ (by omega)]; exact hr⟩
+
+/-- **`rtOracle` satisfies the `alloc_ctor` clause of `ShimOwn`.** -/
+theorem rtOracle_alloc : ∀ (φ : AddrMap) h σ (tag k sz : BitVec 32), HeapMem φ h σ →
+    ∃ σ' a, rtOracle "lean_native_rt_alloc_ctor" [.bits .i32 tag, .bits .i32 k, .bits .i32 sz] σ =
+        some { dst := some (.ptr (BitVec.ofNat 64 a)), mem := σ' } ∧
+      HeapMem φ h σ' ∧ a % 8 = 0 ∧ 0 < a ∧
+      (∀ b o, h.lookup? b = some o → rangesDisjoint (φ b) (objSize o) a (16 + 8 * k.toNat) = true) ∧
+      σ'.readBytesAt a 8 = bytes8 1#64 ∧ σ'.readBytesAt (a + 8) 8 = bytes8 (BitVec.ofNat 64 k.toNat) := by
+  intro φ h σ tag k sz H
+  have hab : σ.nextAlloc < allocBase σ := by unfold allocBase; omega
+  have hlen1 := bytes8_length 1#64
+  have hlen2 := bytes8_length (BitVec.ofNat 64 k.toNat)
+  refine ⟨allocMem σ k.toNat, allocBase σ, by simp [rtOracle]; rfl, ?_, by unfold allocBase; omega,
+    by unfold allocBase; omega, ?_, ?_, ?_⟩
+  · apply heapMem_frame H
+    · simp only [allocMem, writeBytesAt_nextAlloc]; omega
+    · intro q n hq
+      simp only [allocMem]
+      rw [ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
+            rw [hlen2]; unfold rangesDisjoint; simp; omega),
+          ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
+            rw [hlen1]; unfold rangesDisjoint; simp; omega)]
+      exact readBytesAt_cells σ { σ with nextAlloc := allocBase σ + 16 + 8 * k.toNat } rfl q n
+  · intro b o hb
+    have := H.2.2.2 b o hb
+    unfold rangesDisjoint; simp; omega
+  · simp only [allocMem]
+    rw [ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
+          rw [hlen2]; unfold rangesDisjoint; simp), ← hlen1, ByteMem.readBytesAt_writeBytesAt_same]
+  · simp only [allocMem]
+    rw [← hlen2, ByteMem.readBytesAt_writeBytesAt_same]
 
 end LeanNative.Proofs.Lowering.ObjRel
