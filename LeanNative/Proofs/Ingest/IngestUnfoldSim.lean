@@ -7,10 +7,11 @@ import LeanNative.Proofs.Ingest.IngestUnfold
 
 A variable-agreement relation between an LCNF environment and an `LNIR0` environment through an
 `IngestCtx`, its preservation by a fresh `allocVar` binding, and the simulation of the straight-line,
-heap-preserving sub-fragment (`return`, `let` of a small `Nat` literal, `erased`, `oproj`, `isShared`,
-argument-free `fvar` copy) by induction on the `LCNFEval` derivation, generalized over the context,
-the environments and the join-point tables. Heap relation here is equality (no construct of this
-sub-fragment allocates or frees).
+heap-identical sub-fragment `SL` (`return`, `inc`, `dec`, `let` of a small `Nat` literal, `erased`,
+`oproj`, `isShared`, argument-free `fvar` copy, nullary non-`Bool` constructor) by induction on the
+`LCNFEval` derivation, generalized over the context, the environments, the fuel and the join-point
+tables. The heap relation here is equality: both sides perform the same `heapRcInc`/`heapRcDec`
+and nothing else touches the heap.
 -/
 
 namespace LeanNative.Proofs.Ingest
@@ -104,11 +105,14 @@ def slValue : Lean.Compiler.LCNF.LetValue .impure → Bool
   | .oproj .. => true
   | .isShared .. => true
   | .fvar _ args => args.isEmpty
+  | .ctor c _ => !isBoolCtor c && c.size == 0 && c.usize == 0 && c.ssize == 0
   | _ => false
 
 def SL : Lean.Compiler.LCNF.Code .impure → Bool
   | .return _ => true
   | .let d k => slValue d.value && SL k
+  | .inc _ _ _ _ k => SL k
+  | .dec _ _ _ _ _ k => SL k
   | _ => false
 
 /-- Simulation of the straight-line sub-fragment: an `LCNFEval` derivation of `SL` code transfers to
@@ -186,6 +190,32 @@ theorem sim_sl {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
       refine .letOp (argVals := [v]) ?_ ?_ (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
       · simp [hA.lookup hf hlk]
       · simp [evalPrimOp, hwf]
+  | @ctorNullary ρ jps h d cinfo args k Q hv hb hs0 hu0 hss0 _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      simp only [isBoolCtor, Bool.or_eq_false_iff] at hb
+      have hz : (cinfo.size == 0 && cinfo.usize == 0 && cinfo.ssize == 0) = true := by simp [hs0, hu0, hss0]
+      obtain ⟨k', hk, rfl⟩ := lower_let_ctor_nullary_inv hv hb.1 hb.2 hz hl
+      simp only [SL, hv, Bool.and_eq_true] at hs
+      exact .letLit (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+  | inc hy _ hinc _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨vid, ty, k', hlk, hk, rfl⟩ := lower_inc_inv hl
+      simp only [SL] at hs
+      exact .rcInc (hA.lookup hy hlk) hinc (ih n _ _ _ _ jpsN hs hk hw hA)
+  | dec hy _ hdec _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨vid, ty, k', hlk, hk, rfl⟩ := lower_dec_inv hl
+      simp only [SL] at hs
+      exact .rcDec (hA.lookup hy hlk) hdec (ih n _ _ _ _ jpsN hs hk hw hA)
   | _ =>
     intro _ _ _ _ _ _ hs
     simp_all [SL, slValue]
