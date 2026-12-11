@@ -196,7 +196,7 @@ theorem sl_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) :
       ∃ more op ty v σ', st'.blocks = st.blocks ++
           [{ label := lbl, phis := phis, body := acc ++ more, term := .ret (some (rt, op)) }] ∧
         execInstrsBy R σ more = .inr σ' ∧ Q v h ∧ ValLL ty v (evalTypedOperand σ' rt op) ∧
-        llvmTypeOfLNIR ty = rt := by
+        llvmTypeOfLNIR ty = rt ∧ st'.allJps = st.allJps := by
   intro fuel
   induction fuel with
   | zero => intro lbl phis acc st c st' env h Q σ _ hl; simp [lowerCodeCFG] at hl
@@ -214,7 +214,7 @@ theorem sl_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) :
         | ret hv _ hQ =>
           obtain ⟨v', h1, h2, -, h4⟩ := hE x ty op hx
           rw [hv] at h1; cases h1
-          refine ⟨[], op, ty, _, σ, by simp, rfl, hQ, ?_, hty⟩
+          refine ⟨[], op, ty, _, σ, by simp, rfl, hQ, ?_, hty, rfl⟩
           rcases h4 with ⟨r, rfl, -⟩ | ⟨w, b, rfl⟩ <;> exact h2
     case letLit dst ty lit k =>
       cases lit with
@@ -262,9 +262,108 @@ theorem sl_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) :
             bin_sim (R := R) (dst := varReg dst st.nextTmp) hc.1 h hA hB
           rw [hev] at hprim; cases hprim
           have hE' := EnvLL.bindFresh (d := dst) hE hvl (bin_norm hc.1 h hev)
-          obtain ⟨more, op', ty', v', σ', hb, hx, hQ, hv, ht⟩ := ih lbl phis _ _ k st' _ h Q _ hc.2 hl hE' hk
+          obtain ⟨more, op', ty', v', σ', hb, hx, hQ, hv, ht, hj⟩ := ih lbl phis _ _ k st' _ h Q _ hc.2 hl hE' hk
           refine ⟨binInstr op (varReg dst st.nextTmp) (intWidthOfScalar (binScalar op)) oa ob :: more,
-            op', ty', v', σ', ?_, ?_, hQ, hv, ht⟩
+            op', ty', v', σ', ?_, ?_, hQ, hv, ht, hj⟩
           · rw [hb]; simp [LowerState.bindVar, LowerState.freshVarReg]
           · simp [execInstrsBy, hstep, hx]
     all_goals simp [slCode] at hc
+
+/-! ## Whole functions with a straight-line body -/
+
+/-- One iteration of `lowerDeclToFn`'s parameter loop. -/
+def paramStep (b : LowerState × List LLVMParam) (p : Param) : LowerState × List LLVMParam :=
+  ((b.1.freshVarReg p.id).2.bindVar p.id p.ty (.reg (b.1.freshVarReg p.id).1),
+    b.2 ++ [{ name := (b.1.freshVarReg p.id).1, ty := llvmTypeOfLNIR p.ty }])
+
+theorem paramLoop_inv : ∀ (ps : List Param) vals args (st : LowerState) acc env env' σ,
+    ArgsLL ps vals args → ArgsNorm vals → EnvLL st env σ → bindParamList ps vals env = some env' →
+    ∃ ps' σ', (ps.foldl paramStep (st, acc)).2 = acc ++ ps' ∧ bindArgs σ ps' args = some σ' ∧
+      EnvLL (ps.foldl paramStep (st, acc)).1 env' σ' ∧
+      (ps.foldl paramStep (st, acc)).1.blocks = st.blocks ∧
+      (ps.foldl paramStep (st, acc)).1.allJps = st.allJps
+  | [], vals, args, st, acc, env, env', σ, hA, _, hE, hb => by
+    cases vals <;> cases args <;> simp [ArgsLL] at hA
+    simp [bindParamList] at hb; subst hb
+    exact ⟨[], σ, by simp, rfl, hE, rfl, rfl⟩
+  | p :: ps, vals, args, st, acc, env, env', σ, hA, hN, hE, hb => by
+    cases vals with
+    | nil => simp [ArgsLL] at hA
+    | cons v vs =>
+      cases args with
+      | nil => simp [ArgsLL] at hA
+      | cons a as =>
+        obtain ⟨hv, hA'⟩ := hA
+        have hE' := EnvLL.bindFresh (d := p.id) hE hv (hN v (by simp))
+        obtain ⟨ps', σ', h1, h2, h3, h4, h5⟩ := paramLoop_inv ps vs as (paramStep (st, acc) p).1 (paramStep (st, acc) p).2 _ env' _
+          hA' (fun x hx => hN x (by simp [hx])) hE' hb
+        refine ⟨{ name := varReg p.id st.nextTmp, ty := llvmTypeOfLNIR p.ty } :: ps', σ', ?_, ?_, h3, h4, h5⟩
+        · simp only [List.foldl_cons]; refine h1.trans ?_; simp [paramStep, LowerState.freshVarReg]
+        · simpa [bindArgs] using h2
+
+theorem drain_nil (rt : LLVMType) (n c : Nat) (st : LowerState) (h : st.allJps = []) :
+    drainDeferredJPs rt (n + 1) c st = some st := by
+  simp [drainDeferredJPs, h]
+
+theorem mapM_some_id (l : List LLVMBlock) : l.mapM (fun b => some b) = some l := by
+  induction l with
+  | nil => rfl
+  | cons b t ih => simp [List.mapM_cons, ih]
+
+theorem attach_nil (st : LowerState) (h : st.allJps = []) : attachJPPhis st = some st.blocks := by
+  simp [attachJPPhis, h, mapM_some_id]
+
+/-- A declaration whose body is straight-line scalar code: its lowered function returns a value
+    related to every `LNIR0` result, for every normalized argument list. -/
+theorem sl_decl_sim {localSigs ext fuel d fn exts vals args env prog h Q} (R : RunCall)
+    (mem : ByteMem) (globals : List (GlobalSym × BitVec 64)) (k : Nat)
+    (hsl : slCode d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
+    (hA : ArgsLL d.params vals args) (hN : ArgsNorm vals)
+    (hb : bindParamList d.params vals [] = some env) (hO : OmniEval prog env [] h d.body Q) :
+    ∃ entry σ lv mem' v ty, fn.blocks = [entry] ∧ bindArgs { mem := mem, globals := globals } fn.params args = some σ ∧
+      execBlockBy R fn (k + 1) σ entry = .returned (some lv) mem' ∧ Q v h ∧ ValLL ty v lv ∧
+      llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
+  simp only [lowerDeclToFn, List.forIn_pure_yield_eq_foldl] at hl
+  split at hl
+  · simp at hl
+  · have hE0 : EnvLL ({ localSigs := localSigs, externSigs := ext } : LowerState) [] { mem := mem, globals := globals } := by
+      intro x ty op hx; simp [LowerState.lookupVar?] at hx
+    obtain ⟨ps', σ, h1, h2, h3, h4, h5⟩ := paramLoop_inv d.params vals args
+      ({ localSigs := localSigs, externSigs := ext } : LowerState) [] [] env _ hA hN hE0 hb
+    have hfold : List.foldl (fun (b : LowerState × List LLVMParam) (a : Param) =>
+        ((b.fst.freshVarReg a.id).snd.bindVar a.id a.ty (Operand.reg (b.fst.freshVarReg a.id).fst),
+          b.snd ++ [({ name := (b.fst.freshVarReg a.id).fst, ty := llvmTypeOfLNIR a.ty } : LLVMParam)]))
+        (({ localSigs := localSigs, externSigs := ext } : LowerState), ([] : List LLVMParam)) d.params =
+        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, []) := rfl
+    rw [hfold] at hl
+    simp only [pure, bind, Option.bind] at hl
+    split at hl
+    · simp at hl
+    · rename_i st1 hst1
+      obtain ⟨more, op, ty, v, σ', hbl, hx, hQ, hv, ht, hj⟩ :=
+        sl_sim _ R prog [] fuel "entry" [] [] _ d.body st1 env h Q σ hsl hst1 h3 hO
+      have hj0 : st1.allJps = [] := by rw [hj, h5]
+      cases fuel with
+      | zero => simp [lowerCodeCFG] at hst1
+      | succ f =>
+        dsimp only at hl
+        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, Option.some.injEq, Prod.mk.injEq] at hl
+        obtain ⟨rfl, rfl⟩ := hl
+        rw [h4] at hbl
+        refine ⟨{ label := "entry", phis := [], body := more, term := .ret (some (llvmTypeOfLNIR d.retTy, op)) },
+          σ, _, σ'.mem, v, ty, by simp [hbl], by simpa [h1] using h2, ?_, hQ, hv, ht⟩
+        simp [execBlockBy, evalPhis, commitPhis, hx]
+
+/-- `sl_decl_sim` through `execFn`, with every amount of fuel above zero. -/
+theorem sl_execFn {localSigs ext fuel d fn exts vals args env prog h Q} (ll : LLVMModule)
+    (mem0 : ByteMem) (globals : List (GlobalSym × BitVec 64)) (k : Nat)
+    (hg : initGlobals ll = some (mem0, globals))
+    (hsl : slCode d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
+    (hA : ArgsLL d.params vals args) (hN : ArgsNorm vals)
+    (hb : bindParamList d.params vals [] = some env) (hO : OmniEval prog env [] h d.body Q) :
+    ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧ ValLL ty v lv ∧
+      llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
+  obtain ⟨entry, σ, lv, mem', v, ty, hfb, hbind, hex, hQ, hv, ht⟩ :=
+    sl_decl_sim (runCallWith ll (k + 1)) mem0 globals k hsl hl hA hN hb hO
+  refine ⟨lv, v, ty, ?_, hQ, hv, ht⟩
+  simp [execFn, hg, hfb, hbind, execBlock, hex, calleeResToOutcome]
