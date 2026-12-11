@@ -23,6 +23,13 @@ import LeanNative.Proofs.Passes.DagEmbedProofs
 import LeanNative.Proofs.Passes.AiPccJoinProofs
 import LeanNative.Proofs.Passes.DagLandProofs
 import LeanNative.Proofs.Passes.GuardVectorProofs
+import LeanNative.Proofs.Passes.ModRefines
+import LeanNative.Proofs.Passes.ValNormPost
+import LeanNative.Proofs.Passes.WordPeepholeRules2
+import LeanNative.Proofs.Passes.WordPeepholeFacts
+import LeanNative.Proofs.Passes.PerceusRC
+import LeanNative.Proofs.Passes.WordPeepholePass
+import LeanNative.Proofs.Passes.UnboxDeadTupleReject
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -477,6 +484,181 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_sound
   , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn
   , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_not_admitted
+  -- Track A (Lean-Native Prover mission): ModRefines, ValNorm, WordPeephole rules/facts, PerceusRC
+  , ``LeanNative.Proofs.Passes.ModRefines.ModRefines.refl
+  , ``LeanNative.Proofs.Passes.ModRefines.ModRefines.trans
+  , ``LeanNative.Proofs.Passes.ModRefines.ModRefines.foldl
+  , ``LeanNative.Proofs.Passes.ModRefines.optimizeModuleCore_refines_of_passes
+  , ``LeanNative.Proofs.Passes.ModRefines.retLitMutant_not_modRefines
+  , ``LeanNative.Proofs.Passes.ValNorm.clamp_clamp
+  , ``LeanNative.Proofs.Passes.ValNorm.valNorm_word_clamp
+  , ``LeanNative.Proofs.Passes.ValNorm.valNorm_word_zero
+  , ``LeanNative.Proofs.Passes.ValNorm.valNorm_bool
+  , ``LeanNative.Proofs.Passes.ValNorm.clamp_intMin
+  , ``LeanNative.Proofs.Passes.ValNorm.lookupScalarAtByte_clamp
+  , ``LeanNative.Proofs.Passes.ValNorm.lookup_mem
+  , ``LeanNative.Proofs.Passes.ValNorm.evalPrimOp_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.lookup_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.bind_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.mapM_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.bindParamList_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.foldl_bind_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.writeCell_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.eraseCell_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.lookup_objs_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.heapAlloc_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.heapRcInc_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.heapRcDec_norm_step
+  , ``LeanNative.Proofs.Passes.ValNorm.heapRcDec_norm_aux
+  , ``LeanNative.Proofs.Passes.ValNorm.heapRcDec_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.heapReuse_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.matchCases_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.jpsNorm_filter
+  , ``LeanNative.Proofs.Passes.ValNorm.jpsNorm_find
+  , ``LeanNative.Proofs.Passes.ValNorm.evalLit_norm
+  , ``LeanNative.Proofs.Passes.ValNorm.extNorm_none
+  , ``LeanNative.Proofs.Passes.ValNorm.OmniEval.norm_post
+  , ``LeanNative.Proofs.Passes.ValNorm.addZeroCases_peephole
+  , ``LeanNative.Proofs.Passes.ValNorm.addZeroCases_unnormalized_not_refines
+  , ``LeanNative.Proofs.Passes.ValNorm.unnormalized_word
+  , ``LeanNative.Proofs.Passes.WordClamp.mask64_toNat
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_toNat
+  , ``LeanNative.Proofs.Passes.WordClamp.pow_dvd
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_eq_iff
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_add
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_mul
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_sub
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_neg
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_not
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_xor
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_and
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_or
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_idem
+  , ``LeanNative.Proofs.Passes.WordClamp.shiftMask_and_mask
+  , ``LeanNative.Proofs.Passes.WordClamp.one_shl_eq
+  , ``LeanNative.Proofs.Passes.WordClamp.one_shl_toNat
+  , ``LeanNative.Proofs.Passes.WordClamp.tmpShift_toNat
+  , ``LeanNative.Proofs.Passes.WordClamp.pow2Search_spec
+  , ``LeanNative.Proofs.Passes.WordClamp.exactPow2Shift_spec
+  , ``LeanNative.Proofs.Passes.WordClamp.pow_lt_64
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_mul_pow2
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_udiv_pow2
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_urem_pow2
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_xor_left
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_xor_cancel_right
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_xor_cancel_left
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_not_not
+  , ``LeanNative.Proofs.Passes.WordClamp.clamp_neg_neg
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.sty_beq
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.find_key
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.lookupFact_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.lookupConst_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.lookupAnyConst_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.mapM2
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.step_copy
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.step_lit
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.inv_word2
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.inv_word1
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.step_same
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.add_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.one_shl_ne_zero
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.sameVar
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.sub_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.mul_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.clamp_ite
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.clamp_zero
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.udiv_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.urem_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.clamp_or_mask
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.clamp_mask
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.mapM1
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.band_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.bor_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.bxor_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.shl_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.lshr_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.not_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.neg_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.select_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.rewriteOp_sound
+  , ``LeanNative.Proofs.Passes.PerceusRC.writeCell_writeCell
+  , ``LeanNative.Proofs.Passes.PerceusRC.lookup_writeCell_self
+  , ``LeanNative.Proofs.Passes.PerceusRC.heapRcInc_zero
+  , ``LeanNative.Proofs.Passes.PerceusRC.heapRcDec_zero
+  , ``LeanNative.Proofs.Passes.PerceusRC.heapRcInc_add
+  , ``LeanNative.Proofs.Passes.PerceusRC.OmniEval.rcInc_zero_elim
+  , ``LeanNative.Proofs.Passes.PerceusRC.OmniEval.rcDec_zero_elim
+  , ``LeanNative.Proofs.Passes.PerceusRC.OmniEval.rcInc_merge
+  , ``LeanNative.Proofs.Passes.PerceusRC.rcInc_zero_refinesOn
+  , ``LeanNative.Proofs.Passes.PerceusRC.rcDec_zero_refinesOn
+  , ``LeanNative.Proofs.Passes.PerceusRC.rcInc_merge_refinesOn
+  , ``LeanNative.Proofs.Passes.PerceusRC.perceus_elides_rcInc_zero
+  , ``LeanNative.Proofs.Passes.PerceusRC.perceus_elides_rcDec_zero
+  , ``LeanNative.Proofs.Passes.PerceusRC.perceus_merges_rcInc
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.lb_ne
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.lb_self
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.mem_eraseFact
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factHolds_bind_other
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factsSound_nil
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factsSound_erase
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factsSound_erase_same
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factsSound_bind
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factHolds_lit
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factHolds_word
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factHolds_copy
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factHolds_bxor
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factHolds_not
+  , ``LeanNative.Proofs.Passes.WordPeepholeRules.factHolds_neg
+  -- Track A: WordPeephole simulation and PassSound, Unbox dead-tuple rejection
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.foldl_max_ge_init
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.le_foldl_max
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.foldl_maxf_ge_init
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.le_foldl_maxf
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.agree_bind
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.agree_bind_high
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.agree_foldl_bind
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.agree_bindParamList
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.mapM_congr
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.agree_mapM
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.agree_scalars
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.agree_evalGuard
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.frame_trans
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.frame_mono
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.frame_bind
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.frame_foldl_bind
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.frame_bindParamList
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.mem_foldl_erase
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.factHolds_frame
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.factsSound_foldl_erase_frame
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.frame_bind_same
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.copy_inv
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.rewriteOp_litThenOp
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.peepholeCode_mono
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.peepholeAlt_mono
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.peepholeAltList_mono
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.peepholeOpt_mono
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.jpFacts_eq
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.jpRel_id
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.jpsRel_filter
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.jpsRel_find
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.matchCases_sim
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.find_runDecl
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.find_runDecl_none
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.runDecl_body
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.runDecl_params
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.body_lt_maxVar
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.factHolds_litClamp
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.evalLit_clamp
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.opFacts_sound
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.scalars_bound
+  , ``LeanNative.Proofs.Passes.WordPeepholeSim.peepholeCode_sim
+  , ``LeanNative.Proofs.Passes.WordPeepholePass.wordPeephole_passSound
+  , ``LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
+  , ``LeanNative.Proofs.Passes.WordPeepholePass.wordPeephole_passSound_witness
+  , ``LeanNative.Proofs.Passes.WordPeepholePass.wordPeephole_not_passSound_unnormalized
+  , ``LeanNative.Proofs.Passes.UnboxDeadTupleReject.addrExt_normalizing
+  , ``LeanNative.Proofs.Passes.UnboxDeadTupleReject.unbox_deadTuple
+  , ``LeanNative.Proofs.Passes.UnboxDeadTupleReject.unbox_not_passSound_addrExt
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
