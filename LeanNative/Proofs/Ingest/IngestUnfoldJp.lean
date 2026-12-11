@@ -1,11 +1,13 @@
 import LeanNative.Proofs.Ingest.IngestUnfoldSim
 import LeanNative.Proofs.Ingest.IngestUnfoldHyp
 import LeanNative.Proofs.Ingest.IngestSimHeap
+import LeanNative.Proofs.Ingest.IngestSimPrimStep
 
 /-!
 # Track C (stream C4): join points (`jp` / `jmp`) in the ingest simulation
 
-`sim_cf` extends `sim_sl` to the control fragment `CF` (straight-line code plus `jp`, `jmp`), for
+`sim_cf` extends `sim_sl` to the control fragment `CF` (straight-line code, `Bool` constructors under
+C1's `boolCidxOK`, scalar intrinsics via C2's `PrimAgree`/`resolveArgs_fvars_agree`, plus `jp`, `jmp`), for
 world-free code: no `lcVoid` binder or parameter, so ingest's `stripWorldArgs` is the identity
 (invariant `NoUnit` on `IngestCtx.vars`).
 
@@ -22,6 +24,7 @@ namespace LeanNative.Proofs.Ingest
 open Lean (FVarId)
 open LeanNative.IR LeanNative.IR.LCNFIngest LeanNative.Semantics
 open LeanNative.Semantics.LCNFImpure
+open LeanNative.Proofs.Ingest.PrimAgree
 
 /-! ## The control fragment -/
 
@@ -33,9 +36,16 @@ def notVoidTy (ty : Lean.Expr) : Bool :=
 theorem notVoidTy_ne {ty : Lean.Expr} (h : notVoidTy ty = true) : classifyImpureType? ty ≠ .ok .unit := by
   intro he; simp [notVoidTy, he] at h
 
+/-- Let values of `CF`: `slValue`, `Bool` constructors with C1's `boolCidxOK`, scalar intrinsics
+    (C2's `sim_fapPrim` route). -/
+def cfValue (ty : Lean.Expr) : Lean.Compiler.LCNF.LetValue .impure → Bool
+  | .ctor c args pf => (isBoolCtor c && boolCidxOK c) || slValue ty (.ctor c args pf)
+  | .fap fn _ _ => (matchScalarPrimOp? fn).isSome
+  | v => slValue ty v
+
 def CF : Lean.Compiler.LCNF.Code .impure → Bool
   | .return _ => true
-  | .let d k => slValue d.type d.value && notVoidTy d.type && CF k
+  | .let d k => cfValue d.type d.value && notVoidTy d.type && CF k
   | .inc _ _ _ _ k => CF k
   | .dec _ _ _ _ _ k => CF k
   | .jp (.mk _ _ ps _ body) k => ps.toList.all (fun p => notVoidTy p.type) && CF body && CF k
@@ -289,6 +299,18 @@ theorem resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {h : Heap} {Q : Val →
 
 /-! ## The simulation on `CF` -/
 
+theorem ite_eq_or {α : Type} {P : Prop} [Decidable P] {a b c : α} :
+    (if P then a else b) = c ↔ (P ∧ a = c) ∨ (¬P ∧ b = c) := by
+  by_cases hP : P <;> simp [hP]
+
+/-- Scalar intrinsics never produce a world token. -/
+theorem matchScalarPrimOp?_ty {fn : Lean.Name} {op : LNIR0.PrimOp} {ty : LNIRType}
+    (h : matchScalarPrimOp? fn = some (op, ty)) : ty ≠ .unit := by
+  unfold matchScalarPrimOp? at h
+  intro hty; subst hty
+  simp (config := {maxSteps := 5000000}) only [ite_eq_or, Option.some.injEq, Prod.mk.injEq, reduceCtorEq,
+    and_false, or_false] at h
+
 theorem obj_ne_unit : LNIRType.obj ≠ .unit := fun h => by cases h
 theorem scalar_ne_unit (s : ScalarTy) : LNIRType.scalar s ≠ .unit := fun h => by cases h
 
@@ -328,7 +350,7 @@ theorem sim_cf {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
               (hA.bind hw _ _ _) (JPOK_ctx (c1 := ctx) rfl hJ))
           · cases hlv
         · cases hlo
-      | str _ => simp [slValue] at hs
+      | str _ => simp [cfValue, slValue] at hs
       | _ =>
         have hlo' := hlo
         simp only [litOf, Except.ok.injEq, Prod.mk.injEq] at hlo
@@ -426,8 +448,85 @@ theorem sim_cf {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
       · simp [evalPrimOp, hbits]
   | unboxWide hv hs1 hbits _ _ _ _ _ =>
     intro _ _ _ _ _ _ _ hs
-    simp only [CF, hv, slValue, hs1, Bool.and_eq_true, decide_eq_true_eq] at hs
+    simp only [CF, hv, cfValue, slValue, hs1, Bool.and_eq_true, decide_eq_true_eq] at hs
     omega
+  | @ctorBool ρ jps h d cinfo args k Q hv hb _ ih =>
+    intro n ctx c ctx' env jpsN kk hs hl hw hn hA hJ
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      simp only [CF, hv, cfValue, hb, Bool.true_and, Bool.and_eq_true, Bool.or_eq_true] at hs
+      have hcid : boolCidxOK cinfo = true := by
+        rcases hs.1.1 with h1 | h1
+        · exact h1
+        · simp [slValue, hb] at h1
+      have hcont : ∀ (b : BitVec 64), evalLit (.word .i8 b) = .word .i8 (BitVec.ofNat 64 cinfo.cidx) →
+          ∀ k', lowerImpureCode n (ctx.allocVar d.fvarId (.scalar .i8)).2 k = .ok (k', ctx') →
+          OmniEval progN env jpsN h (.letLit ctx.nextVar (.scalar .i8) (.word .i8 b) k') Q := by
+        intro b hb' k' hk
+        refine .letLit ?_
+        rw [hb']
+        exact ih n _ _ _ _ jpsN kk hs.2 hk (allocVar_wf hw _ _) (hn.alloc (scalar_ne_unit _) _)
+          (hA.bind hw _ _ _) (JPOK_ctx (c1 := ctx) rfl hJ)
+      by_cases hf : (cinfo.name == ``Bool.false) = true
+      · obtain ⟨k', hk, rfl⟩ := lower_let_ctor_false_inv hv hf hl
+        have h0 : cinfo.cidx = 0 := by
+          have := (Bool.and_eq_true_iff.1 hcid).1
+          simp only [bne, hf, Bool.not_true, Bool.false_or, beq_iff_eq] at this
+          exact this
+        exact hcont _ (by rw [h0]; decide) k' hk
+      · have hf' : (cinfo.name == ``Bool.false) = false := by simpa using hf
+        have ht : (cinfo.name == ``Bool.true) = true := by
+          simp only [isBoolCtor, hf', Bool.false_or] at hb; exact hb
+        obtain ⟨k', hk, rfl⟩ := lower_let_ctor_true_inv hv hf' ht hl
+        have h1 : cinfo.cidx = 1 := by
+          have := (Bool.and_eq_true_iff.1 hcid).2
+          simp only [bne, ht, Bool.not_true, Bool.false_or, beq_iff_eq] at this
+          exact this
+        exact hcont _ (by rw [h1]; decide) k' hk
+  | @fapPrim ρ jps h d fn args vs v k Q hv hvs hf _ ih =>
+    intro n ctx c ctx' env jpsN kk hs hl hw hn hA hJ
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      simp only [CF, hv, Bool.and_eq_true] at hs
+      have hne := fap_prim_xor_call hf
+      cases hm : matchScalarPrimOp? fn with
+      | none => exact absurd hm hne
+      | some p =>
+        obtain ⟨op, opTy⟩ := p
+        have hty := matchScalarPrimOp?_ty hm
+        have hfv := fapPrim_args_fvars hvs hf
+        by_cases hb : (opTy == .scalar .i1) = true
+        · obtain ⟨argIds, ctx1, wrap, k', hr, hk, rfl⟩ := lower_let_fap_prim_i1_inv (pf := rfl) hv hm hb hl
+          obtain ⟨rfl, rfl, hmap⟩ := resolveArgs_fvars_agree hA args.toList vs hvs hfv _ _ _ hr
+          have hty1 : opTy = .scalar .i1 := (lnirType_beq_i1 opTy).1 hb
+          have hcmp := lcnfScalarFap_agree_cmp hm hty1 vs h
+          rw [hf] at hcmp
+          obtain ⟨cbit, hcb, hz⟩ := Option.bind_eq_some_iff.1 hcmp
+          have hA1 := allocTemp_varAgree hA hw cbit
+          have hw1 := allocTemp_wf hw
+          refine .letOp (argVals := vs) hmap hcb (.letOp (argVals := [cbit]) ?_ hz ?_)
+          · simp [venv_lookup_bind_self]
+          · exact ih n _ _ _ _ jpsN kk hs.2 hk (allocVar_wf hw1 _ _)
+              ((hn.of_vars (c2 := ctx1.allocTemp.2) rfl).alloc (scalar_ne_unit _) _) (hA1.bind hw1 _ _ _)
+              (JPOK_ctx (c1 := ctx1) rfl hJ)
+        · have hb' : (opTy == .scalar .i1) = false := by simpa using hb
+          obtain ⟨argIds, ctx1, wrap, k', hr, hk, rfl⟩ := lower_let_fap_prim_inv (pf := rfl) hv hm hb' hl
+          obtain ⟨rfl, rfl, hmap⟩ := resolveArgs_fvars_agree hA args.toList vs hvs hfv _ _ _ hr
+          have hty1 : opTy ≠ .scalar .i1 := fun he => hb ((lnirType_beq_i1 opTy).2 he)
+          have hval := lcnfScalarFap_agree_val hm hty1 vs h
+          rw [hf] at hval
+          exact .letOp (argVals := vs) hmap hval (ih n _ _ _ _ jpsN kk hs.2 hk (allocVar_wf hw _ _)
+            (hn.alloc hty _) (hA.bind hw _ _ _) (JPOK_ctx (c1 := ctx1) rfl hJ))
+  | fapLocal hv _ hnp _ _ _ _ _ _ _ =>
+    intro _ _ _ _ _ _ _ hs
+    simp only [CF, hv, cfValue, Bool.and_eq_true, matchScalarPrimOp?_none_of_nonprim hnp] at hs
+    simp at hs
+  | fapExt hv _ hnp _ _ _ _ =>
+    intro _ _ _ _ _ _ _ hs
+    simp only [CF, hv, cfValue, Bool.and_eq_true, matchScalarPrimOp?_none_of_nonprim hnp] at hs
+    simp at hs
   | @jp ρ jps h fid bn ps ty body k Q _ ih =>
     intro n ctx c ctx' env jpsN kk hs hl hw hn hA hJ
     cases n with
@@ -474,7 +573,7 @@ theorem sim_cf {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
         (JPOK_ctx hjps hJB)
   | _ =>
     intro _ _ _ _ _ _ _ hs
-    simp_all [CF, slValue]
+    simp_all [CF, cfValue, slValue]
 
 /-- `ingest_sound` on the control fragment `CF` (straight-line code, `jp`, `jmp`) for world-free
     declarations (`eraseWorld` is the identity), with C1's `bindL?` entry hypothesis. -/
