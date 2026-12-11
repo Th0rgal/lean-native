@@ -1116,4 +1116,228 @@ theorem lower_grows : ∀ (n : Nat) (ctx : IngestCtx) (code : Lean.Compiler.LCNF
         exact cont (bav _ hb) hk
     | «fun» _ _ hp => cases hp
 
+/-! ## Fuel monotonicity -/
+
+/-- One more unit of fuel never changes a successful lowering. -/
+theorem lower_succ : ∀ (n : Nat) (ctx : IngestCtx) (code : Lean.Compiler.LCNF.Code .impure) (c : LNIR0.Code)
+    (ctx' : IngestCtx), lowerImpureCode n ctx code = .ok (c, ctx') → lowerImpureCode (n + 1) ctx code = .ok (c, ctx')
+  | 0, ctx, code, c, ctx', h => absurd h (lower_zero ctx code _)
+  | n + 1, ctx, code, c, ctx', h => by
+    have S := lower_succ n
+    cases code with
+    | «return» fv =>
+      obtain ⟨vid, ty, hl, rfl, rfl⟩ := lower_return_inv h
+      simp [lowerImpureCode, hl]
+    | unreach t =>
+      obtain ⟨rfl, rfl⟩ := lower_unreach_inv h
+      simp [lowerImpureCode]
+    | inc fv m ch pe k =>
+      obtain ⟨vid, ty, k', hl, hk, rfl⟩ := lower_inc_inv h
+      simp [lowerImpureCode, hl, S _ _ _ _ hk, bind, Except.bind]
+    | dec fv m ch pe ps k =>
+      obtain ⟨vid, ty, k', hl, hk, rfl⟩ := lower_dec_inv h
+      simp [lowerImpureCode, hl, S _ _ _ _ hk, bind, Except.bind]
+    | del fv k =>
+      obtain ⟨vid, ty, k', hl, hk, rfl⟩ := lower_del_inv h
+      simp [lowerImpureCode, hl, S _ _ _ _ hk, bind, Except.bind]
+    | jp fd k =>
+      obtain ⟨jpFv, bn, params, ty, body⟩ := fd
+      obtain ⟨lp, cb, wb, lb, ctx2, lk, hb, hbody, hk, rfl⟩ := lower_jp_inv h
+      simp [lowerImpureCode, hb, S _ _ _ _ hbody, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+    | jmp jpFv args =>
+      obtain ⟨jpId, argIds, wrap, hl, hr, rfl⟩ := lower_jmp_inv h
+      simp [lowerImpureCode, hl, hr, bind, Except.bind]
+    | cases cs =>
+      obtain ⟨tn, rt, scrutFv, alts⟩ := cs
+      obtain ⟨scrutId, sty, lnAlts, lnDef, hl, hr, rfl⟩ := lower_cases_inv h
+      have alts_s : ∀ (as : List (Lean.Compiler.LCNF.Alt .impure)) (c0 : IngestCtx) acc d r,
+          lowerImpureCode.lowerAlts n sty as c0 acc d = .ok r →
+          lowerImpureCode.lowerAlts (n + 1) sty as c0 acc d = .ok r := by
+        intro as
+        induction as with
+        | nil => intro c0 acc d r hl; rw [lowerAlts_nil hl]; rfl
+        | cons alt rest ih =>
+          intro c0 acc d r hl
+          cases alt with
+          | ctorAlt cinfo body pf =>
+            obtain ⟨b', cAfter, hb, hl⟩ := lowerAlts_ctor_inv hl
+            simp only [lowerImpureCode.lowerAlts, S _ _ _ _ hb, bind, Except.bind]
+            have := ih _ _ _ _ hl
+            cases sty <;> exact this
+          | default body =>
+            obtain ⟨b', cAfter, hb, hl⟩ := lowerAlts_default_inv hl
+            simp only [lowerImpureCode.lowerAlts, S _ _ _ _ hb, bind, Except.bind]
+            exact ih _ _ _ _ hl
+          | alt _ _ _ hp => cases hp
+      simp [lowerImpureCode, hl, alts_s _ _ _ _ _ hr, bind, Except.bind]
+    | oset xFv i y k =>
+      obtain ⟨xId, xTy, yIds, ctx1, wrap, k', hl, hr, hk, rfl⟩ := lower_oset_inv h
+      simp [lowerImpureCode, hl, hr, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+    | uset xFv i yFv k =>
+      obtain ⟨xId, xTy, yId, yTy, k', hl, hy, hk, rfl⟩ := lower_uset_inv h
+      simp [lowerImpureCode, hl, hy, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+    | sset xFv i off yFv ty k =>
+      obtain ⟨xId, xTy, yId, yTy, shim, sw, k', hl, hy, hs, hk, rfl⟩ := lower_sset_inv h
+      simp [lowerImpureCode, hl, hy, hs, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+    | setTag xFv cidx k =>
+      obtain ⟨xId, xTy, k', hl, hk, rfl⟩ := lower_setTag_inv h
+      simp [lowerImpureCode, hl, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+    | «fun» _ _ hp => cases hp
+    | «let» ld k =>
+      obtain ⟨dstTy, hty⟩ := lower_let_head h
+      cases hv : ld.value with
+      | proj _ _ _ hp => cases hp
+      | const _ _ _ hp => cases hp
+      | lit lv =>
+        obtain ⟨litVal, ty, k', hl, hk, rfl⟩ := lower_let_lit_inv hv h
+        cases lv with
+        | nat m =>
+          simp only [litOf] at hl
+          split at hl
+          · rename_i hm
+            simp only [Except.ok.injEq, Prod.mk.injEq] at hl
+            obtain ⟨rfl, rfl⟩ := hl
+            simp [lowerImpureCode, hty, hv, hm, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+          · simp at hl
+        | str _ => simp [litOf] at hl
+        | _ =>
+          simp only [litOf, Except.ok.injEq, Prod.mk.injEq] at hl
+          obtain ⟨rfl, rfl⟩ := hl
+          simp [lowerImpureCode, hty, hv, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | erased =>
+        obtain ⟨k', hk, rfl⟩ := lower_let_erased_inv hv h
+        simp [lowerImpureCode, hty, hv, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | oproj idx srcFv ch =>
+        obtain ⟨srcId, sty, k', hl, hk, rfl⟩ := lower_let_oproj_inv hv h
+        simp [lowerImpureCode, hty, hv, hl, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | uproj idx srcFv ch =>
+        obtain ⟨srcId, sty, k', hl, hk, rfl⟩ := lower_let_uproj_inv hv h
+        simp [lowerImpureCode, hty, hv, hl, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | sproj m off srcFv ch =>
+        obtain ⟨srcId, sty, s', k', hty', hl, hk, rfl⟩ := lower_let_sproj_inv hv h
+        simp [lowerImpureCode, hty', hv, hl, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | isShared srcFv ch =>
+        obtain ⟨srcId, sty, k', hl, hk, rfl⟩ := lower_let_isShared_inv hv h
+        simp [lowerImpureCode, hty, hv, hl, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | unbox srcFv ch =>
+        obtain ⟨srcId, sty, s', k', hty', hl, hk, rfl⟩ := lower_let_unbox_inv hv h
+        by_cases hb : s'.bits ≤ 32 <;>
+          simp [lowerImpureCode, hty', hv, hl, hb, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | reset sz srcFv ch =>
+        obtain ⟨srcId, sty, k', hl, hk, rfl⟩ := lower_let_reset_inv hv h
+        simp [lowerImpureCode, hty, hv, hl, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | reuse slotFv cinfo upd args pf =>
+        obtain ⟨slotId, ov, sv, ctx1, wrap, k', hl, hc, hk, rfl⟩ := lower_let_reuse_inv hv h
+        simp [lowerImpureCode, hty, hv, hl, hc, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | ctor cinfo args pf =>
+        cases hf : (cinfo.name == ``Bool.false)
+        · cases ht : (cinfo.name == ``Bool.true)
+          · cases hz : (cinfo.size == 0 && cinfo.usize == 0 && cinfo.ssize == 0)
+            · obtain ⟨ov, sv, ctx1, wrap, k', hc, hk, rfl⟩ := lower_let_ctor_alloc_inv hv hf ht hz h
+              simp [lowerImpureCode, hty, hv, hf, ht, hz, hc, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+            · obtain ⟨k', hk, rfl⟩ := lower_let_ctor_nullary_inv hv hf ht hz h
+              simp [lowerImpureCode, hty, hv, hf, ht, hz, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+          · obtain ⟨k', hk, rfl⟩ := lower_let_ctor_true_inv hv hf ht h
+            simp [lowerImpureCode, hty, hv, hf, ht, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+        · obtain ⟨k', hk, rfl⟩ := lower_let_ctor_false_inv hv hf h
+          simp [lowerImpureCode, hty, hv, hf, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | fap fn args pf =>
+        cases hm : matchScalarPrimOp? fn with
+        | some p =>
+          obtain ⟨op, opTy⟩ := p
+          cases hb : (opTy == .scalar .i1)
+          · obtain ⟨argIds, ctx1, wrap, k', hr, hk, rfl⟩ := lower_let_fap_prim_inv hv hm hb h
+            simp [lowerImpureCode, hty, hv, hm, hb, hr, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+          · obtain ⟨argIds, ctx1, wrap, k', hr, hk, rfl⟩ := lower_let_fap_prim_i1_inv hv hm hb h
+            simp [lowerImpureCode, hty, hv, hm, hb, hr, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+        | none =>
+          cases hc : ctx.lookupCallee? fn with
+          | some info =>
+            cases hn : (info.arity == 0 && !info.isExtern)
+            · obtain ⟨dT, argIds, ctx1, wrap, k', hty', hr, hk, rfl⟩ := lower_let_fap_callee_inv hv hm hc hn h
+              simp [lowerImpureCode, hty', hv, hm, hc, hn, hr, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+            · obtain ⟨dT, k', hty', hk, rfl⟩ := lower_let_fap_const_inv hv hm hc hn h
+              obtain ⟨argIds, ctx1, wrap, hr⟩ : ∃ argIds ctx1 wrap,
+                  resolveArgs ctx args.toList = .ok (argIds, ctx1, wrap) := by
+                simp only [lowerImpureCode] at h
+                obtain ⟨_, _, h⟩ := bind_ok.1 h
+                rw [hv] at h
+                obtain ⟨⟨a, b, w⟩, hr, -⟩ := bind_ok.1 h
+                exact ⟨a, b, w, hr⟩
+              simp [lowerImpureCode, hty', hv, hm, hc, hn, hr, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+          | none =>
+            obtain ⟨rtArgIds, k', hrt, hcase⟩ := lower_let_fap_shim_inv hv hm hc h
+            obtain ⟨argIds, ctx1, wrap, hr⟩ : ∃ argIds ctx1 wrap,
+                resolveArgs ctx args.toList = .ok (argIds, ctx1, wrap) := by
+              simp only [lowerImpureCode] at h
+              obtain ⟨_, _, h⟩ := bind_ok.1 h
+              rw [hv] at h
+              obtain ⟨⟨a, b, w⟩, hr, -⟩ := bind_ok.1 h
+              exact ⟨a, b, w, hr⟩
+            rcases hcase with ⟨shimSym, shimRetTy, hs, hk, rfl⟩ | ⟨dT, argIds', ctx1', wrap', hs, hty', hr', hk, rfl⟩
+            · simp [lowerImpureCode, hty, hv, hm, hc, hr, hrt, hs, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+            · simp [lowerImpureCode, hty', hv, hm, hc, hr', hrt, hs, S _ _ _ _ hk, bind, Except.bind] <;> rfl
+      | box bx srcFv pf =>
+        simp only [lowerImpureCode] at h ⊢
+        obtain ⟨dT, hty', h⟩ := bind_ok.1 h
+        rw [hty']
+        refine bind_ok.2 ⟨dT, rfl, ?_⟩
+        rw [hv] at h ⊢
+        simp only at h ⊢
+        split at h
+        · rename_i srcId srcTy hl
+
+          split at h
+          all_goals (try split at h)
+          all_goals first
+            | (simp [bind, Except.bind] at h; done)
+            | (obtain ⟨sTy, hs, h⟩ := bind_ok.1 h
+               obtain ⟨⟨k', c2⟩, hk, h⟩ := bind_ok.1 h
+               have hk2 := S _ _ _ _ hk
+               simp_all [bind, Except.bind])
+        · simp at h
+      | pap fn args pf =>
+        simp only [lowerImpureCode] at h ⊢
+        obtain ⟨dT, hty', h⟩ := bind_ok.1 h
+        rw [hty']
+        refine bind_ok.2 ⟨dT, rfl, ?_⟩
+        rw [hv] at h ⊢
+        simp only at h ⊢
+        split at h
+        · split at h
+          · simp at h
+          · obtain ⟨⟨argIds, ctx1, wrap⟩, hr, h⟩ := bind_ok.1 h
+            obtain ⟨⟨k', c6⟩, hk, h⟩ := bind_ok.1 h
+            have hk2 := S _ _ _ _ hk
+            simp_all [bind, Except.bind]
+        · simp at h
+      | fvar fv args =>
+        simp only [lowerImpureCode] at h ⊢
+        obtain ⟨dT, hty', h⟩ := bind_ok.1 h
+        rw [hty']
+        refine bind_ok.2 ⟨dT, rfl, ?_⟩
+        rw [hv] at h ⊢
+        simp only at h ⊢
+        split at h
+        · split at h
+          · obtain ⟨⟨k', c2⟩, hk, h⟩ := bind_ok.1 h
+            have hk2 := S _ _ _ _ hk
+            simp_all [bind, Except.bind]
+          · split at h
+            · simp at h
+            · split at h
+              · simp at h
+              · obtain ⟨⟨argIds, ctx1, wrap⟩, hr, h⟩ := bind_ok.1 h
+                obtain ⟨⟨k', c2⟩, hk, h⟩ := bind_ok.1 h
+                have hk2 := S _ _ _ _ hk
+                simp_all [bind, Except.bind]
+        · simp at h
+/-- Fuel monotonicity: any larger fuel gives the same successful lowering. -/
+theorem lower_mono {n m : Nat} (hnm : n ≤ m) {ctx : IngestCtx} {code : Lean.Compiler.LCNF.Code .impure}
+    {c : LNIR0.Code} {ctx' : IngestCtx} (h : lowerImpureCode n ctx code = .ok (c, ctx')) :
+    lowerImpureCode m ctx code = .ok (c, ctx') := by
+  induction hnm with
+  | refl => exact h
+  | step _ ih => exact lower_succ _ _ _ _ _ ih
+
 end LeanNative.Proofs.Ingest
