@@ -63,6 +63,12 @@ import LeanNative.Proofs.Lowering.PipeLower
 import LeanNative.Proofs.Lowering.PipeLowerDecl
 import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Lowering.ObjDec
+import LeanNative.Semantics.LCNFEval
+import LeanNative.Proofs.Ingest.LCNFEvalWit
+import LeanNative.Proofs.Ingest.PrimAgree
+import LeanNative.Proofs.Ingest.IngestRelLCNF
+import LeanNative.Proofs.Ingest.IngestRelParams
+import LeanNative.Proofs.Ingest.IngestUnfoldSim
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -995,6 +1001,21 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.InlOwn.optimizeModule_modRefinesOn_own
   , ``LeanNative.Proofs.Lowering.LowerSim.lower_sim_call_closed
   , ``LeanNative.Proofs.Ingest.ingest_validated_unique
+  , ``LeanNative.Semantics.LCNFImpure.LCNFEval.mono
+  , ``LeanNative.Semantics.LCNFImpure.DeclInFragment_iff
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.inc64_lcnfEval
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.inc64_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.inc64_sub_mutant_refuted
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.del_as_rcDec_stuck
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.cex_untyped_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.cex_bool_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.resetDisciplined_eq
+  , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_val
+  , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_cmp
+  , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_none_of_match_none
+  , ``LeanNative.Proofs.Ingest.reset_reuse_lcnf
+  , ``LeanNative.Proofs.Ingest.bindParams_varRel
+  , ``LeanNative.Proofs.Ingest.ingest_sound_SL
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 
