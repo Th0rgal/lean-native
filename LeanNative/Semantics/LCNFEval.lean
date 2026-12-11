@@ -559,7 +559,13 @@ def tclsOf? (ty : Lean.Expr) : Option TCls :=
     else match scalarOfType? ty with
       | some s => some (.word s)
       | none => if isVoidType ty then some .void else some .obj
-  | _ => some .obj
+  | _ =>
+    match ty.getAppFn with
+    | .const n _ =>
+      if n == ``Float || n == ``Float32 || n == ``lcVoid || n == ``UInt8 || n == ``Bool
+          || n == ``UInt16 || n == ``UInt32 || n == ``UInt64 || n == ``USize then none
+      else some .obj
+    | _ => some .obj
 
 def lnirCls : LNIRType → TCls
   | .scalar s => .word s
@@ -588,6 +594,11 @@ def rtArity (Γ : TEnv) (args : Array (Arg .impure)) : Nat :=
     | .fvar x => Γ.cls x != some .void
     | _ => false).length
 
+/-- Every argument is an object (erased arguments are `lean_box(0)`): constructor fields and `oset`
+    values are `lean_object*`; scalar fields are written by `uset`/`sset`. -/
+def argsObj (Γ : TEnv) (args : Array (Arg .impure)) : Bool :=
+  args.toList.all fun a => argCls Γ a == some .obj
+
 def boolCidxOK (c : CtorInfo) : Bool :=
   (c.name != ``Bool.false || c.cidx == 0) && (c.name != ``Bool.true || c.cidx == 1)
 
@@ -608,9 +619,10 @@ def letClsOK (Γ : TEnv) (dc : TCls) : LetValue .impure → Bool
   | .oproj _ y _ => dc == .obj && Γ.cls y == some .obj
   | .uproj _ y _ => dc == .word .usize && Γ.cls y == some .obj
   | .sproj _ _ y _ => isWord dc && Γ.cls y == some .obj
-  | .ctor c _ _ => if isBoolCtor c then dc == .word .i8 && boolCidxOK c else dc == .obj
+  | .ctor c args _ =>
+    if isBoolCtor c then dc == .word .i8 && boolCidxOK c else dc == .obj && argsObj Γ args
   | .reset _ y _ => dc == .obj && Γ.cls y == some .obj
-  | .reuse tok _ _ _ _ => dc == .obj && Γ.cls tok == some .obj
+  | .reuse tok _ _ args _ => dc == .obj && Γ.cls tok == some .obj && argsObj Γ args
   | .box bty y _ =>
     dc == .obj && (match scalarOfType? bty with
       | some s => Γ.cls y == some (.word s)
@@ -631,8 +643,9 @@ def letClsOK (Γ : TEnv) (dc : TCls) : LetValue .impure → Bool
 def paramCls? (ps : List (Param .impure)) : Option (List TCls) :=
   ps.mapM fun p => tclsOf? p.type
 
+/-- Binds left to right like `bindL?`, so a later parameter shadows an earlier one in both. -/
 def bindCls (ps : List (Param .impure)) (cs : List TCls) (Γ : TEnv) : TEnv :=
-  (ps.zip cs).map (fun pc => (pc.1.fvarId, pc.2)) ++ Γ
+  (ps.zip cs).foldl (fun Γ' pc => (pc.1.fvarId, pc.2) :: Γ') Γ
 
 /-- `ctorAlt` tags of a word scrutinee fit its width. -/
 def altFits (s : ScalarTy) : Alt .impure → Bool
@@ -665,7 +678,7 @@ def typedAux : Nat → TEnv → List (Lean.FVarId × List TCls) → TCls → Cod
       | _ => false
     | .return x => Γ.cls x == some r
     | .unreach _ => true
-    | .oset y _ _ k => Γ.cls y == some .obj && typedAux fuel Γ J r k
+    | .oset y _ a k => Γ.cls y == some .obj && argCls Γ a == some .obj && typedAux fuel Γ J r k
     | .uset y _ z k =>
       Γ.cls y == some .obj && Γ.cls z == some (.word .usize) && typedAux fuel Γ J r k
     | .sset y _ _ z ty k =>
@@ -688,6 +701,15 @@ def declTyped (d : Decl .impure) (c : Code .impure) : Bool :=
   match paramCls? d.params.toList, tclsOf? (retTypeExpr (d.params.size + 4) d.type) with
   | some cs, some r => typedAux 16384 (bindCls d.params.toList cs []) [] r c
   | _, _ => false
+
+/-- Every parameter that `ingest` erases as a world token (`classifyImpureType? = .unit`) is literally
+    `lcVoid`, the only type for which `bindL?` binds the erased world. The counterexample is a parameter of
+    type `lcVoid a` (`.app`): ingest erases it, `bindL?` binds the argument. -/
+def worldParamsVoid (ps : List (Param .impure)) : Bool :=
+  ps.all fun p =>
+    match LCNFIngest.classifyImpureType? p.type with
+    | .ok .unit => isVoidType p.type
+    | _ => true
 
 /-! ## `reset` windows (`ResetDisciplined`, stream C3's `IngestRelReset`, folded in)
 
@@ -763,14 +785,15 @@ def resetDisciplined : Nat → Code .impure → Bool
     and every `reset` window disciplined (`resetDisciplined`). -/
 def declInFragB (d : Decl .impure) : Bool :=
   d.safe && match d.value with
-    | .code c => InFragment c && declTyped d c && resetDisciplined 16384 c
+    | .code c => InFragment c && declTyped d c && worldParamsVoid d.params.toList &&
+        resetDisciplined 16384 c
     | .extern _ => false
 
 def DeclInFragment (d : Decl .impure) : Prop := declInFragB d = true
 
 theorem DeclInFragment_iff {d : Decl .impure} :
     DeclInFragment d ↔ d.safe = true ∧ ∃ c, d.value = .code c ∧ InFragment c = true ∧
-      declTyped d c = true ∧ resetDisciplined 16384 c = true := by
+      declTyped d c = true ∧ worldParamsVoid d.params.toList = true ∧ resetDisciplined 16384 c = true := by
   unfold DeclInFragment declInFragB
   cases hv : d.value with
   | code c => simp [Bool.and_eq_true, and_assoc]

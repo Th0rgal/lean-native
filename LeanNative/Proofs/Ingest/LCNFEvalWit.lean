@@ -2,6 +2,7 @@ import LeanNative.Semantics.LCNFEval
 import LeanNative.Proofs.IngestAndLoweringProofs
 import LeanNative.Proofs.Ingest.IngestUnfoldCex
 import LeanNative.Proofs.Ingest.IngestRelReset
+import LeanNative.Proofs.Ingest.IngestSimPrimWorld
 
 /-!
 # `LCNFEval` witnesses (`LeanNative.Proofs.Ingest.LCNFEvalWit`)
@@ -237,5 +238,40 @@ theorem resetDisciplined_eq : ∀ n c, resetDisciplined n c = Proofs.Ingest.Rese
       cases cs
       simp only [resetDisciplined, Proofs.Ingest.ResetDisciplined, ih]
     | _ => simp only [resetDisciplined, Proofs.Ingest.ResetDisciplined, ih]
+
+/-! ## World parameters (C2's `WorldParamsVoid`, folded in as the checked `worldParamsVoid`) -/
+
+/-- `worldParamsVoid` is C2's `WorldParamsVoid`. -/
+theorem worldParamsVoid_iff (ps : List (Lean.Compiler.LCNF.Param .impure)) :
+    worldParamsVoid ps = true ↔ Proofs.Ingest.WorldParamsVoid ps := by
+  unfold worldParamsVoid Proofs.Ingest.WorldParamsVoid
+  rw [List.all_eq_true]
+  refine forall_congr' fun p => forall_congr' fun _ => ?_
+  cases hc : classifyImpureType? p.type with
+  | error e => simp
+  | ok t => cases t <;> simp
+
+/-- Smallest counterexample: a parameter of type `lcVoid Nat` (an `.app`). Ingest erases it as a world token
+    (`classifyImpureType? = .ok .unit`) but `bindL?` binds the argument, since the type is not literally
+    `lcVoid`. -/
+def worldCexParam : Lean.Compiler.LCNF.Param .impure :=
+  { fvarId := ⟨`w⟩, binderName := `w, type := .app (Lean.mkConst ``lcVoid) (Lean.mkConst `Nat),
+    borrow := false }
+
+theorem worldCexParam_ingest_erases : classifyImpureType? worldCexParam.type = .ok .unit := by rfl
+
+theorem worldCexParam_not_void : isVoidType worldCexParam.type = false := by decide
+
+theorem worldParamsVoid_counterexample : worldParamsVoid [worldCexParam] = false := by decide
+
+/-- A declaration around the counterexample is rejected by `declInFragB`. -/
+def worldCexDecl : Decl .impure :=
+  { name := `worldCex, levelParams := [], type := Lean.mkConst `Nat, params := #[worldCexParam],
+    safe := true, value := .code (.unreach (Lean.mkConst `Nat)), recursive := false, inlineAttr? := none }
+
+theorem worldCexDecl_rejected : declInFragB worldCexDecl = false := by decide
+
+theorem worldCexDecl_not_inFragment : ¬ DeclInFragment worldCexDecl := by
+  unfold DeclInFragment; rw [worldCexDecl_rejected]; decide
 
 end LeanNative.Proofs.Ingest.LCNFEvalWit
