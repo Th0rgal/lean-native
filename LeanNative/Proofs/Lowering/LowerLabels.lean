@@ -67,14 +67,14 @@ theorem LP_combine {lbl : String} {N m1 m2 : Nat} {X1 X2 : List LLVMBlock} (b0 :
     · obtain ⟨n, e, hn⟩ := k2 b hb; exact Or.inr ⟨n, e, by omega, by omega⟩
 
 /-- The label claim for one lowering run, as a hypothesis for the alternative loop. -/
-def TLab (cl : Bool) (rt : LLVMType) (f : Nat) : Prop :=
-  ∀ lbl acc st c st', tCode cl c = true → lowerCodeCFG rt f lbl [] acc st c = some st' →
+def TLab (cl : String → Bool) (tp : LNIRType → Bool) (rt : LLVMType) (f : Nat) : Prop :=
+  ∀ lbl acc st c st', tCode cl tp c = true → lowerCodeCFG rt f lbl [] acc st c = some st' →
     (∀ n, lbl = blkLabel n → n < st.nextBlk) →
     ∃ X, st'.blocks = st.blocks ++ X ∧ st.nextBlk ≤ st'.nextBlk ∧ LP X lbl st.nextBlk st'.nextBlk
 
-theorem alts_labels (cl : Bool) (rt : LLVMType) (sop : Operand) (sv so sj) (s : ScalarTy) (w : IntWidth) (N : Nat)
-    (HS : ∀ rf < N, TLab cl rt rf) :
-    ∀ alts rem lbl phis ins cur st', rem ≤ N → tAlts cl alts = true →
+theorem alts_labels (cl : String → Bool) (tp : LNIRType → Bool) (rt : LLVMType) (sop : Operand) (sv so sj) (s : ScalarTy) (w : IntWidth) (N : Nat)
+    (HS : ∀ rf < N, TLab cl tp rt rf) :
+    ∀ alts rem lbl phis ins cur st', rem ≤ N → tAlts cl tp alts = true →
       (∀ n, lbl = blkLabel n → n < cur.nextBlk) →
       lowerCodeCFG.emitScalarAlts rt none sop sv so sj s w rem lbl phis ins cur alts = some st' →
       ∃ X, st'.blocks = cur.blocks ++ X ∧ cur.nextBlk ≤ st'.nextBlk ∧ LP X lbl cur.nextBlk st'.nextBlk := by
@@ -114,7 +114,7 @@ theorem alts_labels (cl : Bool) (rt : LLVMType) (sop : Operand) (sv so sj) (s : 
           exact LP_combine _ rfl H p1 p2 (by omega) l2
         · simp [lowerCodeCFG.emitScalarAlts, hs] at hl
 
-theorem tree_labels (cl : Bool) (rt : LLVMType) : ∀ fuel, TLab cl rt fuel := by
+theorem tree_labels (cl : String → Bool) (tp : LNIRType → Bool) (rt : LLVMType) : ∀ fuel, TLab cl tp rt fuel := by
   intro fuel
   induction fuel using Nat.strongRecOn with
   | ind fuel IH =>
@@ -135,17 +135,19 @@ theorem tree_labels (cl : Bool) (rt : LLVMType) : ∀ fuel, TLab cl rt fuel := b
       cases lit with
       | word s bv =>
         by_cases hty : ty = .scalar s
-        · subst hty; simp [lowerCodeCFG] at hl; simp [tCode] at hc
-          exact ih lbl acc (st.bindVar _ _ _) k st' hc hl H
+        · subst hty; simp [lowerCodeCFG] at hl; simp only [tCode, Bool.and_eq_true] at hc
+          exact ih lbl acc (st.bindVar _ _ _) k st' hc.2 hl H
         · simp [lowerCodeCFG, hty] at hl
       | unit =>
         by_cases hty : ty = .unit
-        · subst hty; simp [lowerCodeCFG] at hl; simp [tCode] at hc
-          exact ih lbl acc (st.bindVar _ _ _) k st' hc hl H
+        · subst hty; simp [lowerCodeCFG] at hl; simp only [tCode, Bool.and_eq_true] at hc
+          exact ih lbl acc (st.bindVar _ _ _) k st' hc.2 hl H
         · simp [lowerCodeCFG, hty] at hl
       | imm t => simp [tCode] at hc
     case letOp dst ty op args k =>
-      simp [tCode] at hc
+      simp only [tCode, Bool.and_eq_true] at hc
+      obtain ⟨⟨hc1, -⟩, hc2⟩ := hc
+      have hc : opOK op args = true ∧ tCode cl tp k = true := ⟨hc1, hc2⟩
       cases hp : lowerPrimOp st dst ty op args with
       | none => simp [lowerCodeCFG, hp] at hl
       | some p =>
@@ -157,7 +159,7 @@ theorem tree_labels (cl : Bool) (rt : LLVMType) : ∀ fuel, TLab cl rt fuel := b
         exact ⟨X, by rw [e, hb], l, q⟩
     case call dst ty f args k =>
       simp only [tCode, Bool.and_eq_true] at hc
-      obtain ⟨⟨⟨-, hu⟩, hf⟩, hk⟩ := hc
+      obtain ⟨⟨⟨⟨-, -⟩, hu⟩, hf⟩, hk⟩ := hc
       obtain ⟨_, _, _, _, st1, _, _, _, _, _, h2, _, _, _, _, _, hn, hl2⟩ := lower_call_inv hu hf hl
       obtain ⟨X, e, l, q⟩ := ih lbl _ _ k st' hk hl2 (by intro m hm; rw [show (st1.bindVar dst ty _).nextBlk = st.nextBlk from hn]; exact H m hm)
       rw [show (st1.bindVar dst ty _).nextBlk = st.nextBlk from hn] at l q
@@ -191,7 +193,7 @@ theorem tree_labels (cl : Bool) (rt : LLVMType) : ∀ fuel, TLab cl rt fuel := b
           cases sty with
           | scalar s =>
             simp [lowerCodeCFG, hsv] at hl
-            exact alts_labels cl rt sop _ _ _ s _ n (fun rf hrf => IH rf (by omega)) alts n _ _ _ _ _
+            exact alts_labels cl tp rt sop _ _ _ s _ n (fun rf hrf => IH rf (by omega)) alts n _ _ _ _ _
               (Nat.le_refl _) hc.2 H hl
           | unit => simp [lowerCodeCFG, hsv] at hl
           | obj =>
@@ -213,7 +215,7 @@ theorem paramFold_pres : ∀ (ps : List Param) (b : LowerState × List LLVMParam
   | p :: ps, b => paramFold_pres ps (paramStep b p)
 
 /-- **`LabelsNodup` discharged** for every declaration with a tree-shaped body. -/
-theorem tree_decl_labels {cl localSigs ext fuel d fn exts} (htc : tCode cl d.body = true)
+theorem tree_decl_labels {cl tp localSigs ext fuel d fn exts} (htc : tCode cl tp d.body = true)
     (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts)) : LabelsNodup fn := by
   simp only [lowerDeclToFn, List.forIn_pure_yield_eq_foldl] at hl
   split at hl
@@ -228,10 +230,10 @@ theorem tree_decl_labels {cl localSigs ext fuel d fn exts} (htc : tCode cl d.bod
     split at hl
     · simp at hl
     · rename_i st1 hst1
-      obtain ⟨-, hj, -⟩ := tree_struct cl _ fuel "entry" [] _ d.body st1 htc hst1
+      obtain ⟨-, hj, -⟩ := tree_struct cl tp _ fuel "entry" [] _ d.body st1 htc hst1
       obtain ⟨hb0, hj0'⟩ := paramFold_pres d.params ({ localSigs := localSigs, externSigs := ext }, [])
       have hj0 : st1.allJps = [] := by rw [hj, hj0']
-      obtain ⟨X, e, -, lp⟩ := tree_labels cl _ fuel "entry" [] _ d.body st1 htc hst1
+      obtain ⟨X, e, -, lp⟩ := tree_labels cl tp _ fuel "entry" [] _ d.body st1 htc hst1
         (fun n hn => absurd hn (entry_ne n))
       cases fuel with
       | zero => simp [lowerCodeCFG] at hst1
@@ -245,8 +247,8 @@ theorem tree_decl_labels {cl localSigs ext fuel d fn exts} (htc : tCode cl d.bod
         simpa using lp.1
 
 /-- Every function emitted for a module whose bodies are in `tCode cl` has distinct labels. -/
-theorem frag_labels (cl : Bool) {m ll}
-    (hfrag : (lfModule m && m.decls.all (fun d => tCode cl d.body)) = true)
+theorem frag_labels (cl : String → Bool) (tp : LNIRType → Bool) {m ll}
+    (hfrag : (lfModule m && m.decls.all (fun d => tCode cl tp d.body)) = true)
     (hl : lowerModuleFrag m = some ll) : ∀ fn ∈ ll.fns, LabelsNodup fn := by
   simp only [Bool.and_eq_true, List.all_eq_true] at hfrag
   rw [lowerModuleFrag_accepts hfrag.1] at hl
@@ -269,4 +271,4 @@ theorem lower_sim_tree_closed (ext : ExtOracle) {m ll} (hfrag : tModule m = true
       bindParamList d.params vals [] = some env → OmniEval (progOf ext m) env [] h d.body Q →
       ∀ k, 4096 ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
         ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy :=
-  lower_sim_tree ext hfrag hl (frag_labels false hfrag hl)
+  lower_sim_tree ext hfrag hl (frag_labels (fun _ => false) (fun _ => true) hfrag hl)
