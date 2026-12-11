@@ -1,13 +1,14 @@
 import LeanNative.Semantics.LCNFEval
 import LeanNative.Semantics.OmniEval
 import LeanNative.Proofs.Ingest.IngestUnfold
+import LeanNative.Proofs.Passes.WordClamp
 
 /-!
 # Track C (stream C4): first simulation steps for `ingest_sound`
 
 A variable-agreement relation between an LCNF environment and an `LNIR0` environment through an
 `IngestCtx`, its preservation by a fresh `allocVar` binding, and the simulation of the straight-line,
-heap-identical sub-fragment `SL` (`return`, `inc`, `dec`, `let` of a small `Nat` literal, `erased`,
+heap-identical sub-fragment `SL` (`return`, `inc`, `dec`, `let` of a literal (small `Nat` or `uintN`/`usize`), `erased`,
 `oproj`, `isShared`, argument-free `fvar` copy, nullary non-`Bool` constructor) by induction on the
 `LCNFEval` derivation, generalized over the context, the environments, the fuel and the join-point
 tables. The heap relation here is equality: both sides perform the same `heapRcInc`/`heapRcDec`
@@ -99,8 +100,50 @@ theorem VarAgree.bind {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} (hA : VarAgre
 
 /-! ## The straight-line, heap-preserving sub-fragment -/
 
+theorem clamp_self_of_lt (s : ScalarTy) (x : BitVec 64) (h : x.toNat < 2 ^ s.bits) : s.clamp x = x :=
+  BitVec.eq_of_toNat_eq (by rw [LeanNative.Proofs.Passes.WordClamp.clamp_toNat, Nat.mod_eq_of_lt h])
+
+theorem litOf_word_clamp {lv : Lean.Compiler.LCNF.LitValue} {s : ScalarTy} {x : BitVec 64} {ty : LNIRType}
+    (h : litOf lv = .ok (.word s x, ty)) : s.clamp x = x := by
+  cases lv with
+  | uint8 v =>
+    simp only [litOf, Except.ok.injEq, Prod.mk.injEq, LNIR0.Lit.word.injEq] at h
+    obtain ⟨⟨rfl, rfl⟩, -⟩ := h
+    apply clamp_self_of_lt
+    have := v.toNat_lt
+    simp [ScalarTy.bits]; omega
+  | uint16 v =>
+    simp only [litOf, Except.ok.injEq, Prod.mk.injEq, LNIR0.Lit.word.injEq] at h
+    obtain ⟨⟨rfl, rfl⟩, -⟩ := h
+    apply clamp_self_of_lt
+    have := v.toNat_lt
+    simp [ScalarTy.bits]; omega
+  | uint32 v =>
+    simp only [litOf, Except.ok.injEq, Prod.mk.injEq, LNIR0.Lit.word.injEq] at h
+    obtain ⟨⟨rfl, rfl⟩, -⟩ := h
+    apply clamp_self_of_lt
+    have := v.toNat_lt
+    simp [ScalarTy.bits]; omega
+  | uint64 v =>
+    simp only [litOf, Except.ok.injEq, Prod.mk.injEq, LNIR0.Lit.word.injEq] at h
+    obtain ⟨⟨rfl, rfl⟩, -⟩ := h
+    apply clamp_self_of_lt
+    simpa [ScalarTy.bits] using v.toBitVec.isLt
+  | usize v =>
+    simp only [litOf, Except.ok.injEq, Prod.mk.injEq, LNIR0.Lit.word.injEq] at h
+    obtain ⟨⟨rfl, rfl⟩, -⟩ := h
+    apply clamp_self_of_lt
+    have h1 := v.toBitVec.isLt
+    have h2 : 2 ^ System.Platform.numBits ≤ 2 ^ 64 := by
+      rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+    simp only [ScalarTy.bits]
+    first | exact h1 | exact Nat.lt_of_lt_of_le h1 h2
+  | nat n => simp only [litOf] at h; split at h <;> simp at h
+  | str _ => simp [litOf] at h
+
 def slValue : Lean.Compiler.LCNF.LetValue .impure → Bool
-  | .lit (.nat _) => true
+  | .lit (.str _) => false
+  | .lit _ => true
   | .erased => true
   | .oproj .. => true
   | .isShared .. => true
@@ -151,7 +194,17 @@ theorem sim_sl {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
             exact .letLit (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
           · cases hlv
         · cases hlo
-      | _ => simp [slValue] at hs
+      | str _ => simp [slValue] at hs
+      | _ =>
+        have hlo' := hlo
+        simp only [litOf, Except.ok.injEq, Prod.mk.injEq] at hlo
+        obtain ⟨rfl, rfl⟩ := hlo
+        have hc := litOf_word_clamp hlo'
+        simp only [litVal, Option.some.injEq] at hlv
+        subst hlv
+        refine .letLit ?_
+        simp only [evalLit, hc]
+        exact ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _)
   | @erased ρ jps h d k Q hv _ ih =>
     intro n ctx c ctx' env jpsN hs hl hw hA
     cases n with
