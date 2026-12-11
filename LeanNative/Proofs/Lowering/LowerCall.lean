@@ -64,20 +64,44 @@ def CallSem (prog : ProgEnv) (f : String) (vals : List Val) (h : Heap) (Qmid : V
     OmniEval prog env [] h d.body Qmid) ∨
   (prog.decls.find? (·.name == f) = none ∧ prog.extCall f vals h Qmid)
 
-/-- **Call hypothesis.** `R` simulates every call to a callee whose signature is in `L`. -/
-def CallSim (R : RunCall) (prog : ProgEnv) (L : List (String × List LNIRType × LNIRType)) : Prop :=
-  ∀ σ r ty f f' pTys rTy tys vals h Qmid lvs, L.find? (·.1 == f) = some (f', pTys, rTy) →
+/-- **Call hypothesis.** `R` simulates every call to a callee `f` with `ok f` whose signature is
+    in `L`, at argument and result types satisfying `tp`. -/
+def CallSim (R : RunCall) (prog : ProgEnv) (tp : LNIRType → Bool) (ok : String → Bool)
+    (L : List (String × List LNIRType × LNIRType)) : Prop :=
+  ∀ σ r ty f f' pTys rTy tys vals h Qmid lvs, ok f = true → L.find? (·.1 == f) = some (f', pTys, rTy) →
     pTys.map llvmTypeOfLNIR = tys.map llvmTypeOfLNIR → llvmTypeOfLNIR rTy = llvmTypeOfLNIR ty →
-    TysLL tys vals lvs → CallSem prog f vals h Qmid →
+    (∀ t ∈ tys, tp t = true) → tp ty = true → TysLL tys vals lvs → CallSem prog f vals h Qmid →
     ∃ lv mem' v, R σ (some r) .ccc (llvmTypeOfLNIR ty) f lvs = .inr (bindReg { σ with mem := mem' } r lv) ∧
       Qmid v h ∧ ValLL ty v lv ∧ ValNorm v
 
-theorem args_rel {st env σ} (hE : EnvLL st env σ) : ∀ (args : List VarId) vals argPairs,
+/-- Every variable's type satisfies `tp`. -/
+def VarTy (st : LowerState) (tp : LNIRType → Bool) : Prop :=
+  ∀ x ty op, st.lookupVar? x = some (ty, op) → tp ty = true
+
+theorem VarTy.congr {st st' : LowerState} {tp} (h : VarTy st tp) (ht : st'.varTys = st.varTys)
+    (ho : st'.varOps = st.varOps) : VarTy st' tp := by
+  intro x ty op hx
+  have : st'.lookupVar? x = st.lookupVar? x := by simp [LowerState.lookupVar?, ht, ho]
+  exact h x ty op (this ▸ hx)
+
+theorem VarTy.bind {st : LowerState} {tp d ty o} (h : VarTy st tp) (ht : tp ty = true) :
+    VarTy (st.bindVar d ty o) tp := by
+  intro x t op hx
+  rw [lookupVar_bindVar] at hx
+  split at hx
+  · cases hx; exact ht
+  · exact h x t op hx
+
+theorem CallSim.none (R : RunCall) (prog : ProgEnv) (tp : LNIRType → Bool) (L) :
+    CallSim R prog tp (fun _ => false) L := by
+  intro _ _ _ _ _ _ _ _ _ _ _ _ h; cases h
+
+theorem args_rel {st env σ tp} (hE : EnvLL st env σ) (hV : VarTy st tp) : ∀ (args : List VarId) vals argPairs,
     args.mapM env.lookup? = some vals → args.mapM (argPairOf st) = some argPairs →
     ∃ tys, TysLL tys vals (argPairs.map fun p => evalTypedOperand σ p.1 p.2) ∧
-      argPairs.map (·.1) = tys.map llvmTypeOfLNIR
+      argPairs.map (·.1) = tys.map llvmTypeOfLNIR ∧ ∀ t ∈ tys, tp t = true
   | [], vals, argPairs, h1, h2 => by
-    simp at h1 h2; subst h1; subst h2; exact ⟨[], trivial, rfl⟩
+    simp at h1 h2; subst h1; subst h2; exact ⟨[], trivial, rfl, by simp⟩
   | a :: rest, vals, argPairs, h1, h2 => by
     simp only [List.mapM_cons, bind, Option.bind] at h1 h2
     cases hv : env.lookup? a with
@@ -94,7 +118,7 @@ theorem args_rel {st env σ} (hE : EnvLL st env σ) : ∀ (args : List VarId) va
           | none => simp [hp, hps] at h2
           | some ps =>
             simp [hp, hps] at h2; subst h2
-            obtain ⟨tys, ht, he⟩ := args_rel hE rest vs ps hvs hps
+            obtain ⟨tys, ht, he, hT⟩ := args_rel hE hV rest vs ps hvs hps
             simp only [argPairOf, bind, Option.bind] at hp
             cases hl : st.lookupVar? a with
             | none => simp [hl] at hp
@@ -103,9 +127,45 @@ theorem args_rel {st env σ} (hE : EnvLL st env σ) : ∀ (args : List VarId) va
               simp [hl] at hp; subst hp
               obtain ⟨v', e1, e2, e3, e4⟩ := hE a vTy op hl
               rw [hv] at e1; cases e1
-              refine ⟨vTy :: tys, ⟨?_, e3, ht⟩, by simp [he]⟩
-              rcases e4 with ⟨r, rfl, -⟩ | ⟨w, b, rfl⟩ <;> exact e2
+              refine ⟨vTy :: tys, ⟨?_, e3, ht⟩, by simp [he], fun t ht' => ?_⟩
+              · rcases e4 with ⟨r, rfl, -⟩ | ⟨w, b, rfl⟩ <;> exact e2
+              · simp at ht'; rcases ht' with rfl | ht'
+                · exact hV a _ _ hl
+                · exact hT t ht'
 
 theorem evalOperand_mem {n op} (σ : ExecState) (m : ByteMem) (hop : OpOld n op) :
     evalOperand { σ with mem := m } op = evalOperand σ op := by
   rcases hop with ⟨r, rfl, -⟩ | ⟨w, b, rfl⟩ <;> rfl
+
+theorem emitCmpToTy_vt {st : LowerState} {p s t l r x} (h : emitCmpToTy st p s t l r = some x) :
+    x.2.2.varTys = st.varTys ∧ x.2.2.varOps = st.varOps := by
+  unfold emitCmpToTy at h; split at h <;> simp at h; subst h; exact ⟨rfl, rfl⟩
+
+theorem emitRtCall_vt {st : LowerState} {d r sym args x} (h : emitRtCall st d r sym args = some x) :
+    x.2.varTys = st.varTys ∧ x.2.varOps = st.varOps := by
+  unfold emitRtCall at h; split at h <;> simp at h; subst h; simp [LowerState.needExtern]; split <;> exact ⟨rfl, rfl⟩
+
+theorem emitSafeDivRem_vt (st : LowerState) a b s l r :
+    (emitSafeDivRem st a b s l r).2.2.varTys = st.varTys ∧ (emitSafeDivRem st a b s l r).2.2.varOps = st.varOps := by
+  cases a <;> cases b <;> cases s <;> exact ⟨rfl, rfl⟩
+
+theorem needExtern_vt (st : LowerState) s : (st.needExtern s).varTys = st.varTys ∧ (st.needExtern s).varOps = st.varOps := by
+  unfold LowerState.needExtern; split <;> exact ⟨rfl, rfl⟩
+
+theorem lowerPrimOp_vt {st d t op args ins st'} (hop : opOK op args = true) (h : lowerPrimOp st d t op args = some (ins, st')) :
+    ∃ o, st'.varTys = (d, t) :: st.varTys ∧ st'.varOps = (d, o) :: st.varOps := by
+  unfold lowerPrimOp at h
+  split at h <;>
+  (try simp only [bind, Option.bind] at h) <;>
+  (repeat' (first | split at h | (dsimp only at h; split at h))) <;>
+  (first | (simp at h; done) | skip)
+  all_goals (try dsimp only at h)
+  all_goals (simp only [Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨-, rfl⟩ := h)
+  all_goals (first
+    | exact ⟨_, rfl, rfl⟩
+    | (simp only [LowerState.bindVar, (emitSafeDivRem_vt _ _ _ _ _ _).1, (emitSafeDivRem_vt _ _ _ _ _ _).2]; exact ⟨_, rfl, rfl⟩)
+    | (obtain ⟨h1, h2⟩ := emitCmpToTy_vt (by assumption); simp only [LowerState.bindVar, h1, h2]; exact ⟨_, rfl, rfl⟩)
+    | (obtain ⟨h1, h2⟩ := emitRtCall_vt (by assumption); simp only [LowerState.bindVar, h1, h2]; exact ⟨_, rfl, rfl⟩)
+    | (simp_all [opOK, isBin])
+    | skip)
+  all_goals (rename_i heq; obtain ⟨h1, h2⟩ := emitCmpToTy_vt heq; simp [LowerState.bindVar, h1, h2])
