@@ -16,10 +16,10 @@ open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Backend.LLVMAst LeanNative.Bac
 open LeanNative.Semantics LeanNative.Backend.TargetIR LeanNative.Proofs.Passes.ModRefines
 
 /-- Tree-shaped scalar modules. -/
-def tModule (m : Module) : Bool := lfModule m && m.decls.all (fun d => tCode false d.body)
+def tModule (m : Module) : Bool := lfModule m && m.decls.all (fun d => tCode (fun _ => false) (fun _ => true) d.body)
 
 /-- Tree-shaped scalar modules whose bodies may also make internal calls. -/
-def tcModule (m : Module) : Bool := lfModule m && m.decls.all (fun d => tCode true d.body)
+def tcModule (m : Module) : Bool := lfModule m && m.decls.all (fun d => tCode (fun _ => true) (fun _ => true) d.body)
 
 theorem loop_mem (lower : Decl → Option (LLVMFn × List String))
     (G : LLVMFn × List String → List LLVMFn × List String → Option (List String)) :
@@ -126,15 +126,17 @@ theorem verify_eq {a b : LLVMModule} (h : verifyModuleRoundtrip a = some b) : b 
     lowered by `lowerModuleFrag` runs, on `ValLL`-related normalized arguments, to a value
     related to every `LNIR0` result. The only checked condition is that each emitted function's
     block labels are distinct. -/
-theorem lower_sim_gen (ext : ExtOracle) (cl : Bool) {m ll}
-    (hfrag : (lfModule m && m.decls.all (fun d => tCode cl d.body)) = true)
+theorem lower_sim_gen (ext : ExtOracle) (cl : String → Bool) (tp : LNIRType → Bool) (B : Nat)
+    (hB : 4096 ≤ B) {m ll}
+    (hfrag : (lfModule m && m.decls.all (fun d => tCode cl tp d.body)) = true)
     (hl : lowerModuleFrag m = some ll) (hnd : ∀ fn ∈ ll.fns, LabelsNodup fn)
-    (HC : cl = true → ∀ k, 4096 ≤ k → CallSim (runCallWith ll (k + 1)) (progOf ext m) (sigsOf m) ∧
-      CallSim (runCallWith ll (k + 1)) (progOf ext m) m.externSigs) :
+    (hpt : ∀ d ∈ m.decls, ∀ p ∈ d.params, tp p.ty = true)
+    (HC : ∀ k, B ≤ k → CallSim (runCallWith ll (k + 1)) (progOf ext m) tp cl (sigsOf m) ∧
+      CallSim (runCallWith ll (k + 1)) (progOf ext m) tp cl m.externSigs) :
     ∀ d fn vals args env h Q, m.decls.find? (·.name == d.name) = some d →
       ll.fns.find? (·.name == d.name) = some fn → ArgsLL d.params vals args → ArgsNorm vals →
       bindParamList d.params vals [] = some env → OmniEval (progOf ext m) env [] h d.body Q →
-      ∀ k, 4096 ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
+      ∀ k, B ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
         ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
   intro d fn vals args env h Q hd hfn hA hN hb hO k hk
   simp only [Bool.and_eq_true, List.all_eq_true] at hfrag
@@ -154,7 +156,7 @@ theorem lower_sim_gen (ext : ExtOracle) (cl : Bool) {m ll}
     have : d' = d := eq_of_name _ hnds d' hd' d hdm (by rw [← lowerDeclToFn_name hle, hname])
     subst this
     have hg : initGlobals l0 = some ({}, []) := by simp [initGlobals, initGlobalsAux, hgl]
-    exact tree_execFn l0 {} [] k hk hg (fun h => HC h k hk) (hfrag.2 d' hdm) hle (hnd fn hfm) hA hN hb hO
+    exact tree_execFn l0 {} [] k (Nat.le_trans hB hk) hg (HC k hk) (hfrag.2 d' hdm) (hpt d' hdm) hle (hnd fn hfm) hA hN hb hO
 
 /-- **The module-level simulation for tree-shaped modules.** Every declaration of a `tModule`
     lowered by `lowerModuleFrag` runs, on `ValLL`-related normalized arguments, to a value
@@ -167,7 +169,8 @@ theorem lower_sim_tree (ext : ExtOracle) {m ll} (hfrag : tModule m = true)
       bindParamList d.params vals [] = some env → OmniEval (progOf ext m) env [] h d.body Q →
       ∀ k, 4096 ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
         ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy :=
-  lower_sim_gen ext false hfrag hl hnd (fun h => absurd h Bool.false_ne_true)
+  lower_sim_gen ext (fun _ => false) (fun _ => true) 4096 (Nat.le_refl _) hfrag hl hnd (fun _ _ _ _ => rfl)
+    (fun _ _ => ⟨CallSim.none _ _ _ _, CallSim.none _ _ _ _⟩)
 
 /-- **Intermediate (not the final internal-call theorem).** The module-level simulation for
     `tcModule`, which admits internal calls, still under the call hypothesis `HC` for the lowered
@@ -175,14 +178,14 @@ theorem lower_sim_tree (ext : ExtOracle) {m ll} (hfrag : tModule m = true)
     is a parametric statement only. -/
 theorem lower_sim_call_param (ext : ExtOracle) {m ll} (hfrag : tcModule m = true)
     (hl : lowerModuleFrag m = some ll) (hnd : ∀ fn ∈ ll.fns, LabelsNodup fn)
-    (HC : ∀ k, 4096 ≤ k → CallSim (runCallWith ll (k + 1)) (progOf ext m) (sigsOf m) ∧
-      CallSim (runCallWith ll (k + 1)) (progOf ext m) m.externSigs) :
+    (HC : ∀ k, 4096 ≤ k → CallSim (runCallWith ll (k + 1)) (progOf ext m) (fun _ => true) (fun _ => true) (sigsOf m) ∧
+      CallSim (runCallWith ll (k + 1)) (progOf ext m) (fun _ => true) (fun _ => true) m.externSigs) :
     ∀ d fn vals args env h Q, m.decls.find? (·.name == d.name) = some d →
       ll.fns.find? (·.name == d.name) = some fn → ArgsLL d.params vals args → ArgsNorm vals →
       bindParamList d.params vals [] = some env → OmniEval (progOf ext m) env [] h d.body Q →
       ∀ k, 4096 ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
         ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy :=
-  lower_sim_gen ext true hfrag hl hnd (fun _ => HC)
+  lower_sim_gen ext (fun _ => true) (fun _ => true) 4096 (Nat.le_refl _) hfrag hl hnd (fun _ _ _ _ => rfl) HC
 
 /-- **Composition with the optimizer.** The hypothesis `hMR` is the body of Track A's
     `ModRefinesOn P ext Adm m m'`, so `optimizeModule_modRefinesOn_own S hX hN hE hD hC` can be
