@@ -17,6 +17,9 @@ open LeanNative.Semantics LeanNative.Backend.TargetIR
 theorem isBin_lfOp {op} (h : isBin op = true) : lfOp op = true := by
   cases op <;> simp [isBin] at h <;> rfl
 
+theorem opOK_lfOp {op args} (h : opOK op args = true) : lfOp op = true := by
+  rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩ <;> cases op <;> simp [opOK, isBin] at h <;> rfl
+
 theorem gSimple_lfGuard {g} (h : gSimple g = true) : lfGuard g = true := by
   cases g <;> simp [gSimple] at h <;> rfl
 
@@ -24,15 +27,12 @@ theorem tCode_lf : ∀ c, tCode c = true → lfCode c = true
   | .ret _, _ => by simp [lfCode]
   | .letLit _ _ (.word _ _) k, h => by simp [tCode] at h; simp [lfCode, tCode_lf k h]
   | .letLit _ _ .unit k, h => by simp [tCode] at h; simp [lfCode, tCode_lf k h]
-  | .letOp _ _ op [_, _] k, h => by
-    simp [tCode] at h; simp [lfCode, isBin_lfOp h.1, tCode_lf k h.2]
+  | .letOp _ _ op _ k, h => by
+    simp [tCode] at h; simp [lfCode, opOK_lfOp h.1, tCode_lf k h.2]
   | .guard g f r, h => by
     simp [tCode] at h
     simp [lfCode, gSimple_lfGuard h.1.1, tCode_lf f h.1.2, tCode_lf r h.2]
   | .letLit _ _ (.imm _) _, h => by simp [tCode] at h
-  | .letOp _ _ _ [] _, h => by simp [tCode] at h
-  | .letOp _ _ _ [_] _, h => by simp [tCode] at h
-  | .letOp _ _ _ (_ :: _ :: _ :: _) _, h => by simp [tCode] at h
   | .alloc .., h | .reuse .., h | .rcInc .., h | .rcDec .., h | .call .., h | .cases .., h
   | .jp .., h | .jmp .., h | .unreachable, h => by simp [tCode] at h
 
