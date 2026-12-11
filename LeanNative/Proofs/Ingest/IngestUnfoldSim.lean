@@ -2,6 +2,7 @@ import LeanNative.Semantics.LCNFEval
 import LeanNative.Semantics.OmniEval
 import LeanNative.Proofs.Ingest.IngestUnfold
 import LeanNative.Proofs.Passes.WordClamp
+import LeanNative.Proofs.Ingest.IngestRel
 
 /-!
 # Track C (stream C4): first simulation steps for `ingest_sound`
@@ -97,6 +98,18 @@ theorem VarAgree.bind {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} (hA : VarAgre
     have hlt : vid < ctx.nextVar := hw.1 _ (lookupVar_mem hl)
     rw [venv_lookup_bind_ne env v (Nat.ne_of_lt hlt)]
     exact hv
+
+/-- Bridge to C3's `VarRel` (entry-wise agreement on every non-world table entry): together with
+    coverage of the LCNF environment by non-world table entries it gives `VarAgree`. -/
+theorem varAgree_of_varRel {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} (hR : VarRel ctx.vars ρ env)
+    (hcov : ∀ fv v, ρ.lookup? fv = some v → ∃ vid ty, ctx.lookupVar? fv = some (vid, ty) ∧ ty ≠ .unit) :
+    VarAgree ctx ρ env := by
+  intro fv v hρ
+  obtain ⟨vid, ty, hl, hty⟩ := hcov fv v hρ
+  refine ⟨vid, ty, hl, ?_⟩
+  have := hR fv vid ty (by rw [varsLookup_ctx]; exact hl) hty
+  rw [← this]
+  exact hρ
 
 /-! ## The straight-line, heap-preserving sub-fragment -/
 
