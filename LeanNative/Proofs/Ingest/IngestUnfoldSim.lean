@@ -9,7 +9,7 @@ import LeanNative.Proofs.Passes.WordClamp
 A variable-agreement relation between an LCNF environment and an `LNIR0` environment through an
 `IngestCtx`, its preservation by a fresh `allocVar` binding, and the simulation of the straight-line,
 heap-identical sub-fragment `SL` (`return`, `inc`, `dec`, `let` of a literal (small `Nat` or `uintN`/`usize`), `erased`,
-`oproj`, `isShared`, argument-free `fvar` copy, nullary non-`Bool` constructor) by induction on the
+`oproj`, `isShared`, argument-free `fvar` copy, nullary non-`Bool` constructor, `unbox` to a word of at most 32 bits) by induction on the
 `LCNFEval` derivation, generalized over the context, the environments, the fuel and the join-point
 tables. The heap relation here is equality: both sides perform the same `heapRcInc`/`heapRcDec`
 and nothing else touches the heap.
@@ -141,7 +141,31 @@ theorem litOf_word_clamp {lv : Lean.Compiler.LCNF.LitValue} {s : ScalarTy} {x : 
   | nat n => simp only [litOf] at h; split at h <;> simp at h
   | str _ => simp [litOf] at h
 
-def slValue : Lean.Compiler.LCNF.LetValue .impure → Bool
+/-- The semantics' word types are classified alike by ingest. -/
+theorem classify_of_scalarOfType {e : Lean.Expr} {s : ScalarTy} (h : scalarOfType? e = some s) :
+    classifyImpureType? e = .ok (.scalar s) := by
+  cases e <;> simp [scalarOfType?] at h
+  rename_i n us
+  simp only [classifyImpureType?]
+  by_cases h1 : (n == ``UInt8 || n == ``Bool) = true
+  · have h1' : n = ``UInt8 ∨ n = ``Bool := by simpa using h1
+    simp only [h1', ↓reduceIte, Option.some.injEq] at h
+    simp only [h1, ↓reduceIte]
+    rw [h]
+  · by_cases h2 : (n == ``UInt16) = true
+    · simp_all
+    · by_cases h3 : (n == ``UInt32) = true
+      · simp_all
+      · by_cases h4 : (n == ``UInt64) = true
+        · simp_all
+        · by_cases h5 : (n == ``USize) = true
+          · simp_all
+          · simp_all
+
+def slValue (ty : Lean.Expr) : Lean.Compiler.LCNF.LetValue .impure → Bool
+  | .unbox .. => match scalarOfType? ty with
+    | some s => decide (s.bits ≤ 32)
+    | none => false
   | .lit (.str _) => false
   | .lit _ => true
   | .erased => true
@@ -153,7 +177,7 @@ def slValue : Lean.Compiler.LCNF.LetValue .impure → Bool
 
 def SL : Lean.Compiler.LCNF.Code .impure → Bool
   | .return _ => true
-  | .let d k => slValue d.value && SL k
+  | .let d k => slValue d.type d.value && SL k
   | .inc _ _ _ _ k => SL k
   | .dec _ _ _ _ _ k => SL k
   | _ => false
@@ -269,6 +293,23 @@ theorem sim_sl {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
       obtain ⟨vid, ty, k', hlk, hk, rfl⟩ := lower_dec_inv hl
       simp only [SL] at hs
       exact .rcDec (hA.lookup hy hlk) hdec (ih n _ _ _ _ jpsN hs hk hw hA)
+  | @unboxSmall ρ jps h d y s m k Q hv hs1 hbits hy _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨srcId, sty, s', k', hty, hlk, hk, rfl⟩ := lower_let_unbox_inv hv hl
+      rw [classify_of_scalarOfType hs1] at hty
+      cases hty
+      simp only [SL, hv, Bool.and_eq_true] at hs
+      simp only [hbits, ↓reduceIte]
+      refine .letOp (argVals := [.imm m]) ?_ ?_ (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+      · simp [hA.lookup hy hlk]
+      · simp [evalPrimOp, hbits]
+  | unboxWide hv hs1 hbits _ _ _ _ _ =>
+    intro _ _ _ _ _ _ hs
+    simp only [SL, hv, slValue, hs1, Bool.and_eq_true, decide_eq_true_eq] at hs
+    omega
   | _ =>
     intro _ _ _ _ _ _ hs
     simp_all [SL, slValue]
