@@ -242,3 +242,15 @@ erased parameter list. That is follow-up work.
 **Open (C1 STREAMS note).** Argument classes at call sites (a world token passed where the callee expects a
 value, or the reverse) are not checked per declaration. This needs a checked call-site clause in
 `CalleesCovered` (argument erasure pattern = callee's `eraseWorld` pattern), to be added with the call case.
+
+**Open, needs a decision (C4, checked counterexample).** `IngestUnfoldCexConf.cexA_refutes` shows the problem with
+`def main (x : UInt8) : UInt8 := cases x | C(cidx 0) => return x` called with `args = [lean_box 0]`. The declaration
+is in C1's typed `DeclInFragment` and satisfies every amended hypothesis above, `LCNFEval` takes the alternative, and
+the lowering `cases 0 [litAlt (.word .i8 0) (ret 0)] none` is stuck. `ingest_sound` therefore needs a precondition
+that the entry values conform:
+- each argument conforms to its parameter's class: a word of the parameter's width for a scalar, `ptr`/`imm` for
+  an object, `unit` for `lcVoid`;
+- object fields in the initial heap are objects, which matters for `oproj` results.
+
+This is an input typing precondition, not an oracle or trust assumption. With the conforming argument
+`.word .i8 0`, the lowering runs (`cexA_conforming_ok`). C1's `LCNFConform` invariant is meant to supply it.
