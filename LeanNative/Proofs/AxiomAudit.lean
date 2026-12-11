@@ -74,6 +74,8 @@ import LeanNative.Proofs.Ingest.IngestUnfoldIH
 import LeanNative.Proofs.Ingest.IngestUnfoldHeapP
 import LeanNative.Proofs.Ingest.IngestUnfoldCexConf
 import LeanNative.Proofs.Ingest.IngestUnfoldInputs
+import LeanNative.Proofs.Ingest.IngestSoundness
+import LeanNative.Proofs.Ingest.IngestSimTyped
 import LeanNative.Proofs.Ingest.IngestUnfoldCexDefault
 import LeanNative.Proofs.Ingest.IngestUnfoldCases
 import LeanNative.Proofs.Ingest.IngestSimHeap
@@ -1113,6 +1115,23 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.classify_of_tclsOf
   , ``LeanNative.Proofs.Ingest.simHP_ctorAlloc
   , ``LeanNative.Proofs.Ingest.simHP_resetDecShared
+  , ``LeanNative.Proofs.Ingest.shim_none_of_12
+  , ``LeanNative.Proofs.Ingest.progSimFrag_decl
+  , ``LeanNative.Proofs.Ingest.CtxTyped.of_vars
+  , ``LeanNative.Proofs.Ingest.CtxTyped.alloc
+  , ``LeanNative.Proofs.Ingest.CtxTyped.cls
+  , ``LeanNative.Proofs.Ingest.valCls_at
+  , ``LeanNative.Proofs.Ingest.classify_tcls
+  , ``LeanNative.Proofs.Ingest.bpFold_typed
+  , ``LeanNative.Proofs.Ingest.JPT_get
+  , ``LeanNative.Proofs.Ingest.JPT_ctx
+  , ``LeanNative.Proofs.Ingest.JPT_nil
+  , ``LeanNative.Proofs.Ingest.JPT_jp
+  , ``LeanNative.Proofs.Ingest.SimM.post
+  , ``LeanNative.Proofs.Ingest.simFrag_let
+  , ``LeanNative.Proofs.Ingest.sim_main
+  , ``LeanNative.Proofs.Ingest.decl_cls
+  , ``LeanNative.Proofs.Ingest.ingest_sound
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 
