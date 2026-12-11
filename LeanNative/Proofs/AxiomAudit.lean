@@ -74,6 +74,8 @@ import LeanNative.Proofs.Ingest.IngestUnfoldIH
 import LeanNative.Proofs.Ingest.IngestUnfoldHeapP
 import LeanNative.Proofs.Ingest.IngestUnfoldCexConf
 import LeanNative.Proofs.Ingest.IngestUnfoldInputs
+import LeanNative.Proofs.Ingest.IngestUnfoldCexDefault
+import LeanNative.Proofs.Ingest.IngestUnfoldCases
 import LeanNative.Proofs.Ingest.IngestSimHeap
 import LeanNative.Proofs.Ingest.IngestSimHeapCtor
 import LeanNative.Proofs.Ingest.IngestSimHeapReset
@@ -1098,6 +1100,19 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.readScalar_conf
   , ``LeanNative.Proofs.Ingest.clamp_of_lt
   , ``LeanNative.Proofs.Ingest.isObj_iff
+  , ``LeanNative.Proofs.Ingest.altFor_match
+  , ``LeanNative.Proofs.Ingest.lowerAlts_hit
+  , ``LeanNative.Proofs.Ingest.lowerAlts_miss
+  , ``LeanNative.Proofs.Ingest.lowerAlts_default
+  , ``LeanNative.Proofs.Ingest.simC_cases
+  , ``LeanNative.Proofs.Ingest.simC_boxSmall
+  , ``LeanNative.Proofs.Ingest.simC_boxWide
+  , ``LeanNative.Proofs.Ingest.CexDefault.cexD_refutes
+  , ``LeanNative.Proofs.Ingest.CexDefault.cexD_rejected
+  , ``LeanNative.Proofs.Ingest.tabledLocal_callSym
+  , ``LeanNative.Proofs.Ingest.classify_of_tclsOf
+  , ``LeanNative.Proofs.Ingest.simHP_ctorAlloc
+  , ``LeanNative.Proofs.Ingest.simHP_resetDecShared
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 
