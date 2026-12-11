@@ -2,6 +2,7 @@ import LeanNative.Semantics.HeapAndPrim
 import LeanNative.Semantics.OmniEval
 import LeanNative.Semantics.Equiv
 import LeanNative.Semantics.Wave1Specs
+import LeanNative.Semantics.LCNFEval
 import LeanNative.Proofs.Wave1ClosureLoweringProofs
 import LeanNative.Proofs.Wave1MutationLoweringProofs
 import LeanNative.Proofs.Wave1SliceWorldLoweringProofs
@@ -24,3 +25,4 @@ import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Proofs.SimdCandidates
 import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.AxiomAudit
+import LeanNative.Proofs.Ingest.LCNFEvalWit
