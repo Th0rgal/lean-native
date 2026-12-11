@@ -1015,8 +1015,12 @@ def execBlockBy
       | .ret (some (ty, op)) => .returned (some (evalTypedOperand st' ty op)) st'.mem
       | .unreachable => .ub "unreachable"
 
+/-- `oracle` interprets calls to symbols with no definition in the module (Spec Brief #149,
+Change 2). It defaults to `extOracle`, under which every such call is UB, so every statement
+that does not pass an oracle is unchanged. -/
 def runCallWith (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
-    (dst? : Option RegName) (callCc : CallingConv) (retTy : LLVMType) (callee : GlobalSym) (argVals : List LLVMVal) :
+    (dst? : Option RegName) (callCc : CallingConv) (retTy : LLVMType) (callee : GlobalSym) (argVals : List LLVMVal)
+    (oracle : GlobalSym → List LLVMVal → ByteMem → Option ExtResult := extOracle) :
     ExecOutcome ⊕ ExecState :=
   match fuel with
   | 0 =>
@@ -1047,7 +1051,7 @@ def runCallWith (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
               match bindArgs { mem := st.mem, globals := st.globals } fn.params argVals with
               | none => .inl (.ub "callee arity mismatch")
               | some calleeSt =>
-                match execBlockBy (runCallWith mod_ k) fn (k + 1) calleeSt entry with
+                match execBlockBy (fun s d c r g a => runCallWith mod_ k s d c r g a oracle) fn (k + 1) calleeSt entry with
                 | .returned rv mem' =>
                   let st' := { st with mem := mem' }
                   match dst? with
@@ -1060,7 +1064,7 @@ def runCallWith (mod_ : LLVMModule) (fuel : Nat) (st : ExecState)
                 | .ub msg => .inl (.ub msg)
                 | .outOfFuel => .inl .outOfFuel
         | none =>
-          match extOracle callee argVals st.mem with
+          match oracle callee argVals st.mem with
           | some er =>
             let st' := { st with mem := er.mem }
             match dst? with
@@ -1082,8 +1086,9 @@ def stepInstr (mod_ : LLVMModule) (fuel : Nat) (st : ExecState) (ins : LLVMInstr
 def execInstrs (mod_ : LLVMModule) (fuel : Nat) (st : ExecState) (is : List LLVMInstr) : ExecOutcome ⊕ ExecState :=
   execInstrsBy (runCallWith mod_ fuel) st is
 
-def execBlock (mod_ : LLVMModule) (fn : LLVMFn) (fuel : Nat) (st : ExecState) (blk : LLVMBlock) : ExecOutcome :=
-  calleeResToOutcome (execBlockBy (runCallWith mod_ fuel) fn fuel st blk)
+def execBlock (mod_ : LLVMModule) (fn : LLVMFn) (fuel : Nat) (st : ExecState) (blk : LLVMBlock)
+    (oracle : GlobalSym → List LLVMVal → ByteMem → Option ExtResult := extOracle) : ExecOutcome :=
+  calleeResToOutcome (execBlockBy (fun s d c r g a => runCallWith mod_ fuel s d c r g a oracle) fn fuel st blk)
 
 def initGlobalsAux : List LLVMGlobal → ByteMem → List (GlobalSym × BitVec 64) → Option (ByteMem × List (GlobalSym × BitVec 64))
   | [], m, acc => some (m, acc.reverse)
@@ -1104,7 +1109,8 @@ def initGlobalsAux : List LLVMGlobal → ByteMem → List (GlobalSym × BitVec 6
 def initGlobals (mod_ : LLVMModule) : Option (ByteMem × List (GlobalSym × BitVec 64)) :=
   initGlobalsAux mod_.globals {} []
 
-def execFn (mod_ : LLVMModule) (fn : LLVMFn) (args : List LLVMVal) (fuel : Nat) : ExecOutcome :=
+def execFn (mod_ : LLVMModule) (fn : LLVMFn) (args : List LLVMVal) (fuel : Nat)
+    (oracle : GlobalSym → List LLVMVal → ByteMem → Option ExtResult := extOracle) : ExecOutcome :=
   match initGlobals mod_ with
   | none => .ub "global allocation failed"
   | some (mem0, globals) =>
@@ -1113,7 +1119,7 @@ def execFn (mod_ : LLVMModule) (fn : LLVMFn) (args : List LLVMVal) (fuel : Nat) 
     | entry :: _ =>
       match bindArgs { mem := mem0, globals := globals } fn.params args with
       | none => .ub "argument arity mismatch"
-      | some st => execBlock mod_ fn fuel st entry
+      | some st => execBlock mod_ fn fuel st entry oracle
 
 inductive ExecFnRel (mod_ : LLVMModule) (fn : LLVMFn) (args : List LLVMVal) : Nat → ExecOutcome → Prop where
   | noGlobals (fuel : Nat) (h : initGlobals mod_ = none) :
