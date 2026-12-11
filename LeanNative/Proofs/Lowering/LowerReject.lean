@@ -22,10 +22,6 @@ namespace LeanNative.Proofs.Lowering.LowerSim
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower
 open LeanNative.Semantics LeanNative.Proofs.Passes.ModRefines
 
-/-- Checked module fragment: no extern signatures, scalar or unit signatures, and `lfCode` bodies. -/
-def lfModule (m : Module) : Bool :=
-  m.externSigs.isEmpty && m.decls.all fun d =>
-    lfCode d.body && d.retTy != .obj && d.params.all (·.ty != .obj)
 
 /-- Fail-closed lowering for the verified path. -/
 def lowerModuleFrag (m : Module) : Option LLVMModule :=
@@ -37,6 +33,18 @@ theorem lowerModuleFrag_rejects {m : Module} (h : lfModule m = false) : lowerMod
 theorem lowerModuleFrag_accepts {m : Module} (h : lfModule m = true) :
     lowerModuleFrag m = lowerModuleChecked m := by
   simp [lowerModuleFrag, h]
+
+/-- Spec Brief #149, Change 1: the fail-closed entry point rejects every module outside the fragment. -/
+theorem lowerModuleVerified_rejects {m : Module} {a : TargetArch} (h : lfModule m = false) :
+    lowerModuleVerified m a = none := by
+  simp [lowerModuleVerified, h]
+
+theorem lowerModuleVerified_accepts {m : Module} {a : TargetArch} (h : lfModule m = true) :
+    lowerModuleVerified m a = lowerModuleChecked m a := by
+  simp [lowerModuleVerified, h]
+
+/-- The proof-side `lowerModuleFrag` is the default-target `lowerModuleVerified`. -/
+theorem lowerModuleFrag_eq_verified (m : Module) : lowerModuleFrag m = lowerModuleVerified m := rfl
 
 /-! ## `imm` counterexample: shim calls are `ub` -/
 
