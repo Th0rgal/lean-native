@@ -30,6 +30,33 @@ import LeanNative.Proofs.Passes.WordPeepholeFacts
 import LeanNative.Proofs.Passes.PerceusRC
 import LeanNative.Proofs.Passes.WordPeepholePass
 import LeanNative.Proofs.Passes.UnboxDeadTupleReject
+import LeanNative.Proofs.Passes.HeapRename
+import LeanNative.Proofs.Passes.HeapRenameEnv
+import LeanNative.Proofs.Passes.HeapRenameOps
+import LeanNative.Proofs.Passes.HeapRenameRc
+import LeanNative.Proofs.Passes.HeapRcFuel
+import LeanNative.Proofs.Passes.OmniEvalRename
+import LeanNative.Proofs.Passes.HeapRenameObs
+import LeanNative.Proofs.Passes.UnboxElim
+import LeanNative.Proofs.Passes.UnboxElimSound
+import LeanNative.Proofs.Passes.UnboxFacts
+import LeanNative.Proofs.Passes.UnboxLookup
+import LeanNative.Proofs.Passes.UnboxCases
+import LeanNative.Proofs.Passes.UnboxSimJP
+import LeanNative.Proofs.Passes.UnboxSimOps
+import LeanNative.Proofs.Passes.UnboxSimAlloc
+import LeanNative.Proofs.Passes.UnboxSim
+import LeanNative.Proofs.Passes.UnboxPass
+import LeanNative.Proofs.Passes.PerceusReuseReject
+import LeanNative.Proofs.Passes.PerceusFrag
+import LeanNative.Proofs.Passes.PerceusAliasReject
+import LeanNative.Proofs.Passes.PerceusCancel
+import LeanNative.Proofs.Passes.PerceusSimJP
+import LeanNative.Proofs.Passes.PerceusSim
+import LeanNative.Proofs.Passes.PerceusPass
+import LeanNative.Proofs.Passes.InlineDanglingReject
+import LeanNative.Proofs.Passes.InlineShiftEnv
+import LeanNative.Proofs.Passes.InlineShift
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -659,6 +686,301 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.UnboxDeadTupleReject.addrExt_normalizing
   , ``LeanNative.Proofs.Passes.UnboxDeadTupleReject.unbox_deadTuple
   , ``LeanNative.Proofs.Passes.UnboxDeadTupleReject.unbox_not_passSound_addrExt
+  -- Track A (Lean-Native Prover mission): HeapRename/OmniEvalRename, UnboxScalarTuple, PerceusReuse, InlineCases
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.bound
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.corr
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.fixes
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.inj
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.isLive_eq
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.liveO
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.liveR
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.n0O
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.n0R
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.nodupO
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.nodupR
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.posO
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.posR
+  , ``LeanNative.Proofs.Passes.HeapRename.aext_refl
+  , ``LeanNative.Proofs.Passes.HeapRename.aext_trans
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.evalPrimOp_long_noPtr
+  , ``LeanNative.Proofs.Passes.HeapRename.evalPrimOp_noPtr_indep
+  , ``LeanNative.Proofs.Passes.HeapRename.evalPrimOp_noPtr_res
+  , ``LeanNative.Proofs.Passes.HeapRename.evalPrimOp_ptr_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.evalPrimOp_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.find_filter_ne
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_eraseCell_ne
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_eraseCell_self
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_none_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_writeCell_ne
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_writeCell_self
+  , ``LeanNative.Proofs.Passes.HeapRename.optValRel_cases
+  , ``LeanNative.Proofs.Passes.HeapRename.optValRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.valRel_cases
+  , ``LeanNative.Proofs.Passes.HeapRename.valRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.valRel_nonptr
+  , ``LeanNative.Proofs.Passes.HeapRename.valRel_refl_nonptr
+  , ``LeanNative.Proofs.Passes.HeapRename.valWellFormed_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_append
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_getElem?
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_length
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_noPtr
+  , ``LeanNative.Proofs.Passes.HeapRename.bindParamList_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_bind
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_bind'
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_bind_dead
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_lookup
+  , ``LeanNative.Proofs.Passes.HeapRename.evalGuard_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.evalLit_ne_ptr
+  , ``LeanNative.Proofs.Passes.HeapRename.filter_nil_contains
+  , ``LeanNative.Proofs.Passes.HeapRename.filter_true'
+  , ``LeanNative.Proofs.Passes.HeapRename.foldl_bind_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.length_eq_of_beq
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_map_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.mapM_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.mapM_some_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.matchCases_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.scalars_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_refl_words
+  , ``LeanNative.Proofs.Passes.HeapRename.HeapRel.length_eq
+  , ``LeanNative.Proofs.Passes.HeapRename.all_wf_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.cellsPos_eraseCell
+  , ``LeanNative.Proofs.Passes.HeapRename.cellsPos_writeCell
+  , ``LeanNative.Proofs.Passes.HeapRename.heapAlloc_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.heapAlloc_rel'
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRel_erase
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRel_write
+  , ``LeanNative.Proofs.Passes.HeapRename.keysNodup_eraseCell
+  , ``LeanNative.Proofs.Passes.HeapRename.keysNodup_writeCell
+  , ``LeanNative.Proofs.Passes.HeapRename.length_le_of_inj
+  , ``LeanNative.Proofs.Passes.HeapRename.live_of_mem_keys
+  , ``LeanNative.Proofs.Passes.HeapRename.mem_keys_of_live
+  , ``LeanNative.Proofs.Passes.HeapRename.nodup_filter_keys
+  , ``LeanNative.Proofs.Passes.HeapRename.objRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.optObjRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecAux_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecAux_rel_of
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecList_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecList_rel_of
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDec_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcInc_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.heapReuse_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.lookup_rc_pos
+  , ``LeanNative.Proofs.Passes.HeapRename.eraseCell_length_lt
+  , ``LeanNative.Proofs.Passes.HeapRename.filter_ne_length_lt
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecAux_fuel
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecAux_fuel_of
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecAux_length_le
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecAux_length_le_of
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecList_fuel
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecList_fuel_of
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecList_length_le
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDecList_length_le_of
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRcDec_of_aux
+  , ``LeanNative.Proofs.Passes.HeapRename.mem_keys_of_lookup
+  , ``LeanNative.Proofs.Passes.HeapRename.writeCell_length_le
+  , ``LeanNative.Proofs.Passes.HeapRename.altsRel_of_mem
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_nil
+  , ``LeanNative.Proofs.Passes.HeapRename.lift_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.omniEval_rename
+  , ``LeanNative.Proofs.Passes.HeapRename.rjpRel_id
+  , ``LeanNative.Proofs.Passes.HeapRename.rjpRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.rjpsRel_filter
+  , ``LeanNative.Proofs.Passes.HeapRename.rjpsRel_find
+  , ``LeanNative.Proofs.Passes.HeapRename.rjpsRel_mono
+  , ``LeanNative.Proofs.Passes.HeapRename.samePat_refl
+  , ``LeanNative.Proofs.Passes.HeapRename.usesVarAltList_mem
+  , ``LeanNative.Proofs.Passes.HeapRename.usesVarAlt_body
+  , ``LeanNative.Proofs.Passes.HeapRename.amapComp_of
+  , ``LeanNative.Proofs.Passes.HeapRename.amapComp_some
+  , ``LeanNative.Proofs.Passes.HeapRename.denoteAux_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.denoteListAux_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.denote_dead
+  , ``LeanNative.Proofs.Passes.HeapRename.denote_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_bound_self
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_init
+  , ``LeanNative.Proofs.Passes.HeapRename.envRel_self
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRel_comp
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRel_init
+  , ``LeanNative.Proofs.Passes.HeapRename.heapRel_self
+  , ``LeanNative.Proofs.Passes.HeapRename.idBelow_of_lt
+  , ``LeanNative.Proofs.Passes.HeapRename.idBelow_some
+  , ``LeanNative.Proofs.Passes.HeapRename.lift_comp
+  , ``LeanNative.Proofs.Passes.HeapRename.lift_obsClosed
+  , ``LeanNative.Proofs.Passes.HeapRename.obsEquiv_of_heapRel
+  , ``LeanNative.Proofs.Passes.HeapRename.rjpRel_self
+  , ``LeanNative.Proofs.Passes.HeapRename.rjpsRel_self
+  , ``LeanNative.Proofs.Passes.HeapRename.root_rel
+  , ``LeanNative.Proofs.Passes.HeapRename.valRel_comp
+  , ``LeanNative.Proofs.Passes.HeapRename.valRel_self
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_comp
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_id_of_bound
+  , ``LeanNative.Proofs.Passes.HeapRename.valsRel_self
+  , ``LeanNative.Proofs.Passes.UnboxElim.evalPrimOp_lookup
+  , ``LeanNative.Proofs.Passes.UnboxElim.evalPrimOp_ptr_lookup
+  , ``LeanNative.Proofs.Passes.UnboxElim.ghostRcDecAux
+  , ``LeanNative.Proofs.Passes.UnboxElim.ghostRcDecAux_of
+  , ``LeanNative.Proofs.Passes.UnboxElim.ghostRcDecList_of
+  , ``LeanNative.Proofs.Passes.UnboxElim.ghost_erase
+  , ``LeanNative.Proofs.Passes.UnboxElim.ghost_erase_rel
+  , ``LeanNative.Proofs.Passes.UnboxElim.ghost_write
+  , ``LeanNative.Proofs.Passes.UnboxElim.valRel_id_eq
+  , ``LeanNative.Proofs.Passes.UnboxElim.valsRel_id_eq
+  , ``LeanNative.Proofs.Passes.UnboxElim.valsRel_id_ptr
+  , ``LeanNative.Proofs.Passes.UnboxElim.elim_sound
+  , ``LeanNative.Proofs.Passes.UnboxElim.filter_cons_ne
+  , ``LeanNative.Proofs.Passes.UnboxElim.foldr_rcDec_eval
+  , ``LeanNative.Proofs.Passes.UnboxElim.idBelow_bound
+  , ``LeanNative.Proofs.Passes.UnboxElim.mapM_bind_notin
+  , ``LeanNative.Proofs.Passes.UnboxElim.usesVar_foldr_rcDec
+  , ``LeanNative.Proofs.Passes.UnboxSim.boxFact_congr
+  , ``LeanNative.Proofs.Passes.UnboxSim.heapAlloc_cell
+  , ``LeanNative.Proofs.Passes.UnboxSim.heapAlloc_keep
+  , ``LeanNative.Proofs.Passes.UnboxSim.mapM_bind_notin'
+  , ``LeanNative.Proofs.Passes.UnboxSim.mapM_congr'
+  , ``LeanNative.Proofs.Passes.UnboxSim.mem_erase_box
+  , ``LeanNative.Proofs.Passes.UnboxSim.mem_erase_tuple
+  , ``LeanNative.Proofs.Passes.UnboxSim.mem_foldl_erase_box
+  , ``LeanNative.Proofs.Passes.UnboxSim.mem_foldl_erase_tuple
+  , ``LeanNative.Proofs.Passes.UnboxSim.sty_beq_self
+  , ``LeanNative.Proofs.Passes.UnboxSim.sty_eq_of_beq
+  , ``LeanNative.Proofs.Passes.UnboxSim.tupleFact_congr
+  , ``LeanNative.Proofs.Passes.UnboxSim.tupleFact_heap
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_bind
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_bindBox
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_bindTuple
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_clear
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_empty
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_erase
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_erase_list
+  , ``LeanNative.Proofs.Passes.UnboxSim.ufacts_heap
+  , ``LeanNative.Proofs.Passes.UnboxSim.valWellFormed_writeCell
+  , ``LeanNative.Proofs.Passes.UnboxSim.find_tuple
+  , ``LeanNative.Proofs.Passes.UnboxSim.heapRcInc_keep
+  , ``LeanNative.Proofs.Passes.UnboxSim.heapReuse_cell
+  , ``LeanNative.Proofs.Passes.UnboxSim.lookupBox_fact
+  , ``LeanNative.Proofs.Passes.UnboxSim.lookupObjField_fact
+  , ``LeanNative.Proofs.Passes.UnboxSim.lookupScalarField_fact
+  , ``LeanNative.Proofs.Passes.UnboxSim.lookupScalarVar_mirror
+  , ``LeanNative.Proofs.Passes.UnboxSim.mapM_getElem?
+  , ``LeanNative.Proofs.Passes.UnboxSim.mapM_length'
+  , ``LeanNative.Proofs.Passes.UnboxSim.scRead_some
+  , ``LeanNative.Proofs.Passes.UnboxSim.altBody_unboxAlt
+  , ``LeanNative.Proofs.Passes.UnboxSim.altsRel_unbox
+  , ``LeanNative.Proofs.Passes.UnboxSim.bindParamList_lookup_notin
+  , ``LeanNative.Proofs.Passes.UnboxSim.find_runDecl
+  , ``LeanNative.Proofs.Passes.UnboxSim.find_runDecl_none
+  , ``LeanNative.Proofs.Passes.UnboxSim.lookup_foldl_bind_notin
+  , ``LeanNative.Proofs.Passes.UnboxSim.matchCases_rel_agree
+  , ``LeanNative.Proofs.Passes.UnboxSim.samePat_unboxAlt
+  , ``LeanNative.Proofs.Passes.UnboxSim.unboxAltList_eq
+  , ``LeanNative.Proofs.Passes.UnboxSim.unboxCode_letOp
+  , ``LeanNative.Proofs.Passes.UnboxSim.ujpRel_id
+  , ``LeanNative.Proofs.Passes.UnboxSim.ujpRel_mono
+  , ``LeanNative.Proofs.Passes.UnboxSim.ujpRel_self
+  , ``LeanNative.Proofs.Passes.UnboxSim.ujpsRel_filter
+  , ``LeanNative.Proofs.Passes.UnboxSim.ujpsRel_find
+  , ``LeanNative.Proofs.Passes.UnboxSim.ujpsRel_mono
+  , ``LeanNative.Proofs.Passes.UnboxSim.ujpsRel_self
+  , ``LeanNative.Proofs.Passes.UnboxSim.clamp_ofNat_toNat
+  , ``LeanNative.Proofs.Passes.UnboxSim.letOp_step
+  , ``LeanNative.Proofs.Passes.UnboxSim.mapM_single
+  , ``LeanNative.Proofs.Passes.UnboxSim.mapM_single'
+  , ``LeanNative.Proofs.Passes.UnboxSim.notDead_of_args
+  , ``LeanNative.Proofs.Passes.UnboxSim.sim_letOp
+  , ``LeanNative.Proofs.Passes.UnboxSim.allocArgs_notDead
+  , ``LeanNative.Proofs.Passes.UnboxSim.elim_uses_obj
+  , ``LeanNative.Proofs.Passes.UnboxSim.filter_dst_usesVar
+  , ``LeanNative.Proofs.Passes.UnboxSim.ghost_alloc
+  , ``LeanNative.Proofs.Passes.UnboxSim.sim_alloc
+  , ``LeanNative.Proofs.Passes.UnboxSim.usesVar_foldr_rcDec_mem
+  , ``LeanNative.Proofs.Passes.UnboxSim.usesVar_of_elim
+  , ``LeanNative.Proofs.Passes.UnboxSim.valsRel_bound
+  , ``LeanNative.Proofs.Passes.UnboxSim.altBinders_unboxAlt
+  , ``LeanNative.Proofs.Passes.UnboxSim.dst_filter
+  , ``LeanNative.Proofs.Passes.UnboxSim.foldl_erase_params
+  , ``LeanNative.Proofs.Passes.UnboxSim.unbox_sim
+  , ``LeanNative.Proofs.Passes.UnboxSim.extRename_false
+  , ``LeanNative.Proofs.Passes.UnboxSim.unbox_passSound
+  , ``LeanNative.Proofs.Passes.UnboxSim.unbox_passSound_witness
+  , ``LeanNative.Proofs.Passes.PerceusReuseReject.liveExt_extNorm
+  , ``LeanNative.Proofs.Passes.PerceusReuseReject.liveExt_extRename
+  , ``LeanNative.Proofs.Passes.PerceusReuseReject.perceus_not_passSound_liveExt
+  , ``LeanNative.Proofs.Passes.PerceusReuseReject.perceus_reuse
+  , ``LeanNative.Proofs.Passes.PerceusReuseReject.retZero_obsClosed
+  , ``LeanNative.Proofs.Passes.PerceusReuseReject.strongAdm_heap0
+  , ``LeanNative.Proofs.Passes.PerceusFrag.noFuse_unread
+  , ``LeanNative.Proofs.Passes.PerceusFrag.perceusCode_rcDec_noFuse
+  , ``LeanNative.Proofs.Passes.PerceusFrag.runDecl_body
+  , ``LeanNative.Proofs.Passes.PerceusAliasReject.aliasModule_not_fusionFree
+  , ``LeanNative.Proofs.Passes.PerceusAliasReject.aliasModule_slotUnread
+  , ``LeanNative.Proofs.Passes.PerceusAliasReject.perceus_alias_reuse
+  , ``LeanNative.Proofs.Passes.PerceusAliasReject.perceus_not_modRefines_slotUnread
+  , ``LeanNative.Proofs.Passes.PerceusAliasReject.perceus_not_passSound_slotUnread
+  , ``LeanNative.Proofs.Passes.PerceusAliasReject.strongAdm_alias
+  , ``LeanNative.Proofs.Passes.PerceusSim.cancelOr_eval
+  , ``LeanNative.Proofs.Passes.PerceusSim.cancel_eval
+  , ``LeanNative.Proofs.Passes.PerceusSim.eraseCell_writeCell
+  , ``LeanNative.Proofs.Passes.PerceusSim.evalPrimOp_ptr_lookup'
+  , ``LeanNative.Proofs.Passes.PerceusSim.evalPrimOp_rcShift
+  , ``LeanNative.Proofs.Passes.PerceusSim.heapRcDecAux_back
+  , ``LeanNative.Proofs.Passes.PerceusSim.heapRcDecAux_nonptr
+  , ``LeanNative.Proofs.Passes.PerceusSim.heapRcDecAux_shift
+  , ``LeanNative.Proofs.Passes.PerceusSim.heapRcInc_nonptr
+  , ``LeanNative.Proofs.Passes.PerceusSim.heapRcInc_ptr
+  , ``LeanNative.Proofs.Passes.PerceusSim.heapRel_congr_left
+  , ``LeanNative.Proofs.Passes.PerceusSim.heapRel_writeBack
+  , ``LeanNative.Proofs.Passes.PerceusSim.incOut_eval
+  , ``LeanNative.Proofs.Passes.PerceusSim.lookup_rcShift
+  , ``LeanNative.Proofs.Passes.PerceusSim.orLift_mono
+  , ``LeanNative.Proofs.Passes.PerceusSim.perceusCode_rcInc
+  , ``LeanNative.Proofs.Passes.PerceusSim.altBody_perceusAlt
+  , ``LeanNative.Proofs.Passes.PerceusSim.altsRel_perceus
+  , ``LeanNative.Proofs.Passes.PerceusSim.find_runDecl
+  , ``LeanNative.Proofs.Passes.PerceusSim.find_runDecl_none
+  , ``LeanNative.Proofs.Passes.PerceusSim.perceusAltList_eq
+  , ``LeanNative.Proofs.Passes.PerceusSim.pjpRel_id
+  , ``LeanNative.Proofs.Passes.PerceusSim.pjpRel_mono
+  , ``LeanNative.Proofs.Passes.PerceusSim.pjpRel_self
+  , ``LeanNative.Proofs.Passes.PerceusSim.pjpsRel_filter
+  , ``LeanNative.Proofs.Passes.PerceusSim.pjpsRel_find
+  , ``LeanNative.Proofs.Passes.PerceusSim.pjpsRel_mono
+  , ``LeanNative.Proofs.Passes.PerceusSim.pjpsRel_self
+  , ``LeanNative.Proofs.Passes.PerceusSim.samePat_perceusAlt
+  , ``LeanNative.Proofs.Passes.PerceusSim.siteAltList_mem
+  , ``LeanNative.Proofs.Passes.PerceusSim.orLift_lift
+  , ``LeanNative.Proofs.Passes.PerceusSim.perceus_sim
+  , ``LeanNative.Proofs.Passes.PerceusSim.borrowModule_fusionFree
+  , ``LeanNative.Proofs.Passes.PerceusSim.perceus_cancels_borrow
+  , ``LeanNative.Proofs.Passes.PerceusSim.perceus_extRename_false
+  , ``LeanNative.Proofs.Passes.PerceusSim.perceus_modRefines_of_fusionFree
+  , ``LeanNative.Proofs.Passes.PerceusSim.perceus_modRefines_witness
+  , ``LeanNative.Proofs.Passes.InlineDanglingReject.inline_f_body
+  , ``LeanNative.Proofs.Passes.InlineDanglingReject.inline_not_passSound_dangling
+  , ``LeanNative.Proofs.Passes.InlineShift.bindParamList_sub
+  , ``LeanNative.Proofs.Passes.InlineShift.envSub_bind
+  , ``LeanNative.Proofs.Passes.InlineShift.evalGuard_sub
+  , ``LeanNative.Proofs.Passes.InlineShift.foldl_bind_sub
+  , ``LeanNative.Proofs.Passes.InlineShift.mapM_pointwise
+  , ``LeanNative.Proofs.Passes.InlineShift.mapM_sub
+  , ``LeanNative.Proofs.Passes.InlineShift.map_fst_shift
+  , ``LeanNative.Proofs.Passes.InlineShift.map_snd_shift
+  , ``LeanNative.Proofs.Passes.InlineShift.matchCases_maxJp
+  , ``LeanNative.Proofs.Passes.InlineShift.matchCases_sub
+  , ``LeanNative.Proofs.Passes.InlineShift.scalars_sub
+  , ``LeanNative.Proofs.Passes.InlineShift.copies_eval
+  , ``LeanNative.Proofs.Passes.InlineShift.envSub_nil
+  , ``LeanNative.Proofs.Passes.InlineShift.inline_body_eval
+  , ``LeanNative.Proofs.Passes.InlineShift.inline_call_eval
+  , ``LeanNative.Proofs.Passes.InlineShift.le_max_add_lt
+  , ``LeanNative.Proofs.Passes.InlineShift.optMaxJp_eq
+  , ``LeanNative.Proofs.Passes.InlineShift.sjpRel_id
+  , ``LeanNative.Proofs.Passes.InlineShift.sjps_filter
+  , ``LeanNative.Proofs.Passes.InlineShift.sjps_find
+  , ``LeanNative.Proofs.Passes.InlineShift.sjps_find_none
+  , ``LeanNative.Proofs.Passes.InlineShift.tail_filter
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
