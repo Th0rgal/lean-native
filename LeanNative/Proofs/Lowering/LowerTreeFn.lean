@@ -23,6 +23,7 @@ theorem opOK_lfOp {op args} (h : opOK op args = true) : lfOp op = true := by
 theorem gSimple_lfGuard {g} (h : gSimple g = true) : lfGuard g = true := by
   cases g <;> simp [gSimple] at h <;> rfl
 
+mutual
 theorem tCode_lf : ∀ c, tCode c = true → lfCode c = true
   | .ret _, _ => by simp [lfCode]
   | .letLit _ _ (.word _ _) k, h => by simp [tCode] at h; simp [lfCode, tCode_lf k h]
@@ -32,9 +33,23 @@ theorem tCode_lf : ∀ c, tCode c = true → lfCode c = true
   | .guard g f r, h => by
     simp [tCode] at h
     simp [lfCode, gSimple_lfGuard h.1.1, tCode_lf f h.1.2, tCode_lf r h.2]
+  | .cases _ alts none, h => by
+    simp only [tCode, Bool.and_eq_true] at h
+    simp [lfCode, lfOpt, h.1, tAlts_lf alts h.2]
+  | .cases _ _ (some _), h => by simp [tCode] at h
   | .letLit _ _ (.imm _) _, h => by simp [tCode] at h
-  | .alloc .., h | .reuse .., h | .rcInc .., h | .rcDec .., h | .call .., h | .cases .., h
+  | .alloc .., h | .reuse .., h | .rcInc .., h | .rcDec .., h | .call .., h
   | .jp .., h | .jmp .., h | .unreachable, h => by simp [tCode] at h
+
+theorem tAlts_lf : ∀ alts, tAlts alts = true → lfAlts alts = true
+  | [], _ => by simp [lfAlts]
+  | .litAlt (.word _ _) b :: r, h => by
+    simp only [tAlts, Bool.and_eq_true] at h
+    simp [lfAlts, lfAlt, tCode_lf b h.1, tAlts_lf r h.2]
+  | .litAlt (.imm _) _ :: _, h => by simp [tAlts] at h
+  | .litAlt .unit _ :: _, h => by simp [tAlts] at h
+  | .ctorAlt .. :: _, h => by simp [tAlts] at h
+end
 
 /-- The checked condition: block labels are pairwise distinct. -/
 def LabelsNodup (fn : LLVMFn) : Prop := (fn.blocks.map (·.label)).Nodup
