@@ -72,6 +72,16 @@ def HeapMem (φ : AddrMap) (h : Heap) (σ : ByteMem) : Prop :=
       ∀ i v, o.objs[i]? = some v → ∃ p, ValBits φ v p ∧ σ.readBytesAt (φ a + 16 + 8 * i) 8 = bytes8 p) ∧
   (∀ a o, h.lookup? a = some o → φ a + objSize o ≤ σ.nextAlloc)
 
+/-- Fuel of the `dec` model, which must be at least the heap fuel `h.cells.length`. -/
+def decFuel : Nat := 2 ^ 64
+
+/-- Every live reference count fits the 64-bit `rc` word. -/
+def RcBound (h : Heap) : Prop := ∀ a o, h.lookup? a = some o → o.rc < 2 ^ 64
+
+/-- `[x, x+n)` is disjoint from every live object region of `h`. -/
+def Outside (φ : AddrMap) (h : Heap) (x n : Nat) : Prop :=
+  ∀ a o, h.lookup? a = some o → rangesDisjoint (φ a) (objSize o) x n = true
+
 abbrev Oracle := GlobalSym → List LLVMVal → ByteMem → Option ExtResult
 
 /-- **`ShimOwn oracle`**: the external oracle implements the `OmniEval` heap step of each object shim
@@ -82,7 +92,9 @@ def ShimOwn (oracle : Oracle) : Prop :=
   (∀ φ h σ v lv h', HeapMem φ h σ → ValRel φ v lv → heapRcInc h v 1 = some h' →
       ∃ σ', oracle "lean_native_rt_inc" [lv] σ = some { dst := none, mem := σ' } ∧ HeapMem φ h' σ') ∧
   -- `lean_native_rt_dec x` is `heapRcDec h v 1` (including erase + recursive child decrements)
-  (∀ φ h σ v lv h', HeapMem φ h σ → ValRel φ v lv → heapRcDec h v 1 = some h' →
+  -- side conditions: every live `rc` fits 64 bits, and `h.cells.length ≤ decFuel = 2^64`
+  (∀ φ h σ v lv h', HeapMem φ h σ → RcBound h → h.cells.length ≤ decFuel → ValRel φ v lv →
+      heapRcDec h v 1 = some h' →
       ∃ σ', oracle "lean_native_rt_dec" [lv] σ = some { dst := none, mem := σ' } ∧ HeapMem φ h' σ') ∧
   -- `lean_native_rt_alloc_ctor tag k sz` returns a fresh cell with `rc = 1` and `k` field slots
   (∀ φ h σ tag k sz, HeapMem φ h σ →
@@ -97,9 +109,81 @@ def ShimOwn (oracle : Oracle) : Prop :=
         ValRel φ (.imm n.toNat) lv) ∧
   -- `lean_native_rt_unbox` inverts `box`
   (∀ φ σ n lv, ValRel φ (.imm n) lv →
-      oracle "lean_native_rt_unbox" [lv] σ = some { dst := some (.bits .i64 (BitVec.ofNat 64 n)), mem := σ })
+      oracle "lean_native_rt_unbox" [lv] σ = some { dst := some (.bits .i64 (BitVec.ofNat 64 n)), mem := σ }) ∧
+  -- memory frame: `inc` / `dec` leave bytes outside live object regions unchanged, `alloc_ctor`
+  -- leaves every byte below `nextAlloc` unchanged (box/unbox return `σ` itself, above)
+  (∀ φ h σ v lv h' r, HeapMem φ h σ → ValRel φ v lv → heapRcInc h v 1 = some h' →
+      oracle "lean_native_rt_inc" [lv] σ = some r →
+      ∀ x n, Outside φ h x n → r.mem.readBytesAt x n = σ.readBytesAt x n) ∧
+  (∀ φ h σ v lv h' r, HeapMem φ h σ → RcBound h → h.cells.length ≤ decFuel → ValRel φ v lv →
+      heapRcDec h v 1 = some h' → oracle "lean_native_rt_dec" [lv] σ = some r →
+      ∀ x n, Outside φ h x n → r.mem.readBytesAt x n = σ.readBytesAt x n) ∧
+  (∀ φ h σ (tag k sz : BitVec 32) r, HeapMem φ h σ →
+      oracle "lean_native_rt_alloc_ctor" [.bits .i32 tag, .bits .i32 k, .bits .i32 sz] σ = some r →
+      ∀ x n, x + n ≤ σ.nextAlloc → r.mem.readBytesAt x n = σ.readBytesAt x n)
 
 /-! ## A concrete oracle (non-vacuity witness) -/
+
+/-- Read `k` consecutive little-endian words starting at `base`. -/
+def readWords (σ : ByteMem) : Nat → Nat → Option (List (BitVec 64))
+  | _, 0 => some []
+  | base, k + 1 =>
+    match decode8 (σ.readBytesAt base 8), readWords σ (base + 8) k with
+    | some w, some ws => some (w :: ws)
+    | _, _ => none
+
+mutual
+/-- Memory model of one `lean_native_rt_dec`. Odd words are scalars and are left alone. If
+`rc > 1`, it is decremented in place. If `rc = 1`, the field words are read *first* and each one is
+decremented (the cell's own bytes are left, unreachable). It mirrors `heapRcDecAux` fuel for fuel. -/
+def memDecAux (fuel : Nat) (σ : ByteMem) (p : BitVec 64) : Option ByteMem :=
+  if p.toNat % 2 = 1 then some σ
+  else match decode8 (σ.readBytesAt p.toNat 8) with
+    | none => none
+    | some r =>
+      if r.toNat = 0 then none
+      else if 1 < r.toNat then some (σ.writeBytesAt p.toNat (bytes8 (r - 1)))
+      else match fuel with
+        | 0 => none
+        | f + 1 =>
+          match decode8 (σ.readBytesAt (p.toNat + 8) 8) with
+          | none => none
+          | some n =>
+            match readWords σ (p.toNat + 16) n.toNat with
+            | none => none
+            | some ws => memDecList f σ ws
+  termination_by (fuel, 0)
+
+def memDecList (fuel : Nat) (σ : ByteMem) : List (BitVec 64) → Option ByteMem
+  | [] => some σ
+  | w :: ws =>
+    match memDecAux fuel σ w with
+    | none => none
+    | some σ1 => memDecList fuel σ1 ws
+  termination_by ws => (fuel, ws.length + 1)
+end
+
+theorem memDecAux_odd (f : Nat) (σ : ByteMem) (p : BitVec 64) (hp : p.toNat % 2 = 1) :
+    memDecAux f σ p = some σ := by
+  rw [memDecAux.eq_def]; simp [hp]
+
+theorem memDecAux_shared (f : Nat) (σ : ByteMem) (p r : BitVec 64) (hp : p.toNat % 2 = 0)
+    (hr : decode8 (σ.readBytesAt p.toNat 8) = some r) (h1 : 1 < r.toNat) :
+    memDecAux f σ p = some (σ.writeBytesAt p.toNat (bytes8 (r - 1))) := by
+  rw [memDecAux.eq_def]; simp [hp, hr, h1, show r.toNat ≠ 0 by omega]
+
+theorem memDecAux_free (f : Nat) (σ : ByteMem) (p r n : BitVec 64) (ws : List (BitVec 64))
+    (hp : p.toNat % 2 = 0) (hr : decode8 (σ.readBytesAt p.toNat 8) = some r) (h1 : r.toNat = 1)
+    (hn : decode8 (σ.readBytesAt (p.toNat + 8) 8) = some n) (hw : readWords σ (p.toNat + 16) n.toNat = some ws) :
+    memDecAux (f + 1) σ p = memDecList f σ ws := by
+  rw [memDecAux.eq_def]; simp [hp, hr, h1, hn, hw]
+
+theorem memDecList_nil (f : Nat) (σ : ByteMem) : memDecList f σ [] = some σ := by
+  rw [memDecList]
+
+theorem memDecList_cons (f : Nat) (σ : ByteMem) (w : BitVec 64) (ws : List (BitVec 64)) :
+    memDecList f σ (w :: ws) = (memDecAux f σ w).bind (fun σ1 => memDecList f σ1 ws) := by
+  rw [memDecList]; cases memDecAux f σ w <;> rfl
 
 /-- Bump allocation: the next 8-aligned address strictly above `nextAlloc`. -/
 def allocBase (σ : ByteMem) : Nat := (σ.nextAlloc / 8 + 1) * 8
@@ -112,7 +196,8 @@ def allocMem (σ : ByteMem) (k : Nat) : ByteMem :=
 
 /-- Concrete shim model: `box`/`unbox` as `2n+1` tagging, and `inc`/`dec` as an in-place update of
 the 8-byte `rc` word (odd words are scalars and left untouched), and `alloc_ctor` as bump allocation.
-This model does **not** free cells: on `rc = 1`, `dec` returns `none`. -/
+On `rc = 1`, `dec` reads the field words and decrements each one recursively (`memDecAux`); the
+freed cell's bytes are left in place (they are outside every live region afterwards). -/
 def rtOracle : Oracle := fun f args σ =>
   if f == "lean_native_rt_box" then
     match args with
@@ -137,14 +222,13 @@ def rtOracle : Oracle := fun f args σ =>
     | _ => none
   else if f == "lean_native_rt_dec" then
     match args with
-    | [.ptr p] =>
-      if p.toNat % 2 = 1 then some { dst := none, mem := σ }
-      else match decode8 (σ.readBytesAt p.toNat 8) with
-        | some r => if 1 < r.toNat then some { dst := none, mem := σ.writeBytesAt p.toNat (bytes8 (r - 1)) }
-                    else none
-        | none => none
+    | [.ptr p] => (memDecAux decFuel σ p).map fun σ' => { dst := none, mem := σ' }
     | _ => none
   else none
+
+theorem rtOracle_dec_eq (σ : ByteMem) (p : BitVec 64) :
+    rtOracle "lean_native_rt_dec" [.ptr p] σ = (memDecAux decFuel σ p).map fun σ' => { dst := none, mem := σ' } := by
+  simp [rtOracle]
 
 theorem rtOracle_box (φ : AddrMap) (σ : ByteMem) (n : BitVec 64) (hn : 2 * n.toNat + 1 < 2 ^ 64) :
     ∃ lv, rtOracle "lean_native_rt_box" [.bits .i64 n] σ = some { dst := some lv, mem := σ } ∧
@@ -287,56 +371,6 @@ theorem rtOracle_inc : ∀ φ h σ v lv h', HeapMem φ h σ → ValRel φ v lv �
     simp only [rtOracle, ht, he, hr, decode8_bytes8]
     simp
     rw [hadd]
-
-theorem heapRcDec_ptr_one_shared {h h' : Heap} {a : Addr} {o : HeapObj} (hl : h.lookup? a = some o)
-    (h1 : 1 < o.rc) (H : heapRcDec h (.ptr a) 1 = some h') :
-    h' = h.writeCell a { o with rc := o.rc - 1 } := by
-  unfold heapRcDec at H
-  rw [decAux_ptr, hl] at H
-  simp [show 0 + 1 < o.rc by omega] at H
-  exact H.2.symm
-
-/-- **`rtOracle` satisfies the `dec` clause of `ShimOwn` whenever no cell is freed** (the
-decremented cell is shared, `1 < rc`, and its count fits the 64-bit word). The freeing case, an
-erase plus recursive child decrements, is not modelled by `rtOracle`. -/
-theorem rtOracle_dec_shared : ∀ φ h σ v lv h', HeapMem φ h σ → ValRel φ v lv →
-    (∀ a o, v = .ptr a → h.lookup? a = some o → 1 < o.rc ∧ o.rc < 2 ^ 64) →
-    heapRcDec h v 1 = some h' →
-    ∃ σ', rtOracle "lean_native_rt_dec" [lv] σ = some { dst := none, mem := σ' } ∧ HeapMem φ h' σ' := by
-  intro φ h σ v lv h' H hv hsh hd
-  obtain ⟨p, hp, rfl⟩ := hv
-  cases v with
-  | word => exact absurd hp id
-  | imm n =>
-    obtain ⟨rfl, hb⟩ := hp
-    unfold heapRcDec at hd; rw [decAux_imm] at hd; cases hd
-    have : (BitVec.ofNat 64 (2 * n + 1)).toNat = 2 * n + 1 := by
-      rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hb
-    refine ⟨σ, ?_, H⟩
-    simp only [rtOracle, this]; simp
-  | unit =>
-    subst hp
-    unfold heapRcDec at hd; rw [decAux_unit] at hd; cases hd
-    exact ⟨σ, by simp [rtOracle], H⟩
-  | ptr a =>
-    subst hp
-    cases hl : h.lookup? a with
-    | none => unfold heapRcDec at hd; rw [decAux_ptr, hl] at hd; simp at hd
-    | some o =>
-      obtain ⟨h1, hlt⟩ := hsh a o rfl hl
-      rw [heapRcDec_ptr_one_shared hl h1 hd]
-      obtain ⟨ht, he⟩ := toNat_ptr H hl
-      have hr := (H.2.2.1 _ _ hl).1
-      refine ⟨σ.writeBytesAt (φ a) (bytes8 (BitVec.ofNat 64 (o.rc - 1))), ?_, heapMem_setRc _ H hl (by omega)⟩
-      have hrt : (BitVec.ofNat 64 o.rc).toNat = o.rc := by
-        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hlt
-      have hsub : BitVec.ofNat 64 o.rc - 1#64 = BitVec.ofNat 64 (o.rc - 1) := by
-        apply BitVec.eq_of_toNat_eq
-        simp [BitVec.toNat_sub, hrt]
-        omega
-      simp only [rtOracle, ht, he, hr, decode8_bytes8]
-      simp [hrt, h1]
-      rw [hsub]
 
 /-- Writing outside every live region preserves the `HeapMem` read facts. -/
 theorem heapMem_frame {φ : AddrMap} {h : Heap} {σ σ' : ByteMem}
