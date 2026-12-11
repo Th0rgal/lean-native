@@ -274,4 +274,48 @@ theorem worldCexDecl_rejected : declInFragB worldCexDecl = false := by decide
 theorem worldCexDecl_not_inFragment : ¬ DeclInFragment worldCexDecl := by
   unfold DeclInFragment; rw [worldCexDecl_rejected]; decide
 
+/-! ## `reuse` is outside the fragment (`noReuse`)
+
+C3's tag counterexample: a cell with tag 0 and one object field, then `reset 1 x; reuse t (ctor cidx 1) false [z]`,
+then `cases`. With `update = false`, `LCNFEval.reuseInPlace` keeps the old tag (`cases` takes alternative 0) while
+ingest's `LNIR0` `heapReuse` writes `c.cidx` (alternative 1). The declaration passes every other clause of
+`declInFragB`; only `noReuse` rejects it. -/
+
+private def fvRX : Lean.FVarId := ⟨`rx⟩
+private def fvRZ : Lean.FVarId := ⟨`rz⟩
+private def fvRT : Lean.FVarId := ⟨`rt⟩
+private def fvRR : Lean.FVarId := ⟨`rr⟩
+
+def ciR0 : Lean.Compiler.LCNF.CtorInfo := { name := `R0, cidx := 0, size := 1, usize := 0, ssize := 0 }
+def ciR1 : Lean.Compiler.LCNF.CtorInfo := { name := `R1, cidx := 1, size := 1, usize := 0, ssize := 0 }
+
+/-- `let t := reset 1 x; let r := reuse t (R1 z) (update = false); cases r | R0 => z | R1 => r`. -/
+def reuseTagCode : Code .impure :=
+  .let ⟨fvRT, `t, .const `Obj [], .reset 1 fvRX⟩
+    (.let ⟨fvRR, `r, .const `Obj [], .reuse fvRT ciR1 false #[.fvar fvRZ]⟩
+      (.cases ⟨`T, .const `Obj [], fvRR, #[.ctorAlt ciR0 (.return fvRZ), .ctorAlt ciR1 (.return fvRR)]⟩))
+
+def reuseTagDecl : Decl .impure :=
+  { name := `reuseTag, levelParams := [], type := Lean.mkConst `Obj,
+    params := #[⟨fvRX, `x, Lean.mkConst `Obj, false⟩, ⟨fvRZ, `z, Lean.mkConst `Obj, false⟩],
+    safe := true, value := .code reuseTagCode, recursive := false, inlineAttr? := none }
+
+/-- Every clause but `noReuse` holds, and `noReuse` fails: the only reason for rejection is the `reuse`. -/
+theorem reuseTag_only_noReuse :
+    InFragment reuseTagCode = true ∧ declTyped reuseTagDecl reuseTagCode = true ∧
+    worldParamsVoid reuseTagDecl.params.toList = true ∧ resetDisciplined 16384 reuseTagCode = true ∧
+    noReuse 16384 reuseTagCode = false := by
+  decide
+
+theorem reuseTagDecl_rejected : declInFragB reuseTagDecl = false := by decide
+
+theorem reuseTagDecl_not_inFragment : ¬ DeclInFragment reuseTagDecl := by
+  unfold DeclInFragment; rw [reuseTagDecl_rejected]; decide
+
+/-- Every declaration of the fragment is `reuse`-free. -/
+theorem declInFragment_noReuse {d : Decl .impure} (h : DeclInFragment d) :
+    ∃ c, d.value = .code c ∧ noReuse 16384 c = true := by
+  obtain ⟨-, c, hv, -, -, -, hn, -⟩ := DeclInFragment_iff.1 h
+  exact ⟨c, hv, hn⟩
+
 end LeanNative.Proofs.Ingest.LCNFEvalWit

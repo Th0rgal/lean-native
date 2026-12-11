@@ -26,7 +26,7 @@ The impure LCNF source semantics below and its scalar intrinsics state that fron
 a reviewed model (Track C Spec Brief §5). Their fidelity to Lean 4.36's `EmitC` and `lean.h` is part
 of this entry, not a new trusted component; `DeclInFragment` lists the constructs they exclude:
 
-`LeanNative/Semantics/LCNFEval.lean`, 802 lines\
+`LeanNative/Semantics/LCNFEval.lean`, 819 lines\
 `LeanNative/Semantics/LCNFPrim.lean`, 196 lines
 
 ## Native C runtime shim

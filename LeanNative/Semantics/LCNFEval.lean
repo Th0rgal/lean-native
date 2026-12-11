@@ -711,6 +711,22 @@ def worldParamsVoid (ps : List (Param .impure)) : Bool :=
     | .ok .unit => isVoidType p.type
     | _ => true
 
+/-- No `reuse` let. In-place reuse after an exclusive `reset` has three runtime premises no static check
+    discharges (the reused cell's scalar layout and tag, and `rc = 1` aliasing: `LCNFEval` keeps the old
+    scalars/tag, ingest's `LNIR0` `heapReuse` rewrites them), so the fragment drops `reuse`; the shared
+    path (`dec tok 1`) stays. A faithful ingest lowering of `reset`/`reuse` will re-enlarge the fragment. -/
+def noReuse : Nat → Code .impure → Bool
+  | 0, _ => false
+  | fuel + 1, code =>
+    match code with
+    | .let d k => (match d.value with | .reuse .. => false | _ => true) && noReuse fuel k
+    | .jp (.mk _ _ _ _ b) k => noReuse fuel b && noReuse fuel k
+    | .cases (.mk _ _ _ alts) => alts.toList.all fun alt => noReuse fuel alt.getCode
+    | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k | .inc _ _ _ _ k
+    | .dec _ _ _ _ _ k | .del _ k => noReuse fuel k
+    | .jmp _ _ | .return _ | .unreach _ => true
+    | .fun .. => false
+
 /-! ## `reset` windows (`ResetDisciplined`, stream C3's `IngestRelReset`, folded in)
 
 For every `let tok := reset n x; k`, `k` is a straight run of heap-free lets (literals, `erased`, scalar
@@ -781,19 +797,20 @@ def resetDisciplined : Nat → Code .impure → Bool
 
 /-! ## Declaration-level fragment -/
 
-/-- Checked fragment of a declaration: safe, a code body in `InFragment`, class-correct (`declTyped`),
-    and every `reset` window disciplined (`resetDisciplined`). -/
+/-- Checked fragment of a declaration: safe, `InFragment`, class-correct (`declTyped`), world parameters
+    literally `lcVoid`, no `reuse` (`noReuse`), and every `reset` window disciplined (`resetDisciplined`). -/
 def declInFragB (d : Decl .impure) : Bool :=
   d.safe && match d.value with
     | .code c => InFragment c && declTyped d c && worldParamsVoid d.params.toList &&
-        resetDisciplined 16384 c
+        noReuse 16384 c && resetDisciplined 16384 c
     | .extern _ => false
 
 def DeclInFragment (d : Decl .impure) : Prop := declInFragB d = true
 
 theorem DeclInFragment_iff {d : Decl .impure} :
     DeclInFragment d ↔ d.safe = true ∧ ∃ c, d.value = .code c ∧ InFragment c = true ∧
-      declTyped d c = true ∧ worldParamsVoid d.params.toList = true ∧ resetDisciplined 16384 c = true := by
+      declTyped d c = true ∧ worldParamsVoid d.params.toList = true ∧ noReuse 16384 c = true ∧
+      resetDisciplined 16384 c = true := by
   unfold DeclInFragment declInFragB
   cases hv : d.value with
   | code c => simp [Bool.and_eq_true, and_assoc]
