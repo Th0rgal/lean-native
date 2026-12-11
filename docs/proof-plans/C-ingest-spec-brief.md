@@ -204,6 +204,10 @@ or computable equations that ingest's pipeline can evaluate:
   of three things:
   - a `matchScalarPrimOp?` intrinsic;
   - an *untabled* local declaration with parameters (LCNF `fapLocal`, ingest's mangled call);
+  - a *tabled* local declaration `d` with parameters whose entry passes `localTabledOK d info` (not `@[extern]`,
+    `keep` = `d`'s non-`lcVoid` parameters, `arity` = parameter count), i.e. the entry `calleeInfo?` computes
+    from `d`'s own signature. Ingest lowers it through the table, and the result is the internal call of `d`
+    (`tabledLocal_callSym`, below);
   - a *tabled* name with no local declaration with parameters (LCNF `fapExt`, ingest's `CalleeInfo` call or
     `__lnir_const_*` read, both governed by `OracleAgree` (a)/(c)).
 
@@ -215,12 +219,17 @@ or computable equations that ingest's pipeline can evaluate:
   parameters, in order. Nullary declarations are data (`constReads`), as in ingest.
 - `MangleInjective pkgPfx names callees` holds when:
   - the mangled names are `Nodup`;
-  - no tabled callee's `calleeCallSym` or `constReadSym sym` is a declaration name;
+  - a tabled non-extern callee whose name is a declaration name calls exactly its own mangled name
+    (`calleeCallSym info = mangleDeclName pkgPfx fn`, which is what real ingest produces);
+  - every other tabled callee's `calleeCallSym` is no declaration name, and the `constReadSym sym` of a nullary
+    non-extern callee is no declaration name;
   - no declaration name starts with `lean_native_rt_`.
 
   Proven consequences: `ingestDecls_find` (a local callee's mangled name finds exactly its lowering),
   `ingestDecls_find_none` with `mangleInjective_callSym`/`mangleInjective_shim` (tabled and shim symbols miss
-  `m.decls`, so `callExtern` applies), and witnesses `mangleInjective_main` / `mangleInjective_dup_refuted`.
+  `m.decls`, so `callExtern` applies), `tabledLocal_callSym` (a tabled local callee's call symbol is its mangled
+  name and finds exactly its lowering), `localTabledOK_keep_all` (with no `lcVoid` parameter, `keepArgs info.keep`
+  keeps every argument), and witnesses `mangleInjective_main` / `mangleInjective_dup_refuted`.
 - `codeOf d` is `c` for `d.value = .code c`. `DeclInFragment` already forces `.code`.
 
 **Rejections, proved.** `cexCall_not_covered : CalleesCovered lpC.decls [] declF = false` (by `decide`) and
@@ -234,10 +243,17 @@ shrink the set of (program, module) pairs the theorem talks about, to those inge
 call targets the existing oracle hypotheses already cover. The pipeline can check them per module and fall
 back to stock for any module that fails.
 
-**Known consequence.** Real ingest tables local callees too, with `sym = mangleDeclName fn`. Such a callee
-fails both `CalleesCovered` (a local callee must be untabled) and `MangleInjective` (its call symbol is a
-declaration name). Covering it needs a lemma relating the `keepArgs`/`CalleeInfo` call path to the callee's
-erased parameter list. That is follow-up work.
+**Tabled local callees (decision (3), resolved).** Real ingest tables local callees too, with
+`sym = mangleDeclName pkgPfx fn`. Both checks accept them now (`CexCall.tabledLocal_covered`,
+`tabledLocal_mangleInjective`, `tabledLocal_frag` for the self-recursive
+`def main (p) := let x := main p; return x` with `main` tabled as real ingest tables it). For that program the
+tabled lowering equals the untabled one (`tabledLocal_lower_same`, by `rfl`). In general the two lowerings
+differ only in the argument list (`keepArgs info.keep ids` vs `stripWorldArgs ctx ids`). With no `lcVoid`
+parameter and no `unit` argument both are `ids` (`localTabledOK_keep_all`, `stripWorldArgs_noUnit`). With world
+tokens they agree when the argument classes match the parameter classes, which is the call-site clause below.
+Rejected, proved: a tabled local with a foreign symbol (`tabledLocal_foreign_rejected`, its call would leave the
+module and fall to `OracleAgree`, which says nothing about `fapLocal`), and an entry whose `keep` is not the
+callee's own (`tabledLocal_badKeep_rejected`).
 
 **Open (C1 STREAMS note).** Argument classes at call sites (a world token passed where the callee expects a
 value, or the reverse) are not checked per declaration. This needs a checked call-site clause in

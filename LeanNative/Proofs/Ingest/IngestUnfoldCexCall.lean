@@ -245,4 +245,47 @@ theorem cexB_rejected : ingestDecls "" [] lpB.decls ≠ .ok mB.decls := by
 theorem cexB_covered : CalleesCovered lpB.decls [] declM = true ∧ CalleesCovered lpB.decls [] declH = true := by
   constructor <;> decide
 
+/-! ## Tabled local callees are accepted (Thomas's decision (3), 15:42)
+
+Real ingest also tables local callees (`calleeInfo?` with `sym = mangleDeclName pkgPfx fn`). The amended
+checks accept them: `CalleesCovered` asks `localTabledOK` (the entry is `d`'s own signature) and
+`MangleInjective` asks the call symbol to be the local's own mangled name. Witness: the self-recursive
+`def main (p : Obj) : Obj := let x := main p; return x` with `main` tabled exactly as real ingest tables it.
+The tabled lowering is *identical* to the untabled internal-call lowering (`tabledLocal_lower_same`). -/
+
+def codeR : Lean.Compiler.LCNF.Code .impure :=
+  .let ⟨fxC, `x, .const `Obj [], .fap `main #[.fvar ⟨`p⟩]⟩ (.return fxC)
+
+def declR : Lean.Compiler.LCNF.Decl .impure :=
+  { name := `main, levelParams := [], type := .const `Obj [], params := #[pP], safe := true,
+    value := .code codeR, inlineAttr? := none }
+
+/-- The entry `calleeInfo? "" [`main] `main` computes (not extern, `sym = mangleDeclName "" `main`). -/
+def infoR : CalleeInfo :=
+  { sym := "_lean_main", keep := [true], params := [.obj], retTy := .obj, arity := 1, isExtern := false }
+
+def calleesR : List (Lean.Name × CalleeInfo) := [(`main, infoR)]
+
+theorem infoR_sym : infoR.sym = mangleDeclName "" `main := by simp [infoR, mangleDeclName]
+
+theorem tabledLocal_frag : DeclInFragment declR :=
+  DeclInFragment_iff.mpr ⟨rfl, codeR, rfl, by decide, by decide, by decide, by decide, by decide⟩
+
+theorem tabledLocal_covered : CalleesCovered [declR] calleesR declR = true := by decide
+
+theorem tabledLocal_mangleInjective : MangleInjective "" ([declR].map (·.name)) calleesR = true := by
+  decide
+
+theorem tabledLocal_lower_same :
+    lowerImpureDecl declR "" 16384 calleesR = lowerImpureDecl declR "" 16384 [] := by rfl
+
+/-- A tabled local with a *foreign* symbol is rejected by `MangleInjective` (its call would leave the module). -/
+theorem tabledLocal_foreign_rejected :
+    MangleInjective "" ([declR].map (·.name)) [(`main, { infoR with sym := "foreign_main" })] = false := by
+  decide
+
+/-- A tabled local whose entry is not its own signature (`keep` drops the argument) is rejected. -/
+theorem tabledLocal_badKeep_rejected :
+    CalleesCovered [declR] [(`main, { infoR with keep := [false] })] declR = false := by decide
+
 end LeanNative.Proofs.Ingest.CexCall
