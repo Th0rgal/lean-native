@@ -273,4 +273,81 @@ theorem sim_sl {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
     intro _ _ _ _ _ _ hs
     simp_all [SL, slValue]
 
+/-! ## Declaration entry (no world parameters) and the `SL` instance of `ingest_sound` -/
+
+theorem VarAgree.nil (ctx : IngestCtx) (env : VarEnv) : VarAgree ctx [] env := by
+  intro fv v h; simp [LEnv.lookup?] at h
+
+/-- Binding non-world parameters: `bindParams` and `bindL?` / `bindParamList` agree step by step. -/
+theorem bpFold_agree : ∀ (ps : List (Lean.Compiler.LCNF.Param .impure)) (acc : List LNIR0.Param)
+    (c : IngestCtx) (w : LNIR0.Code → LNIR0.Code) (r : List LNIR0.Param × IngestCtx × (LNIR0.Code → LNIR0.Code))
+    (vs : List Val) (ρ ρ' : LEnv) (env : VarEnv),
+    (∀ p ∈ ps, classifyImpureType? p.type ≠ .ok .unit) →
+    ps.foldlM bpStep (acc, c, w) = .ok r → bindL? ps vs ρ = some ρ' → CtxWF c → VarAgree c ρ env →
+    ∃ newPs env', r.1 = acc ++ newPs ∧ r.2.2 = w ∧ bindParamList newPs vs env = some env' ∧
+      VarAgree r.2.1 ρ' env' ∧ CtxWF r.2.1
+  | [], acc, c, w, r, vs, ρ, ρ', env, _, h, hb, hw, hA => by
+    simp only [List.foldlM, pure, Except.pure, Except.ok.injEq] at h
+    subst h
+    cases vs with
+    | nil =>
+      simp only [bindL?, Option.some.injEq] at hb
+      subst hb
+      exact ⟨[], env, by simp, rfl, rfl, hA, hw⟩
+    | cons _ _ => simp [bindL?] at hb
+  | p :: ps, acc, c, w, r, vs, ρ, ρ', env, hnv, h, hb, hw, hA => by
+    cases vs with
+    | nil => simp [bindL?] at hb
+    | cons v vs =>
+      simp only [bindL?] at hb
+      simp only [List.foldlM] at h
+      obtain ⟨st', hs, h⟩ := bind_ok.1 h
+      simp only [bpStep] at hs
+      obtain ⟨ty, hty, hs⟩ := bind_ok.1 hs
+      have hne : ty ≠ .unit := fun he => hnv p (by simp) (he ▸ hty)
+      have hvoid : isVoidType p.type = false := by
+        cases hpt : p.type <;> simp [isVoidType]
+        rename_i n _
+        intro hn
+        apply hne
+        rw [hpt] at hty
+        simp only [classifyImpureType?] at hty
+        subst hn
+        simp at hty
+        exact hty.symm
+      simp only [hvoid, Bool.false_eq_true, ↓reduceIte] at hb
+      have hbeq : (ty == .unit) = false := by
+        cases ty <;> first | rfl | exact absurd rfl hne
+      simp only [hbeq, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at hs
+      subst hs
+      obtain ⟨newPs, env', h1, h2, h3, h4, h5⟩ :=
+        bpFold_agree ps _ _ _ r vs _ ρ' _ (fun q hq => hnv q (by simp [hq])) h hb (allocVar_wf hw _ _)
+          (hA.bind hw p.fvarId ty v)
+      refine ⟨{ id := c.nextVar, name := p.binderName.toString, ty := ty, borrow := p.borrow } :: newPs, env',
+        by rw [h1]; simp; rfl, h2, ?_, h4, h5⟩
+      simp only [bindParamList]
+      exact h3
+
+/-- `ingest_sound` on the straight-line fragment `SL`, for declarations without world (`lcVoid`)
+    parameters (where `eraseWorld` is the identity): the brief §3 conclusion, with C1's `bindL?`
+    entry hypothesis. -/
+theorem ingest_sound_SL {lp : LProg} {progN : ProgEnv} {d : Lean.Compiler.LCNF.Decl .impure}
+    {pkgPfx : String} {callees : List (Lean.Name × CalleeInfo)} {dN : LNIR0.Decl}
+    (hlow : lowerImpureDecl d pkgPfx 16384 callees = .ok dN)
+    {code : Lean.Compiler.LCNF.Code .impure} (hcode : d.value = .code code) (hSL : SL code = true)
+    (hnv : ∀ p ∈ d.params.toList, classifyImpureType? p.type ≠ .ok .unit)
+    {args : List Val} {ρ : LEnv} (hbind : bindL? d.params.toList args [] = some ρ)
+    {h : Heap} {Q : Val → Heap → Prop} (hev : LCNFEval lp ρ [] h code Q) :
+    ∃ envN, bindParamList dN.params args [] = some envN ∧ OmniEval progN envN [] h dN.body Q := by
+  obtain ⟨code', params, ctx1, wrapBody, retTy, body, ctxE, -, hv, hb, -, hc, rfl⟩ := lowerImpureDecl_inv hlow
+  rw [hcode] at hv
+  cases hv
+  rw [bindParams_eq] at hb
+  obtain ⟨newPs, env', h1, h2, h3, h4, h5⟩ :=
+    bpFold_agree _ [] _ id _ args [] ρ [] hnv hb hbind (empty_wf _ _) (VarAgree.nil _ _)
+  simp only [List.nil_append] at h1
+  simp only at h1 h2
+  subst h1 h2
+  exact ⟨env', h3, sim_sl hev _ _ _ _ _ [] hSL hc h5 h4⟩
+
 end LeanNative.Proofs.Ingest
