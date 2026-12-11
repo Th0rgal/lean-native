@@ -1,5 +1,7 @@
 import LeanNative.Semantics.LCNFEval
 import LeanNative.Proofs.IngestAndLoweringProofs
+import LeanNative.Proofs.Ingest.IngestUnfoldCex
+import LeanNative.Proofs.Ingest.IngestRelReset
 
 /-!
 # `LCNFEval` witnesses (`LeanNative.Proofs.Ingest.LCNFEvalWit`)
@@ -13,7 +15,7 @@ import LeanNative.Proofs.IngestAndLoweringProofs
 
 namespace LeanNative.Proofs.Ingest.LCNFEvalWit
 
-open Lean.Compiler.LCNF (Code LetDecl Arg)
+open Lean.Compiler.LCNF (Code LetDecl Arg Decl)
 open LeanNative.IR
 open LeanNative.IR.LCNFIngest
 open LeanNative.Semantics
@@ -36,8 +38,9 @@ theorem inc64_value : sampleImpureAddOneLCNF.value = .code (inc64BodyWith ``UInt
 theorem inc64_bind (x : BitVec 64) :
     bindL? sampleImpureAddOneLCNF.params.toList [.word .i64 x] [] = some [(fvX, .word .i64 x)] := rfl
 
-theorem inc64_inFragment : DeclInFragment sampleImpureAddOneLCNF :=
-  ⟨rfl, _, inc64_value, by decide⟩
+theorem inc64_inFragment : DeclInFragment sampleImpureAddOneLCNF := by
+  unfold DeclInFragment
+  decide
 
 /-- Positive witness: `inc64 x` returns `x + 1` and leaves the heap unchanged, for every `x`. -/
 theorem inc64_lcnfEval (prog : LProg) (x : BitVec 64) (h : Heap) :
@@ -116,5 +119,123 @@ theorem del_ingest_image :
     (lowerImpureCode 16384 { vars := [(fvX, 0, .obj)], nextVar := 1 } delBody).map (·.1) =
       .ok (.letOp 1 .obj (.projObj 0) [0] (.rcDec 0 1 (.ret 1))) := by
   rfl
+
+/-! ## The two C4 counterexamples (`IngestUnfoldCex`) are outside `DeclInFragment`
+
+Both are in the code-level `InFragment` (`Cex.cex_inFragment`, `Cex.cexBool_inFragment`); the class check
+`declTyped` rejects them for every declaration whose body they are, whatever its parameters. -/
+
+/-- Untyped copy: `let x : UInt8 := y` with `y` an object is rejected, under any class environment. -/
+theorem cex_untyped_typed_false (Γ : TEnv) (J : List (Lean.FVarId × List TCls)) (r : TCls) :
+    typedAux 16384 Γ J r Cex.cexCode = false := by
+  have h1 : tclsOf? (.const `Obj []) = some .obj := by decide
+  have h2 : tclsOf? (.const `UInt8 []) = some (.word .i8) := by decide
+  have h3 : letClsOK Γ .obj (.lit (.nat 0)) = true := rfl
+  have hb : (Cex.fy == Cex.fy) = true := by decide
+  have h4 : letClsOK ((Cex.fy, .obj) :: Γ) (.word .i8) (.fvar Cex.fy #[]) = false := by
+    simp [letClsOK, TEnv.cls, List.find?, hb]
+  have key : ∀ n, typedAux (n + 2) Γ J r Cex.cexCode = false := by
+    intro n
+    simp only [typedAux, Cex.cexCode, h1, h2, h3, h4, Bool.true_and, Bool.false_and]
+  exact key 16382
+
+/-- `Bool.false` with `cidx = 1` is rejected, under any class environment. -/
+theorem cex_bool_typed_false (Γ : TEnv) (J : List (Lean.FVarId × List TCls)) (r : TCls) :
+    typedAux 16384 Γ J r Cex.cexBool = false := by
+  have h1 : tclsOf? (.const ``Bool []) = some (.word .i8) := by decide
+  have h2 : letClsOK Γ (.word .i8) (.ctor Cex.ciBadFalse #[]) = false := by
+    simp [letClsOK, isBoolCtor, boolCidxOK, Cex.ciBadFalse]
+  have key : ∀ n, typedAux (n + 1) Γ J r Cex.cexBool = false := by
+    intro n
+    simp only [typedAux, Cex.cexBool, h1, h2, Bool.false_and]
+  exact key 16383
+
+theorem cex_untyped_not_inFragment {d : Decl .impure} (hv : d.value = .code Cex.cexCode) :
+    ¬ DeclInFragment d := by
+  intro h
+  obtain ⟨-, c, hc, -, hT, -⟩ := DeclInFragment_iff.mp h
+  rw [hv] at hc
+  cases hc
+  revert hT
+  unfold declTyped
+  split <;> simp [cex_untyped_typed_false]
+
+theorem cex_bool_not_inFragment {d : Decl .impure} (hv : d.value = .code Cex.cexBool) :
+    ¬ DeclInFragment d := by
+  intro h
+  obtain ⟨-, c, hc, -, hT, -⟩ := DeclInFragment_iff.mp h
+  rw [hv] at hc
+  cases hc
+  revert hT
+  unfold declTyped
+  split <;> simp [cex_bool_typed_false]
+
+/-- A concrete declaration around each counterexample, rejected by `decide`. -/
+def cexDecl (c : Code .impure) : Decl .impure :=
+  { name := `cex, levelParams := [], type := Lean.mkConst `obj, params := #[], safe := true,
+    value := .code c, recursive := false, inlineAttr? := none }
+
+theorem cexDecl_untyped_rejected : declInFragB (cexDecl Cex.cexCode) = false := by decide
+
+theorem cexDecl_bool_rejected : declInFragB (cexDecl Cex.cexBool) = false := by decide
+
+/-! ## The folded `reset` discipline is C3's `ResetDisciplined` -/
+
+theorem rdArgMentions_eq (fv : Lean.FVarId) : rdArgMentions fv = Proofs.Ingest.argMentions fv := by
+  funext a; cases a <;> rfl
+
+theorem rdLetValueMentions_eq (fv : Lean.FVarId) :
+    rdLetValueMentions fv = Proofs.Ingest.letValueMentions fv := by
+  funext v
+  cases v <;> simp only [rdLetValueMentions, Proofs.Ingest.letValueMentions, rdArgMentions_eq]
+
+theorem rdHeapFree_eq : rdHeapFree = Proofs.Ingest.heapFreeLetValue := by
+  funext v
+  cases v <;> rfl
+
+theorem rdCodeMentions_eq (fv : Lean.FVarId) :
+    ∀ n c, rdCodeMentions fv n c = Proofs.Ingest.codeMentions fv n c
+  | 0, _ => rfl
+  | n + 1, c => by
+    have ih := rdCodeMentions_eq fv n
+    cases c with
+    | jp f k =>
+      cases f
+      simp only [rdCodeMentions, Proofs.Ingest.codeMentions, ih]
+    | cases cs =>
+      cases cs
+      simp only [rdCodeMentions, Proofs.Ingest.codeMentions, ih]
+    | _ =>
+      simp only [rdCodeMentions, Proofs.Ingest.codeMentions, ih, rdLetValueMentions_eq, rdArgMentions_eq]
+
+theorem rdWindowOK_eq (tok x : Lean.FVarId) (n : Nat) :
+    ∀ m c, rdWindowOK tok x n m c = Proofs.Ingest.resetWindowOK tok x n m c
+  | 0, _ => rfl
+  | m + 1, c => by
+    have ih := rdWindowOK_eq tok x n m
+    cases c with
+    | «let» d k =>
+      obtain ⟨fv, bn, ty, v⟩ := d
+      cases v <;> simp only [rdWindowOK, Proofs.Ingest.resetWindowOK, ih, rdCodeMentions_eq,
+        rdLetValueMentions_eq, rdArgMentions_eq, rdHeapFree_eq]
+    | dec y q ch p o k => simp only [rdWindowOK, Proofs.Ingest.resetWindowOK, rdCodeMentions_eq]
+    | _ => rfl
+
+/-- `resetDisciplined` (in `DeclInFragment`) is exactly C3's `ResetDisciplined`. -/
+theorem resetDisciplined_eq : ∀ n c, resetDisciplined n c = Proofs.Ingest.ResetDisciplined n c
+  | 0, _ => rfl
+  | n + 1, c => by
+    have ih := resetDisciplined_eq n
+    cases c with
+    | «let» d k =>
+      obtain ⟨fv, bn, ty, v⟩ := d
+      cases v <;> simp only [resetDisciplined, Proofs.Ingest.ResetDisciplined, ih, rdWindowOK_eq]
+    | jp f k =>
+      cases f
+      simp only [resetDisciplined, Proofs.Ingest.ResetDisciplined, ih]
+    | cases cs =>
+      cases cs
+      simp only [resetDisciplined, Proofs.Ingest.ResetDisciplined, ih]
+    | _ => simp only [resetDisciplined, Proofs.Ingest.ResetDisciplined, ih]
 
 end LeanNative.Proofs.Ingest.LCNFEvalWit

@@ -66,7 +66,7 @@ theorem cexCall_frag : ∀ d ∈ lpC.decls, DeclInFragment d := by
   intro d hd
   simp only [lpC, List.mem_singleton] at hd
   subst hd
-  exact ⟨rfl, callCode, rfl, by decide⟩
+  exact DeclInFragment_iff.mpr ⟨rfl, callCode, rfl, by decide, by decide, by decide⟩
 
 theorem cexCall_hmod : ∀ d ∈ lpC.decls, ∃ dN ∈ mC.decls, lowerImpureDecl d "" 16384 [] = .ok dN := by
   intro d hd
@@ -176,8 +176,8 @@ theorem cexB_frag : ∀ d ∈ lpB.decls, DeclInFragment d := by
   intro d hd
   simp only [lpB, List.mem_cons, List.mem_nil_iff, or_false] at hd
   rcases hd with rfl | rfl
-  · exact ⟨rfl, codeM, rfl, by decide⟩
-  · exact ⟨rfl, codeH, rfl, by decide⟩
+  · exact DeclInFragment_iff.mpr ⟨rfl, codeM, rfl, by decide, by decide, by decide⟩
+  · exact DeclInFragment_iff.mpr ⟨rfl, codeH, rfl, by decide, by decide, by decide⟩
 
 theorem cexB_hmod : ∀ d ∈ lpB.decls, ∃ dN ∈ mB.decls, lowerImpureDecl d "" 16384 [] = .ok dN := by
   intro d hd

@@ -2,6 +2,7 @@ import Lean.Compiler.LCNF.Basic
 import LeanNative.Semantics.HeapAndPrim
 import LeanNative.Semantics.Wave1Specs
 import LeanNative.Semantics.LCNFPrim
+import LeanNative.IR.LCNFIngest
 
 /-!
 # Big-step omni-semantics of impure LCNF (`LeanNative.Semantics.LCNFEval`)
@@ -531,10 +532,248 @@ def inFragAux : Nat → List Lean.FVarId → Code .impure → Bool
     | .del .. => false
     | .fun .. => false
 
-/-- The impure LCNF fragment of brief §1 (with the exclusions documented on `inFragAux`). -/
+/-- The impure LCNF fragment of brief §1, code level (with the exclusions documented on `inFragAux`).
+    The declaration-level checks (value classes, `reset` windows) are in `DeclInFragment`. -/
 def InFragment (c : Code .impure) : Bool := inFragAux 16384 [] c
 
-def DeclInFragment (d : Decl .impure) : Prop :=
-  d.safe = true ∧ ∃ c, d.value = .code c ∧ InFragment c = true
+/-! ## Value classes: the typing discipline of the fragment
+
+`LCNFEval` is untyped, while `ingest` chooses the lowering of `cases`, `box`/`unbox` and constructors
+from declared types. `declTyped` checks that every binder's declared type has the runtime class its
+value has (object, word of a given width, or world token), threading a class environment: a copy keeps
+its class, a scalar `cases` scrutinee is a declared word whose alternative tags fit its width, `box`/`unbox`
+operands match their declared types, and `Bool.false`/`Bool.true` constructors have `cidx` `0`/`1`. -/
+
+/-- Runtime class of a value: object (boxed or tagged pointer), a word scalar, or the world token. -/
+inductive TCls where
+  | obj
+  | word (s : ScalarTy)
+  | void
+  deriving DecidableEq, Repr
+
+/-- Class of a declared impure type (`Float`/`Float32` are outside the fragment). -/
+def tclsOf? (ty : Lean.Expr) : Option TCls :=
+  match ty with
+  | .const n _ =>
+    if n == ``Float || n == ``Float32 then none
+    else match scalarOfType? ty with
+      | some s => some (.word s)
+      | none => if isVoidType ty then some .void else some .obj
+  | _ => some .obj
+
+def lnirCls : LNIRType → TCls
+  | .scalar s => .word s
+  | .unit => .void
+  | .obj => .obj
+
+/-- Result class of a scalar intrinsic (comparisons return a `uint8_t`). -/
+def primCls? (fn : Lean.Name) : Option TCls :=
+  match LCNFIngest.matchScalarPrimOp? fn with
+  | some (_, ty) => some (if ty == .scalar .i1 then .word .i8 else lnirCls ty)
+  | none => none
+
+abbrev TEnv := List (Lean.FVarId × TCls)
+
+def TEnv.cls (Γ : TEnv) (x : Lean.FVarId) : Option TCls :=
+  (Γ.find? (·.1 == x)).map (·.2)
+
+def argCls (Γ : TEnv) : Arg .impure → Option TCls
+  | .erased => some .obj
+  | .fvar x => Γ.cls x
+  | .type .. => none
+
+/-- Runtime arity `ingest` uses to pick a runtime shim: non-erased, non-world arguments. -/
+def rtArity (Γ : TEnv) (args : Array (Arg .impure)) : Nat :=
+  (args.toList.filter fun a => match a with
+    | .fvar x => Γ.cls x != some .void
+    | _ => false).length
+
+def boolCidxOK (c : CtorInfo) : Bool :=
+  (c.name != ``Bool.false || c.cidx == 0) && (c.name != ``Bool.true || c.cidx == 1)
+
+def isWord : TCls → Bool
+  | .word _ => true
+  | _ => false
+
+/-- The let value has the class `dc` of its declared type. -/
+def letClsOK (Γ : TEnv) (dc : TCls) : LetValue .impure → Bool
+  | .lit (.uint8 _) => dc == .word .i8
+  | .lit (.uint16 _) => dc == .word .i16
+  | .lit (.uint32 _) => dc == .word .i32
+  | .lit (.uint64 _) => dc == .word .i64
+  | .lit (.usize _) => dc == .word .usize
+  | .lit (.nat _) => dc == .obj
+  | .lit (.str _) => false
+  | .erased => dc == .obj
+  | .oproj _ y _ => dc == .obj && Γ.cls y == some .obj
+  | .uproj _ y _ => dc == .word .usize && Γ.cls y == some .obj
+  | .sproj _ _ y _ => isWord dc && Γ.cls y == some .obj
+  | .ctor c _ _ => if isBoolCtor c then dc == .word .i8 && boolCidxOK c else dc == .obj
+  | .reset _ y _ => dc == .obj && Γ.cls y == some .obj
+  | .reuse tok _ _ _ _ => dc == .obj && Γ.cls tok == some .obj
+  | .box bty y _ =>
+    dc == .obj && (match scalarOfType? bty with
+      | some s => Γ.cls y == some (.word s)
+      | none => false)
+  | .unbox y _ => isWord dc && Γ.cls y == some .obj
+  | .isShared y _ => dc == .word .i8 && Γ.cls y == some .obj
+  | .fap fn args _ =>
+    match primCls? fn with
+    | some pc => dc == pc
+    | none =>
+      match LCNFIngest.matchRuntimeShimFap? fn (rtArity Γ args) with
+      | some (_, rty) => dc == lnirCls rty
+      | none => true
+  | .fvar f args => args.isEmpty && Γ.cls f == some dc
+  | .pap .. | .const .. | .proj .. => false
+
+/-- Classes of a parameter list (`none` on `Float`). -/
+def paramCls? (ps : List (Param .impure)) : Option (List TCls) :=
+  ps.mapM fun p => tclsOf? p.type
+
+def bindCls (ps : List (Param .impure)) (cs : List TCls) (Γ : TEnv) : TEnv :=
+  (ps.zip cs).map (fun pc => (pc.1.fvarId, pc.2)) ++ Γ
+
+/-- `ctorAlt` tags of a word scrutinee fit its width. -/
+def altFits (s : ScalarTy) : Alt .impure → Bool
+  | .ctorAlt i _ _ => decide (i.cidx < 2 ^ s.bits)
+  | _ => true
+
+/-- Fuel-bounded class check: `Γ` binder classes, `J` join-point parameter classes, `r` return class. -/
+def typedAux : Nat → TEnv → List (Lean.FVarId × List TCls) → TCls → Code .impure → Bool
+  | 0, _, _, _, _ => false
+  | fuel + 1, Γ, J, r, c =>
+    match c with
+    | .let d k =>
+      match tclsOf? d.type with
+      | some dc => letClsOK Γ dc d.value && typedAux fuel ((d.fvarId, dc) :: Γ) J r k
+      | none => false
+    | .jp (.mk fid _ ps _ body) k =>
+      match paramCls? ps.toList with
+      | some cs =>
+        typedAux fuel (bindCls ps.toList cs Γ) ((fid, cs) :: J) r body &&
+          typedAux fuel Γ ((fid, cs) :: J) r k
+      | none => false
+    | .jmp fid args =>
+      match (J.find? (·.1 == fid)).map (·.2) with
+      | some cs => args.toList.mapM (argCls Γ) == some cs
+      | none => false
+    | .cases (.mk _ _ x alts) =>
+      match Γ.cls x with
+      | some .obj => alts.toList.all fun alt => typedAux fuel Γ J r alt.getCode
+      | some (.word s) => alts.toList.all fun alt => altFits s alt && typedAux fuel Γ J r alt.getCode
+      | _ => false
+    | .return x => Γ.cls x == some r
+    | .unreach _ => true
+    | .oset y _ _ k => Γ.cls y == some .obj && typedAux fuel Γ J r k
+    | .uset y _ z k =>
+      Γ.cls y == some .obj && Γ.cls z == some (.word .usize) && typedAux fuel Γ J r k
+    | .sset y _ _ z ty k =>
+      Γ.cls y == some .obj &&
+        (match scalarOfType? ty with
+         | some s => Γ.cls z == some (.word s)
+         | none => false) && typedAux fuel Γ J r k
+    | .setTag y _ k | .inc y _ _ _ k | .dec y _ _ _ _ k | .del y k =>
+      Γ.cls y == some .obj && typedAux fuel Γ J r k
+    | .fun .. => false
+
+/-- Return type of an impure signature: strip the parameter binders (as `ingest` does). -/
+def retTypeExpr : Nat → Lean.Expr → Lean.Expr
+  | 0, e => e
+  | fuel + 1, .forallE _ _ b _ => retTypeExpr fuel b
+  | _, e => e
+
+/-- The body `c` of `d` is class-correct from its parameters to its declared return type. -/
+def declTyped (d : Decl .impure) (c : Code .impure) : Bool :=
+  match paramCls? d.params.toList, tclsOf? (retTypeExpr (d.params.size + 4) d.type) with
+  | some cs, some r => typedAux 16384 (bindCls d.params.toList cs []) [] r c
+  | _, _ => false
+
+/-! ## `reset` windows (`ResetDisciplined`, stream C3's `IngestRelReset`, folded in)
+
+For every `let tok := reset n x; k`, `k` is a straight run of heap-free lets (literals, `erased`, scalar
+intrinsics) not mentioning `tok`, ending in its consumer: `reuse tok c … args` with `c.size = n =
+args.size` and `args` mentioning neither `tok` nor `x`, or `dec tok 1`; `tok` is dead afterwards.
+`LCNFEvalWit.resetDisciplined_eq` proves this is C3's `ResetDisciplined`. -/
+
+def rdArgMentions (fv : Lean.FVarId) : Arg .impure → Bool
+  | .fvar y => y == fv
+  | _ => false
+
+def rdLetValueMentions (fv : Lean.FVarId) : LetValue .impure → Bool
+  | .fvar y args => y == fv || args.toList.any (rdArgMentions fv)
+  | .ctor _ args _ | .fap _ args _ | .pap _ args _ => args.toList.any (rdArgMentions fv)
+  | .oproj _ y _ | .uproj _ y _ | .sproj _ _ y _ | .box _ y _ | .unbox y _ | .isShared y _
+  | .reset _ y _ => y == fv
+  | .reuse y _ _ args _ => y == fv || args.toList.any (rdArgMentions fv)
+  | _ => false
+
+def rdCodeMentions (fv : Lean.FVarId) : Nat → Code .impure → Bool
+  | 0, _ => true
+  | fuel + 1, code =>
+    match code with
+    | .let d k => d.fvarId == fv || rdLetValueMentions fv d.value || rdCodeMentions fv fuel k
+    | .jp (.mk _ _ _ _ b) k => rdCodeMentions fv fuel b || rdCodeMentions fv fuel k
+    | .jmp _ args => args.toList.any (rdArgMentions fv)
+    | .cases (.mk _ _ d alts) => d == fv || alts.toList.any fun alt => rdCodeMentions fv fuel alt.getCode
+    | .return y => y == fv
+    | .unreach _ => false
+    | .oset y _ a k => y == fv || rdArgMentions fv a || rdCodeMentions fv fuel k
+    | .uset y _ z k | .sset y _ _ z _ k => y == fv || z == fv || rdCodeMentions fv fuel k
+    | .setTag y _ k | .inc y _ _ _ k | .dec y _ _ _ _ k | .del y k => y == fv || rdCodeMentions fv fuel k
+    | _ => true
+
+def rdHeapFree : LetValue .impure → Bool
+  | .lit (.str _) => false
+  | .lit _ | .erased => true
+  | .fap fn _ _ => (LCNFIngest.matchScalarPrimOp? fn).isSome
+  | _ => false
+
+def rdWindowOK (tok x : Lean.FVarId) (n : Nat) : Nat → Code .impure → Bool
+  | 0, _ => false
+  | fuel + 1, code =>
+    match code with
+    | .let d k =>
+      match d.value with
+      | .reuse slot info _ args _ =>
+        slot == tok && info.size == n && args.size == n && !args.toList.any (rdArgMentions tok) &&
+          !args.toList.any (rdArgMentions x) && d.fvarId != tok && !rdCodeMentions tok fuel k
+      | v => rdHeapFree v && !rdLetValueMentions tok v && d.fvarId != tok && rdWindowOK tok x n fuel k
+    | .dec y m _ _ _ k => y == tok && m == 1 && !rdCodeMentions tok fuel k
+    | _ => false
+
+def resetDisciplined : Nat → Code .impure → Bool
+  | 0, _ => false
+  | fuel + 1, code =>
+    match code with
+    | .let d k =>
+      (match d.value with
+       | .reset n x _ => rdWindowOK d.fvarId x n fuel k
+       | _ => true) && resetDisciplined fuel k
+    | .jp (.mk _ _ _ _ b) k => resetDisciplined fuel b && resetDisciplined fuel k
+    | .cases (.mk _ _ _ alts) => alts.toList.all fun alt => resetDisciplined fuel alt.getCode
+    | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k | .inc _ _ _ _ k
+    | .dec _ _ _ _ _ k | .del _ k => resetDisciplined fuel k
+    | .jmp _ _ | .return _ | .unreach _ => true
+    | _ => false
+
+/-! ## Declaration-level fragment -/
+
+/-- Checked fragment of a declaration: safe, a code body in `InFragment`, class-correct (`declTyped`),
+    and every `reset` window disciplined (`resetDisciplined`). -/
+def declInFragB (d : Decl .impure) : Bool :=
+  d.safe && match d.value with
+    | .code c => InFragment c && declTyped d c && resetDisciplined 16384 c
+    | .extern _ => false
+
+def DeclInFragment (d : Decl .impure) : Prop := declInFragB d = true
+
+theorem DeclInFragment_iff {d : Decl .impure} :
+    DeclInFragment d ↔ d.safe = true ∧ ∃ c, d.value = .code c ∧ InFragment c = true ∧
+      declTyped d c = true ∧ resetDisciplined 16384 c = true := by
+  unfold DeclInFragment declInFragB
+  cases hv : d.value with
+  | code c => simp [Bool.and_eq_true, and_assoc]
+  | extern e => simp
 
 end LeanNative.Semantics.LCNFImpure
