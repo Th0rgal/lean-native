@@ -1,0 +1,193 @@
+import LeanNative.Semantics.LCNFEval
+import LeanNative.Semantics.OmniEval
+import LeanNative.Proofs.Ingest.IngestUnfold
+
+/-!
+# Track C (stream C4): first simulation steps for `ingest_sound`
+
+A variable-agreement relation between an LCNF environment and an `LNIR0` environment through an
+`IngestCtx`, its preservation by a fresh `allocVar` binding, and the simulation of the straight-line,
+heap-preserving sub-fragment (`return`, `let` of a small `Nat` literal, `erased`, `oproj`, `isShared`,
+argument-free `fvar` copy) by induction on the `LCNFEval` derivation, generalized over the context,
+the environments and the join-point tables. Heap relation here is equality (no construct of this
+sub-fragment allocates or frees).
+-/
+
+namespace LeanNative.Proofs.Ingest
+
+open Lean (FVarId)
+open LeanNative.IR LeanNative.IR.LCNFIngest LeanNative.Semantics
+open LeanNative.Semantics.LCNFImpure
+
+/-! ## Environment lemmas -/
+
+theorem lenv_lookup_bind_self (ρ : LEnv) (x : FVarId) (v : Val) : (ρ.bind x v).lookup? x = some v := by
+  simp [LEnv.bind, LEnv.lookup?, fvarId_beq_self]
+
+theorem lenv_find_filter_ne : ∀ (ρ : LEnv) {x y : FVarId}, y ≠ x →
+    (ρ.filter (·.1 != x)).find? (·.1 == y) = ρ.find? (·.1 == y)
+  | [], _, _, _ => rfl
+  | (z, w) :: ρ, x, y, hne => by
+    by_cases hzx : z = x
+    · subst hzx
+      have hy : (z == y) = false := Bool.eq_false_iff.2 (fun h => hne (fvarId_beq_iff.1 h).symm)
+      have hzz : (z != z) = false := by simp [bne, fvarId_beq_self]
+      rw [List.filter_cons, ite_eq_right_of_eq_false _ _ (by simp [hzz]), List.find?_cons, hy]
+      exact lenv_find_filter_ne ρ hne
+    · have hzx' : (z == x) = false := Bool.eq_false_iff.2 (fun h => hzx (fvarId_beq_iff.1 h))
+      have hz : (z != x) = true := by simp [bne, hzx']
+      rw [List.filter_cons, ite_eq_left_of_eq_true _ _ (by simp [hz]), List.find?_cons, List.find?_cons]
+      cases (z == y) <;> simp [lenv_find_filter_ne ρ hne]
+
+theorem lenv_lookup_bind_ne (ρ : LEnv) {x y : FVarId} (v : Val) (hne : y ≠ x) :
+    (ρ.bind x v).lookup? y = ρ.lookup? y := by
+  have hxy : (x == y) = false := Bool.eq_false_iff.2 (fun h => hne (fvarId_beq_iff.1 h).symm)
+  simp only [LEnv.bind, LEnv.lookup?, List.find?, hxy]
+  rw [lenv_find_filter_ne ρ hne]
+
+theorem venv_lookup_bind_self (e : VarEnv) (x : VarId) (v : Val) : (e.bind x v).lookup? x = some v := by
+  simp [VarEnv.bind, VarEnv.lookup?]
+
+theorem venv_lookup_bind_ne (e : VarEnv) {x y : VarId} (v : Val) (hne : y ≠ x) :
+    (e.bind x v).lookup? y = e.lookup? y := by
+  have hxy : (x == y) = false := by simpa using (Ne.symm hne)
+  simp only [VarEnv.bind, VarEnv.lookup?, List.find?, hxy]
+  congr 1
+  induction e with
+  | nil => rfl
+  | cons p e ih =>
+    obtain ⟨z, w⟩ := p
+    by_cases hzx : z = x
+    · subst hzx
+      have hzy : (z == y) = false := by simpa using (Ne.symm hne)
+      simp [List.filter, hzy, ih]
+    · have hz : (z != x) = true := by simpa using hzx
+      simp only [List.filter, hz, List.find?]
+      split <;> simp_all
+
+/-! ## Variable agreement -/
+
+/-- Every LCNF variable bound in `ρ` is tracked by `ctx` and holds the same value in `env`. -/
+def VarAgree (ctx : IngestCtx) (ρ : LEnv) (env : VarEnv) : Prop :=
+  ∀ fv v, ρ.lookup? fv = some v → ∃ vid ty, ctx.lookupVar? fv = some (vid, ty) ∧ env.lookup? vid = some v
+
+theorem VarAgree.lookup {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} (hA : VarAgree ctx ρ env)
+    {fv : FVarId} {v : Val} {vid : VarId} {ty : LNIRType} (hρ : ρ.lookup? fv = some v)
+    (hl : ctx.lookupVar? fv = some (vid, ty)) : env.lookup? vid = some v := by
+  obtain ⟨vid', ty', hl', he⟩ := hA fv v hρ
+  rw [hl] at hl'
+  cases hl'
+  exact he
+
+/-- A fresh `allocVar` binding on both sides preserves agreement (freshness from `CtxWF`). -/
+theorem VarAgree.bind {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} (hA : VarAgree ctx ρ env) (hw : CtxWF ctx)
+    (fv : FVarId) (ty : LNIRType) (v : Val) :
+    VarAgree (ctx.allocVar fv ty).2 (ρ.bind fv v) (env.bind ctx.nextVar v) := by
+  intro fv' v' hρ
+  by_cases he : fv' = fv
+  · subst he
+    rw [lenv_lookup_bind_self] at hρ
+    cases hρ
+    exact ⟨ctx.nextVar, ty, lookupVar_allocVar_self ctx fv' ty, venv_lookup_bind_self _ _ _⟩
+  · rw [lenv_lookup_bind_ne ρ v he] at hρ
+    obtain ⟨vid, ty', hl, hv⟩ := hA fv' v' hρ
+    refine ⟨vid, ty', by rw [lookupVar_allocVar_ne ctx ty he]; exact hl, ?_⟩
+    have hlt : vid < ctx.nextVar := hw.1 _ (lookupVar_mem hl)
+    rw [venv_lookup_bind_ne env v (Nat.ne_of_lt hlt)]
+    exact hv
+
+/-! ## The straight-line, heap-preserving sub-fragment -/
+
+def slValue : Lean.Compiler.LCNF.LetValue .impure → Bool
+  | .lit (.nat _) => true
+  | .erased => true
+  | .oproj .. => true
+  | .isShared .. => true
+  | .fvar _ args => args.isEmpty
+  | _ => false
+
+def SL : Lean.Compiler.LCNF.Code .impure → Bool
+  | .return _ => true
+  | .let d k => slValue d.value && SL k
+  | _ => false
+
+/-- Simulation of the straight-line sub-fragment: an `LCNFEval` derivation of `SL` code transfers to
+    `OmniEval` of its lowering, from any agreeing `LNIR0` environment, any join-point table and the same
+    heap. Generalized over `IngestCtx`, both environments and the fuel (the shape `ingest_sound`'s
+    induction takes). -/
+theorem sim_sl {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} {h : Heap}
+    {code : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop} (hev : LCNFEval lp ρ jps h code Q) :
+    ∀ (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv) (jpsN : JPEnv),
+      SL code = true → lowerImpureCode n ctx code = .ok (c, ctx') → CtxWF ctx → VarAgree ctx ρ env →
+      OmniEval progN env jpsN h c Q := by
+  induction hev with
+  | ret hx hwf hQ =>
+    intro n ctx c ctx' env jpsN _ hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨vid, ty, hlk, rfl, -⟩ := lower_return_inv hl
+      exact .ret (hA.lookup hx hlk) hwf hQ
+  | @lit ρ jps h d lv v k Q hv hlv _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨litVal', ty, k', hlo, hk, rfl⟩ := lower_let_lit_inv hv hl
+      simp only [SL, hv, Bool.and_eq_true] at hs
+      cases lv with
+      | nat m =>
+        simp only [litOf] at hlo
+        split at hlo
+        · simp only [Except.ok.injEq, Prod.mk.injEq] at hlo
+          obtain ⟨rfl, rfl⟩ := hlo
+          simp only [litVal] at hlv
+          split at hlv
+          · cases hlv
+            exact .letLit (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+          · cases hlv
+        · cases hlo
+      | _ => simp [slValue] at hs
+  | @erased ρ jps h d k Q hv _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨k', hk, rfl⟩ := lower_let_erased_inv hv hl
+      simp only [SL, hv, Bool.and_eq_true] at hs
+      exact .letLit (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+  | @oproj ρ jps h d i y a o v k Q hv hy ha hi _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨srcId, sty, k', hlk, hk, rfl⟩ := lower_let_oproj_inv hv hl
+      simp only [SL, hv, Bool.and_eq_true] at hs
+      refine .letOp (argVals := [.ptr a]) ?_ ?_ (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+      · simp [hA.lookup hy hlk]
+      · simp [evalPrimOp, ha, hi]
+  | @isShared ρ jps h d y a o k Q hv hy ha _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨srcId, sty, k', hlk, hk, rfl⟩ := lower_let_isShared_inv hv hl
+      simp only [SL, hv, Bool.and_eq_true] at hs
+      refine .letOp (argVals := [.ptr a]) ?_ ?_ (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+      · simp [hA.lookup hy hlk]
+      · by_cases hr : o.rc = 1 <;> simp [evalPrimOp, ha, hr]
+  | @fvarCopy ρ jps h d f v k Q hv hf hwf _ ih =>
+    intro n ctx c ctx' env jpsN hs hl hw hA
+    cases n with
+    | zero => exact absurd hl (lower_zero _ _ _)
+    | succ n =>
+      obtain ⟨dstTy, fId, fTy, k', -, hlk, hk, rfl⟩ := lower_let_fvar_copy_inv hv rfl hl
+      simp only [SL, hv, Bool.and_eq_true] at hs
+      refine .letOp (argVals := [v]) ?_ ?_ (ih n _ _ _ _ jpsN hs.2 hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+      · simp [hA.lookup hf hlk]
+      · simp [evalPrimOp, hwf]
+  | _ =>
+    intro _ _ _ _ _ _ hs
+    simp_all [SL, slValue]
+
+end LeanNative.Proofs.Ingest
