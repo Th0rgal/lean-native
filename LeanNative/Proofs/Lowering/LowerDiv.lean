@@ -52,7 +52,7 @@ theorem urem_step {st d ty s a b ins st1}
       obtain ⟨tA, oa⟩ := pa; obtain ⟨tB, ob⟩ := pb
       simp [lowerPrimOp, ha, hb, emitSafeDivRem, LowerState.freshTmp] at hl
       obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl, rfl⟩ := hl
-      refine ⟨Nat.le_add_right _ 4, rfl, rfl, ?_⟩
+      refine ⟨Nat.le_add_right _ 4, rfl, rfl, rfl, rfl, ?_⟩
       intro R env σ h vals v hE hargs hev
       obtain ⟨a', hea, hA⟩ := envWord hE ha
       obtain ⟨b', heb, hB⟩ := envWord hE hb
@@ -131,7 +131,7 @@ theorem udiv_step {st d ty s a b ins st1}
       obtain ⟨tA, oa⟩ := pa; obtain ⟨tB, ob⟩ := pb
       simp [lowerPrimOp, ha, hb, emitSafeDivRem, LowerState.freshTmp] at hl
       obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl, rfl⟩ := hl
-      refine ⟨Nat.le_add_right _ 4, rfl, rfl, ?_⟩
+      refine ⟨Nat.le_add_right _ 4, rfl, rfl, rfl, rfl, ?_⟩
       intro R env σ h vals v hE hargs hev
       obtain ⟨a', hea, hA⟩ := envWord hE ha
       obtain ⟨b', heb, hB⟩ := envWord hE hb

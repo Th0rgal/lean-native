@@ -17,6 +17,7 @@ open LeanNative.Semantics LeanNative.Backend.TargetIR
 /-- The contract of one lowered `letOp`. -/
 def OpStep (st st1 : LowerState) (d : VarId) (op : PrimOp) (args : List VarId) (ins : List LLVMInstr) : Prop :=
   st.nextTmp ≤ st1.nextTmp ∧ st1.blocks = st.blocks ∧ st1.allJps = st.allJps ∧
+  st1.localSigs = st.localSigs ∧ st1.externSigs = st.externSigs ∧
   ∀ (R : RunCall) env σ h vals v, EnvLL st env σ → args.mapM env.lookup? = some vals →
     evalPrimOp op vals h = some v → ∃ σ', execInstrsBy R σ ins = .inr σ' ∧ EnvLL st1 (env.bind d v) σ'
 
@@ -52,7 +53,7 @@ theorem EnvLL.bindOld {st env σ d ty v op} (hE : EnvLL st env σ) (hv : ValLL t
 theorem bin_step {st d ty op a b ins st1} (hop : isBin op = true)
     (hl : lowerPrimOp st d ty op [a, b] = some (ins, st1)) : OpStep st st1 d op [a, b] ins := by
   obtain ⟨oa, ob, hla, hlb, rfl, rfl, rfl⟩ := lowerPrimOp_bin hop hl
-  refine ⟨Nat.le_succ _, rfl, rfl, ?_⟩
+  refine ⟨Nat.le_succ _, rfl, rfl, rfl, rfl, ?_⟩
   intro R env σ h vals v hE hargs hev
   obtain ⟨a', hea, hA⟩ := envWord hE hla
   obtain ⟨b', heb, hB⟩ := envWord hE hlb
@@ -69,7 +70,7 @@ theorem not_step {st d ty s a ins st1}
     obtain ⟨tA, oa⟩ := pa
     simp [lowerPrimOp, ha, LowerState.freshVarReg] at hl
     obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := hl
-    refine ⟨Nat.le_succ _, rfl, rfl, ?_⟩
+    refine ⟨Nat.le_succ _, rfl, rfl, rfl, rfl, ?_⟩
     intro R env σ h vals v hE hargs hev
     obtain ⟨a', hea, hA⟩ := envWord hE ha
     simp [hea] at hargs; subst hargs
@@ -86,7 +87,7 @@ theorem copy_step {st d ty a ins st1}
     obtain ⟨tA, oa⟩ := pa
     simp [lowerPrimOp, ha] at hl
     obtain ⟨rfl, rfl, rfl⟩ := hl
-    refine ⟨Nat.le_refl _, rfl, rfl, ?_⟩
+    refine ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, ?_⟩
     intro R env σ h vals v hE hargs hev
     obtain ⟨v', h1, h2, h3, h4⟩ := hE a _ _ ha
     simp [h1] at hargs; subst hargs
@@ -148,7 +149,7 @@ theorem shl_step {st d ty s a b ins st1}
       obtain ⟨tA, oa⟩ := pa; obtain ⟨tB, ob⟩ := pb
       simp [lowerPrimOp, ha, hb, emitSafeShift, LowerState.freshTmp] at hl
       obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl, rfl⟩ := hl
-      refine ⟨Nat.le_add_right _ 2, rfl, rfl, ?_⟩
+      refine ⟨Nat.le_add_right _ 2, rfl, rfl, rfl, rfl, ?_⟩
       intro R env σ h vals v hE hargs hev
       obtain ⟨a', hea, hA⟩ := envWord hE ha
       obtain ⟨b', heb, hB⟩ := envWord hE hb
@@ -185,7 +186,7 @@ theorem lshr_step {st d ty s a b ins st1}
       obtain ⟨tA, oa⟩ := pa; obtain ⟨tB, ob⟩ := pb
       simp [lowerPrimOp, ha, hb, emitSafeShift, LowerState.freshTmp] at hl
       obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl, rfl⟩ := hl
-      refine ⟨Nat.le_add_right _ 2, rfl, rfl, ?_⟩
+      refine ⟨Nat.le_add_right _ 2, rfl, rfl, rfl, rfl, ?_⟩
       intro R env σ h vals v hE hargs hev
       obtain ⟨a', hea, hA⟩ := envWord hE ha
       obtain ⟨b', heb, hB⟩ := envWord hE hb
@@ -235,7 +236,7 @@ theorem zext_step {st d ty s1 s2 a ins st1}
     · rename_i hw
       simp only [Option.some.injEq, Prod.mk.injEq] at hl
       obtain ⟨rfl, rfl⟩ := hl
-      refine ⟨Nat.le_refl _, rfl, rfl, ?_⟩
+      refine ⟨Nat.le_refl _, rfl, rfl, rfl, rfl, ?_⟩
       intro R env σ h vals v hE hargs hev
       obtain ⟨a', hea, hA⟩ := envWord hE ha
       obtain ⟨v', h1, -, -, hoa⟩ := hE a _ _ ha
@@ -247,7 +248,7 @@ theorem zext_step {st d ty s1 s2 a ins st1}
       · rename_i hlt
         simp only [Option.some.injEq, Prod.mk.injEq] at hl
         obtain ⟨rfl, rfl⟩ := hl
-        refine ⟨Nat.le_succ _, rfl, rfl, ?_⟩
+        refine ⟨Nat.le_succ _, rfl, rfl, rfl, rfl, ?_⟩
         intro R env σ h vals v hE hargs hev
         obtain ⟨a', hea, hA⟩ := envWord hE ha
         simp [hea] at hargs; subst hargs
@@ -267,7 +268,7 @@ theorem cmp_core {st d} {op : PrimOp} {p : ICmpPred} {s a b oa ob}
     (ha : st.lookupVar? a = some (.scalar s, oa)) (hb : st.lookupVar? b = some (.scalar s, ob)) :
     OpStep st (({ st with nextTmp := st.nextTmp + 1 } : LowerState).bindVar d (.scalar .i1) (.reg (tmpReg st.nextTmp)))
       d op [a, b] [.icmp (tmpReg st.nextTmp) p (.int (intWidthOfScalar s)) oa ob] := by
-  refine ⟨Nat.le_succ _, rfl, rfl, ?_⟩
+  refine ⟨Nat.le_succ _, rfl, rfl, rfl, rfl, ?_⟩
   intro R env σ h vals v hE hargs hev
   obtain ⟨a', hea, hA⟩ := envWord hE ha
   obtain ⟨b', heb, hB⟩ := envWord hE hb
