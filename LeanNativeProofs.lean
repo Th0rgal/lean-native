@@ -26,8 +26,15 @@ import LeanNative.Proofs.SimdCandidates
 import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.AxiomAudit
 import LeanNative.Proofs.Ingest.LCNFEvalWit
+import LeanNative.Proofs.Ingest.LCNFProgFrag
+import LeanNative.Proofs.Ingest.LCNFConform
 import LeanNative.Proofs.Ingest.IngestUnfoldHyp
 import LeanNative.Proofs.Ingest.IngestUnfoldCexCall
+import LeanNative.Proofs.Ingest.IngestUnfoldJp
+import LeanNative.Proofs.Ingest.IngestUnfoldIH
+import LeanNative.Proofs.Ingest.IngestUnfoldHeapP
+import LeanNative.Proofs.Ingest.IngestUnfoldCexConf
+import LeanNative.Proofs.Ingest.IngestUnfoldInputs
 import LeanNative.Proofs.Ingest.IngestSimHeap
 import LeanNative.Proofs.Ingest.IngestSimHeapCtor
 import LeanNative.Proofs.Ingest.IngestSimHeapReset

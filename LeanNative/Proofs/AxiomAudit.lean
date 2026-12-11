@@ -65,8 +65,15 @@ import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Lowering.ObjDec
 import LeanNative.Semantics.LCNFEval
 import LeanNative.Proofs.Ingest.LCNFEvalWit
+import LeanNative.Proofs.Ingest.LCNFProgFrag
+import LeanNative.Proofs.Ingest.LCNFConform
 import LeanNative.Proofs.Ingest.IngestUnfoldHyp
 import LeanNative.Proofs.Ingest.IngestUnfoldCexCall
+import LeanNative.Proofs.Ingest.IngestUnfoldJp
+import LeanNative.Proofs.Ingest.IngestUnfoldIH
+import LeanNative.Proofs.Ingest.IngestUnfoldHeapP
+import LeanNative.Proofs.Ingest.IngestUnfoldCexConf
+import LeanNative.Proofs.Ingest.IngestUnfoldInputs
 import LeanNative.Proofs.Ingest.IngestSimHeap
 import LeanNative.Proofs.Ingest.IngestSimHeapCtor
 import LeanNative.Proofs.Ingest.IngestSimHeapReset
@@ -1049,6 +1056,48 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.bpFold_agree_world
   , ``LeanNative.Proofs.Ingest.decl_entry_world
   , ``LeanNative.Proofs.Ingest.ingest_sound_SL_world
+  , ``LeanNative.Proofs.Ingest.ProgInFragment_iff
+  , ``LeanNative.Proofs.Ingest.ProgInFragment.decl
+  , ``LeanNative.Proofs.Ingest.callCex_decls_ok
+  , ``LeanNative.Proofs.Ingest.callCex_rejected
+  , ``LeanNative.Proofs.Ingest.callCex_prog_rejected
+  , ``LeanNative.Proofs.Ingest.callOk_accepted
+  , ``LeanNative.Proofs.Ingest.callBadArg_rejected
+  , ``LeanNative.Proofs.Ingest.callUntabled_rejected
+  , ``LeanNative.Proofs.Ingest.extCall_object_result_rejected
+  , ``LeanNative.Proofs.Ingest.extCall_word_result_accepted
+  , ``LeanNative.Proofs.Ingest.extCall_wrong_param_rejected
+  , ``LeanNative.Proofs.Ingest.HeapConf.lookup
+  , ``LeanNative.Proofs.Ingest.HeapConf.alloc
+  , ``LeanNative.Proofs.Ingest.HeapConf.rcInc
+  , ``LeanNative.Proofs.Ingest.HeapConf.rcDec
+  , ``LeanNative.Proofs.Ingest.HeapConf.release
+  , ``LeanNative.Proofs.Ingest.HeapConf.reuseInPlace
+  , ``LeanNative.Proofs.Ingest.HeapConf.objSet
+  , ``LeanNative.Proofs.Ingest.HeapConf.scalarSet
+  , ``LeanNative.Proofs.Ingest.HeapConf.tagSet
+  , ``LeanNative.Proofs.Ingest.HeapConf.writeCell
+  , ``LeanNative.Proofs.Ingest.HeapConf.eraseCell
+  , ``LeanNative.Proofs.Ingest.lcnfScalarFap_class
+  , ``LeanNative.Proofs.Ingest.EnvConf.bind
+  , ``LeanNative.Proofs.Ingest.argsFit_conf
+  , ``LeanNative.Proofs.Ingest.bindL_conf
+  , ``LeanNative.Proofs.Ingest.selectAlt_mem
+  , ``LeanNative.Proofs.Ingest.let_inv
+  , ``LeanNative.Proofs.Ingest.callOK_local
+  , ``LeanNative.Proofs.Ingest.callOK_ext
+  , ``LeanNative.Proofs.Ingest.decl_body
+  , ``LeanNative.Proofs.Ingest.conform_main
+  , ``LeanNative.Proofs.Ingest.decl_conform
+  , ``LeanNative.Proofs.Ingest.argsConformB_valsConf
+  , ``LeanNative.Proofs.Ingest.cexA_inputs_rejected
+  , ``LeanNative.Proofs.Ingest.cexA_inputs_ok
+  , ``LeanNative.Proofs.Ingest.heapConformB_conf
+  , ``LeanNative.Proofs.Ingest.boolCtor_conf
+  , ``LeanNative.Proofs.Ingest.lit_conf
+  , ``LeanNative.Proofs.Ingest.readScalar_conf
+  , ``LeanNative.Proofs.Ingest.clamp_of_lt
+  , ``LeanNative.Proofs.Ingest.isObj_iff
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 
