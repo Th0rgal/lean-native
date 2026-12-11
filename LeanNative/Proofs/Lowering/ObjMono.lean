@@ -218,11 +218,12 @@ theorem heapMemS_dec {oracle : Oracle} (hO : ShimOwn oracle) (hM : ShimMono orac
 For `s = .i32`, `box` / `unbox` lower to `lean_native_rt_box_uint32` / `lean_native_rt_unbox_uint32`
 (no `zext` / `trunc`). -/
 
-/-- **32-bit box clause.** `box_uint32 n` is `imm n`, and `unbox_uint32` inverts it. Memory is unchanged. -/
+/-- **32-bit box clause.** `box_uint32 n` is `imm n`, and `unbox_uint32 (imm n)` returns the low 32 bits of
+`n` (which is what the source `unbox .i32` clamps to, `unbox32_bridge`). Memory is unchanged. -/
 def ShimBox32 (oracle : Oracle) : Prop :=
   (∀ φ σ (n : BitVec 32), ∃ lv, oracle "lean_native_rt_box_uint32" [.bits .i32 n] σ = some { dst := some lv, mem := σ } ∧
       ValRel φ (.imm n.toNat) lv) ∧
-  (∀ φ σ n lv, n < 2 ^ 32 → ValRel φ (.imm n) lv →
+  (∀ φ σ n lv, ValRel φ (.imm n) lv →
       oracle "lean_native_rt_unbox_uint32" [lv] σ = some { dst := some (.bits .i32 (BitVec.ofNat 32 n)), mem := σ })
 
 /-- `rtOracleB` plus the 32-bit box shims. -/
@@ -238,7 +239,7 @@ def rtOracleC : Oracle := fun f args σ =>
   else rtOracleB f args σ
 
 theorem rtOracleC_shimBox32 : ShimBox32 rtOracleC := by
-  refine ⟨fun φ σ n => ⟨_, by simp [rtOracleC]; rfl, _, ⟨rfl, ?_⟩, rfl⟩, fun φ σ n lv hn hv => ?_⟩
+  refine ⟨fun φ σ n => ⟨_, by simp [rtOracleC]; rfl, _, ⟨rfl, ?_⟩, rfl⟩, fun φ σ n lv hv => ?_⟩
   · have := n.isLt; omega
   · obtain ⟨p, ⟨rfl, hb⟩, rfl⟩ := hv
     have : (BitVec.ofNat 64 (2 * n + 1)).toNat = 2 * n + 1 := by
