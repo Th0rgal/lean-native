@@ -1010,6 +1010,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.cex_untyped_not_inFragment
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.cex_bool_not_inFragment
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.resetDisciplined_eq
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldParamsVoid_iff
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldParamsVoid_counterexample
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldCexDecl_not_inFragment
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_val
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_cmp
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_none_of_match_none
