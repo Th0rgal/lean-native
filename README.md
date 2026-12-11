@@ -153,7 +153,7 @@ Conclusion. `lowerModuleFrag (optimizeModule m).1 = some ll`, and for every `fn 
 - the value relation `ValBits`/`HeapMem` between `OmniEval` heaps and LLVM byte memory;
 - the oracle hypothesis **`ShimOwn oracle`** (clauses for `lean_native_rt_inc`, `dec`, `alloc_ctor`, `box`, `unbox`), plus `ShimProj` (`ctor_get`) and `ShimAlloc`. `ShimOwn` is a hypothesis on the oracle, never an axiom. `rtOracle_shimOwn : ShimOwn rtOracle` shows that it is satisfiable by a Lean byte-level model of the runtime shims (`rtOracle`). That `rtOracle` agrees with `runtime/*.c` is **trusted**, not proven;
 - fragment conditions that are *also* hypotheses of the lemmas: `RcBound h`, `KeysNodup`, the cell count bounded by `decFuel`, and **memory not exhausted** (`σ.nextAlloc + 24 + 8·k < 2^63` for the allocation clause of `ShimAlloc`);
-- instruction-level lemmas under `ShimOwn`: `rcInc_instrs_sim` and `rcDec_instrs_sim`.
+- instruction-level lemmas under `ShimOwn`: `rcInc_instrs_sim`, `rcDec_instrs_sim` and `immLit_instr_sim`.
 
 ### Ingest: `LCNF (.impure) → LNIR0` (translation validation, syntactic only)
 
