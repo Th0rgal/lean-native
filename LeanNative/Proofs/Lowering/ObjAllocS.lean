@@ -95,6 +95,40 @@ theorem rtOracleA_shimSSet : ShimSSet rtOracleA := by
     cases s <;> simp [ctorSetScalarShim?] at hsh <;> obtain ⟨rfl, rfl⟩ := hsh <;> decide
   exact ⟨σ', by simp only [rtOracleA, e, ite_false]; exact horc, hrest⟩
 
+theorem allocMemS_below (σ : ByteMem) (k sz q n : Nat) (hq : q + n ≤ σ.nextAlloc) :
+    (allocMemS σ k sz).readBytesAt q n = σ.readBytesAt q n := by
+  have hab : σ.nextAlloc < allocBase σ := by unfold allocBase; omega
+  rw [readBytesAt_cells (allocMem σ k) (allocMemS σ k sz) rfl q n]; simp only [allocMem]
+  rw [ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
+        rw [bytes8_length]; unfold rangesDisjoint; simp; omega),
+      ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
+        rw [bytes8_length]; unfold rangesDisjoint; simp; omega)]
+  exact readBytesAt_cells σ { σ with nextAlloc := allocBase σ + 16 + 8 * k } rfl q n
+
+/-- `rtOracleA` still satisfies every `ShimOwn` clause, so a single oracle witnesses
+`ShimOwn ∧ ShimAllocS ∧ ShimSGet ∧ ShimSSet`. -/
+theorem rtOracleA_shimOwn : ShimOwn rtOracleA := by
+  obtain ⟨c1, c2, -, c4, c5, c6, c7, -⟩ := rtOracle_shimOwn
+  refine ⟨c1, c2, ?_, c4, c5, c6, c7, ?_⟩
+  · intro φ h σ tag k sz H
+    have hab : σ.nextAlloc < allocBase σ := by unfold allocBase; omega
+    refine ⟨allocMemS σ k.toNat sz.toNat, allocBase σ, by simp [rtOracleA],
+      heapMem_frame H (by show σ.nextAlloc ≤ allocBase σ + 16 + 8 * k.toNat + sz.toNat; omega)
+        (allocMemS_below σ _ _), by unfold allocBase; omega, by unfold allocBase; omega, ?_, ?_, ?_⟩
+    · intro b o hb
+      have := H.2.2.2 b o hb
+      unfold rangesDisjoint; simp; omega
+    · rw [readBytesAt_cells (allocMem σ k.toNat) (allocMemS σ k.toNat sz.toNat) rfl]; simp only [allocMem]
+      rw [ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
+            rw [bytes8_length]; unfold rangesDisjoint; simp), ← bytes8_length 1#64,
+          ByteMem.readBytesAt_writeBytesAt_same]
+    · rw [readBytesAt_cells (allocMem σ k.toNat) (allocMemS σ k.toNat sz.toNat) rfl]; simp only [allocMem]
+      rw [← bytes8_length (BitVec.ofNat 64 k.toNat), ByteMem.readBytesAt_writeBytesAt_same]
+  · intro φ h σ tag k sz r _ ho x n hx
+    simp only [rtOracleA, ite_true, Option.some.injEq] at ho
+    subst ho
+    exact allocMemS_below σ _ _ x n hx
+
 /-- **Scalar-only allocation re-establishes `HeapMemS` under `φ[h.nextAddr ↦ a]`.** Take the memory after
 the alloc call and the scalar initialisers, with the fresh region `[a, a + 16 + scBytes scs)` bounded,
 below `nextAlloc`, disjoint from every live `objSizeS` region, carrying the header, and holding the
