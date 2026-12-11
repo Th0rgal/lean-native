@@ -72,7 +72,7 @@ jobs:
     name: Tier-0 Blocking PR Gate (x86_64, <3 min)
     needs: changes
     if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max4c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Fail closed unless classify succeeded
@@ -141,7 +141,7 @@ jobs:
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
           mkdir -p "$TURBO_LEAN_HOME"
           TRUST_DOMAIN="untrusted"
-          if [ "$IS_FORK" = "false" ] && [ "$GITHUB_REPO" = "Th0rgal/lean-native" ] && [ "$EVENT_NAME" = "push" ] && [ "$GITHUB_REF_FULL" = "refs/heads/${DEFAULT_BRANCH}" ]; then
+          if [ "$IS_FORK" = "false" ] && [ "$GITHUB_REPO" = "Th0rgal/lean-native" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$EVENT_NAME" = "schedule" ]; } && [ "$GITHUB_REF_FULL" = "refs/heads/${DEFAULT_BRANCH}" ]; then
             TRUST_DOMAIN="trusted"
           fi
           if [ "$EVENT_NAME" = "pull_request" ] && [ "$GITHUB_REPO" = "Th0rgal/lean-native" ] && [ "$PR_HEAD_REPO" = "Th0rgal/lean-native" ]; then
@@ -246,7 +246,7 @@ jobs:
     name: Tier-0 turbo-lean audit-spec (cached)
     needs: changes
     if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Fail closed unless classify succeeded
@@ -292,7 +292,7 @@ jobs:
     name: Tier-1 Opt-in targets (non-blocking)
     needs: changes
     if: needs.changes.outputs.tier1 == 'true' && github.event_name != 'pull_request'
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max4c-max8g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout lean-native
@@ -492,7 +492,7 @@ jobs:
     name: Tier-1 HotPoly optimize sweep (11 runs, non-blocking)
     needs: changes
     if: needs.changes.outputs.tier1 == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.benchmark == 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max4c-max10g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     continue-on-error: ${{ github.event_name == 'pull_request' }}
     steps:
@@ -590,7 +590,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && 'lean-4vcpu-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && 'lean-auto-max4c-max10g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout lean-native
