@@ -3,6 +3,7 @@ import LeanNative.Semantics.OmniEval
 import LeanNative.Proofs.Ingest.IngestUnfold
 import LeanNative.Proofs.Ingest.IngestRel
 import LeanNative.Proofs.Ingest.PrimAgree
+import LeanNative.Proofs.Ingest.IngestUnfoldHyp
 
 /-!
 # Track C (stream C4): untabled external callees are unconstrained by `OracleAgree`
@@ -222,5 +223,26 @@ theorem cexB_refutes (h : Heap) :
     ¬ ∃ envN, OmniEval progNB envN [] h dNM.body (fun _ _ => True) :=
   ⟨rfl, cexB_frag, cexB_hmod, cexB_oracle, by simp [lpB], cexB_lowerM, rfl, cexB_lcnf h,
     fun ⟨envN, hE⟩ => cexB_omni_stuck envN [] h _ hE⟩
+
+/-! ## Both counterexamples are rejected by the amended (checked) hypotheses (brief §3 amendment) -/
+
+/-- Gap (a): `main` calls the untabled non-local `g`, so `CalleesCovered` rejects it. -/
+theorem cexCall_not_covered : CalleesCovered lpC.decls [] declF = false := by decide
+
+/-- Gap (b): ingest's own output for `lpB` is `[main', h']`, not the junk-prefixed `mB`. -/
+theorem cexB_ingestDecls : ingestDecls "" [] lpB.decls = .ok [dNM, dNH] := by
+  have hf : lpB.decls.filter (fun d => !d.params.isEmpty) = [declM, declH] := rfl
+  simp only [ingestDecls, hf, List.mapM_cons, List.mapM_nil, cexB_lowerM, cexB_lowerH]
+  rfl
+
+theorem cexB_rejected : ingestDecls "" [] lpB.decls ≠ .ok mB.decls := by
+  rw [cexB_ingestDecls]; intro h
+  have := congrArg (fun r : Except String (List LNIR0.Decl) =>
+    match r with | .ok l => l.length | .error _ => 0) h
+  simp [mB] at this
+
+/-- Positive witness: the honest module `[main', h']` passes `CalleesCovered` for both decls. -/
+theorem cexB_covered : CalleesCovered lpB.decls [] declM = true ∧ CalleesCovered lpB.decls [] declH = true := by
+  constructor <;> decide
 
 end LeanNative.Proofs.Ingest.CexCall
