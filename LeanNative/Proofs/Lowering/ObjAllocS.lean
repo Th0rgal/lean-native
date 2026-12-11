@@ -215,6 +215,55 @@ theorem setsRun_scalarsAt {oracle : Oracle} (hS : ShimSSet oracle) (p : BitVec 6
       rw [hfr' x n (by unfold rangesDisjoint at hd ⊢; simp only [decide_eq_true_eq] at hd ⊢; omega),
         hfr x n (by unfold rangesDisjoint at hd ⊢; simp only [decide_eq_true_eq] at hd ⊢; omega)]
 
+/-- The scalar-set instructions `emitCtorInitSeq` emits for `items = [(operand, type, source value)]`,
+starting at byte offset `off` (the source value is ghost data for the statement). -/
+def ssetInstrs (dop : Operand) (cc : CallingConv) : Nat → List (Operand × ScalarTy × BitVec 64) → List LLVMInstr
+  | _, [] => []
+  | off, (op, s, _) :: rest =>
+    match ctorSetScalarShim? s with
+    | some (sym, w) => ssetCall sym w dop off op cc :: ssetInstrs dop cc (off + s.byteSize) rest
+    | none => []
+
+/-- **Scalar loop at the instruction level.** Assume `ShimSSet oracle`, a destination operand evaluating
+to `.ptr p`, and each value operand evaluating to its lowered scalar (`ValLL` form), in any state with
+the same registers and globals. Then the emitted scalar sets execute to `{ st with mem := σ' }`, where
+`SetsRun oracle p off scs st.mem σ'`, so `setsRun_scalarsAt` applies. -/
+theorem ssetInstrs_sim {oracle : Oracle} (hS : ShimSSet oracle) (mod_ : LLVMModule) (k : Nat) (dop : Operand)
+    (cc : CallingConv) (p : BitVec 64)
+    (hnf : ∀ s sym w, ctorSetScalarShim? s = some (sym, w) → mod_.fns.find? (fun f => f.name == sym) = none) :
+    ∀ (items : List (Operand × ScalarTy × BitVec 64)) (off : Nat) (st : ExecState),
+      (∀ s' : ExecState, s'.regs = st.regs → s'.globals = st.globals → evalTypedOperand s' (.ptr 0) dop = .ptr p) →
+      (∀ op s bv, (op, s, bv) ∈ items → ∃ sym w, ctorSetScalarShim? s = some (sym, w) ∧
+        ∀ s' : ExecState, s'.regs = st.regs → s'.globals = st.globals →
+          evalTypedOperand s' (.int w) op = .bits w (BitVec.ofNat w.bits bv.toNat)) →
+      off + scBytes (items.map (·.2)) ≤ 2 ^ 31 →
+      ∃ σ', execInstrsBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) st
+          (ssetInstrs dop cc off items) = .inr { st with mem := σ' } ∧
+        SetsRun oracle p off (items.map (·.2)) st.mem σ'
+  | [], _, st, _, _, _ => ⟨st.mem, rfl, rfl⟩
+  | (op, s, bv) :: rest, off, st, hd, hv, hb => by
+    obtain ⟨sym, w, hsh, hev⟩ := hv op s bv (List.mem_cons_self ..)
+    have hbs : 0 < s.byteSize := by cases s <;> decide
+    simp only [List.map_cons, scBytes] at hb
+    obtain ⟨-, -, hsym, hint⟩ := set_info hsh
+    obtain ⟨σ1, horc, -, -, -⟩ := hS st.mem p off s sym w (BitVec.ofNat w.bits bv.toNat) hsh (by omega)
+    have hc : evalTypedOperand st (.int .i32) (.constInt .i32 (BitVec.ofNat 32 off)) =
+        .bits .i32 (BitVec.ofNat 32 off) := rfl
+    have hstep : stepInstrBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) st
+        (ssetCall sym w dop off op cc) = .inr { st with mem := σ1 } := by
+      simp only [stepInstrBy, List.map, hd st rfl rfl, hev st rfl rfl, hc]
+      simp only [BitVec.ofNat_toNat] at horc
+      simp [runCallWith, hsym, hint, hnf s sym w hsh, horc]
+    obtain ⟨σ', hx, hr⟩ := ssetInstrs_sim hS mod_ k dop cc p hnf rest (off + s.byteSize) { st with mem := σ1 }
+      (fun s' hr hg => hd s' hr hg)
+      (fun op' s'' bv' hm => by
+        obtain ⟨sym', w', hsh', hev'⟩ := hv op' s'' bv' (List.mem_cons_of_mem _ hm)
+        exact ⟨sym', w', hsh', fun s' hr hg => hev' s' hr hg⟩)
+      (by simpa using (show off + s.byteSize + scBytes (rest.map (·.2)) ≤ 2 ^ 31 by omega))
+    refine ⟨σ', ?_, ⟨sym, w, σ1, hsh, horc, hr⟩⟩
+    simp only [ssetInstrs, hsh, execInstrsBy, hstep]
+    exact hx
+
 /-- **Frame away from the live regions.** Writes confined to a range `[r, r + m)` that is disjoint from
 every live `objSizeS` region, with `nextAlloc` not decreasing, keep `HeapMemS`. -/
 theorem heapMemS_frame_away {φ : AddrMap} {h : Heap} {σ σ' : ByteMem} {r m : Nat} (HS : HeapMemS φ h σ)
