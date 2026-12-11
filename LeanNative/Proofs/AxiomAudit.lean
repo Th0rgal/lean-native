@@ -78,6 +78,7 @@ import LeanNative.Proofs.Ingest.IngestUnfoldCexShim
 import LeanNative.Proofs.Ingest.IngestUnfoldCexWorld
 import LeanNative.Proofs.Ingest.IngestSoundness
 import LeanNative.Proofs.Ingest.IngestSoundFinal
+import LeanNative.Proofs.Ingest.IngestSoundWitness
 import LeanNative.Proofs.Ingest.IngestSimCallLocalSim
 import LeanNative.Proofs.Ingest.IngestSimTyped
 import LeanNative.Proofs.Ingest.IngestUnfoldCexDefault
@@ -1150,6 +1151,21 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.fapExtSim_holds
   , ``LeanNative.Proofs.Ingest.fapLocalSim_holds
   , ``LeanNative.Proofs.Ingest.ingest_sound_final
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_inFrag
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_simFrag
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_mangle
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_ingest
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_lower_inc64
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_lower_callInc
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_lower_callExt
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_extConf
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_oracle
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_shim
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_inputs_inc64
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_sound_inc64
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_sound_callInc
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_sound_callExt
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.extN_not_vacuous
   , ``LeanNative.Proofs.Ingest.CexWorld.shimAgree_true
   , ``LeanNative.Proofs.Ingest.CexWorld.w_progSimFrag_rejected
   , ``LeanNative.Proofs.Ingest.CexWorld.refutesParam
