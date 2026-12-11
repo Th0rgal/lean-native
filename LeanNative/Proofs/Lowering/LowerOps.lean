@@ -6,7 +6,7 @@ import LeanNative.Proofs.Lowering.LowerGuard
 `OpStep` bundles what the tree simulation needs from lowering one `letOp`. Structurally, the
 temporary counter only grows and blocks and JPs are untouched. Semantically, the emitted
 instructions run and re-establish `EnvLL` with the destination bound to the `evalPrimOp` result.
-`op_step` proves `OpStep` for every op accepted by `opOK`.
+`op_step` (in `LowerDiv`) proves `OpStep` for every op accepted by `opOK`.
 -/
 
 namespace LeanNative.Proofs.Lowering.LowerSim
@@ -300,38 +300,5 @@ theorem cmp_step {st d ty} {op : PrimOp} {p : ICmpPred} {s a b ins st1}
           obtain ⟨rfl, rfl⟩ := hl
           exact cmp_core (by simp) ha hb
         · simp at hl
-
-/-! ## The verified operations -/
-
-/-- The `letOp`s whose lowering is proved: unsigned arithmetic and bitwise ops, `not`, `copy`,
-    masked `shl`/`lshr`, `zext`, and `eq`/`ne`/`ult`/`ule` into `i1`. -/
-def opOK (op : PrimOp) (args : List VarId) : Bool :=
-  match op, args with
-  | .not _, [_] | .copy, [_] | .zext _ _, [_] => true
-  | .shl _, [_, _] | .lshr _, [_, _] => true
-  | .eq _, [_, _] | .ne _, [_, _] | .ult _, [_, _] | .ule _, [_, _] => true
-  | op, [_, _] => isBin op
-  | _, _ => false
-
-theorem op_step {st d ty op args ins st1} (hok : opOK op args = true)
-    (hl : lowerPrimOp st d ty op args = some (ins, st1)) : OpStep st st1 d op args ins := by
-  rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩
-  · cases op <;> simp [opOK] at hok
-  · cases op <;> simp [opOK] at hok <;>
-      first
-      | exact not_step hl
-      | exact copy_step hl
-      | exact zext_step hl
-  · cases op <;> simp [opOK] at hok <;>
-      first
-      | (simp [isBin] at hok; done)
-      | exact bin_step hok hl
-      | exact shl_step hl
-      | exact lshr_step hl
-      | exact cmp_step (Or.inl ⟨rfl, rfl⟩) hl
-      | exact cmp_step (Or.inr (Or.inl ⟨rfl, rfl⟩)) hl
-      | exact cmp_step (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))) hl
-      | exact cmp_step (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩))) hl
-  · cases op <;> simp [opOK] at hok
 
 end LeanNative.Proofs.Lowering.LowerSim

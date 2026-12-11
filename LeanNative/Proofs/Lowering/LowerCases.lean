@@ -1,4 +1,4 @@
-import LeanNative.Proofs.Lowering.LowerOps
+import LeanNative.Proofs.Lowering.LowerDiv
 
 /-!
 # Track B: the scalar `cases` comparison
