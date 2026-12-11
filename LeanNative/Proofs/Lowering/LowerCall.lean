@@ -28,7 +28,7 @@ theorem lower_call_inv {rt n lbl acc st dst ty f args k st'} (hu : (ty != .unit)
       pTys.map llvmTypeOfLNIR = argPairs.map (·.1) ∧ llvmTypeOfLNIR rTy = llvmTypeOfLNIR ty ∧
       st1.nextTmp = st.nextTmp + 1 ∧ st1.blocks = st.blocks ∧ st1.allJps = st.allJps ∧
       st1.localSigs = st.localSigs ∧ st1.externSigs = st.externSigs ∧ st1.varTys = st.varTys ∧
-      st1.varOps = st.varOps ∧
+      st1.varOps = st.varOps ∧ st1.nextBlk = st.nextBlk ∧
       lowerCodeCFG rt n lbl [] (acc ++ [.call (some (varReg dst st.nextTmp)) (llvmTypeOfLNIR ty) f argPairs])
         (st1.bindVar dst ty (.reg (varReg dst st.nextTmp))) k = some st' := by
   simp only [lowerCodeCFG, bind, Option.bind] at hl
@@ -41,13 +41,13 @@ theorem lower_call_inv {rt n lbl acc st dst ty f args k st'} (hu : (ty != .unit)
   · rename_i f' pTys rTy hfind
     split at hl
     · rename_i hty
-      exact ⟨argPairs, f', pTys, rTy, (st.freshVarReg dst).2, hap, Or.inl hfind, hty.1, hty.2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hl⟩
+      exact ⟨argPairs, f', pTys, rTy, (st.freshVarReg dst).2, hap, Or.inl hfind, hty.1, hty.2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hl⟩
     · simp at hl
   · split at hl
     · rename_i f' pTys rTy hfind
       split at hl
       · rename_i hty
-        refine ⟨argPairs, f', pTys, rTy, (st.freshVarReg dst).2.needExtern f, hap, Or.inr hfind, hty.1, hty.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hl⟩ <;>
+        refine ⟨argPairs, f', pTys, rTy, (st.freshVarReg dst).2.needExtern f, hap, Or.inr hfind, hty.1, hty.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hl⟩ <;>
           simp [LowerState.needExtern, LowerState.freshVarReg] <;> split <;> rfl
       · simp at hl
     · simp at hl

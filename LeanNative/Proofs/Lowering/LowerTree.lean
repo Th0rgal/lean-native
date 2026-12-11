@@ -199,7 +199,7 @@ theorem tree_struct (cl : Bool) (rt : LLVMType) : ∀ fuel lbl acc st c st', tCo
     case call dst ty f args k =>
       simp only [tCode, Bool.and_eq_true] at hc
       obtain ⟨⟨⟨-, hu⟩, hf⟩, hk⟩ := hc
-      obtain ⟨_, _, _, _, st1, _, _, _, _, h1, h2, h3, h4, h5, _, _, hl2⟩ := lower_call_inv hu hf hl
+      obtain ⟨_, _, _, _, st1, _, _, _, _, h1, h2, h3, h4, h5, _, _, _, hl2⟩ := lower_call_inv hu hf hl
       obtain ⟨a1, a2, a3, a4, rest, e⟩ := ih lbl _ _ k st' hk hl2
       refine ⟨Nat.le_trans (show st.nextTmp ≤ st1.nextTmp by omega) a1, a2.trans h3, a3.trans h4, a4.trans h5, rest, ?_⟩
       rw [e]; exact congrArg (· ++ rest) h2
@@ -433,7 +433,7 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
     case call dst ty f args k =>
       simp only [tCode, Bool.and_eq_true] at hc
       obtain ⟨⟨⟨hcl, hu⟩, hf⟩, hk⟩ := hc
-      obtain ⟨argPairs, f', pTys, rTy, st1, hap, hsig, hpt, hrt, h1, h2, h3, h4, h5, h6, h7, hl'⟩ :=
+      obtain ⟨argPairs, f', pTys, rTy, st1, hap, hsig, hpt, hrt, h1, h2, h3, h4, h5, h6, h7, -, hl'⟩ :=
         lower_call_inv hu hf hl
       have cont : ∀ vals Qmid, args.mapM env.lookup? = some vals → CallSem prog f vals h Qmid →
           (∀ v hMid, Qmid v hMid → OmniEval prog (env.bind dst v) J hMid k Q) →
