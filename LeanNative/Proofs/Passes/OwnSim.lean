@@ -67,7 +67,7 @@ theorem perceus_osim {progR progO : ProgEnv} (hDecls : progO.decls = progR.decls
   | callInternal hm hf hb _ _ ihb ihk =>
     intro rt hd
     obtain ⟨hok, hdb⟩ := hOK _ (List.mem_of_find?_eq_some hf)
-    exact ⟨osim_callInternal hDecls hsig (fun d hd => (hOK d hd).1) hm hf hb (ihb _ hdb).1
+    exact ⟨osim_callInternal hDecls hsig hm hf hok hb (ihb _ hdb).1
       (fun v hM hq => (ihk v hM hq rt hd).1), fun _ _ _ _ _ e => by cases e⟩
   | callExtern hm hf hx _ ihk =>
     exact fun rt hd => ⟨osim_callExtern hDecls hExtEq hX hExt hm hf hx
