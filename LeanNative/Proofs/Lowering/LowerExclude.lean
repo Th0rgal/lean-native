@@ -15,16 +15,16 @@ namespace LeanNative.Proofs.Lowering.LowerSim
 
 open LeanNative.IR LeanNative.IR.LNIR0
 
-variable {cl : Bool}
+variable {cl : String → Bool} {tp : LNIRType → Bool}
 
-theorem tCode_rejects_op {d t op args k} (h : opOK op args = false) : tCode cl (.letOp d t op args k) = false := by
+theorem tCode_rejects_op {d t op args k} (h : opOK op args = false) : tCode cl tp (.letOp d t op args k) = false := by
   simp [tCode, h]
 
 /-- A `cases` with a default branch is outside the verified fragment. -/
-theorem tCode_rejects_default {x alts d} : tCode cl (.cases x alts (some d)) = false := by
+theorem tCode_rejects_default {x alts d} : tCode cl tp (.cases x alts (some d)) = false := by
   simp [tCode]
 
-theorem tCode_rejects_guard {g f r} (h : gSimple g = false) : tCode cl (.guard g f r) = false := by
+theorem tCode_rejects_guard {g f r} (h : gSimple g = false) : tCode cl tp (.guard g f r) = false := by
   simp [tCode, h]
 
 /-- The signed ops, `ashr` and the remaining unary ops and casts are outside the verified
@@ -38,9 +38,9 @@ theorem excluded_signed_shift (s s' : ScalarTy) (args : List VarId) :
 
 /-- Concretely, `tCode` rejects any program that uses one of them. -/
 theorem tCode_rejects_signed_shift (s : ScalarTy) {d t args k} :
-    tCode cl (.letOp d t (.sdiv s) args k) = false ∧ tCode cl (.letOp d t (.srem s) args k) = false ∧
-    tCode cl (.letOp d t (.slt s) args k) = false ∧ tCode cl (.letOp d t (.sle s) args k) = false ∧
-    tCode cl (.letOp d t (.ashr s) args k) = false := by
+    tCode cl tp (.letOp d t (.sdiv s) args k) = false ∧ tCode cl tp (.letOp d t (.srem s) args k) = false ∧
+    tCode cl tp (.letOp d t (.slt s) args k) = false ∧ tCode cl tp (.letOp d t (.sle s) args k) = false ∧
+    tCode cl tp (.letOp d t (.ashr s) args k) = false := by
   obtain ⟨h1, h2, h3, h4, h5, -⟩ := excluded_signed_shift s s args
   exact ⟨tCode_rejects_op h1, tCode_rejects_op h2, tCode_rejects_op h3, tCode_rejects_op h4,
     tCode_rejects_op h5⟩

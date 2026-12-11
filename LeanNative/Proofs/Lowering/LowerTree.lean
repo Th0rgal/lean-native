@@ -16,22 +16,22 @@ open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Backend.LLVMAst LeanNative.Bac
 open LeanNative.Semantics LeanNative.Backend.TargetIR
 
 mutual
-/-- Tree-shaped scalar code. With `cl = true`, calls to non-shim callees with a non-unit result
-    are admitted as well. -/
-def tCode (cl : Bool) : Code → Bool
+/-- Tree-shaped scalar code. Calls to non-shim callees `f` with `cl f` and a non-unit result are
+    admitted as well, and every bound type satisfies `tp`. -/
+def tCode (cl : String → Bool) (tp : LNIRType → Bool) : Code → Bool
   | .ret _ => true
-  | .letLit _ _ (.word _ _) k => tCode cl k
-  | .letLit _ _ .unit k => tCode cl k
-  | .letOp _ _ op args k => opOK op args && tCode cl k
-  | .guard g f r => gSimple g && tCode cl f && tCode cl r
-  | .cases _ alts none => !alts.isEmpty && tAlts cl alts
-  | .call _ ty f _ k => cl && ty != .unit && !f.startsWith "lean_native_rt_" && tCode cl k
+  | .letLit _ ty (.word _ _) k => tp ty && tCode cl tp k
+  | .letLit _ ty .unit k => tp ty && tCode cl tp k
+  | .letOp _ ty op args k => opOK op args && tp ty && tCode cl tp k
+  | .guard g f r => gSimple g && tCode cl tp f && tCode cl tp r
+  | .cases _ alts none => !alts.isEmpty && tAlts cl tp alts
+  | .call _ ty f _ k => cl f && tp ty && ty != .unit && !f.startsWith "lean_native_rt_" && tCode cl tp k
   | _ => false
 
 /-- Word-literal alternatives with tree-shaped bodies. -/
-def tAlts (cl : Bool) : List (Alt Code) → Bool
+def tAlts (cl : String → Bool) (tp : LNIRType → Bool) : List (Alt Code) → Bool
   | [] => true
-  | .litAlt (.word _ _) b :: r => tCode cl b && tAlts cl r
+  | .litAlt (.word _ _) b :: r => tCode cl tp b && tAlts cl tp r
   | _ :: _ => false
 end
 
@@ -118,9 +118,9 @@ abbrev SRes (st st' : LowerState) : Prop :=
   st.nextTmp ≤ st'.nextTmp ∧ st'.allJps = st.allJps ∧ st'.localSigs = st.localSigs ∧
     st'.externSigs = st.externSigs ∧ ∃ rest, st'.blocks = st.blocks ++ rest
 
-theorem alts_struct (cl : Bool) (rt : LLVMType) (sop : Operand) (sv so sj) (s : ScalarTy) (w : IntWidth) (N : Nat)
-    (HS : ∀ rf < N, ∀ lbl acc st c st', tCode cl c = true → lowerCodeCFG rt rf lbl [] acc st c = some st' → SRes st st') :
-    ∀ alts rem lbl phis ins cur st', rem ≤ N → tAlts cl alts = true →
+theorem alts_struct (cl : String → Bool) (tp : LNIRType → Bool) (rt : LLVMType) (sop : Operand) (sv so sj) (s : ScalarTy) (w : IntWidth) (N : Nat)
+    (HS : ∀ rf < N, ∀ lbl acc st c st', tCode cl tp c = true → lowerCodeCFG rt rf lbl [] acc st c = some st' → SRes st st') :
+    ∀ alts rem lbl phis ins cur st', rem ≤ N → tAlts cl tp alts = true →
       lowerCodeCFG.emitScalarAlts rt none sop sv so sj s w rem lbl phis ins cur alts = some st' → SRes cur st' := by
   intro alts
   induction alts with
@@ -155,7 +155,7 @@ theorem alts_struct (cl : Bool) (rt : LLVMType) (sop : Operand) (sv so sj) (s : 
           exact ⟨_, rfl⟩
         · simp [lowerCodeCFG.emitScalarAlts, hs] at hl
 
-theorem tree_struct (cl : Bool) (rt : LLVMType) : ∀ fuel lbl acc st c st', tCode cl c = true →
+theorem tree_struct (cl : String → Bool) (tp : LNIRType → Bool) (rt : LLVMType) : ∀ fuel lbl acc st c st', tCode cl tp c = true →
     lowerCodeCFG rt fuel lbl [] acc st c = some st' → SRes st st' := by
   intro fuel
   induction fuel using Nat.strongRecOn with
@@ -177,17 +177,19 @@ theorem tree_struct (cl : Bool) (rt : LLVMType) : ∀ fuel lbl acc st c st', tCo
       cases lit with
       | word s bv =>
         by_cases hty : ty = .scalar s
-        · subst hty; simp [lowerCodeCFG] at hl; simp [tCode] at hc
-          exact ih lbl acc (st.bindVar _ _ _) k st' hc hl
+        · subst hty; simp [lowerCodeCFG] at hl; simp only [tCode, Bool.and_eq_true] at hc
+          exact ih lbl acc (st.bindVar _ _ _) k st' hc.2 hl
         · simp [lowerCodeCFG, hty] at hl
       | unit =>
         by_cases hty : ty = .unit
-        · subst hty; simp [lowerCodeCFG] at hl; simp [tCode] at hc
-          exact ih lbl acc (st.bindVar _ _ _) k st' hc hl
+        · subst hty; simp [lowerCodeCFG] at hl; simp only [tCode, Bool.and_eq_true] at hc
+          exact ih lbl acc (st.bindVar _ _ _) k st' hc.2 hl
         · simp [lowerCodeCFG, hty] at hl
       | imm t => simp [tCode] at hc
     case letOp dst ty op args k =>
-      simp [tCode] at hc
+      simp only [tCode, Bool.and_eq_true] at hc
+      obtain ⟨⟨hc1, htp⟩, hc2⟩ := hc
+      have hc : opOK op args = true ∧ tCode cl tp k = true := ⟨hc1, hc2⟩
       cases hp : lowerPrimOp st dst ty op args with
       | none => simp [lowerCodeCFG, hp] at hl
       | some p =>
@@ -198,7 +200,7 @@ theorem tree_struct (cl : Bool) (rt : LLVMType) : ∀ fuel lbl acc st c st', tCo
         exact ⟨Nat.le_trans s1 h1, h2.trans s3, h4.trans s4, h5.trans s5, rest, by rw [h3, s2]⟩
     case call dst ty f args k =>
       simp only [tCode, Bool.and_eq_true] at hc
-      obtain ⟨⟨⟨-, hu⟩, hf⟩, hk⟩ := hc
+      obtain ⟨⟨⟨⟨-, -⟩, hu⟩, hf⟩, hk⟩ := hc
       obtain ⟨_, _, _, _, st1, _, _, _, _, h1, h2, h3, h4, h5, _, _, _, hl2⟩ := lower_call_inv hu hf hl
       obtain ⟨a1, a2, a3, a4, rest, e⟩ := ih lbl _ _ k st' hk hl2
       refine ⟨Nat.le_trans (show st.nextTmp ≤ st1.nextTmp by omega) a1, a2.trans h3, a3.trans h4, a4.trans h5, rest, ?_⟩
@@ -229,7 +231,7 @@ theorem tree_struct (cl : Bool) (rt : LLVMType) : ∀ fuel lbl acc st c st', tCo
           cases sty with
           | scalar s =>
             simp [lowerCodeCFG, hsv] at hl
-            exact alts_struct cl rt sop _ _ _ s _ n (fun rf hrf => IH rf (by omega)) alts n _ _ _ _ _
+            exact alts_struct cl tp rt sop _ _ _ s _ n (fun rf hrf => IH rf (by omega)) alts n _ _ _ _ _
               (Nat.le_refl _) hc.2 hl
           | unit => simp [lowerCodeCFG, hsv] at hl
           | obj =>
@@ -241,24 +243,26 @@ theorem tree_struct (cl : Bool) (rt : LLVMType) : ∀ fuel lbl acc st c st', tCo
     all_goals simp [tCode] at hc
 
 /-- The tree-simulation conclusion at fuel `f`, as a hypothesis for the alternative loop. -/
-def TSim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn : LLVMFn) (cl : Bool) (L E : List (String × List LNIRType × LNIRType))
+def TSim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn : LLVMFn) (cl : String → Bool) (tp : LNIRType → Bool)
+    (L E : List (String × List LNIRType × LNIRType))
     (f : Nat) : Prop :=
-  ∀ lbl acc st c st' env h Q σ0 σ, tCode cl c = true →
+  ∀ lbl acc st c st' env h Q σ0 σ, tCode cl tp c = true →
     lowerCodeCFG rt f lbl [] acc st c = some st' → execInstrsBy R σ0 acc = .inr σ →
-    EnvLL st env σ → OmniEval prog env J h c Q → FnHas fn st'.blocks → st.localSigs = L → st.externSigs = E →
+    EnvLL st env σ → OmniEval prog env J h c Q → FnHas fn st'.blocks → st.localSigs = L → st.externSigs = E → VarTy st tp →
     ∃ blk lv mem' v ty, blk ∈ st'.blocks ∧ blk.label = lbl ∧ blk.phis = [] ∧
       (∀ k, f ≤ k → execBlockBy R fn (k + 1) σ0 blk = .returned (some lv) mem') ∧
-      Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt
+      Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt ∧ tp ty = true ∧ ValNorm v
 
 def cBlk (lbl : BlockLabel) (ins : List LLVMInstr) (n : Nat) (sop : Operand) (s : ScalarTy) (bv : BitVec 64) (hit miss : BlockLabel) : LLVMBlock := { label := lbl, phis := [], body := ins ++ [.icmp (tmpReg n) .eq (.int (intWidthOfScalar s)) sop (constWordOp s bv)], term := .condBr (.reg (tmpReg n)) hit miss }
 
 def hitSt (st : LowerState) (sv : List (VarId × LNIRType)) (so : List (VarId × Operand)) (sj : List (JoinPointId × Nat)) : LowerState := { st with varTys := sv, varOps := so, activeJps := sj }
 
-theorem alts_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn : LLVMFn) (cl : Bool) (L E : List (String × List LNIRType × LNIRType))
+theorem alts_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn : LLVMFn) (cl : String → Bool) (tp : LNIRType → Bool)
+    (L E : List (String × List LNIRType × LNIRType))
     (sop : Operand) (st0 : LowerState) (sj) (s : ScalarTy) (N : Nat) (env : VarEnv) (h : Heap) (Q)
-    (v : BitVec 64) (hv : s.clamp v = v) (hsop : OpOld st0.nextTmp sop)
-    (HT : ∀ rf < N, TSim rt R prog J fn cl L E rf) :
-    ∀ alts rem lbl ins cur st' σ0 σ env' br, rem ≤ N → tAlts cl alts = true →
+    (v : BitVec 64) (hv : s.clamp v = v) (hsop : OpOld st0.nextTmp sop) (hV0 : VarTy st0 tp)
+    (HT : ∀ rf < N, TSim rt R prog J fn cl tp L E rf) :
+    ∀ alts rem lbl ins cur st' σ0 σ env' br, rem ≤ N → tAlts cl tp alts = true →
       lowerCodeCFG.emitScalarAlts rt none sop st0.varTys st0.varOps sj s (intWidthOfScalar s) rem lbl [] ins cur alts
         = some st' →
       execInstrsBy R σ0 ins = .inr σ → EnvLL st0 env σ → st0.nextTmp ≤ cur.nextTmp →
@@ -267,7 +271,7 @@ theorem alts_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
       FnHas fn st'.blocks → cur.localSigs = L → cur.externSigs = E →
       ∃ blk lv mem' v ty, blk ∈ st'.blocks ∧ blk.label = lbl ∧ blk.phis = [] ∧
         (∀ k, rem ≤ k → execBlockBy R fn (k + 1) σ0 blk = .returned (some lv) mem') ∧
-        Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt := by
+        Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt ∧ tp ty = true ∧ ValNorm v := by
   intro alts
   induction alts with
   | nil => intro rem lbl ins cur st' σ0 σ env' br _ _ _ _ _ _ _ hm; simp [matchCases] at hm
@@ -289,11 +293,11 @@ theorem alts_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
         subst hss
         simp [lowerCodeCFG.emitScalarAlts] at hl
         obtain ⟨s5, h5, h6⟩ := Option.bind_eq_some_iff.1 hl
-        have HS : ∀ rf < N, ∀ lbl acc st c st', tCode cl c = true →
+        have HS : ∀ rf < N, ∀ lbl acc st c st', tCode cl tp c = true →
             lowerCodeCFG rt rf lbl [] acc st c = some st' → SRes st st' :=
-          fun rf _ => tree_struct cl rt rf
-        obtain ⟨a1, -, l1, x1, r1, e1⟩ := tree_struct cl rt rf _ _ _ b s5 ht.1 h5
-        obtain ⟨-, -, -, -, r2, e2⟩ := alts_struct cl rt sop _ _ _ s' _ N HS more rf _ _ _ _ _ (by omega) ht.2 h6
+          fun rf _ => tree_struct cl tp rt rf
+        obtain ⟨a1, -, l1, x1, r1, e1⟩ := tree_struct cl tp rt rf _ _ _ b s5 ht.1 h5
+        obtain ⟨-, -, -, -, r2, e2⟩ := alts_struct cl tp rt sop _ _ _ s' _ N HS more rf _ _ _ _ _ (by omega) ht.2 h6
         have hsub5 : ∀ x ∈ s5.blocks, x ∈ st'.blocks := fun x hx => by rw [e2]; simp [hx]
         have hF5 : FnHas fn s5.blocks := fun x hx => hF x (hsub5 x hx)
         have hL : cBlk lbl ins cur.nextTmp sop s' bv cur.freshTmp.snd.freshBlk.fst
@@ -315,9 +319,9 @@ theorem alts_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
               (cBlk lbl ins cur.nextTmp sop s' bv cur.freshTmp.snd.freshBlk.fst
                 cur.freshTmp.snd.freshBlk.snd.freshBlk.fst)) st0.varTys st0.varOps sj) rfl rfl
             (by simp [hitSt, LowerState.addBlock, LowerState.freshTmp, LowerState.freshBlk]; omega)
-          obtain ⟨blk, lv, mem', v', ty, b1, b2, b3, b4, b5, b6, b7⟩ :=
-            HT rf (by omega) _ [] _ _ s5 env h Q _ _ ht.1 h5 rfl hEh hO hF5 hcL hcX
-          refine ⟨_, lv, mem', v', ty, hL, rfl, rfl, ?_, b5, b6, b7⟩
+          obtain ⟨blk, lv, mem', v', ty, b1, b2, b3, b4, b5, b6, b7, b8, b9⟩ :=
+            HT rf (by omega) _ [] _ _ s5 env h Q _ _ ht.1 h5 rfl hEh hO hF5 hcL hcX (hV0.congr rfl rfl)
+          refine ⟨_, lv, mem', v', ty, hL, rfl, rfl, ?_, b5, b6, b7, b8, b9⟩
           intro k hk
           obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
           have hfb : findBlock fn _ = some blk := b2 ▸ hF blk (hsub5 blk b1)
@@ -335,10 +339,10 @@ theorem alts_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
             exact hs
           have hn5 : st0.nextTmp ≤ s5.nextTmp := by
             simp [LowerState.addBlock, LowerState.freshTmp, LowerState.freshBlk] at a1; omega
-          obtain ⟨blk, lv, mem', v', ty, b1, b2, b3, b4, b5, b6, b7⟩ :=
+          obtain ⟨blk, lv, mem', v', ty, b1, b2, b3, b4, b5, b6, b7, b8, b9⟩ :=
             ih rf _ [] s5 st' _ _ env' br (by omega) ht.2 h6 rfl hE1 hn5 hsH hm hO hF
               (l1.trans hcL) (x1.trans hcX)
-          refine ⟨_, lv, mem', v', ty, hL, rfl, rfl, ?_, b5, b6, b7⟩
+          refine ⟨_, lv, mem', v', ty, hL, rfl, rfl, ?_, b5, b6, b7, b8, b9⟩
           intro k hk
           obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
           have hfb : findBlock fn _ = some blk := b2 ▸ hF blk b1
@@ -350,22 +354,23 @@ theorem alts_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
 
 /-- The tree simulation: starting the lowered block `lbl` in a state whose `acc` prefix computes
     `σ`, execution returns a value related to every `LNIR0` result. -/
-theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn : LLVMFn) (cl : Bool) (L E : List (String × List LNIRType × LNIRType))
-    (HC : cl = true → CallSim R prog L ∧ CallSim R prog E) :
-    ∀ fuel lbl acc st c st' env h Q σ0 σ, tCode cl c = true →
+theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn : LLVMFn) (cl : String → Bool) (tp : LNIRType → Bool)
+    (L E : List (String × List LNIRType × LNIRType))
+    (HC : CallSim R prog tp cl L ∧ CallSim R prog tp cl E) :
+    ∀ fuel lbl acc st c st' env h Q σ0 σ, tCode cl tp c = true →
       lowerCodeCFG rt fuel lbl [] acc st c = some st' → execInstrsBy R σ0 acc = .inr σ →
       EnvLL st env σ → OmniEval prog env J h c Q → FnHas fn st'.blocks → st.localSigs = L →
-      st.externSigs = E →
+      st.externSigs = E → VarTy st tp →
       ∃ blk lv mem' v ty, blk ∈ st'.blocks ∧ blk.label = lbl ∧ blk.phis = [] ∧
         (∀ k, fuel ≤ k → execBlockBy R fn (k + 1) σ0 blk = .returned (some lv) mem') ∧
-        Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt := by
+        Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt ∧ tp ty = true ∧ ValNorm v := by
   intro fuel
   induction fuel using Nat.strongRecOn with
   | ind fuel IH =>
     rcases fuel with _ | n
     · intro lbl acc st c st' env h Q σ0 σ _ hl; simp [lowerCodeCFG] at hl
     have ih := IH n (Nat.lt_succ_self n)
-    intro lbl acc st c st' env h Q σ0 σ hc hl hx hE hO hF hL hX
+    intro lbl acc st c st' env h Q σ0 σ hc hl hx hE hO hF hL hX hV
     cases c
     case ret x =>
       cases hxv : st.lookupVar? x with
@@ -376,10 +381,10 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
         obtain ⟨hty, rfl⟩ := hl
         cases hO with
         | ret hv _ hQ =>
-          obtain ⟨v', h1, h2, -, h4⟩ := hE x ty op hxv
+          obtain ⟨v', h1, h2, h3, h4⟩ := hE x ty op hxv
           rw [hv] at h1; cases h1
           refine ⟨{ label := lbl, phis := [], body := acc, term := .ret (some (rt, op)) },
-            evalTypedOperand σ rt op, σ.mem, _, ty, by simp, rfl, rfl, ?_, hQ, ?_, hty⟩
+            evalTypedOperand σ rt op, σ.mem, _, ty, by simp, rfl, rfl, ?_, hQ, ?_, hty, hV x ty op hxv, h3⟩
           · intro k _; simp [execBlockBy, evalPhis, commitPhis, hx]
           · rcases h4 with ⟨r, rfl, -⟩ | ⟨w, b, rfl⟩ <;> exact h2
     case letLit dst ty lit k =>
@@ -388,34 +393,36 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
         by_cases hty : ty = .scalar s
         · subst hty
           simp [lowerCodeCFG] at hl
-          simp [tCode] at hc
+          simp only [tCode, Bool.and_eq_true] at hc
           cases hO with
           | letLit hk =>
             have hE' := EnvLL.bindConst (d := dst) (ty := .scalar s) (op := constWordOp s bv)
               (v := evalLit (.word s bv)) hE
               (by simp [evalLit, ValLL, evalOperand, constWordOp, BitVec.ofNat_toNat])
               (by simp [evalLit, ValNorm, clamp_idem]) ⟨_, _, rfl⟩
-            obtain ⟨blk, lv, mem', v, ty', a1, a2, a3, a4, a5, a6, a7⟩ :=
-              ih lbl acc (st.bindVar _ _ _) k st' _ h Q σ0 σ hc hl hx hE' hk hF hL hX
-            exact ⟨blk, lv, mem', v, ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7⟩
+            obtain ⟨blk, lv, mem', v, ty', a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ :=
+              ih lbl acc (st.bindVar _ _ _) k st' _ h Q σ0 σ hc.2 hl hx hE' hk hF hL hX (hV.bind hc.1)
+            exact ⟨blk, lv, mem', v, ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7, a8, a9⟩
         · simp [lowerCodeCFG, hty] at hl
       | unit =>
         by_cases hty : ty = .unit
         · subst hty
           simp [lowerCodeCFG] at hl
-          simp [tCode] at hc
+          simp only [tCode, Bool.and_eq_true] at hc
           cases hO with
           | letLit hk =>
             have hE' := EnvLL.bindConst (d := dst) (ty := .unit) (op := .constInt .i8 0)
               (v := evalLit .unit) hE (by simp [evalLit, ValLL, evalOperand]) (by simp [evalLit, ValNorm])
               ⟨_, _, rfl⟩
-            obtain ⟨blk, lv, mem', v, ty', a1, a2, a3, a4, a5, a6, a7⟩ :=
-              ih lbl acc (st.bindVar _ _ _) k st' _ h Q σ0 σ hc hl hx hE' hk hF hL hX
-            exact ⟨blk, lv, mem', v, ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7⟩
+            obtain ⟨blk, lv, mem', v, ty', a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ :=
+              ih lbl acc (st.bindVar _ _ _) k st' _ h Q σ0 σ hc.2 hl hx hE' hk hF hL hX (hV.bind hc.1)
+            exact ⟨blk, lv, mem', v, ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7, a8, a9⟩
         · simp [lowerCodeCFG, hty] at hl
       | imm t => simp [tCode] at hc
     case letOp dst ty op args k =>
-      simp [tCode] at hc
+      simp only [tCode, Bool.and_eq_true] at hc
+      obtain ⟨⟨hc1, htp⟩, hc2⟩ := hc
+      have hc : opOK op args = true ∧ tCode cl tp k = true := ⟨hc1, hc2⟩
       cases hp : lowerPrimOp st dst ty op args with
       | none => simp [lowerCodeCFG, hp] at hl
       | some p =>
@@ -427,36 +434,38 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
           obtain ⟨σ', hins, hE'⟩ := hst R env σ h _ _ hE hargs hprim
           have hx' : execInstrsBy R σ0 (acc ++ ins) = .inr σ' := by
             rw [execInstrsBy_append, hx]; simp [hins]
-          obtain ⟨blk, lv', mem', v, ty', a1, a2, a3, a4, a5, a6, a7⟩ :=
+          obtain ⟨blk, lv', mem', v, ty', a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ :=
             ih lbl _ _ k st' _ h Q σ0 _ hc.2 hl hx' hE' hk hF (s4.trans hL) (s5.trans hX)
-          exact ⟨blk, lv', mem', v, ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7⟩
+              (by obtain ⟨o, e1, e2⟩ := lowerPrimOp_vt hc.1 hp; exact (hV.bind (o := o) htp).congr e1 e2)
+          exact ⟨blk, lv', mem', v, ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7, a8, a9⟩
     case call dst ty f args k =>
       simp only [tCode, Bool.and_eq_true] at hc
-      obtain ⟨⟨⟨hcl, hu⟩, hf⟩, hk⟩ := hc
+      obtain ⟨⟨⟨⟨hcl, htp⟩, hu⟩, hf⟩, hk⟩ := hc
       obtain ⟨argPairs, f', pTys, rTy, st1, hap, hsig, hpt, hrt, h1, h2, h3, h4, h5, h6, h7, -, hl'⟩ :=
         lower_call_inv hu hf hl
       have cont : ∀ vals Qmid, args.mapM env.lookup? = some vals → CallSem prog f vals h Qmid →
           (∀ v hMid, Qmid v hMid → OmniEval prog (env.bind dst v) J hMid k Q) →
           ∃ blk lv mem' v ty, blk ∈ st'.blocks ∧ blk.label = lbl ∧ blk.phis = [] ∧
             (∀ k, n + 1 ≤ k → execBlockBy R fn (k + 1) σ0 blk = .returned (some lv) mem') ∧
-            Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt := by
+            Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt ∧ tp ty = true ∧ ValNorm v := by
         intro vals Qmid hargs hsem hk'
-        obtain ⟨tys, htl, htys⟩ := args_rel hE args vals argPairs hargs hap
+        obtain ⟨tys, htl, htys, hTt⟩ := args_rel hE hV args vals argPairs hargs hap
         obtain ⟨lv, mem', v, hR, hQm, hvl, hvn⟩ : ∃ lv mem' v,
             R σ (some (varReg dst st.nextTmp)) .ccc (llvmTypeOfLNIR ty) f
               (argPairs.map fun p => evalTypedOperand σ p.1 p.2) =
               .inr (bindReg { σ with mem := mem' } (varReg dst st.nextTmp) lv) ∧
             Qmid v h ∧ ValLL ty v lv ∧ ValNorm v := by
           rcases hsig with hs | hs
-          · rw [hL] at hs; exact (HC hcl).1 _ _ _ _ _ _ _ _ _ _ _ _ hs (hpt.trans htys) hrt htl hsem
-          · rw [hX] at hs; exact (HC hcl).2 _ _ _ _ _ _ _ _ _ _ _ _ hs (hpt.trans htys) hrt htl hsem
+          · rw [hL] at hs; exact HC.1 _ _ _ _ _ _ _ _ _ _ _ _ hcl hs (hpt.trans htys) hrt hTt htp htl hsem
+          · rw [hX] at hs; exact HC.2 _ _ _ _ _ _ _ _ _ _ _ _ hcl hs (hpt.trans htys) hrt hTt htp htl hsem
         have hE' := call_env (d := dst) (ty := ty) (mem' := mem') hE h1 h6 h7 hvl hvn
         have hx' : execInstrsBy R σ0 (acc ++ [.call (some (varReg dst st.nextTmp)) (llvmTypeOfLNIR ty) f argPairs]) =
             .inr (bindReg { σ with mem := mem' } (varReg dst st.nextTmp) lv) := by
           rw [execInstrsBy_append, hx]; simp only [execInstrsBy, stepInstrBy]; rw [hR]
-        obtain ⟨blk, lv', mem'', v', ty', a1, a2, a3, a4, a5, a6, a7⟩ :=
+        obtain ⟨blk, lv', mem'', v', ty', a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ :=
           ih lbl _ _ k st' _ h Q σ0 _ hk hl' hx' hE' (hk' v h hQm) hF (h4.trans hL) (h5.trans hX)
-        exact ⟨blk, lv', mem'', v', ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7⟩
+            ((hV.congr h6 h7).bind htp)
+        exact ⟨blk, lv', mem'', v', ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7, a8, a9⟩
       cases hO with
       | callInternal a b c d e => exact cont _ _ a (Or.inl ⟨_, _, b, c, d⟩) e
       | callExtern a b c e => exact cont _ _ a (Or.inr ⟨b, c⟩) e
@@ -466,9 +475,9 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
       obtain ⟨⟨hg, hf⟩, hr⟩ := hc
       obtain ⟨cop, cins, st1, st5, hgc, h5, h6⟩ := lower_guard_inv hl
       obtain ⟨hs1, hn1⟩ := guard_struct hg hgc
-      obtain ⟨-, -, -, -, r1, e1⟩ := tree_struct cl rt n _ _ _ f st5 hf h5
-      obtain ⟨-, -, -, -, r2, e2⟩ := tree_struct cl rt n _ _ _ r st' hr h6
-      obtain ⟨a1, -, l1, x1, -⟩ := tree_struct cl rt n _ _ _ f st5 hf h5
+      obtain ⟨-, -, -, -, r1, e1⟩ := tree_struct cl tp rt n _ _ _ f st5 hf h5
+      obtain ⟨-, -, -, -, r2, e2⟩ := tree_struct cl tp rt n _ _ _ r st' hr h6
+      obtain ⟨a1, -, l1, x1, -⟩ := tree_struct cl tp rt n _ _ _ f st5 hf h5
       have hl1 : st1.localSigs = L := (congrArg LowerState.localSigs hs1 :).trans hL
       have hx1 : st1.externSigs = E := (congrArg LowerState.externSigs hs1 :).trans hX
       have hsub5 : ∀ b ∈ st5.blocks, b ∈ st'.blocks := fun b hb => by rw [e2]; simp [hb]
@@ -484,13 +493,13 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
           lblT = (if b then st1.freshBlk.1 else st1.freshBlk.2.freshBlk.1) →
           (∃ blk lv mem' v ty, blk ∈ stT'.blocks ∧ blk.label = lblT ∧ blk.phis = [] ∧
             (∀ k, n ≤ k → execBlockBy R fn (k + 1) { σc with prevBlock := some lbl } blk = .returned (some lv) mem') ∧
-            Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt) →
+            Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt ∧ tp ty = true ∧ ValNorm v) →
           (∀ b ∈ stT'.blocks, b ∈ st'.blocks) →
           ∃ blk lv mem' v ty, blk ∈ st'.blocks ∧ blk.label = lbl ∧ blk.phis = [] ∧
             (∀ k, n + 1 ≤ k → execBlockBy R fn (k + 1) σ0 blk = .returned (some lv) mem') ∧
-            Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt := by
-        intro b σc lblT stT stT' cT _ hcx hco hlT ⟨blk, lv, mem', v, ty, b1, b2, b3, b4, b5, b6, b7⟩ hsubT
-        refine ⟨gBlk st1 lbl acc cins cop, lv, mem', v, ty, hC, rfl, rfl, ?_, b5, b6, b7⟩
+            Q v h ∧ ValLL ty v lv ∧ llvmTypeOfLNIR ty = rt ∧ tp ty = true ∧ ValNorm v := by
+        intro b σc lblT stT stT' cT _ hcx hco hlT ⟨blk, lv, mem', v, ty, b1, b2, b3, b4, b5, b6, b7, b8, b9⟩ hsubT
+        refine ⟨gBlk st1 lbl acc cins cop, lv, mem', v, ty, hC, rfl, rfl, ?_, b5, b6, b7, b8, b9⟩
         intro k hk
         obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by omega⟩
         have hfb : findBlock fn lblT = some blk := b2 ▸ hF blk (hsubT blk b1)
@@ -505,14 +514,14 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
         have hE4 : EnvLL (gSt4 st1 lbl acc cins cop) env { σc with prevBlock := some lbl } :=
           (hEc.congr rfl rfl (Nat.le_refl _)).prev _
         exact run true σc _ st5 st5 f hge hcx hco rfl
-          (ih _ [] _ f st5 env h Q _ _ hf h5 rfl hE4 hk hF5 hl1 hx1) hsub5
+          (ih _ [] _ f st5 env h Q _ _ hf h5 rfl hE4 hk hF5 hl1 hx1 (hV.congr hvt hvo)) hsub5
       | guardFalse hge hk =>
         obtain ⟨σc, hcx, hco, hEc, -⟩ := guard_sim (R := R) hg hgc hE hge
         have hE6 : EnvLL (gSt6 st5 (gSt4 st1 lbl acc cins cop)) env { σc with prevBlock := some lbl } :=
           (EnvLL.congr (st' := gSt6 st5 (gSt4 st1 lbl acc cins cop)) hEc rfl rfl a1).prev _
         exact run false σc _ st' st' r hge hcx hco rfl
           (ih _ [] (gSt6 st5 (gSt4 st1 lbl acc cins cop)) r st' env h Q _ _ hr h6 rfl hE6 hk hF
-            (l1.trans hl1) (x1.trans hx1)) (fun b hb => hb)
+            (l1.trans hl1) (x1.trans hx1) (hV.congr hvt hvo)) (fun b hb => hb)
     case cases scrut alts d =>
       cases d with
       | some _ => simp [tCode] at hc
@@ -530,10 +539,10 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
             cases hO with
             | cases hl1 hm hk =>
               rw [h1] at hl1; cases hl1
-              obtain ⟨blk, lv, mem', v, ty, a1, a2, a3, a4, a5, a6, a7⟩ :=
-                alts_sim rt R prog J fn cl L E sop st _ s n env h Q a h3 h4 (fun rf hrf => IH rf (by omega))
+              obtain ⟨blk, lv, mem', v, ty, a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ :=
+                alts_sim rt R prog J fn cl tp L E sop st _ s n env h Q a h3 h4 hV (fun rf hrf => IH rf (by omega))
                   alts n lbl acc st st' σ0 σ _ _ (Nat.le_refl _) hc.2 hl hx hE (Nat.le_refl _) ha hm hk hF hL hX
-              exact ⟨blk, lv, mem', v, ty, a1, a2, a3, fun k hk => a4 k (by omega), a5, a6, a7⟩
+              exact ⟨blk, lv, mem', v, ty, a1, a2, a3, fun k hk => a4 k (by omega), a5, a6, a7, a8, a9⟩
           | unit => simp [lowerCodeCFG, hsv] at hl
           | obj => simp [ValLL] at h2
     all_goals simp [tCode] at hc
