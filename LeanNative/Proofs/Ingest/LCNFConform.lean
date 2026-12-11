@@ -444,7 +444,7 @@ theorem argsFit_conf {ρ : LEnv} {Γ : TEnv} (hE : EnvConf ρ Γ) :
       | some ca =>
         simp only [argsFit, hac, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
         refine ⟨?_, argsFit_conf hE as hc.2 hws⟩
-        rcases hc.1 with rfl | rfl
+        rcases hc.1.2 with rfl | rfl
         · trivial
         · exact ArgConf.of_val (argVal_conf hE hw hac)
 

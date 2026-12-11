@@ -15,7 +15,7 @@ of a call's result is the callee's declared return class and the callee's parame
 * call-class correct (`declCallsOK`): at every `let x : T := fap f args`
   - a scalar intrinsic (`matchScalarPrimOp?`) is checked by `declTyped` (`letClsOK` gives its result class);
   - a local declaration `f` (`findLocalIn`, the callee `LCNFEval.fapLocal` runs) is called with argument classes
-    equal to its parameter classes (a world-token parameter accepts any argument: `bindL?` binds `.unit`), and
+    equal to its parameter classes (a world-token parameter takes exactly the world-token arguments), and
     `T` has `f`'s return class;
   - a tabled non-local `f` (`tabled`) is called, on the kept arguments, with the classes of the table's
     declared parameter types, and `T` has the class of its declared return type;
@@ -32,11 +32,14 @@ open Lean.Compiler.LCNF (Code Decl Alt Param LetValue Arg)
 open LeanNative.IR LeanNative.IR.LCNFIngest
 open LeanNative.Semantics LeanNative.Semantics.LCNFImpure
 
-/-- Argument classes against the callee's parameter classes (positionwise). A world-token (`void`) parameter
-    accepts any bound argument, because `bindL?` binds `.unit` there. -/
+/-- Argument classes against the callee's parameter classes (positionwise): an argument is a world token iff
+    its parameter is one, and a non-world argument has its parameter's class. (C4, round 7: a world parameter
+    used to accept any argument, since `bindL?` binds `.unit` there; but ingest strips world arguments by the
+    *argument's* class and drops world parameters by the *parameter's*, so a non-world argument at a world
+    parameter desynchronises the lowered call: `CexWorld.refutesCall`.) -/
 def argsFit : List (Option TCls) → List TCls → Bool
   | [], [] => true
-  | some a :: as, c :: cs => (c == .void || a == c) && argsFit as cs
+  | some a :: as, c :: cs => (c == .void) == (a == .void) && (c == .void || a == c) && argsFit as cs
   | _, _ => false
 
 /-- The arguments `ingest` passes (`CalleeInfo.keep`), on any list. -/

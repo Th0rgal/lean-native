@@ -1183,6 +1183,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.CexShim.m_omni_wrong
   , ``LeanNative.Proofs.Ingest.CexShim.refutes
   , ``LeanNative.Proofs.Ingest.CexShim.s_progSimFrag_rejected
+  , ``LeanNative.Proofs.Ingest.CexWorld.c_progFrag_rejected
+  , ``LeanNative.Proofs.Ingest.CexWorld.argsFit_eq_argsFitW
+  , ``LeanNative.Proofs.Ingest.CexWorld.callWorldMatch_of_localCall
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 
