@@ -94,10 +94,11 @@ theorem lookupVar_of_vars' {c1 c2 : IngestCtx} (hv : c2.vars = c1.vars) (fv : FV
     c2.lookupVar? fv = c1.lookupVar? fv := by
   unfold IngestCtx.lookupVar?; rw [hv]
 
+/-- Only the variable table matters (stated unfolded: `CtxTyped c2 Γ`). -/
 theorem CtxTyped.of_vars {c1 c2 : IngestCtx} {Γ : TEnv} (hv : c2.vars = c1.vars) (h : CtxTyped c1 Γ) :
-    CtxTyped c2 Γ := by
-  intro x c hx
-  obtain ⟨vid, t, hl, ht⟩ := h x c hx
+    ∀ x cl, Γ.cls x = some cl → ∃ vid t, c2.lookupVar? x = some (vid, t) ∧ lnirCls t = cl := by
+  intro x cl hx
+  obtain ⟨vid, t, hl, ht⟩ := h x cl hx
   exact ⟨vid, t, by rw [lookupVar_of_vars' hv]; exact hl, ht⟩
 
 theorem CtxTyped.alloc {ctx : IngestCtx} {Γ : TEnv} (h : CtxTyped ctx Γ) (x : FVarId) {ty : LNIRType} {c : TCls}
@@ -117,10 +118,10 @@ theorem CtxTyped.alloc {ctx : IngestCtx} {Γ : TEnv} (h : CtxTyped ctx Γ) (x : 
     rw [lookupVar_allocVar_ne ctx ty (fun e => by subst e; simp [fvarId_beq_self] at hne)]
     exact hl
 
-theorem CtxTyped.cls {ctx : IngestCtx} {Γ : TEnv} (h : CtxTyped ctx Γ) {x : FVarId} {c : TCls}
-    (hx : Γ.cls x = some c) {vid : VarId} {t : LNIRType} (hl : ctx.lookupVar? x = some (vid, t)) :
-    lnirCls t = c := by
-  obtain ⟨vid', t', hl', ht'⟩ := h x c hx
+theorem CtxTyped.cls {ctx : IngestCtx} {Γ : TEnv} (h : CtxTyped ctx Γ) {x : FVarId} {cl : TCls}
+    (hx : Γ.cls x = some cl) {vid : VarId} {t : LNIRType} (hl : ctx.lookupVar? x = some (vid, t)) :
+    lnirCls t = cl := by
+  obtain ⟨vid', t', hl', ht'⟩ := h x cl hx
   rw [hl] at hl'; cases hl'; exact ht'
 
 /-- Value conformity at ingest's own type. -/

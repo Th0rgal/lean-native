@@ -125,7 +125,7 @@ theorem SimM.post {ρ : LEnv} {jps : List LJPEntry} {h' : Heap} {k : Lean.Compil
   have hv1 : c1.vars = ctx.vars := by rw [hb.1]
   have hj1 : c1.jps = ctx.jps := by rw [hb.1]
   exact ih _ J r nT mC fS n _ kc ctx' env' jpsN kk hT hC hF (hE.bind x hv) hH hl
-    (allocVar_wf (hb.wf hw) _ _) ((hn.of_vars hv1).alloc hne _) ((hTy.of_vars hv1).alloc x hty)
+    (allocVar_wf (hb.wf hw) _ _) ((hn.of_vars hv1).alloc hne _) (CtxTyped.alloc (hTy.of_vars hv1) x hty)
     ((hcal.of_bump hb).alloc _ _) hA (JPT_ctx _ _ _ _ (c1 := ctx) (by show (c1.allocVar x ty).2.jps = _; exact hj1) hJ)
 
 theorem simFrag_let {decls callees} {f : Nat} {d : Lean.Compiler.LCNF.LetDecl .impure}
