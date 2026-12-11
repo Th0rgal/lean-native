@@ -200,18 +200,39 @@ jobs:
           # turbo-lean is the only build path: modules main published to cas.lean.ci (same
           # turbo-lean revision as the publish job's producer) are reused, the rest compiled,
           # and the `lean-native` executable linked into .lake/build/bin.
-          LEAN_BIN_DIR="$(dirname "$("$HOME/.elan/bin/elan" which lean)")"
-          mkdir -p "$RUNNER_TEMP/lean-cc" "$RUNNER_TEMP/lean-native-ccache"
-          printf '%s\n' '#!/bin/sh' "exec ccache \"$LEAN_BIN_DIR/clang\" \"\$@\"" > "$RUNNER_TEMP/lean-cc/clang"
-          chmod 755 "$RUNNER_TEMP/lean-cc/clang"
-          export LEAN_CC="$RUNNER_TEMP/lean-cc/clang"
-          export CCACHE_DIR="$RUNNER_TEMP/lean-native-ccache"
-          export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
-          export CCACHE_NOHASHDIR=1
-          export CCACHE_COMPILERCHECK=content
-          export CCACHE_NODIRECT=1
-          export CCACHE_MAXSIZE=1G
-          ccache -z || true
+          LEAN_PREFIX="$("$HOME/.elan/bin/lean" --print-prefix)"
+          CCACHE_BIN="$(command -v ccache || true)"
+          if [ -n "$CCACHE_BIN" ] && [ -x "$LEAN_PREFIX/bin/clang" ]; then
+            if [ ! -x "$LEAN_PREFIX/bin/clang.real" ]; then
+              mv "$LEAN_PREFIX/bin/clang" "$LEAN_PREFIX/bin/clang.real"
+            fi
+            python3 - "$LEAN_PREFIX/bin/clang" "$CCACHE_BIN" <<'PY'
+          import pathlib, sys
+          target, ccache_bin = pathlib.Path(sys.argv[1]), sys.argv[2]
+          target.write_text(
+              "#!/bin/sh\n"
+              f'if [ -n "${{CCACHE_DIR:-}}" ] && [ -d "$CCACHE_DIR" ] && [ -w "$CCACHE_DIR" ] && [ -x "{ccache_bin}" ]; then\n'
+              "  has_c_flag=0; has_c_src=0\n"
+              '  for arg in "$@"; do\n'
+              '    case "$arg" in -c) has_c_flag=1 ;; *.c) has_c_src=1 ;; esac\n'
+              "  done\n"
+              '  if [ "$has_c_flag" = 1 ] && [ "$has_c_src" = 1 ]; then\n'
+              f'    exec "{ccache_bin}" "$0.real" "$@"\n'
+              "  fi\n"
+              "fi\n"
+              'exec "$0.real" "$@"\n'
+          )
+          target.chmod(0o755)
+          PY
+            mkdir -p "$RUNNER_TEMP/lean-native-ccache"
+            export CCACHE_DIR="$RUNNER_TEMP/lean-native-ccache"
+            export CCACHE_BASEDIR="$GITHUB_WORKSPACE"
+            export CCACHE_NOHASHDIR=1
+            export CCACHE_COMPILERCHECK=content
+            export CCACHE_NODIRECT=1
+            export CCACHE_MAXSIZE=1G
+            "$CCACHE_BIN" -z || true
+          fi
           LEAN_NUM_THREADS=2 "$CAS_CLIENT" --no-daemon --no-telemetry --json \
             build LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}" --project-dir . \
             --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" > "$RUNNER_TEMP/turbo-lean-build.json"
