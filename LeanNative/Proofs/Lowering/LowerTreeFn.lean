@@ -1,0 +1,120 @@
+import LeanNative.Proofs.Lowering.LowerTree
+
+/-!
+# Track B: whole functions with a tree-shaped body
+
+`tree_decl_sim` and `tree_execFn` lift `tree_sim` to `lowerDeclToFn` and `execFn`. They rest on
+one checked condition on the emitted function: its block labels are pairwise distinct
+(`LabelsNodup`). That condition is decidable, and `findBlock` needs it to resolve each label to
+its own block.
+-/
+
+namespace LeanNative.Proofs.Lowering.LowerSim
+
+open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower
+open LeanNative.Semantics LeanNative.Backend.TargetIR
+
+theorem isBin_lfOp {op} (h : isBin op = true) : lfOp op = true := by
+  cases op <;> simp [isBin] at h <;> rfl
+
+theorem gSimple_lfGuard {g} (h : gSimple g = true) : lfGuard g = true := by
+  cases g <;> simp [gSimple] at h <;> rfl
+
+theorem tCode_lf : ∀ c, tCode c = true → lfCode c = true
+  | .ret _, _ => by simp [lfCode]
+  | .letLit _ _ (.word _ _) k, h => by simp [tCode] at h; simp [lfCode, tCode_lf k h]
+  | .letLit _ _ .unit k, h => by simp [tCode] at h; simp [lfCode, tCode_lf k h]
+  | .letOp _ _ op [_, _] k, h => by
+    simp [tCode] at h; simp [lfCode, isBin_lfOp h.1, tCode_lf k h.2]
+  | .guard g f r, h => by
+    simp [tCode] at h
+    simp [lfCode, gSimple_lfGuard h.1.1, tCode_lf f h.1.2, tCode_lf r h.2]
+  | .letLit _ _ (.imm _) _, h => by simp [tCode] at h
+  | .letOp _ _ _ [] _, h => by simp [tCode] at h
+  | .letOp _ _ _ [_] _, h => by simp [tCode] at h
+  | .letOp _ _ _ (_ :: _ :: _ :: _) _, h => by simp [tCode] at h
+  | .alloc .., h | .reuse .., h | .rcInc .., h | .rcDec .., h | .call .., h | .cases .., h
+  | .jp .., h | .jmp .., h | .unreachable, h => by simp [tCode] at h
+
+/-- The checked condition: block labels are pairwise distinct. -/
+def LabelsNodup (fn : LLVMFn) : Prop := (fn.blocks.map (·.label)).Nodup
+
+theorem find_of_nodup : ∀ (l : List LLVMBlock), (l.map (·.label)).Nodup → ∀ b ∈ l,
+    l.find? (fun x => x.label == b.label) = some b
+  | [], _, b, hb => by simp at hb
+  | x :: t, hnd, b, hb => by
+    simp only [List.map_cons, List.nodup_cons] at hnd
+    rcases List.mem_cons.1 hb with rfl | hb'
+    · simp
+    · have hne : x.label ≠ b.label := fun e => hnd.1 (e ▸ List.mem_map_of_mem hb')
+      have hb2 : (x.label == b.label) = false := Bool.eq_false_iff.2 (fun e => hne (eq_of_beq e))
+      rw [List.find?_cons, hb2]
+      exact find_of_nodup t hnd.2 b hb'
+
+theorem fnHas_of_nodup {fn : LLVMFn} (h : LabelsNodup fn) : FnHas fn fn.blocks :=
+  fun b hb => find_of_nodup _ h b hb
+
+/-- A declaration with a tree-shaped body: the lowered function's entry block returns a value
+    related to every `LNIR0` result, once the block fuel reaches the lowering fuel. -/
+theorem tree_decl_sim {localSigs ext fuel d fn exts vals args env prog h Q} (R : RunCall)
+    (mem : ByteMem) (globals : List (GlobalSym × BitVec 64))
+    (htc : tCode d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
+    (hnd : LabelsNodup fn)
+    (hA : ArgsLL d.params vals args) (hN : ArgsNorm vals)
+    (hb : bindParamList d.params vals [] = some env) (hO : OmniEval prog env [] h d.body Q) :
+    ∃ entry rest σ lv mem' v ty, fn.blocks = entry :: rest ∧
+      bindArgs { mem := mem, globals := globals } fn.params args = some σ ∧
+      (∀ k, fuel ≤ k → execBlockBy R fn (k + 1) σ entry = .returned (some lv) mem') ∧ Q v h ∧
+      ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
+  simp only [lowerDeclToFn, List.forIn_pure_yield_eq_foldl] at hl
+  split at hl
+  · simp at hl
+  · have hE0 : EnvLL ({ localSigs := localSigs, externSigs := ext } : LowerState) [] { mem := mem, globals := globals } := by
+      intro x ty op hx; simp [LowerState.lookupVar?] at hx
+    obtain ⟨ps', σ, h1, h2, h3, h4, h5⟩ := paramLoop_inv d.params vals args
+      ({ localSigs := localSigs, externSigs := ext } : LowerState) [] [] env _ hA hN hE0 hb
+    have hfold : List.foldl (fun (b : LowerState × List LLVMParam) (a : Param) =>
+        ((b.fst.freshVarReg a.id).snd.bindVar a.id a.ty (Operand.reg (b.fst.freshVarReg a.id).fst),
+          b.snd ++ [({ name := (b.fst.freshVarReg a.id).fst, ty := llvmTypeOfLNIR a.ty } : LLVMParam)]))
+        (({ localSigs := localSigs, externSigs := ext } : LowerState), ([] : List LLVMParam)) d.params =
+        d.params.foldl paramStep ({ localSigs := localSigs, externSigs := ext }, []) := rfl
+    rw [hfold] at hl
+    simp only [pure, bind, Option.bind] at hl
+    split at hl
+    · simp at hl
+    · rename_i st1 hst1
+      obtain ⟨-, hj, -⟩ := tree_struct _ fuel "entry" [] _ d.body st1 htc hst1
+      have hj0 : st1.allJps = [] := by rw [hj]; exact h5
+      obtain ⟨-, more, t, rest, hsh, -⟩ := lowerCodeCFG_shape (tCode_lf _ htc) hst1
+      cases fuel with
+      | zero => simp [lowerCodeCFG] at hst1
+      | succ f =>
+        dsimp only at hl
+        simp only [drain_nil _ _ _ _ hj0, attach_nil _ hj0, Option.some.injEq, Prod.mk.injEq] at hl
+        obtain ⟨rfl, rfl⟩ := hl
+        have hF : FnHas _ st1.blocks := fnHas_of_nodup hnd
+        obtain ⟨blk, lv, mem', v, ty, b1, b2, -, b4, b5, b6, b7⟩ :=
+          tree_sim _ R prog [] _ (f + 1) "entry" [] _ d.body st1 env h Q σ σ htc hst1 rfl h3 hO hF
+        rw [h4] at hsh
+        simp only [List.nil_append] at hsh
+        have hhd := hF _ (by rw [hsh]; exact List.mem_cons_self ..)
+        have hblk := hF _ b1
+        rw [b2] at hblk
+        simp only at hhd
+        rw [hhd] at hblk
+        cases hblk
+        exact ⟨_, rest, σ, lv, mem', v, ty, hsh, by simpa [h1] using h2, b4, b5, b6, b7⟩
+
+/-- `tree_decl_sim` through `execFn`. -/
+theorem tree_execFn {localSigs ext fuel d fn exts vals args env prog h Q} (ll : LLVMModule)
+    (mem0 : ByteMem) (globals : List (GlobalSym × BitVec 64)) (k : Nat) (hk : fuel ≤ k)
+    (hg : initGlobals ll = some (mem0, globals))
+    (htc : tCode d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
+    (hnd : LabelsNodup fn) (hA : ArgsLL d.params vals args) (hN : ArgsNorm vals)
+    (hb : bindParamList d.params vals [] = some env) (hO : OmniEval prog env [] h d.body Q) :
+    ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧ ValLL ty v lv ∧
+      llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
+  obtain ⟨entry, rest, σ, lv, mem', v, ty, hfb, hbind, hex, hQ, hv, ht⟩ :=
+    tree_decl_sim (runCallWith ll (k + 1)) mem0 globals htc hl hnd hA hN hb hO
+  refine ⟨lv, v, ty, ?_, hQ, hv, ht⟩
+  simp [execFn, hg, hfb, hbind, execBlock, hex k hk, calleeResToOutcome]
