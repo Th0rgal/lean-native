@@ -235,7 +235,7 @@ theorem JPOK_jp {k : Nat} {ctx : IngestCtx} (hw : CtxWF ctx) {jps : List LJPEntr
 
 /-! ## Argument resolution -/
 
-theorem resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {h : Heap} {Q : Val → Heap → Prop} {ρ : LEnv}
+theorem c4_resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {h : Heap} {Q : Val → Heap → Prop} {ρ : LEnv}
     (K : LNIR0.Code) : ∀ (args : List (Lean.Compiler.LCNF.Arg .impure)) (ctx : IngestCtx) (ids : List VarId)
     (ctx' : IngestCtx) (w : LNIR0.Code → LNIR0.Code) (vs : List Val) (env : VarEnv),
     resolveArgs ctx args = .ok (ids, ctx', w) → args.mapM (argVal ρ) = some vs → VarAgree ctx ρ env →
@@ -268,7 +268,7 @@ theorem resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {h : Heap} {Q : Val →
             simp only [argVal, hx, hvs, Option.bind_some] at hv
             cases hv
             have hlt : vid < ctx.nextVar := hw.1 _ (lookupVar_mem hlk)
-            refine resolveArgs_sim K rest ctx restIds _ wrapRest vs' env hr' hvs hA hw ?_
+            refine c4_resolveArgs_sim K rest ctx restIds _ wrapRest vs' env hr' hvs hA hw ?_
             intro env' hb hm
             refine hK env' hb ?_
             simp only [List.mapM_cons, hb vid hlt, hA.lookup hx hlk, hm, Option.bind_eq_bind, Option.bind_some]
@@ -285,7 +285,7 @@ theorem resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {h : Heap} {Q : Val →
         simp only [argVal, hvs, Option.bind_some] at hv
         cases hv
         refine .letLit ?_
-        refine resolveArgs_sim K rest ctx.allocTemp.2 restIds _ wrapRest vs' _ hr' hvs
+        refine c4_resolveArgs_sim K rest ctx.allocTemp.2 restIds _ wrapRest vs' _ hr' hvs
           ((hA.temp hw (Nat.le_refl _) _).of_vars rfl) (allocTemp_wf hw) ?_
         intro env' hb hm
         have htmp : env'.lookup? ctx.nextVar = some (.imm 0) := by
@@ -564,7 +564,7 @@ theorem sim_cf {lp : LProg} {progN : ProgEnv} {ρ : LEnv} {jps : List LJPEntry} 
       obtain ⟨hjps, hnu⟩ := bpFold_jps ps _ _ hbp' hvf
       have hbump := resolveArgs_bump _ _ hr
       have hn' : NoUnit ctx' := hn.of_vars (by rw [hbump.1])
-      refine resolveArgs_sim _ args.toList ctx argIds ctx' wrap vs env hr hargs hA hw ?_
+      refine c4_resolveArgs_sim _ args.toList ctx argIds ctx' wrap vs env hr hargs hA hw ?_
       intro env' _ hm
       subst hjid
       refine .jmp (argVals := vs) (by rw [stripWorldArgs_noUnit hn']; exact hm) hfN h3 ?_
