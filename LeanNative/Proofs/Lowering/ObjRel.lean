@@ -224,6 +224,11 @@ def rtOracle : Oracle := fun f args σ =>
     match args with
     | [.ptr p] => (memDecAux decFuel σ p).map fun σ' => { dst := none, mem := σ' }
     | _ => none
+  else if f == "lean_native_rt_ctor_get" then
+    match args with
+    | [.ptr p, .bits .i32 i] =>
+      (decode8 (σ.readBytesAt (p.toNat + 16 + 8 * i.toNat) 8)).map fun w => { dst := some (.ptr w), mem := σ }
+    | _ => none
   else none
 
 theorem rtOracle_dec_eq (σ : ByteMem) (p : BitVec 64) :
