@@ -36,6 +36,8 @@ import LeanNative.Proofs.Ingest.IngestUnfoldHeapP
 import LeanNative.Proofs.Ingest.IngestUnfoldCexConf
 import LeanNative.Proofs.Ingest.IngestUnfoldInputs
 import LeanNative.Proofs.Ingest.IngestSoundness
+import LeanNative.Proofs.Ingest.IngestSimCallLocalSim
+import LeanNative.Proofs.Ingest.IngestSoundFinal
 import LeanNative.Proofs.Ingest.IngestSimTyped
 import LeanNative.Proofs.Ingest.IngestUnfoldCexDefault
 import LeanNative.Proofs.Ingest.IngestUnfoldCases

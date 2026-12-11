@@ -75,6 +75,8 @@ import LeanNative.Proofs.Ingest.IngestUnfoldHeapP
 import LeanNative.Proofs.Ingest.IngestUnfoldCexConf
 import LeanNative.Proofs.Ingest.IngestUnfoldInputs
 import LeanNative.Proofs.Ingest.IngestSoundness
+import LeanNative.Proofs.Ingest.IngestSoundFinal
+import LeanNative.Proofs.Ingest.IngestSimCallLocalSim
 import LeanNative.Proofs.Ingest.IngestSimTyped
 import LeanNative.Proofs.Ingest.IngestUnfoldCexDefault
 import LeanNative.Proofs.Ingest.IngestUnfoldCases
@@ -1132,6 +1134,20 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.sim_main
   , ``LeanNative.Proofs.Ingest.decl_cls
   , ``LeanNative.Proofs.Ingest.ingest_sound
+  , ``LeanNative.Proofs.Ingest.sim_fapExt
+  , ``LeanNative.Proofs.Ingest.sim_fapLocal
+  , ``LeanNative.Proofs.Ingest.resolveArgs_simEx
+  , ``LeanNative.Proofs.Ingest.strip_resolve
+  , ``LeanNative.Proofs.Ingest.decl_entry_world'
+  , ``LeanNative.Proofs.Ingest.ingestDecls_lower
+  , ``LeanNative.Proofs.Ingest.mangle_nullary_not_lowered
+  , ``LeanNative.Proofs.Ingest.isWorldParam_eq_isVoid
+  , ``LeanNative.Proofs.Ingest.keepVals_eq_eraseWorld
+  , ``LeanNative.Proofs.Ingest.shimName_natAdd
+  , ``LeanNative.Proofs.Ingest.shimName_local_covered
+  , ``LeanNative.Proofs.Ingest.fapExtSim_holds
+  , ``LeanNative.Proofs.Ingest.fapLocalSim_holds
+  , ``LeanNative.Proofs.Ingest.ingest_sound_final
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 
