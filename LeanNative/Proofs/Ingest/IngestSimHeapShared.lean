@@ -17,15 +17,7 @@ open Lean (FVarId)
 open LeanNative.IR LeanNative.IR.LCNFIngest LeanNative.Semantics
 open LeanNative.Semantics.LCNFImpure LeanNative.Semantics.Wave1Specs
 
-/-- Agreement on every LCNF variable outside the dead reset tokens `S`. -/
-def VarAgreeEx (ctx : IngestCtx) (S : List FVarId) (ρ : LEnv) (env : VarEnv) : Prop :=
-  ∀ fv v, fv ∉ S → ρ.lookup? fv = some v → ∃ vid ty, ctx.lookupVar? fv = some (vid, ty) ∧ env.lookup? vid = some v
-
-theorem varAgreeEx_nil {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} :
-    VarAgreeEx ctx [] ρ env ↔ VarAgree ctx ρ env :=
-  ⟨fun h fv v hρ => h fv v (List.not_mem_nil) hρ, fun h fv v _ hρ => h fv v hρ⟩
-
-/-- The induction hypothesis of a `sim_sl` generalised to dead tokens `S`. -/
+/-- The `P := True` instance of `HeapIH` with dead tokens `S` (see `IngestUnfoldIH.simIHP_true_ex`). -/
 def SimIHEx (progN : ProgEnv) (jpsN : JPEnv) (S : List FVarId) (ρ : LEnv) (h : Heap)
     (k : Lean.Compiler.LCNF.Code .impure) (Q : Val → Heap → Prop) : Prop :=
   ∀ (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv),
@@ -59,11 +51,11 @@ theorem simH_resetDecShared {progN : ProgEnv} {jpsN : JPEnv} {S : List FVarId} {
     (hvR : dR.value = .reset nR y) (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
     (hd1 : heapRcDec h (.ptr a) 1 = some h1)
     (hd2 : heapRcDec h1 (.imm 0) 1 = some h2)
-    (ih : SimIHEx progN jpsN (dR.fvarId :: S) (ρ.bind dR.fvarId (.imm 0)) h2 k Q)
+    {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN (dR.fvarId :: S) (ρ.bind dR.fvarId (.imm 0)) h2 k Q)
     (hyS : y ∉ S)
     (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let dR (.dec dR.fvarId 1 chk false none k)) = .ok (cd, ctx'))
-    (hw : CtxWF ctx) (hA : VarAgreeEx ctx S ρ env) : OmniEval progN env jpsN h cd Q := by
+    (hw : CtxWF ctx) (hP : P ctx) (hA : VarAgreeEx ctx S ρ env) : OmniEval progN env jpsN h cd Q := by
   obtain ⟨srcId, sty, k1, hlk, hk1, rfl⟩ := lower_let_reset_inv hvR hl
   cases n with
   | zero => exact absurd hk1 (lower_zero _ _ _)
@@ -80,7 +72,8 @@ theorem simH_resetDecShared {progN : ProgEnv} {jpsN : JPEnv} {S : List FVarId} {
   subst h21
   refine .letOp (argVals := [.ptr a]) (v := .ptr a) (by simp [hsrc]) (by simp [evalPrimOp, hwfa]) ?_
   refine .rcDec (venv_lookup_bind_self _ _ _) hd1 ?_
-  exact ih n _ _ _ _ hk (recordReset_wf (allocVar_wf hw _ _) _ _) (hA.bindTok hw _ _ _ _)
+  exact ih n _ _ _ _ hk (recordReset_wf (allocVar_wf hw _ _) _ _)
+    (hPc.2.2.1 _ _ _ (hPc.2.2.2 _ _ _ (by simp) hP)) (hA.bindTok hw _ _ _ _)
 
 /-! ## Shared `reset` / `reuse` (`resetShared` then `reuseAlloc`) -/
 
@@ -154,12 +147,12 @@ theorem simH_resetReuseShared {progN : ProgEnv} {jpsN : JPEnv} {S : List FVarId}
     (hvU : dU.value = .reuse dR.fvarId c u args)
     (hvs : argVals (ρ.bind dR.fvarId (.imm 0)) args = some vs) (hlen : vs.length = c.size)
     (hal : heapAlloc h1 c.cidx vs (ctorScalarArea c) = some (v, h2))
-    (ih : SimIHEx progN jpsN (dR.fvarId :: S) ((ρ.bind dR.fvarId (.imm 0)).bind dU.fvarId v) h2 k Q)
+    {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN (dR.fvarId :: S) ((ρ.bind dR.fvarId (.imm 0)).bind dU.fvarId v) h2 k Q)
     -- static (`inFragAux`'s `tokFree` / `argsTokFree`)
     (hyS : y ∉ S) (hargs : ∀ fv, Lean.Compiler.LCNF.Arg.fvar fv ∈ args.toList → fv ∉ dR.fvarId :: S)
     (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let dR (.let dU k)) = .ok (cd, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgreeEx ctx S ρ env) : OmniEval progN env jpsN h cd Q := by
+    (hP : P ctx) (hA : VarAgreeEx ctx S ρ env) : OmniEval progN env jpsN h cd Q := by
   obtain ⟨srcId, sty, k1, hlk, hk1, rfl⟩ := lower_let_reset_inv hvR hl
   cases n with
   | zero => exact absurd hk1 (lower_zero _ _ _)
@@ -189,7 +182,8 @@ theorem simH_resetReuseShared {progN : ProgEnv} {jpsN : JPEnv} {S : List FVarId}
   refine ctorFields_sim hc hwR hAR.toDrop hvs' hlen (fun env1 hA1 hF hm hsc' => ?_)
   have hslot1 : env1.lookup? slotId = some (.ptr a) := by
     rw [hF slotId (Nat.lt_succ_of_lt hslt), venv_lookup_bind_ne _ _ (Nat.ne_of_lt hslt), hsrc]
-  refine .reuse hslot1 hm hsc' hR (ih n _ _ _ _ hk (allocVar_wf hw1 _ _) ?_)
+  refine .reuse hslot1 hm hsc' hR (ih n _ _ _ _ hk (allocVar_wf hw1 _ _)
+    (hPc.2.2.2 _ _ _ (by simp) (hPc.2.1 _ _ (ctorFields_bump hc) (hPc.2.2.1 _ _ _ (hPc.2.2.2 _ _ _ (by simp) hP)))) ?_)
   refine VarAgreeEx.of_lookup_eq (hA1.bind hw1 dU.fvarId .obj v) (fun fv hS => ?_)
   by_cases he : fv = dU.fvarId
   · subst he; rw [lenv_lookup_bind_self, lenv_lookup_bind_self]

@@ -64,7 +64,7 @@ theorem simH_resetReuseExcl {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h hL h
     (hvU : dU.value = .reuse dR.fvarId c u args)
     (hvs : argVals (ρ.bind dR.fvarId (.ptr a)) args = some vs)
     (hreuse : reuseInPlace hL a c u vs = some hL')
-    (ih : SimIH progN jpsN ((ρ.bind dR.fvarId (.ptr a)).bind dU.fvarId (.ptr a)) hL' k Q)
+    {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] ((ρ.bind dR.fvarId (.ptr a)).bind dU.fvarId (.ptr a)) hL' k Q)
     -- static (`ResetDisciplined`: `info.size == n`, `args.size == n`)
     (hcs : c.size = nR) (hsz : args.size = nR)
     -- dynamic
@@ -72,7 +72,7 @@ theorem simH_resetReuseExcl {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h hL h
     (hself : ∀ w ∈ vs, w ≠ .ptr a)
     (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let dR (.let dU k)) = .ok (cd, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h cd Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h cd Q := by
   obtain ⟨srcId, sty, k1, hlk, hk1, rfl⟩ := lower_let_reset_inv hvR hl
   cases n with
   | zero => exact absurd hk1 (lower_zero _ _ _)
@@ -105,7 +105,9 @@ theorem simH_resetReuseExcl {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h hL h
   refine ctorFields_sim hc hwR hAR hvs hlen (fun env1 hA1 hF hm hsc' => ?_)
   have hslot1 : env1.lookup? slotId = some (.ptr a) := by
     rw [hF slotId (Nat.lt_succ_of_lt hslt), venv_lookup_bind_ne _ _ (Nat.ne_of_lt hslt), hsrc]
-  exact .reuse hslot1 hm hsc' hR (ih n _ _ _ _ hk (allocVar_wf hw1 _ _) (hA1.bind hw1 _ _ _))
+  exact .reuse hslot1 hm hsc' hR (ih n _ _ _ _ hk (allocVar_wf hw1 _ _)
+    (hPc.2.2.2 _ _ _ (by simp) (hPc.2.1 _ _ (ctorFields_bump hc) (hPc.2.2.1 _ _ _ (hPc.2.2.2 _ _ _ (by simp) hP))))
+    (varAgreeEx_nil.2 (hA1.bind hw1 _ _ _)))
 
 /-! ## The `dec t 1` consumer (`ResetDisciplined`'s second exit) -/
 
@@ -163,10 +165,10 @@ theorem simH_resetDecExcl {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h hL h2 
     (hvR : dR.value = .reset nR y) (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
     (hrc : o.rc = 1) (hrel : releaseFields h a nR = some hL)
     (hdec : heapRcDec hL (.ptr a) 1 = some h2)
-    (ih : SimIH progN jpsN (ρ.bind dR.fvarId (.ptr a)) h2 k Q)
+    {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] (ρ.bind dR.fvarId (.ptr a)) h2 k Q)
     (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let dR (.dec dR.fvarId 1 chk false none k)) = .ok (cd, ctx'))
-    (hw : CtxWF ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h cd Q := by
+    (hw : CtxWF ctx) (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h cd Q := by
   obtain ⟨srcId, sty, k1, hlk, hk1, rfl⟩ := lower_let_reset_inv hvR hl
   cases n with
   | zero => exact absurd hk1 (lower_zero _ _ _)
@@ -180,6 +182,7 @@ theorem simH_resetDecExcl {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h hL h2 
   have hwfa : valWellFormed h (.ptr a) = true := by simp [valWellFormed, Heap.isLive, ha]
   refine .letOp (argVals := [.ptr a]) (v := .ptr a) (by simp [hsrc]) (by simp [evalPrimOp, hwfa]) ?_
   refine .rcDec (venv_lookup_bind_self _ _ _) (reset_dec_lcnf ha hrc hrel hdec) ?_
-  exact ih n _ _ _ _ hk (recordReset_wf (allocVar_wf hw _ _) _ _) (hA.bind hw _ _ _)
+  exact ih n _ _ _ _ hk (recordReset_wf (allocVar_wf hw _ _) _ _)
+    (hPc.2.2.1 _ _ _ (hPc.2.2.2 _ _ _ (by simp) hP)) (varAgreeEx_nil.2 (hA.bind hw _ _ _))
 
 end LeanNative.Proofs.Ingest

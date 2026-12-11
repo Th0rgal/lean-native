@@ -3,7 +3,7 @@ import LeanNative.Proofs.Ingest.IngestSimHeap
 /-!
 # Track C (stream C3): constructor allocation case for `ingest_sound` (`IngestSimHeapCtor`)
 
-* `resolveArgs_sim`: running the `resolveArgs` wrapper (one `.imm 0` literal per erased argument)
+* `simH_resolveArgs`: running the `resolveArgs` wrapper (one `.imm 0` literal per erased argument)
   yields an environment where the resolved ids hold exactly the semantics' `argVals`.
 * `zeroScalars_sim`: the zero padding binds the scalar slots of `ctorScalarArea` (`ctorScalarArea_eq`).
 * `ctorFields_sim`, `simH_ctorAlloc`.
@@ -30,7 +30,7 @@ theorem VarAgree.ofBump {ctx ctx' : IngestCtx} {ρ : LEnv} {env : VarEnv} (hb : 
   obtain ⟨e, -⟩ := hb
   rw [e]; exact hA
 
-theorem resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap} {K : LNIR0.Code}
+theorem simH_resolveArgs {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap} {K : LNIR0.Code}
     {Q : Val → Heap → Prop} :
     ∀ (args : List (Lean.Compiler.LCNF.Arg .impure)) (ctx : IngestCtx) (ids : List VarId) (ctx1 : IngestCtx)
       (wrap : LNIR0.Code → LNIR0.Code) (env : VarEnv) (vs : List Val),
@@ -59,7 +59,7 @@ theorem resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap} 
           Option.pure_def, Option.some.injEq] at hvs
         obtain ⟨v, hv, vs', hvs', rfl⟩ := hvs
         have hlt : vid < ctx.nextVar := hw.1 _ (lookupVar_mem hlf)
-        refine resolveArgs_sim rest ctx r1 c1 w1 env vs' hr1 hw hA hvs'
+        refine simH_resolveArgs rest ctx r1 c1 w1 env vs' hr1 hw hA hvs'
           (fun env1 hF hm hb => hK env1 hF ?_ ?_)
         · simp [List.mapM_cons, hF vid hlt, hA.lookup hv hlf, hm]
         · intro x hx
@@ -76,7 +76,7 @@ theorem resolveArgs_sim {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap} 
         Option.pure_def, Option.some.injEq] at hvs
       obtain ⟨vs', hvs', rfl⟩ := hvs
       refine .letLit ?_
-      refine resolveArgs_sim rest ctx.allocTemp.2 r1 c1 w1 _ vs' hr1 (allocTemp_wf hw)
+      refine simH_resolveArgs rest ctx.allocTemp.2 r1 c1 w1 _ vs' hr1 (allocTemp_wf hw)
         (hA.temp hw (Nat.le_refl _) _) hvs' (fun env1 hF hm hb => hK env1 ?_ ?_ ?_)
       · intro x hx
         rw [hF x (Nat.lt_succ_of_lt hx)]
@@ -188,7 +188,7 @@ theorem ctorFields_sim {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap} {
   cases hsv
   have htake : ids.take c.size = ids := List.take_of_length_le (by omega)
   simp only [List.foldl_nil, List.nil_append, htake] at hK hb2 ⊢
-  refine resolveArgs_sim args ctx ids c1 w1 env vs hr hw hA hvs (fun env1 hF hm hb => ?_)
+  refine simH_resolveArgs args ctx ids c1 w1 env vs hr hw hA hvs (fun env1 hF hm hb => ?_)
   refine zeroScalars_sim _ c1 env1 (fun env2 hF2 hm2 => hK env2 ?_ (hF.trans hF2 (resolveArgs_bump args ctx hr).2) ?_ ?_)
   · exact VarAgree.ofBump hb2 ((hF.trans hF2 (resolveArgs_bump args ctx hr).2).agree hA hw)
   · rw [mapM_frame hF2 ids hb]; exact hm
@@ -201,16 +201,17 @@ theorem simH_ctorAlloc {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap
     (hv : d.value = .ctor c args) (hb : isBoolCtor c = false) (hz : ¬ (c.size = 0 ∧ c.usize = 0 ∧ c.ssize = 0))
     (hvs : argVals ρ args = some vs) (hlen : vs.length = c.size)
     (hal : heapAlloc h c.cidx vs (ctorScalarArea c) = some (v, h'))
-    (ih : SimIH progN jpsN (ρ.bind d.fvarId v) h' k Q)
+    {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] (ρ.bind d.fvarId v) h' k Q)
     (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let d k) = .ok (cd, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h cd Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h cd Q := by
   simp only [isBoolCtor, Bool.or_eq_false_iff] at hb
   have hz' : (c.size == 0 && c.usize == 0 && c.ssize == 0) = false := by
     cases h1 : (c.size == 0) <;> cases h2 : (c.usize == 0) <;> cases h3 : (c.ssize == 0) <;> simp_all
   obtain ⟨ov, sv, ctx1, wrap, k', hc, hk, rfl⟩ := lower_let_ctor_alloc_inv hv hb.1 hb.2 hz' hl
   have hw1 : CtxWF ctx1 := (ctorFields_bump hc).wf hw
   refine ctorFields_sim hc hw hA hvs hlen (fun env1 hA1 _ hm hsc => ?_)
-  exact .alloc hm hsc hal (ih n _ _ _ _ hk (allocVar_wf hw1 _ _) (hA1.bind hw1 _ _ _))
+  exact .alloc hm hsc hal (ih n _ _ _ _ hk (allocVar_wf hw1 _ _)
+    (hPc.2.2.2 _ _ _ (by simp) (hPc.2.1 _ _ (ctorFields_bump hc) hP)) (varAgreeEx_nil.2 (hA1.bind hw1 _ _ _)))
 
 end LeanNative.Proofs.Ingest

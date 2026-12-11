@@ -4,7 +4,7 @@ import LeanNative.Proofs.Ingest.IngestUnfoldFrag
 /-!
 # Track C (stream C3): heap-reading simulation cases for `ingest_sound` (`IngestSimHeap`)
 
-One lemma per construct, in the shape of `sim_sl`'s induction step: from the `LCNFEval` rule's
+One lemma per construct, in the shape of `sim_cf`'s induction step (`HeapIH P`, definitionally C4's `SimIHP P`, with closure facts `HeapPClosed P`): from the `LCNFEval` rule's
 premises and the induction hypothesis for the continuation (already specialised to the fragment
 predicate and the `LNIR0` join-point table `jpsN`), conclude `OmniEval` of the lowered `let`.
 
@@ -18,7 +18,31 @@ open Lean (FVarId)
 open LeanNative.IR LeanNative.IR.LCNFIngest LeanNative.Semantics
 open LeanNative.Semantics.LCNFImpure LeanNative.Semantics.Wave1Specs
 
-/-- The induction hypothesis of `sim_sl`, for continuation `k` from `(ρ, h)`. -/
+/-- Agreement on every LCNF variable outside the dead reset tokens `S` (`VarAgreeEx ctx [] = VarAgree`). -/
+def VarAgreeEx (ctx : IngestCtx) (S : List FVarId) (ρ : LEnv) (env : VarEnv) : Prop :=
+  ∀ fv v, fv ∉ S → ρ.lookup? fv = some v → ∃ vid ty, ctx.lookupVar? fv = some (vid, ty) ∧ env.lookup? vid = some v
+
+theorem varAgreeEx_nil {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} :
+    VarAgreeEx ctx [] ρ env ↔ VarAgree ctx ρ env :=
+  ⟨fun h fv v hρ => h fv v (List.not_mem_nil) hρ, fun h fv v _ hρ => h fv v hρ⟩
+
+/-- The continuation hypothesis the `simH_*` lemmas take. Its body is *definitionally* C4's
+    `SimIHP P progN jpsN S ρ h k Q` (`IngestUnfoldIH`, which imports this file), so a `SimIHP` hypothesis
+    is passed as is. -/
+def HeapIH (P : IngestCtx → Prop) (progN : ProgEnv) (jpsN : JPEnv) (S : List FVarId) (ρ : LEnv) (h : Heap)
+    (k : Lean.Compiler.LCNF.Code .impure) (Q : Val → Heap → Prop) : Prop :=
+  ∀ (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv),
+    lowerImpureCode n ctx k = .ok (c, ctx') → CtxWF ctx → P ctx → VarAgreeEx ctx S ρ env →
+    OmniEval progN env jpsN h c Q
+
+/-- Closure facts on `P`; definitionally C4's `PClosed P` (pass `pCF_closed kk jps jpsN`). -/
+def HeapPClosed (P : IngestCtx → Prop) : Prop :=
+  (∀ c, P c → P c.allocTemp.2) ∧
+  (∀ c c', BumpOf c c' → P c → P c') ∧
+  (∀ c fv vid, P c → P (c.recordReset fv vid)) ∧
+  (∀ c fv ty, ty ≠ .unit → P c → P (c.allocVar fv ty).2)
+
+/-- The `P := True`, `S := []` instance of `HeapIH` (see `IngestUnfoldIH.simIHP_true`). -/
 def SimIH (progN : ProgEnv) (jpsN : JPEnv) (ρ : LEnv) (h : Heap) (k : Lean.Compiler.LCNF.Code .impure)
     (Q : Val → Heap → Prop) : Prop :=
   ∀ (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv),
@@ -88,13 +112,13 @@ theorem simH_uproj {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap}
     {d : Lean.Compiler.LCNF.LetDecl .impure} {i : Nat} {y : FVarId} {a : Addr} {o : HeapObj} {v : Val}
     {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
     (hv : d.value = .uproj i y) (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
-    (hr : readScalar? o (i * 8) .usize = some v) (ih : SimIH progN jpsN (ρ.bind d.fvarId v) h k Q)
+    (hr : readScalar? o (i * 8) .usize = some v) {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] (ρ.bind d.fvarId v) h k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let d k) = .ok (c, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨srcId, sty, k', hlk, hk, rfl⟩ := lower_let_uproj_inv hv hl
   refine .letOp (argVals := [.ptr a]) ?_ (readScalar_projScalar ha hr)
-    (ih n _ _ _ _ hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+    (ih n _ _ _ _ hk (allocVar_wf hw _ _) (hPc.2.2.2 _ _ _ (by simp) hP) (varAgreeEx_nil.2 (hA.bind hw _ _ _)))
   simp [hA.lookup hy hlk]
 
 theorem simH_sproj {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap}
@@ -102,15 +126,15 @@ theorem simH_sproj {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap}
     {s : ScalarTy} {v : Val} {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
     (hv : d.value = .sproj m off y) (hs : scalarOfType? d.type = some s)
     (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
-    (hr : readScalar? o (m * 8 + off) s = some v) (ih : SimIH progN jpsN (ρ.bind d.fvarId v) h k Q)
+    (hr : readScalar? o (m * 8 + off) s = some v) {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] (ρ.bind d.fvarId v) h k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let d k) = .ok (c, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨srcId, sty, s', k', hty, hlk, hk, rfl⟩ := lower_let_sproj_inv hv hl
   rw [classify_of_scalarOfType hs] at hty
   cases hty
   refine .letOp (argVals := [.ptr a]) ?_ (readScalar_projScalar ha hr)
-    (ih n _ _ _ _ hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+    (ih n _ _ _ _ hk (allocVar_wf hw _ _) (hPc.2.2.2 _ _ _ (by simp) hP) (varAgreeEx_nil.2 (hA.bind hw _ _ _)))
   simp [hA.lookup hy hlk]
 
 theorem simH_unboxWide {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap}
@@ -118,17 +142,17 @@ theorem simH_unboxWide {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h : Heap}
     {s : ScalarTy} {v : Val} {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
     (hv : d.value = .unbox y) (hs : scalarOfType? d.type = some s) (hbits : 32 < s.bits)
     (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
-    (hr : readScalar? o 0 s = some v) (ih : SimIH progN jpsN (ρ.bind d.fvarId v) h k Q)
+    (hr : readScalar? o 0 s = some v) {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] (ρ.bind d.fvarId v) h k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let d k) = .ok (c, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨srcId, sty, s', k', hty, hlk, hk, rfl⟩ := lower_let_unbox_inv hv hl
   rw [classify_of_scalarOfType hs] at hty
   cases hty
   have hnb : ¬ s.bits ≤ 32 := by omega
   simp only [hnb, ↓reduceIte]
   refine .letOp (argVals := [.ptr a]) ?_ (readScalar_projScalar ha hr)
-    (ih n _ _ _ _ hk (allocVar_wf hw _ _) (hA.bind hw _ _ _))
+    (ih n _ _ _ _ hk (allocVar_wf hw _ _) (hPc.2.2.2 _ _ _ (by simp) hP) (varAgreeEx_nil.2 (hA.bind hw _ _ _)))
   simp [hA.lookup hy hlk]
 
 
@@ -187,32 +211,34 @@ theorem lookup_below {ctx : IngestCtx} {ρ : LEnv} {env : VarEnv} (hA : VarAgree
 theorem simH_setTag {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y : FVarId} {cidx : Nat}
     {a : Addr} {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop} (hS : ShimAgree progN)
     (hy : ρ.lookup? y = some (.ptr a)) (ht : heapTagSet h a cidx = some h')
-    (ih : SimIH progN jpsN ρ h' k Q)
+    {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] ρ h' k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.setTag y cidx k) = .ok (c, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨xId, xTy, k', hlx, hk, rfl⟩ := lower_setTag_inv hl
   refine .letLit (.callExtern (Qmid := fun v h'' => v = .unit ∧ h'' = h') ?_ (hS.ext _ (by simp))
     (hS.setTag _ _ _ _ _ ht ⟨rfl, rfl⟩) ?_)
   · simp [IngestCtx.allocTemp, evalLit, venv_lookup_bind_self, lookup_below hA hw hy hlx]
   · rintro v hm ⟨rfl, rfl⟩
-    exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw)) (hA.temp2 hw _ _)
+    exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw))
+      (hPc.2.1 _ _ ((BumpOf.allocTemp _).trans (BumpOf.allocTemp _)) hP) (varAgreeEx_nil.2 (hA.temp2 hw _ _))
 
 theorem simH_uset {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y z : FVarId} {i j : Nat}
     {a : Addr} {o : HeapObj} {b : BitVec 64} {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
     (hS : ShimAgree progN) (hy : ρ.lookup? y = some (.ptr a)) (hz : ρ.lookup? z = some (.word .usize b))
     (ha : h.lookup? a = some o) (hj : fieldSlot? o (i * 8) .usize = some j)
-    (hs : heapScalarSet h a j .usize b = some h') (ih : SimIH progN jpsN ρ h' k Q)
+    (hs : heapScalarSet h a j .usize b = some h') {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] ρ h' k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.uset y i z k) = .ok (c, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨xId, xTy, yId, yTy, k', hlx, hly, hk, rfl⟩ := lower_uset_inv hl
   refine .letLit (.callExtern (Qmid := fun v h'' => v = .unit ∧ h'' = h') ?_ (hS.ext _ (by simp))
     (hS.uset _ _ _ _ _ _ _ _ ha hj hs ⟨rfl, rfl⟩) ?_)
   · simp [IngestCtx.allocTemp, evalLit, venv_lookup_bind_self, lookup_below hA hw hy hlx,
       lookup_below hA hw hz hly]
   · rintro v hm ⟨rfl, rfl⟩
-    exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw)) (hA.temp2 hw _ _)
+    exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw))
+      (hPc.2.1 _ _ ((BumpOf.allocTemp _).trans (BumpOf.allocTemp _)) hP) (varAgreeEx_nil.2 (hA.temp2 hw _ _))
 
 theorem simH_sset {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y z : FVarId} {i off j : Nat}
     {ty : Lean.Expr} {s : ScalarTy} {a : Addr} {o : HeapObj} {b : BitVec 64}
@@ -220,10 +246,10 @@ theorem simH_sset {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y 
     (hS : ShimAgree progN) (hst : scalarOfType? ty = some s) (hy : ρ.lookup? y = some (.ptr a))
     (hz : ρ.lookup? z = some (.word s b)) (ha : h.lookup? a = some o)
     (hj : fieldSlot? o (i * 8 + off) s = some j) (hs : heapScalarSet h a j s b = some h')
-    (ih : SimIH progN jpsN ρ h' k Q)
+    {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] ρ h' k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.sset y i off z ty k) = .ok (c, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨xId, xTy, yId, yTy, shim, sw, k', hlx, hly, hsh, hk, rfl⟩ := lower_sset_inv hl
   refine .letLit (.callExtern (Qmid := fun v h'' => v = .unit ∧ h'' = h') ?_
     (hS.ext _ (Or.inr (Or.inr (Or.inr ⟨ty, sw, hsh⟩))))
@@ -231,16 +257,17 @@ theorem simH_sset {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y 
   · simp [IngestCtx.allocTemp, evalLit, venv_lookup_bind_self, lookup_below hA hw hy hlx,
       lookup_below hA hw hz hly]
   · rintro v hm ⟨rfl, rfl⟩
-    exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw)) (hA.temp2 hw _ _)
+    exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw))
+      (hPc.2.1 _ _ ((BumpOf.allocTemp _).trans (BumpOf.allocTemp _)) hP) (varAgreeEx_nil.2 (hA.temp2 hw _ _))
 
 /-- `oset` with an object or erased argument (`resolveArgs ctx [arg]`). -/
 theorem simH_oset {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y : FVarId} {i : Nat}
     {arg : Lean.Compiler.LCNF.Arg .impure} {a : Addr} {v : Val} {k : Lean.Compiler.LCNF.Code .impure}
     {Q : Val → Heap → Prop} (hS : ShimAgree progN) (hy : ρ.lookup? y = some (.ptr a))
-    (hv : argVal ρ arg = some v) (hs : heapObjSet h a i v = some h') (ih : SimIH progN jpsN ρ h' k Q)
+    (hv : argVal ρ arg = some v) (hs : heapObjSet h a i v = some h') {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] ρ h' k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.oset y i arg k) = .ok (c, ctx')) (hw : CtxWF ctx)
-    (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
+    (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨xId, xTy, yIds, ctx1, wrap, k', hlx, hr, hk, rfl⟩ := lower_oset_inv hl
   have hext := hS.ext "lean_native_rt_ctor_set" (by simp)
   cases arg with
@@ -257,7 +284,8 @@ theorem simH_oset {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y 
       · simp [IngestCtx.allocTemp, evalLit, venv_lookup_bind_self, lookup_below hA hw hy hlx,
           lookup_below hA hw hv hlf]
       · rintro w hm ⟨rfl, rfl⟩
-        exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw)) (hA.temp2 hw _ _)
+        exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw))
+          (hPc.2.1 _ _ ((BumpOf.allocTemp _).trans (BumpOf.allocTemp _)) hP) (varAgreeEx_nil.2 (hA.temp2 hw _ _))
     · simp at hr
   | erased =>
     simp only [resolveArgs, bind, Except.bind, Except.ok.injEq, Prod.mk.injEq] at hr
@@ -276,6 +304,7 @@ theorem simH_oset {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h h' : Heap} {y 
         rw [venv_lookup_bind_ne _ _ (Nat.ne_of_lt (Nat.lt_succ_self _)), venv_lookup_bind_self]
       simp [IngestCtx.allocTemp, evalLit, venv_lookup_bind_self, e1, e2]
     · rintro w hm ⟨rfl, rfl⟩
-      exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw1)) (hA1.temp2 hw1 _ _)
+      exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw1))
+        (hPc.2.1 _ _ (((BumpOf.allocTemp _).trans (BumpOf.allocTemp _)).trans (BumpOf.allocTemp _)) hP) (varAgreeEx_nil.2 (hA1.temp2 hw1 _ _))
 
 end LeanNative.Proofs.Ingest
