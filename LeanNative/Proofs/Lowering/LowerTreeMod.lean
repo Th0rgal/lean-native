@@ -16,7 +16,10 @@ open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Backend.LLVMAst LeanNative.Bac
 open LeanNative.Semantics LeanNative.Backend.TargetIR LeanNative.Proofs.Passes.ModRefines
 
 /-- Tree-shaped scalar modules. -/
-def tModule (m : Module) : Bool := lfModule m && m.decls.all (fun d => tCode d.body)
+def tModule (m : Module) : Bool := lfModule m && m.decls.all (fun d => tCode false d.body)
+
+/-- Tree-shaped scalar modules whose bodies may also make internal calls. -/
+def tcModule (m : Module) : Bool := lfModule m && m.decls.all (fun d => tCode true d.body)
 
 theorem loop_mem (lower : Decl → Option (LLVMFn × List String))
     (G : LLVMFn × List String → List LLVMFn × List String → Option (List String)) :
@@ -118,6 +121,41 @@ theorem verify_eq {a b : LLVMModule} (h : verifyModuleRoundtrip a = some b) : b 
     · simp at h
   · simp at h
 
+/-- The module-level simulation, parametric in the call hypothesis. Every declaration of a module
+    in `tCode cl`
+    lowered by `lowerModuleFrag` runs, on `ValLL`-related normalized arguments, to a value
+    related to every `LNIR0` result. The only checked condition is that each emitted function's
+    block labels are distinct. -/
+theorem lower_sim_gen (ext : ExtOracle) (cl : Bool) {m ll}
+    (hfrag : (lfModule m && m.decls.all (fun d => tCode cl d.body)) = true)
+    (hl : lowerModuleFrag m = some ll) (hnd : ∀ fn ∈ ll.fns, LabelsNodup fn)
+    (HC : cl = true → ∀ k, 4096 ≤ k → CallSim (runCallWith ll (k + 1)) (progOf ext m) (sigsOf m) ∧
+      CallSim (runCallWith ll (k + 1)) (progOf ext m) m.externSigs) :
+    ∀ d fn vals args env h Q, m.decls.find? (·.name == d.name) = some d →
+      ll.fns.find? (·.name == d.name) = some fn → ArgsLL d.params vals args → ArgsNorm vals →
+      bindParamList d.params vals [] = some env → OmniEval (progOf ext m) env [] h d.body Q →
+      ∀ k, 4096 ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
+        ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
+  intro d fn vals args env h Q hd hfn hA hN hb hO k hk
+  simp only [Bool.and_eq_true, List.all_eq_true] at hfrag
+  rw [lowerModuleFrag_accepts hfrag.1] at hl
+  simp only [lowerModuleChecked, Option.bind] at hl
+  cases ha : assembleModule m with
+  | none => simp [ha] at hl
+  | some l0 =>
+    simp only [ha] at hl
+    have e := verify_eq hl
+    rw [e] at hnd hfn HC ⊢
+    obtain ⟨hgl, hnds, hsrc, -⟩ := assemble_inv ha
+    have hdm : d ∈ m.decls := List.mem_of_find?_eq_some hd
+    have hfm : fn ∈ l0.fns := List.mem_of_find?_eq_some hfn
+    have hname : fn.name = d.name := by simpa using List.find?_some hfn
+    obtain ⟨d', hd', e', hle⟩ := hsrc fn hfm
+    have : d' = d := eq_of_name _ hnds d' hd' d hdm (by rw [← lowerDeclToFn_name hle, hname])
+    subst this
+    have hg : initGlobals l0 = some ({}, []) := by simp [initGlobals, initGlobalsAux, hgl]
+    exact tree_execFn l0 {} [] k hk hg (fun h => HC h k hk) (hfrag.2 d' hdm) hle (hnd fn hfm) hA hN hb hO
+
 /-- **The module-level simulation for tree-shaped modules.** Every declaration of a `tModule`
     lowered by `lowerModuleFrag` runs, on `ValLL`-related normalized arguments, to a value
     related to every `LNIR0` result. The only checked condition is that each emitted function's
@@ -128,26 +166,23 @@ theorem lower_sim_tree (ext : ExtOracle) {m ll} (hfrag : tModule m = true)
       ll.fns.find? (·.name == d.name) = some fn → ArgsLL d.params vals args → ArgsNorm vals →
       bindParamList d.params vals [] = some env → OmniEval (progOf ext m) env [] h d.body Q →
       ∀ k, 4096 ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
-        ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
-  intro d fn vals args env h Q hd hfn hA hN hb hO k hk
-  simp only [tModule, Bool.and_eq_true, List.all_eq_true] at hfrag
-  rw [lowerModuleFrag_accepts hfrag.1] at hl
-  simp only [lowerModuleChecked, Option.bind] at hl
-  cases ha : assembleModule m with
-  | none => simp [ha] at hl
-  | some l0 =>
-    simp only [ha] at hl
-    have e := verify_eq hl
-    rw [e] at hnd hfn ⊢
-    obtain ⟨hgl, hnds, hsrc, -⟩ := assemble_inv ha
-    have hdm : d ∈ m.decls := List.mem_of_find?_eq_some hd
-    have hfm : fn ∈ l0.fns := List.mem_of_find?_eq_some hfn
-    have hname : fn.name = d.name := by simpa using List.find?_some hfn
-    obtain ⟨d', hd', e', hle⟩ := hsrc fn hfm
-    have : d' = d := eq_of_name _ hnds d' hd' d hdm (by rw [← lowerDeclToFn_name hle, hname])
-    subst this
-    have hg : initGlobals l0 = some ({}, []) := by simp [initGlobals, initGlobalsAux, hgl]
-    exact tree_execFn l0 {} [] k hk hg (hfrag.2 d' hdm) hle (hnd fn hfm) hA hN hb hO
+        ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy :=
+  lower_sim_gen ext false hfrag hl hnd (fun h => absurd h Bool.false_ne_true)
+
+/-- **Intermediate (not the final internal-call theorem).** The module-level simulation for
+    `tcModule`, which admits internal calls, still under the call hypothesis `HC` for the lowered
+    module's call runner. Discharging `HC` by induction on call depth is pending; until then this
+    is a parametric statement only. -/
+theorem lower_sim_call_param (ext : ExtOracle) {m ll} (hfrag : tcModule m = true)
+    (hl : lowerModuleFrag m = some ll) (hnd : ∀ fn ∈ ll.fns, LabelsNodup fn)
+    (HC : ∀ k, 4096 ≤ k → CallSim (runCallWith ll (k + 1)) (progOf ext m) (sigsOf m) ∧
+      CallSim (runCallWith ll (k + 1)) (progOf ext m) m.externSigs) :
+    ∀ d fn vals args env h Q, m.decls.find? (·.name == d.name) = some d →
+      ll.fns.find? (·.name == d.name) = some fn → ArgsLL d.params vals args → ArgsNorm vals →
+      bindParamList d.params vals [] = some env → OmniEval (progOf ext m) env [] h d.body Q →
+      ∀ k, 4096 ≤ k → ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧
+        ValLL ty v lv ∧ llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy :=
+  lower_sim_gen ext true hfrag hl hnd (fun _ => HC)
 
 /-- **Composition with the optimizer.** The hypothesis `hMR` is the body of Track A's
     `ModRefinesOn P ext Adm m m'`, so `optimizeModule_modRefinesOn_own S hX hN hE hD hC` can be
