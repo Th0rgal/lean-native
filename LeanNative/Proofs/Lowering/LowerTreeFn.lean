@@ -24,7 +24,7 @@ theorem gSimple_lfGuard {g} (h : gSimple g = true) : lfGuard g = true := by
   cases g <;> simp [gSimple] at h <;> rfl
 
 mutual
-theorem tCode_lf : ∀ c, tCode c = true → lfCode c = true
+theorem tCode_lf {cl : Bool} : ∀ c, tCode cl c = true → lfCode c = true
   | .ret _, _ => by simp [lfCode]
   | .letLit _ _ (.word _ _) k, h => by simp [tCode] at h; simp [lfCode, tCode_lf k h]
   | .letLit _ _ .unit k, h => by simp [tCode] at h; simp [lfCode, tCode_lf k h]
@@ -38,10 +38,13 @@ theorem tCode_lf : ∀ c, tCode c = true → lfCode c = true
     simp [lfCode, lfOpt, h.1, tAlts_lf alts h.2]
   | .cases _ _ (some _), h => by simp [tCode] at h
   | .letLit _ _ (.imm _) _, h => by simp [tCode] at h
-  | .alloc .., h | .reuse .., h | .rcInc .., h | .rcDec .., h | .call .., h
+  | .call _ _ f _ k, h => by
+    simp only [tCode, Bool.and_eq_true] at h
+    simp only [lfCode, Bool.and_eq_true]; exact ⟨h.1.2, tCode_lf k h.2⟩
+  | .alloc .., h | .reuse .., h | .rcInc .., h | .rcDec .., h
   | .jp .., h | .jmp .., h | .unreachable, h => by simp [tCode] at h
 
-theorem tAlts_lf : ∀ alts, tAlts alts = true → lfAlts alts = true
+theorem tAlts_lf {cl : Bool} : ∀ alts, tAlts cl alts = true → lfAlts alts = true
   | [], _ => by simp [lfAlts]
   | .litAlt (.word _ _) b :: r, h => by
     simp only [tAlts, Bool.and_eq_true] at h
@@ -71,9 +74,15 @@ theorem fnHas_of_nodup {fn : LLVMFn} (h : LabelsNodup fn) : FnHas fn fn.blocks :
 
 /-- A declaration with a tree-shaped body: the lowered function's entry block returns a value
     related to every `LNIR0` result, once the block fuel reaches the lowering fuel. -/
-theorem tree_decl_sim {localSigs ext fuel d fn exts vals args env prog h Q} (R : RunCall)
+theorem paramFold_sigs : ∀ (ps : List Param) (b : LowerState × List LLVMParam),
+    (ps.foldl paramStep b).1.localSigs = b.1.localSigs ∧ (ps.foldl paramStep b).1.externSigs = b.1.externSigs
+  | [], _ => ⟨rfl, rfl⟩
+  | p :: ps, b => paramFold_sigs ps (paramStep b p)
+
+theorem tree_decl_sim {cl localSigs ext fuel d fn exts vals args env prog h Q} (R : RunCall)
     (mem : ByteMem) (globals : List (GlobalSym × BitVec 64))
-    (htc : tCode d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
+    (HC : cl = true → CallSim R prog localSigs ∧ CallSim R prog ext)
+    (htc : tCode cl d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
     (hnd : LabelsNodup fn)
     (hA : ArgsLL d.params vals args) (hN : ArgsNorm vals)
     (hb : bindParamList d.params vals [] = some env) (hO : OmniEval prog env [] h d.body Q) :
@@ -98,7 +107,7 @@ theorem tree_decl_sim {localSigs ext fuel d fn exts vals args env prog h Q} (R :
     split at hl
     · simp at hl
     · rename_i st1 hst1
-      obtain ⟨-, hj, -⟩ := tree_struct _ fuel "entry" [] _ d.body st1 htc hst1
+      obtain ⟨-, hj, -⟩ := tree_struct cl _ fuel "entry" [] _ d.body st1 htc hst1
       have hj0 : st1.allJps = [] := by rw [hj]; exact h5
       obtain ⟨-, more, t, rest, hsh, -⟩ := lowerCodeCFG_shape (tCode_lf _ htc) hst1
       cases fuel with
@@ -109,7 +118,8 @@ theorem tree_decl_sim {localSigs ext fuel d fn exts vals args env prog h Q} (R :
         obtain ⟨rfl, rfl⟩ := hl
         have hF : FnHas _ st1.blocks := fnHas_of_nodup hnd
         obtain ⟨blk, lv, mem', v, ty, b1, b2, -, b4, b5, b6, b7⟩ :=
-          tree_sim _ R prog [] _ (f + 1) "entry" [] _ d.body st1 env h Q σ σ htc hst1 rfl h3 hO hF
+          tree_sim _ R prog [] _ cl localSigs ext HC (f + 1) "entry" [] _ d.body st1 env h Q σ σ htc hst1 rfl h3 hO hF
+            (paramFold_sigs d.params _).1 (paramFold_sigs d.params _).2
         rw [h4] at hsh
         simp only [List.nil_append] at hsh
         have hhd := hF _ (by rw [hsh]; exact List.mem_cons_self ..)
@@ -121,15 +131,16 @@ theorem tree_decl_sim {localSigs ext fuel d fn exts vals args env prog h Q} (R :
         exact ⟨_, rest, σ, lv, mem', v, ty, hsh, by simpa [h1] using h2, b4, b5, b6, b7⟩
 
 /-- `tree_decl_sim` through `execFn`. -/
-theorem tree_execFn {localSigs ext fuel d fn exts vals args env prog h Q} (ll : LLVMModule)
+theorem tree_execFn {cl localSigs ext fuel d fn exts vals args env prog h Q} (ll : LLVMModule)
     (mem0 : ByteMem) (globals : List (GlobalSym × BitVec 64)) (k : Nat) (hk : fuel ≤ k)
     (hg : initGlobals ll = some (mem0, globals))
-    (htc : tCode d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
+    (HC : cl = true → CallSim (runCallWith ll (k + 1)) prog localSigs ∧ CallSim (runCallWith ll (k + 1)) prog ext)
+    (htc : tCode cl d.body = true) (hl : lowerDeclToFn localSigs d fuel ext = some (fn, exts))
     (hnd : LabelsNodup fn) (hA : ArgsLL d.params vals args) (hN : ArgsNorm vals)
     (hb : bindParamList d.params vals [] = some env) (hO : OmniEval prog env [] h d.body Q) :
     ∃ lv v ty, execFn ll fn args (k + 1) = .returned (some lv) ∧ Q v h ∧ ValLL ty v lv ∧
       llvmTypeOfLNIR ty = llvmTypeOfLNIR d.retTy := by
   obtain ⟨entry, rest, σ, lv, mem', v, ty, hfb, hbind, hex, hQ, hv, ht⟩ :=
-    tree_decl_sim (runCallWith ll (k + 1)) mem0 globals htc hl hnd hA hN hb hO
+    tree_decl_sim (runCallWith ll (k + 1)) mem0 globals HC htc hl hnd hA hN hb hO
   refine ⟨lv, v, ty, ?_, hQ, hv, ht⟩
   simp [execFn, hg, hfb, hbind, execBlock, hex k hk, calleeResToOutcome]
