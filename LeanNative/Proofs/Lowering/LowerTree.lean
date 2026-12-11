@@ -1,11 +1,11 @@
-import LeanNative.Proofs.Lowering.LowerGuard
+import LeanNative.Proofs.Lowering.LowerOps
 
 /-!
 # Track B: the simulation for tree-shaped code
 
 `tCode` is straight-line scalar code extended with guards whose conditions satisfy `gSimple`, so
 the lowered control flow is a tree of blocks. `tree_sim` composes `EnvLL`, `guard_sim` and the
-binary-op lemmas over `execBlockBy`. It assumes that `fn` resolves every emitted label to its
+per-op `OpStep` contracts (`op_step`) over `execBlockBy`. It assumes that `fn` resolves every emitted label to its
 own block (`FnHas`).
 -/
 
@@ -19,7 +19,7 @@ def tCode : Code → Bool
   | .ret _ => true
   | .letLit _ _ (.word _ _) k => tCode k
   | .letLit _ _ .unit k => tCode k
-  | .letOp _ _ op [_, _] k => isBin op && tCode k
+  | .letOp _ _ op args k => opOK op args && tCode k
   | .guard g f r => gSimple g && tCode f && tCode r
   | _ => false
 
@@ -120,15 +120,15 @@ theorem tree_struct (rt : LLVMType) : ∀ fuel lbl acc st c st', tCode c = true 
         · simp [lowerCodeCFG, hty] at hl
       | imm t => simp [tCode] at hc
     case letOp dst ty op args k =>
-      rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩ <;> simp [tCode] at hc
-      cases hp : lowerPrimOp st dst ty op [a, b] with
+      simp [tCode] at hc
+      cases hp : lowerPrimOp st dst ty op args with
       | none => simp [lowerCodeCFG, hp] at hl
       | some p =>
         obtain ⟨ins, st1⟩ := p
         simp [lowerCodeCFG, hp] at hl
-        obtain ⟨oa, ob, -, -, rfl, rfl, rfl⟩ := lowerPrimOp_bin hc.1 hp
-        obtain ⟨h1, h2, h3⟩ := ih lbl _ _ k st' hc.2 hl
-        exact ⟨Nat.le_trans (Nat.le_succ _) h1, h2, h3⟩
+        obtain ⟨s1, s2, s3, -⟩ := op_step hc.1 hp
+        obtain ⟨h1, h2, rest, h3⟩ := ih lbl _ _ k st' hc.2 hl
+        exact ⟨Nat.le_trans s1 h1, h2.trans s3, rest, by rw [h3, s2]⟩
     case guard g f r =>
       simp [tCode] at hc
       obtain ⟨⟨hg, hf⟩, hr⟩ := hc
@@ -207,27 +207,17 @@ theorem tree_sim (rt : LLVMType) (R : RunCall) (prog : ProgEnv) (J : JPEnv) (fn 
         · simp [lowerCodeCFG, hty] at hl
       | imm t => simp [tCode] at hc
     case letOp dst ty op args k =>
-      rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩ <;> simp [tCode] at hc
-      cases hp : lowerPrimOp st dst ty op [a, b] with
+      simp [tCode] at hc
+      cases hp : lowerPrimOp st dst ty op args with
       | none => simp [lowerCodeCFG, hp] at hl
       | some p =>
         obtain ⟨ins, st1⟩ := p
         simp [lowerCodeCFG, hp] at hl
-        obtain ⟨oa, ob, hla, hlb, rfl, rfl, rfl⟩ := lowerPrimOp_bin hc.1 hp
-        obtain ⟨a', hea, hA⟩ := envWord hE hla
-        obtain ⟨b', heb, hB⟩ := envWord hE hlb
         cases hO with
         | letOp hargs hprim hk =>
-          simp [hea, heb] at hargs
-          subst hargs
-          obtain ⟨c, lv, hev, hstep, hvl⟩ :=
-            bin_sim (R := R) (dst := varReg dst st.nextTmp) hc.1 h hA hB
-          rw [hev] at hprim; cases hprim
-          have hE' := EnvLL.bindFresh (d := dst) hE hvl (bin_norm hc.1 h hev)
-          have hx' : execInstrsBy R σ0
-              (acc ++ [binInstr op (varReg dst st.nextTmp) (intWidthOfScalar (binScalar op)) oa ob]) =
-              .inr (bindReg σ (varReg dst st.nextTmp) lv) := by
-            rw [execInstrsBy_append, hx]; simp [execInstrsBy, hstep]
+          obtain ⟨σ', hins, hE'⟩ := (op_step hc.1 hp).2.2.2 R env σ h _ _ hE hargs hprim
+          have hx' : execInstrsBy R σ0 (acc ++ ins) = .inr σ' := by
+            rw [execInstrsBy_append, hx]; simp [hins]
           obtain ⟨blk, lv', mem', v, ty', a1, a2, a3, a4, a5, a6, a7⟩ :=
             ih lbl _ _ k st' _ h Q σ0 _ hc.2 hl hx' hE' hk hF
           exact ⟨blk, lv', mem', v, ty', a1, a2, a3, fun j hj => a4 j (by omega), a5, a6, a7⟩
