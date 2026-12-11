@@ -2,6 +2,7 @@ import LeanNative.Backend.LLVMAst.Syntax
 import LeanNative.Backend.LLVMAst.PP
 import LeanNative.Backend.LLVMAst.Parse
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
+import LeanNative.Proofs.LLVMAst.ParseTypeFuelMono
 
 set_option linter.unusedSimpArgs false
 
@@ -406,7 +407,14 @@ private theorem parseTypeFull_append (ty : LLVMType) (rest : List Char)
     have h1 := typeDepth_le_len ty
     simp only [List.length_append]
     omega
-  exact parseType_roundtrip ((PP.typeChars ty ++ rest).length + 1) ty rest hle hsuf
+  have hfull := parseType_roundtrip ((PP.typeChars ty ++ rest).length + 1) ty rest hle hsuf
+  split
+  · rename_i r hfast
+    by_cases hk : Parse.parseTypeFastFuel ≤ (PP.typeChars ty ++ rest).length + 1
+    · rw [← hfull, (parseType_fuel_mono _).1 _ _ _ hfast hk]
+    · rw [← hfast]
+      exact parseType_roundtrip _ ty rest (by omega) hsuf
+  · exact hfull
 
 private theorem parseIntWidth_append (w : IntWidth) (rest : List Char)
     (hrest : ∀ c cs, rest = c :: cs → c ≠ '2' ∧ c ≠ '6') :
