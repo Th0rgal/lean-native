@@ -78,6 +78,7 @@ import LeanNative.Proofs.Ingest.IngestSimHeap
 import LeanNative.Proofs.Ingest.IngestSimHeapCtor
 import LeanNative.Proofs.Ingest.IngestSimHeapReset
 import LeanNative.Proofs.Ingest.IngestSimHeapShared
+import LeanNative.Proofs.Ingest.IngestSimReset
 import LeanNative.Proofs.Ingest.IngestSimPrim
 import LeanNative.Proofs.Ingest.IngestSimPrimStep
 import LeanNative.Proofs.Ingest.IngestSimPrimWorld
@@ -1046,11 +1047,13 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.simH_sset
   , ``LeanNative.Proofs.Ingest.simH_oset
   , ``LeanNative.Proofs.Ingest.simH_ctorAlloc
-  , ``LeanNative.Proofs.Ingest.simH_resetReuseExcl
   , ``LeanNative.Proofs.Ingest.reset_dec_lcnf
-  , ``LeanNative.Proofs.Ingest.simH_resetDecExcl
-  , ``LeanNative.Proofs.Ingest.simH_resetDecShared
-  , ``LeanNative.Proofs.Ingest.simH_resetReuseShared
+  , ``LeanNative.Proofs.Ingest.release_sim
+  , ``LeanNative.Proofs.Ingest.ctorSet_sim
+  , ``LeanNative.Proofs.Ingest.simR_resetExcl
+  , ``LeanNative.Proofs.Ingest.simR_resetShared
+  , ``LeanNative.Proofs.Ingest.simR_reuseAlloc
+  , ``LeanNative.Proofs.Ingest.simR_reuseInPlace
   , ``LeanNative.Proofs.Ingest.sim_fapPrim
   , ``LeanNative.Proofs.Ingest.lcnfScalarFap_some_of_match
   , ``LeanNative.Proofs.Ingest.bpFold_agree_world
