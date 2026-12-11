@@ -12,7 +12,8 @@ the value `.imm 0`, which both sides reject).
 
 `lcnfScalarFap_agree_val` / `lcnfScalarFap_agree_cmp` state that the `evalPrimOp` image computes
 *exactly* `lcnfScalarFap f args`, for **all** argument lists and heaps (both sides are `none` on
-ill-typed arguments). `lcnfScalarFap` is defined from Lean's `UIntN` operations, so this is a real
+ill-typed arguments). `lcnfScalarFap_none_of_match_none` covers the other side: a name ingest lowers as a
+call is never a scalar intrinsic for the LCNF semantics. `lcnfScalarFap` is defined from Lean's `UIntN` operations, so this is a real
 bit-vector agreement proof per intrinsic, not a restatement.
 -/
 
@@ -854,6 +855,91 @@ theorem lcnfScalarFap_agree_cmp {f : Lean.Name} {op : PrimOp} {opTy : LNIRType}
   prim_step ``UInt32.toUInt8 => cases hty
   cases hm
 
+/-! ## Non-intrinsics: the two name tables coincide -/
+
+set_option hygiene false in
+/-- One branch of both if-chains (same order in `matchScalarPrimOp?` and `lcnfScalarFap`). -/
+macro "prim_none_step " n:term : tactic => `(tactic| (
+  by_cases hc : (f == $n) = true
+  · rw [ite_eq_left hc] at hm
+    cases hm
+  rw [ite_eq_right hc] at hm
+  rw [ite_eq_right hc]))
+
+/-- If ingest does not recognise `f` as a scalar intrinsic (so it lowers `fap f` as a call), then the
+    LCNF semantics does not treat it as one either: `lcnfScalarFap f` is stuck on every argument list. -/
+theorem lcnfScalarFap_none_of_match_none {f : Lean.Name} (hm : matchScalarPrimOp? f = none)
+    (args : List Val) : lcnfScalarFap f args = none := by
+  simp (config := {maxSteps := 5000000}) only [matchScalarPrimOp?] at hm
+  unfold lcnfScalarFap
+  prim_none_step ``UInt64.add
+  prim_none_step ``UInt64.sub
+  prim_none_step ``UInt64.mul
+  prim_none_step ``UInt64.div
+  prim_none_step ``UInt64.mod
+  prim_none_step ``UInt64.land
+  prim_none_step ``UInt64.lor
+  prim_none_step ``UInt64.xor
+  prim_none_step ``UInt64.shiftLeft
+  prim_none_step ``UInt64.shiftRight
+  prim_none_step ``UInt64.complement
+  prim_none_step ``UInt64.decEq
+  prim_none_step ``UInt64.decLt
+  prim_none_step ``UInt64.decLe
+  prim_none_step ``UInt32.add
+  prim_none_step ``UInt32.sub
+  prim_none_step ``UInt32.mul
+  prim_none_step ``UInt32.div
+  prim_none_step ``UInt32.mod
+  prim_none_step ``UInt32.land
+  prim_none_step ``UInt32.lor
+  prim_none_step ``UInt32.xor
+  prim_none_step ``UInt32.shiftLeft
+  prim_none_step ``UInt32.shiftRight
+  prim_none_step ``UInt32.decEq
+  prim_none_step ``UInt32.decLt
+  prim_none_step ``UInt32.decLe
+  prim_none_step ``UInt16.add
+  prim_none_step ``UInt16.sub
+  prim_none_step ``UInt16.mul
+  prim_none_step ``UInt16.land
+  prim_none_step ``UInt16.lor
+  prim_none_step ``UInt16.xor
+  prim_none_step ``UInt16.decEq
+  prim_none_step ``UInt16.decLt
+  prim_none_step ``UInt16.decLe
+  prim_none_step ``UInt8.add
+  prim_none_step ``UInt8.sub
+  prim_none_step ``UInt8.mul
+  prim_none_step ``UInt8.land
+  prim_none_step ``UInt8.lor
+  prim_none_step ``UInt8.xor
+  prim_none_step ``UInt8.decEq
+  prim_none_step ``UInt8.decLt
+  prim_none_step ``UInt8.decLe
+  prim_none_step ``USize.add
+  prim_none_step ``USize.sub
+  prim_none_step ``USize.mul
+  prim_none_step ``USize.div
+  prim_none_step ``USize.mod
+  prim_none_step ``USize.land
+  prim_none_step ``USize.lor
+  prim_none_step ``USize.xor
+  prim_none_step ``USize.shiftLeft
+  prim_none_step ``USize.shiftRight
+  prim_none_step ``USize.decEq
+  prim_none_step ``USize.decLt
+  prim_none_step ``USize.decLe
+  prim_none_step ``UInt8.toUInt64
+  prim_none_step ``UInt16.toUInt64
+  prim_none_step ``UInt32.toUInt64
+  prim_none_step ``USize.toUInt64
+  prim_none_step ``UInt64.toUSize
+  prim_none_step ``UInt64.toUInt32
+  prim_none_step ``UInt64.toUInt16
+  prim_none_step ``UInt64.toUInt8
+  prim_none_step ``UInt32.toUInt8
+
 /-! ## Positive witness and refuted mutants -/
 
 /-- The hypothesis is reachable: ingest maps `UInt64.sub` to `.sub .i64`, and the agreement then
@@ -897,5 +983,12 @@ theorem agree_mutant_trunc_width :
   intro hall
   have := hall [.word .i64 0x1FF#64] {}
   revert this; decide
+
+/-- The non-intrinsic hypothesis is reachable: `Nat.add` is a runtime call for ingest and stuck for
+    `lcnfScalarFap`. -/
+theorem agree_witness_nonintrinsic :
+    matchScalarPrimOp? ``Nat.add = none ∧
+    lcnfScalarFap ``Nat.add [.word .i64 1#64, .word .i64 2#64] = none :=
+  ⟨rfl, lcnfScalarFap_none_of_match_none rfl _⟩
 
 end LeanNative.Proofs.Ingest.PrimAgree
