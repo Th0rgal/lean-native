@@ -96,6 +96,7 @@ theorem execBlockBy_mono {R R' : RunCall} (hR : CallExt R R') (fn : LLVMFn) :
 theorem runCallWith_mono (m : LLVMModule) : ∀ n n', n ≤ n' → CallExt (runCallWith m n) (runCallWith m n')
   | 0, n', _ => by
     intro st d cc t c a h
+    dsimp only at h ⊢
     cases n' with
     | zero => rfl
     | succ k =>
@@ -109,6 +110,7 @@ theorem runCallWith_mono (m : LLVMModule) : ∀ n n', n ≤ n' → CallExt (runC
   | n + 1, 0, hn => absurd hn (by omega)
   | n + 1, n' + 1, hn => by
     intro st d cc t c a h
+    dsimp only at h ⊢
     unfold runCallWith at h ⊢
     split
     · rfl
