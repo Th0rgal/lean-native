@@ -59,10 +59,11 @@ theorem restrictTo_of {ρ : AMap} {P : Addr → Prop} {a : Addr} (hp : P a) : re
 theorem osim_callInternal {progR progO : ProgEnv} (hDecls : progO.decls = progR.decls.map runDecl)
     {sig : Sig} (hsig : ∀ fn n d, progR.decls.find? (·.name == fn) = some d →
       sig fn n = (d.params, d.retTy != .obj))
-    (hOK : ∀ d ∈ progR.decls, okDecl sig d = true) {rt : Bool} {env : VarEnv} {jps : JPEnv}
+    {rt : Bool} {env : VarEnv} {jps : JPEnv}
     {h : Heap} {dst : VarId} {ty : LNIRType} {fn : String} {args : List VarId} {argVals : List Val}
     {d : Decl} {calleeEnv : VarEnv} {k : Code} {Q Qmid : Val → Heap → Prop}
     (hm : args.mapM env.lookup? = some argVals) (hf : progR.decls.find? (·.name == fn) = some d)
+    (hokd : okDecl sig d = true)
     (hb : bindParamList d.params argVals [] = some calleeEnv)
     (ihb : OMotive progO sig (d.retTy != .obj) calleeEnv [] h d.body Qmid)
     (ihk : ∀ v hMid, Qmid v hMid → OMotive progO sig rt (env.bind dst v) jps hMid k Q) :
@@ -77,7 +78,6 @@ theorem osim_callInternal {progR progO : ProgEnv} (hDecls : progO.decls = progR.
     split at hS
     · rename_i S2 hf2
       obtain ⟨hCP, hF1, hTL, e11, e12⟩ := call_pre hF hpay hm hbo
-      have hokd := hOK d (List.mem_of_find?_eq_some hf)
       unfold okDecl at hokd
       split at hokd
       · rename_i Sc hbpc
