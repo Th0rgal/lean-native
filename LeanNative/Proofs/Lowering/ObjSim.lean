@@ -1,5 +1,6 @@
 import LeanNative.Proofs.Lowering.ObjInvAlloc
 import LeanNative.Proofs.Lowering.ObjScalarOps
+import LeanNative.Proofs.Lowering.ObjUnbox8
 
 /-!
 # Track B (object lowering 23/n): the straight-line object simulation `obj_sim`
@@ -56,7 +57,7 @@ def sOpOK : PrimOp → List VarId → Bool
   | .projObj _, [_] => true
   | .projScalar _ _, [_] => true
   | .box s, [_] => decide (s = .i32)
-  | .unbox s, [_] => decide (s = .i32)
+  | .unbox s, [_] => decide (s = .i32) || decide (s = .i8)
   | _, _ => false
 
 /-- The oracle clauses the object fragment uses. -/
@@ -68,12 +69,15 @@ theorem opO_step {oracle : Oracle} (hS : ObjShims oracle) {mod_ : LLVMModule} (h
     {st st1 : LowerState} {d : VarId} {ty : LNIRType} {op : PrimOp} {args : List VarId} {ins : List LLVMInstr}
     (hok : sOpOK op args = true) (hl : lowerPrimOp st d ty op args = some (ins, st1)) :
     OpStepO oracle mod_ k st st1 d op args ins := by
-  obtain ⟨-, -, hP, hG, hB, -⟩ := hS
+  obtain ⟨hO, -, hP, hG, hB, -⟩ := hS
   rcases args with _ | ⟨a, _ | ⟨_, _⟩⟩ <;> cases op <;> simp [sOpOK] at hok
   case cons.nil.projObj => exact projObj_step hP hM k hl
   case cons.nil.projScalar => exact projScalar_step hG hM k hl
   case cons.nil.box => subst hok; exact box32_step hB hM k hl
-  case cons.nil.unbox => subst hok; exact unbox32_step hB hM k hl
+  case cons.nil.unbox =>
+    rcases hok with rfl | rfl
+    · exact unbox32_step hB hM k hl
+    · exact unbox8_step hO hM k hl
 
 theorem opO_ptrs {op : PrimOp} {args : List VarId} {vals : List Val} {h : Heap} {v : Val}
     (hok : sOpOK op args = true) (hP : PtrsBelow h) (hE : evalPrimOp op vals h = some v) :
