@@ -1,4 +1,5 @@
 import LeanNative.Proofs.Lowering.ObjInvAlloc
+import LeanNative.Proofs.Lowering.ObjScalarOps
 
 /-!
 # Track B (object lowering 23/n): the straight-line object simulation `obj_sim`
@@ -94,10 +95,61 @@ theorem opO_ptrs {op : PrimOp} {args : List VarId} {vals : List Val} {h : Heap} 
     | [.word _ _], hE => simp only [evalPrimOp] at hE; first | (split at hE <;> cases hE) | cases hE
     | [.imm _], hE => simp only [evalPrimOp] at hE; first | (split at hE <;> cases hE) | cases hE
 
+/-- Object and scalar `letOp`s of the straight-line object fragment. -/
+def oOK (op : PrimOp) (args : List VarId) : Bool := sOpOK op args || opL op args
+
+theorem oO_step {oracle : Oracle} (hS : ObjShims oracle) {mod_ : LLVMModule} (hM : NoShimFns mod_) (k : Nat)
+    {st st1 : LowerState} {d : VarId} {ty : LNIRType} {op : PrimOp} {args : List VarId} {ins : List LLVMInstr}
+    (hok : oOK op args = true) (hl : lowerPrimOp st d ty op args = some (ins, st1)) :
+    OpStepO oracle mod_ k st st1 d op args ins := by
+  simp only [oOK, Bool.or_eq_true] at hok
+  rcases hok with hok | hok
+  · exact opO_step hS hM k hok hl
+  · obtain ⟨a1, a2, a3, a4, a5, a6⟩ := op_stepL hok hl
+    exact ⟨a1, a2, a3, a4, a5, fun φ h env σ vals v hE _ hargs hev => a6 _ φ env σ h vals v hE hargs hev⟩
+
+theorem mapM_ptrs {env : VarEnv} {n : Nat} (hP : EnvPtrs env n) :
+    ∀ (args : List VarId) vals, args.mapM env.lookup? = some vals → ∀ c, Val.ptr c ∈ vals → c < n
+  | [], vals, h => by simp at h; subst h; simp
+  | a :: as, vals, h => by
+    simp only [List.mapM_cons, bind, Option.bind] at h
+    cases ha : env.lookup? a with
+    | none => simp [ha] at h
+    | some va =>
+      cases hs : as.mapM env.lookup? with
+      | none => simp [ha, hs] at h
+      | some vs =>
+        simp [ha, hs] at h; subst h
+        intro c hc
+        simp only [List.mem_cons] at hc
+        rcases hc with hc | hc
+        · exact hP a c (by rw [ha, hc])
+        · exact mapM_ptrs hP as vs hs c hc
+
+theorem opL_ptrs {op : PrimOp} {args : List VarId} {vals : List Val} {h : Heap} {v : Val}
+    (hok : opL op args = true) (hV : ∀ c, Val.ptr c ∈ vals → c < h.nextAddr)
+    (hE : evalPrimOp op vals h = some v) : ∀ c, v = .ptr c → c < h.nextAddr := by
+  intro c hc; subst hc
+  rcases args with _ | ⟨a, _ | ⟨b, _ | ⟨_, _⟩⟩⟩ <;> cases op <;> simp [opL, isBin] at hok
+  case cons.nil.copy =>
+    rcases vals with _ | ⟨x, _ | ⟨_, _⟩⟩ <;> simp [evalPrimOp] at hE
+    exact hV c (by simp [hE.2])
+  all_goals
+    rcases vals with _ | ⟨x, _ | ⟨y, _ | ⟨_, _⟩⟩⟩ <;> (try cases x) <;> (try cases y) <;> simp [evalPrimOp] at hE
+
+theorem oO_ptrs {op : PrimOp} {args : List VarId} {vals : List Val} {h : Heap} {v : Val}
+    (hok : oOK op args = true) (hP : PtrsBelow h) (hV : ∀ c, Val.ptr c ∈ vals → c < h.nextAddr)
+    (hE : evalPrimOp op vals h = some v) : ∀ c, v = .ptr c → c < h.nextAddr := by
+  simp only [oOK, Bool.or_eq_true] at hok
+  rcases hok with hok | hok
+  · exact opO_ptrs hok hP hE
+  · exact opL_ptrs hok hV hE
+
 /-- A pure object tail: read-only object `letOp`s, then `ret`. -/
 def pCodeO : Code → Bool
   | .ret _ => true
-  | .letOp _ _ op args k => sOpOK op args && pCodeO k
+  | .letLit _ _ (.word _ _) k => pCodeO k
+  | .letOp _ _ op args k => oOK op args && pCodeO k
   | _ => false
 
 /-- The `ret` of a straight-line object block. -/
@@ -141,6 +193,22 @@ theorem pure_sim (rt : LLVMType) {oracle : Oracle} (hS : ObjShims oracle) {mod_ 
     case ret x =>
       obtain ⟨op, ty, v, hb, hx, hQ, hv, ht, hj⟩ := ret_simO (R := RC oracle mod_ k) hl hE hO
       exact ⟨[], op, ty, v, σ, hb, hx, hQ, hv, H, ht, hj⟩
+    case letLit dst ty lit c =>
+      cases lit with
+      | word s bv =>
+        by_cases hty : ty = .scalar s
+        · subst hty
+          simp [lowerCodeCFG] at hl
+          simp only [pCodeO] at hc
+          cases hO with
+          | letLit hk =>
+            have hE' := EnvLLO.bindConst (d := dst) (ty := .scalar s) (op := constWordOp s bv)
+              (v := evalLit (.word s bv)) hE
+              ⟨by simp [evalLit, ValLL, evalOperand, constWordOp, BitVec.ofNat_toNat],
+                by simp [evalLit, ValNorm, clamp_idem]⟩ ⟨_, _, rfl⟩
+            exact ih lbl acc (st.bindVar _ _ _) c st' _ h Q σ φ hc hl hE' H hk
+        · simp [lowerCodeCFG, hty] at hl
+      | _ => simp [pCodeO] at hc
     case letOp dst ty op args c =>
       simp only [pCodeO, Bool.and_eq_true] at hc
       cases hp : lowerPrimOp st dst ty op args with
@@ -148,7 +216,7 @@ theorem pure_sim (rt : LLVMType) {oracle : Oracle} (hS : ObjShims oracle) {mod_ 
       | some p =>
         obtain ⟨ins, st1⟩ := p
         simp [lowerCodeCFG, hp] at hl
-        obtain ⟨-, hb, hj, -, -, hstep⟩ := opO_step hS hM k hc.1 hp
+        obtain ⟨-, hb, hj, -, -, hstep⟩ := oO_step hS hM k hc.1 hp
         cases hO with
         | letOp hargs hprim hk =>
           obtain ⟨σ1, hx1, hE1, hm, -⟩ := hstep φ h env σ _ _ hE H hargs hprim
@@ -168,6 +236,7 @@ theorem scBytes_le : ∀ ps : List (ScalarTy × BitVec 64), scBytes ps ≤ 8 * p
 
 /-- Bytes the (single) allocation on a straight-line object path needs. -/
 def allocBudget : Code → Nat
+  | .letLit _ _ _ k => allocBudget k
   | .letOp _ _ _ _ k => allocBudget k
   | .rcDec _ _ k => allocBudget k
   | .call _ _ _ _ k => allocBudget k
@@ -179,7 +248,8 @@ def allocBudget : Code → Nat
     pure tail (`pCodeO`). The restriction to a single allocation is checked here, syntactically. -/
 def sCodeO (ok : String → Bool) : Code → Bool
   | .ret _ => true
-  | .letOp _ _ op args k => sOpOK op args && sCodeO ok k
+  | .letLit _ _ (.word _ _) k => sCodeO ok k
+  | .letOp _ _ op args k => oOK op args && sCodeO ok k
   | .rcDec _ _ k => sCodeO ok k
   | .call _ ty f _ k => ok f && ty != .unit && !f.startsWith "lean_native_rt_" && sCodeO ok k
   | .alloc _ _ objs scs k => decide (objs.length * 8 + 8 * scs.length < 2 ^ 31) && pCodeO k
@@ -211,6 +281,23 @@ theorem obj_sim (rt : LLVMType) {oracle : Oracle} (hS : ObjShims oracle) {mod_ :
     case ret x =>
       obtain ⟨op, ty, v, hb, hx, hQ, hv, ht, hj⟩ := ret_simO (R := RC oracle mod_ k) hl hE hO
       exact ⟨[], op, ty, v, σ, h, φ, hb, hx, hQ, hv, H, ht, hj⟩
+    case letLit dst ty lit c =>
+      cases lit with
+      | word s bv =>
+        by_cases hty : ty = .scalar s
+        · subst hty
+          simp [lowerCodeCFG] at hl
+          simp only [sCodeO] at hc
+          cases hO with
+          | letLit hk =>
+            have hE' := EnvLLO.bindConst (d := dst) (ty := .scalar s) (op := constWordOp s bv)
+              (v := evalLit (.word s bv)) hE
+              ⟨by simp [evalLit, ValLL, evalOperand, constWordOp, BitVec.ofNat_toNat],
+                by simp [evalLit, ValNorm, clamp_idem]⟩ ⟨_, _, rfl⟩
+            exact ih lbl acc (st.bindVar _ _ _) c st' _ h Q σ φ hc hl hE'
+              (hP.bind (fun c hc => by simp [evalLit] at hc)) H hI hR hL hX hk
+        · simp [lowerCodeCFG, hty] at hl
+      | _ => simp [sCodeO] at hc
     case letOp dst ty op args c =>
       simp only [sCodeO, Bool.and_eq_true] at hc
       cases hp : lowerPrimOp st dst ty op args with
@@ -218,12 +305,12 @@ theorem obj_sim (rt : LLVMType) {oracle : Oracle} (hS : ObjShims oracle) {mod_ :
       | some p =>
         obtain ⟨ins, st1⟩ := p
         simp [lowerCodeCFG, hp] at hl
-        obtain ⟨-, hb, hj, hls, hxs, hstep⟩ := opO_step hS hM k hc.1 hp
+        obtain ⟨-, hb, hj, hls, hxs, hstep⟩ := oO_step hS hM k hc.1 hp
         cases hO with
         | letOp hargs hprim hk =>
           obtain ⟨σ1, hx1, hE1, hm, -⟩ := hstep φ h env σ _ _ hE H hargs hprim
           obtain ⟨more, op', ty', v', σ', h', φ', hb', hx', hQ, hv, H', ht, hj'⟩ :=
-            ih lbl (acc ++ ins) st1 c st' _ h Q σ1 φ hc.2 hl hE1 (hP.bind (opO_ptrs hc.1 hI.1 hprim))
+            ih lbl (acc ++ ins) st1 c st' _ h Q σ1 φ hc.2 hl hE1 (hP.bind (oO_ptrs hc.1 hI.1 (mapM_ptrs hP _ _ hargs) hprim))
               (by rw [hm]; exact H) hI (by rw [hm]; exact hR) (hls.trans hL) (hxs.trans hX) hk
           refine ⟨ins ++ more, op', ty', v', σ', h', φ', ?_, ?_, hQ, hv, H', ht, hj'.trans hj⟩
           · rw [hb', hb]; simp
