@@ -1,6 +1,7 @@
 import Lean
 import LeanNative.Proofs.RV32Leaf
 import LeanNative.Proofs.RV32Memory
+import LeanNative.Proofs.RV32Block
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
 import LeanNative.Proofs.LLVMAst.SemanticsProofs
@@ -100,6 +101,9 @@ open Lean Elab Command
 /-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]` (0 `bv_decide`). -/
 def pureKernelTheorems : List Name :=
   [ ``LeanNative.RV32Leaf.alu_return
+  , ``LeanNative.RV32Block.validate
+  , ``LeanNative.RV32Block.block_witness
+  , ``LeanNative.RV32Block.block_mutants
   , ``LeanNative.RV32Memory.lift_run
   , ``LeanNative.RV32Memory.load_next
   , ``LeanNative.RV32Memory.load_witness

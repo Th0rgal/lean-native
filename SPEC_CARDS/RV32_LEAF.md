@@ -81,6 +81,17 @@ and PC increments. The subset rejects compressed zero shifts and C.SLLI x0
 sign-extend before masking or comparing unsigned. `immediate_mutants` rejects
 wrong length, sign fill, zero extension and invalid opcode/width variants.
 
+**Read-only blocks.** `RV32Block.validate` checks a list of register assignments
+against immutable fetch at the actual mixed-width PCs. It rejects writes to
+`sp` and requires permission and alignment for every stack reload. For all
+initial register files and byte memories meeting these checks, running exactly
+the list length produces the assignment fold, the computed end PC and unchanged
+data. Register zero reads as zero and ignores writes. `block_witness` reloads
+a word, increments it and XORs another register. `block_mutants` rejects a
+changed stack offset, a truncated instruction, a stack pointer update and a
+missing permission. The caller must separately prove that the fold implements
+the intended source expression. No stores, branches or calls in this fragment.
+
 **Trusted or unchecked.** The caller must connect the bytes to the executable
 mapping, establish the ABI input registers and valid return address, and
 exclude traps, interrupts and code changes during the call. `State` models
