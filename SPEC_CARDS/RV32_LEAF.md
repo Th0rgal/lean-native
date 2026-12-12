@@ -17,10 +17,21 @@ or stack access is present in this fragment.
 inputs. Apply `validate`. This checks the emitted result directly; it does not
 trust LLVM to preserve the operation or require disassembly as a premise.
 
+**Paths.** For longer register-only leaves, `advance` consumes one fetched
+instruction and `branch_step` additionally checks the comparison against the
+current registers. `Reaches` requires successful execution for exactly the
+given number of steps and a postcondition on the final state. The client must
+prove both feasible outcomes, the return PC, result and register preservation.
+The model also supports BLTU/BGEU (signed PC-relative displacement), C.MV,
+non-hint C.ADDI, C.SUB, C.XOR, C.OR and C.AND. These additions do not broaden
+the two-instruction `Valid` certificate.
+
 **Witness and counterexamples.** `LeanNative/Proofs/RV32Leaf.lean` checks
 `33 b5 a5 00 82 80` with x10 = `0xffffffff` and x11 = 4. Reversing the
 operands changes the result. A link-writing jump fails validation and a
 missing final byte prevents completion.
+The branch fixture skips or executes an increment before returning. It checks
+both directions, a reversed condition and a negative displacement.
 
 **Trusted or unchecked.** The caller must connect the bytes to the executable
 mapping, establish the ABI input registers and valid return address, and

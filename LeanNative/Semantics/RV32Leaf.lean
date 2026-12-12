@@ -30,12 +30,21 @@ def Op.eval (op : Op) (left right : UInt32) : UInt32 :=
 
 inductive Inst where
   | alu (op : Op) (dst src1 src2 : Reg)
+  | compact (op : Op) (dst src1 src2 : Reg)
+  | addi (dst : Reg) (imm : UInt32)
+  | branch (onLess : Bool) (src1 src2 : Reg) (offset : UInt32)
   | jr (src : Reg)
   deriving DecidableEq, Repr
 
 def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by decide)⟩
 
 def decode32 (word : Nat) : Option Inst := do
+  if word % 128 = 99 then
+    let kind := word / 4096 % 8
+    guard (word < 2 ^ 32 ∧ (kind = 6 ∨ kind = 7))
+    let offset := word / 256 % 16 * 2 + word / 2 ^ 25 % 64 * 32 + word / 128 % 2 * 2048
+    let signed := UInt32.ofNat offset - (if word / 2 ^ 31 = 1 then 4096 else 0)
+    return .branch (kind == 6) (regAt word 15) (regAt word 20) signed
   guard (word % 128 = 51)
   let op ← match word / 2 ^ 25, word / 2 ^ 12 % 8 with
     | 0, 0 => some Op.add
@@ -49,7 +58,18 @@ def decode32 (word : Nat) : Option Inst := do
 
 def decode16 (half : Nat) : Option Inst := do
   let src := regAt half 7
-  guard (half / 4096 = 8 ∧ half % 128 = 2 ∧ src ≠ 0)
+  if half / 8192 = 0 ∧ half % 4 = 1 then
+    let imm := UInt32.ofNat (half / 4 % 32) - (if half / 4096 = 1 then 32 else 0)
+    guard (src ≠ 0 ∧ imm ≠ 0)
+    return .addi src imm
+  if half / 1024 = 35 ∧ half % 4 = 1 then
+    let dst := regAt (8 + half / 128 % 8) 0
+    let rhs := regAt (8 + half / 4 % 8) 0
+    let op := match half / 32 % 4 with
+      | 0 => Op.sub | 1 => .xor | 2 => .or | _ => .and
+    return .compact op dst dst rhs
+  guard (half / 4096 = 8 ∧ half % 4 = 2 ∧ src ≠ 0)
+  if regAt half 2 ≠ 0 then return .compact .add src 0 (regAt half 2)
   return .jr src
 
 def halfword (fetch : Fetch) (pc : UInt32) : Option Nat := do
@@ -65,17 +85,51 @@ def fetchInst (fetch : Fetch) (pc : UInt32) : Option Inst := do
     decode32 (low + 65536 * high)
   else decode16 low
 
-def step (fetch : Fetch) (state : State) : Option State := do
-  let inst ← fetchInst fetch state.pc
+def execute (state : State) (inst : Inst) : State :=
   match inst with
   | .alu op dst src1 src2 =>
     let next := state.write dst (op.eval (state.read src1) (state.read src2))
-    return { next with pc := state.pc + 4 }
-  | .jr src => return { state with pc := state.read src &&& 0xfffffffe }
+    { next with pc := state.pc + 4 }
+  | .compact op dst src1 src2 =>
+    let next := state.write dst (op.eval (state.read src1) (state.read src2))
+    { next with pc := state.pc + 2 }
+  | .addi dst imm =>
+    { state.write dst (state.read dst + imm) with pc := state.pc + 2 }
+  | .branch onLess src1 src2 offset =>
+    let taken := decide (state.read src1 < state.read src2) == onLess
+    { state with pc := state.pc + (if taken then offset else 4) }
+  | .jr src => { state with pc := state.read src &&& 0xfffffffe }
+
+def step (fetch : Fetch) (state : State) : Option State :=
+  (fetchInst fetch state.pc).map (execute state)
 
 def run (fetch : Fetch) : Nat → State → Option State
   | 0, state => some state
   | fuel + 1, state => (step fetch state).bind (run fetch fuel)
+
+theorem run_next {fetch : Fetch} {state : State} {inst : Inst} {fuel : Nat}
+    (decoded : fetchInst fetch state.pc = some inst) :
+    run fetch (fuel + 1) state = run fetch fuel (execute state inst) := by
+  simp [run, step, decoded]
+
+def Reaches (fetch : Fetch) (steps : Nat) (state : State) (post : State → Prop) : Prop :=
+  ∃ final, run fetch steps state = some final ∧ post final
+
+theorem advance {fetch : Fetch} {state : State} {fuel : Nat} {post : State → Prop}
+    (inst : Inst) (decoded : fetchInst fetch state.pc = some inst)
+    (rest : Reaches fetch fuel (execute state inst) post) : Reaches fetch (fuel + 1) state post := by
+  unfold Reaches
+  rw [run_next decoded]
+  exact rest
+
+theorem branch_step {fetch : Fetch} {state : State} {fuel : Nat} {post : State → Prop}
+    (onLess : Bool) (src1 src2 : Reg) (offset : UInt32) (less : Bool)
+    (decoded : fetchInst fetch state.pc = some (.branch onLess src1 src2 offset))
+    (cmp : decide (state.read src1 < state.read src2) = less)
+    (rest : Reaches fetch fuel { state with pc := state.pc + (if less == onLess then offset else 4) } post) :
+    Reaches fetch (fuel + 1) state post := by
+  apply advance _ decoded
+  simpa only [execute, cmp] using rest
 
 def Loaded (fetch : Fetch) (pc : UInt32) : List UInt8 → Prop
   | [] => True
@@ -91,7 +145,7 @@ theorem alu_return {fetch : Fetch} {state : State} {op : Op} {src1 src2 : Reg}
     Returns fetch 2 state (op.eval (state.read src1) (state.read src2)) := by
   let next := state.write 10 (op.eval (state.read src1) (state.read src2))
   refine ⟨{ next with pc := next.read 1 &&& 0xfffffffe }, ?_, ?_, ?_, ?_⟩
-  · simp [run, step, first, second, next, State.read, State.write]
+  · simp [run, step, execute, first, second, next, State.read, State.write]
   · simp [next, State.read, State.write]
   · simp [next, State.read, State.write]
   · intro reg different

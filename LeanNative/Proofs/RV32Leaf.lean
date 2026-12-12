@@ -33,4 +33,20 @@ theorem invalid_return : ¬ Valid { compareCode with ret1 := 0x90 } .sltu 11 10 
 theorem missing_byte : run (fun pc => if pc = 5 then none else image compareCode pc) 2 exampleState = none := by
   rfl
 
+def branchImage : Fetch := fun addr =>
+  ([0x63, 0x63, 0xb6, 0, 0x85, 0x05, 0x2e, 0x85, 0x82, 0x80] : List UInt8)[addr.toNat]?
+
+theorem branch_taken : (run branchImage 3 ⟨0, fun reg => if reg = 11 then 7 else 2⟩).map
+    (fun final => (final.pc, final.read 10)) = some (2, 7) := by decide +kernel
+
+theorem branch_fallthrough : (run branchImage 4 ⟨0, fun _ => 7⟩).map
+    (fun final => (final.pc, final.read 10)) = some (6, 8) := by decide +kernel
+
+theorem inverted_branch : (run (fun addr => if addr = 1 then some 0x73 else branchImage addr)
+    4 ⟨0, fun reg => if reg = 11 then 7 else 2⟩).map (fun final => final.read 10) ≠ some 7 := by
+  decide +kernel
+
+theorem backwards_branch : decode32 0xfeb66ee3 = some (.branch true 12 11 0xfffffffc) := by
+  decide +kernel
+
 end LeanNative.RV32Leaf
