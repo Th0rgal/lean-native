@@ -1,4 +1,5 @@
 import Lean
+import LeanNative.Proofs.RV32Leaf
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
 import LeanNative.Proofs.LLVMAst.SemanticsProofs
@@ -97,7 +98,20 @@ open Lean Elab Command
 
 /-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]` (0 `bv_decide`). -/
 def pureKernelTheorems : List Name :=
-  [ ``LeanNative.Semantics.ExternSerial.empty
+  [ ``LeanNative.RV32Leaf.alu_return
+  , ``LeanNative.RV32Leaf.run_next
+  , ``LeanNative.RV32Leaf.advance
+  , ``LeanNative.RV32Leaf.branch_step
+  , ``LeanNative.RV32Leaf.branch_taken
+  , ``LeanNative.RV32Leaf.branch_fallthrough
+  , ``LeanNative.RV32Leaf.inverted_branch
+  , ``LeanNative.RV32Leaf.backwards_branch
+  , ``LeanNative.RV32Leaf.validate
+  , ``LeanNative.RV32Leaf.compare_witness
+  , ``LeanNative.RV32Leaf.reversed_operands
+  , ``LeanNative.RV32Leaf.invalid_return
+  , ``LeanNative.RV32Leaf.missing_byte
+  , ``LeanNative.Semantics.ExternSerial.empty
   , ``LeanNative.Semantics.ExternDet.empty
   , ``LeanNative.Semantics.OmniEval.mono
   , ``LeanNative.Semantics.OmniEval.nonempty

@@ -1,0 +1,52 @@
+import LeanNative.Semantics.RV32Leaf
+
+set_option autoImplicit false
+
+namespace LeanNative.RV32Leaf
+
+def compareCode : Code := ⟨0x33, 0xb5, 0xa5, 0, 0x82, 0x80⟩
+
+def exampleState : State := ⟨0, fun reg => if reg = 10 then 0xffffffff else 4⟩
+
+def image (code : Code) : Fetch := fun addr => code.bytes[addr.toNat]?
+
+theorem compare_witness : Returns (image compareCode) 2 exampleState 1 := by
+  have valid : Valid compareCode .sltu 11 10 := by decide +kernel
+  have loaded : Loaded (image compareCode) exampleState.pc compareCode.bytes := by
+    simp only [compareCode, Code.bytes, Loaded]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, trivial⟩
+  exact validate valid _ _ (by decide) loaded
+
+theorem reversed_operands : ¬ Returns (image ⟨0x33, 0x35, 0xb5, 0, 0x82, 0x80⟩) 2 exampleState 1 := by
+  let code : Code := ⟨0x33, 0x35, 0xb5, 0, 0x82, 0x80⟩
+  have valid : Valid code .sltu 10 11 := by decide +kernel
+  have loaded : Loaded (image code) exampleState.pc code.bytes := by
+    simp only [code, Code.bytes, Loaded]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, trivial⟩
+  obtain ⟨actual, ran, _, value, _⟩ := validate valid _ _ (by decide) loaded
+  rintro ⟨claimed, other, _, wrong, _⟩
+  have same := Option.some.inj (ran.symm.trans other)
+  rw [← same, value] at wrong
+  revert wrong
+  decide +kernel
+
+theorem invalid_return : ¬ Valid { compareCode with ret1 := 0x90 } .sltu 11 10 := by decide +kernel
+
+theorem missing_byte : run (fun pc => if pc = 5 then none else image compareCode pc) 2 exampleState = none := by
+  rfl
+
+def branchImage : Fetch := fun addr =>
+  ([0x63, 0x63, 0xb6, 0, 0x85, 0x05, 0x2e, 0x85, 0x82, 0x80] : List UInt8)[addr.toNat]?
+
+theorem branch_taken : (run branchImage 3 ⟨0, fun reg => if reg = 11 then 7 else 2⟩).map
+    (fun final => (final.pc, final.read 10)) = some (2, 7) := by decide +kernel
+
+theorem branch_fallthrough : (run branchImage 4 ⟨0, fun _ => 7⟩).map
+    (fun final => (final.pc, final.read 10)) = some (6, 8) := by decide +kernel
+
+theorem inverted_branch : (run (fun addr => if addr = 1 then some 0x73 else branchImage addr)
+    4 ⟨0, fun reg => if reg = 11 then 7 else 2⟩).map (fun final => final.read 10) ≠ some 7 := by
+  decide +kernel
+
+theorem backwards_branch : decode32 0xfeb66ee3 = some (.branch true 12 11 0xfffffffc) := by
+  decide +kernel
+
+end LeanNative.RV32Leaf
