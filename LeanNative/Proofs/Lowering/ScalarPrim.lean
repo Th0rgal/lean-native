@@ -3,24 +3,11 @@ import LeanNative.Proofs.Lowering.LLVMSubset
 import LeanNative.Proofs.Lowering.ScalarFacts
 
 /-!
-# Track B — the straight-line scalar fragment the emitter keeps in `InLLVMSubset`
+# Scalar instruction membership
 
-`InLLVMSubset` (`LLVMSubset.lean`) accepts integer `add`, `sub`, `mul`, `icmp`,
-`select`, direct `call`, unconditional `br`, and `ret`. It rejects `condBr`,
-`unreachable`, shifts, bitwise ops, casts, and every memory or runtime call.
-
-`lowerCodeCFG` emits `condBr` for `.guard` and `unreachable` for `.unreachable`,
-and `lowerPrimOp` emits runtime calls for `box`, `projObj`, `projScalar`,
-`ctorTag`, and `isShared`, and shifts and bitwise ops for the rest. So the
-plan's statement, `InLLVMSubset` of every module `lowerModuleChecked` accepts,
-is false.
-
-`ScalarFragment` is the fragment that does stay inside: `.ret`, `.letLit` of a
-`.word`, and `.letOp` of `add`, `sub`, `mul`, `eq`, `ne`, `ult`, `ule`, `slt`,
-`sle`, or `select` on an `i1` condition. `scalarFragment_in_subset` says a
-module of such declarations, with distinct names and distinct parameter ids,
-lowers to a module in the subset. `guard_leaves_subset` shows one `.guard` is
-enough to leave it.
+`scalarPrim_lowers` proves that successful lowering emits accepted instructions
+and preserves the operand invariant. Comparisons target `i1`. For wider scalar
+conditions, `select` first emits a comparison against zero.
 -/
 
 namespace LeanNative.Proofs.Lowering.ScalarPrim
