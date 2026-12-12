@@ -118,6 +118,64 @@ python3 scripts/check_lnsym_bridge_sync.py
 python3 scripts/check_sail_riscv_bridge_sync.py
 ```
 
+## What is proven / what is trusted
+
+This section states exactly what the Lean kernel has checked about the compiler pipeline, and what is still trusted. Its theorems are registered in the in-kernel axiom audit (`LeanNative/Proofs/AxiomAudit.lean`), which checks that each depends only on `propext`, `Classical.choice` and `Quot.sound`, with no `sorry`, `native_decide` or new axiom. [`TRUSTED.md`](TRUSTED.md) is unchanged by this section.
+
+### The end-to-end theorem (optimizer + LLVM lowering)
+
+`LeanNative.Proofs.Lowering.LowerSim.pipeline_lower_sim` (`LeanNative/Proofs/Lowering/PipeLower.lean`). Hypotheses:
+
+- the oracle hypotheses on the extern-call oracle `ext`: `ExtRename` (address-insensitive), `ExtNorm` (returns normalized words), `ExtOwnSig extSig ext` (respects the declared ownership signature) and `ExternDet` (deterministic);
+- the **checked Boolean** `pipeLowerOK extSig m S = true`;
+- for the run: admission `pipeOwnAdm`, `ObsClosed roots Q`, `bindParamList`, `ArgsLL`, `ArgsNorm`.
+
+Conclusion. `lowerModuleFrag (optimizeModule m).1 = some ll`, and for every `fn ∈ S` whose source declaration terminates under the `LNIR0` big-step semantics `OmniEval` with postcondition `Q`, the lowered **optimized** function, run by the `LLVMAst` interpreter `execFn` with at least `4097·|topo| + 4096` fuel, returns `lv`. `lv` is related by `ValLL` to some `LNIR0` value `v` with `Q v h`, and the LLVM type matches the declared return type.
+
+- `pipeLowerOK` is one decidable Boolean. It conjoins `pipeOwnOK` on the source module (the optimizer's ownership fragment: `NamesNodup`, `ownClosed` before and after inline/unbox, `ReuseFree` after inlining), `callModOK` on the **optimized** module, and the success of `lowerModuleFrag` on it. It evaluates the actual optimizer, so no property of the optimizer's output is assumed.
+- The optimizer half is `LeanNative.Proofs.Passes.InlOwn.optimizeModule_modRefinesOn_own` (`InlComp.lean`): `optimizeModule` (`InlineCases → UnboxScalarTuple → PerceusReuse → WordPeephole`) refines the source per declaration in `S`, for the observation predicate `Q` itself.
+- The lowering half is `LeanNative.Proofs.Lowering.LowerSim.lower_sim_call_closed` (`LowerCallMod.lean`): every `OmniEval` run of a declaration of a `callModOK` module is matched by the lowered LLVM function.
+- It is a **total-correctness transfer**. If the source run terminates with `Q`, the LLVM run terminates and returns. It says nothing about source runs that diverge or get stuck.
+- **Per declaration**: `pipeline_lower_sim_fn` / `pipeline_lower_sim_decl` (`PipeLowerDecl.lean`) give the same guarantee for one declaration `fn`, with the checked Boolean `pipeLowerFnOK extSig m S fn`. The LLVM output is the lowering of the optimized module **restricted to the callee closure of `fn`**.
+- **Non-vacuity**: `callWit_end_to_end` and `declWit_end_to_end` run the theorems on concrete modules in which the optimizer changes the code (it inlines `g` into `f`), and show that the lowered optimized `f` returns `i64 6` on `f 3`.
+
+### What the theorem covers today (stated honestly)
+
+- **Whole-module form: 0 of 8 benchmark modules.** No optimized benchmark module is currently inside the lowering fragment, so `pipeLowerOK` is `false` on all eight.
+- **Per-declaration form: 9 of 296 benchmark declarations** (Xxh64Slice 1, JsonTape 4, HotPolyBenchmark 2, Wave1.R1 2), measured when `pipeline_lower_sim_fn` landed. Not re-measured since.
+- The lowering fragment (`callModOK` modules) is scalar-only and tree-shaped: `ret`, scalar `letLit`/`letOp` (including guarded `udiv`/`urem`), word-literal `cases` without a default arm, and internal calls in a checked call order. It has no heap objects, no `rcInc`/`rcDec`/`alloc`/`reuse`, no `jp`/`jmp`, no runtime-shim calls and no `extern` signatures. Default-arm `cases` is proven separately (`LowerAltsDefault`, `LowerTreeD`) but is not yet part of `callModOK`. Anything else makes `callModOK` or `lowerModuleFrag` fail, which is a `false` Boolean, not an unproven claim.
+- So, in the composed theorem, the lowered code never touches the heap or reference counts.
+
+### Object lowering (in progress, not part of the end-to-end theorem)
+
+`LeanNative/Proofs/Lowering/Obj*.lean` builds the simulation of heap objects and reference counts. It is **not yet composed** into `pipeline_lower_sim`. What it contains today:
+
+- the value relation `ValBits`/`HeapMem` between `OmniEval` heaps and LLVM byte memory;
+- the oracle hypothesis **`ShimOwn oracle`** (clauses for `lean_native_rt_inc`, `dec`, `alloc_ctor`, `box`, `unbox`), plus `ShimProj` (`ctor_get`) and `ShimAlloc`. `ShimOwn` is a hypothesis on the oracle, never an axiom. `rtOracle_shimOwn : ShimOwn rtOracle` shows that it is satisfiable by a Lean byte-level model of the runtime shims (`rtOracle`). That `rtOracle` agrees with `runtime/*.c` is **trusted**, not proven;
+- fragment conditions that are *also* hypotheses of the lemmas: `RcBound h`, `KeysNodup`, the cell count bounded by `decFuel`, and **memory not exhausted** (`σ.nextAlloc + 24 + 8·k < 2^63` for the allocation clause of `ShimAlloc`);
+- instruction-level lemmas under `ShimOwn`: `rcInc_instrs_sim`, `rcDec_instrs_sim` and `immLit_instr_sim`.
+
+### Ingest: `LCNF (.impure) → LNIR0` (translation validation, syntactic only)
+
+There is no semantics of LCNF in the repository, so `LCNFIngest` is **not** proven correct against one. Instead, each run is validated (`LeanNative/Proofs/Ingest/IngestCert.lean`, #166):
+
+- `validateDecl src d` compares the ingest output `d` with the declaration that an independent second traversal of the impure LCNF input (`normCode`, written from the documented ingest table) derives;
+- `LeanNative.Proofs.Ingest.ingest_validated_unique`: if `lowerImpureDecl src … = .ok d` and `validateDecl src d … = true`, then every declaration that validates against `src` equals `d`.
+
+This certifies that the ingest output is exactly the term of the independent normalizer, **syntactically**. It does not certify what LCNF means, whether the leaf tables shared with ingest (`classifyImpureType?`, `matchScalarPrimOp?`, `returnTypeOfExpr?`, `mangleDeclName`) or the normalizer describe Lean's compiler, or anything outside the supported subset (`return`; `let` of a uint literal or a scalar primitive `fap`; `inc`/`dec`/`del`; `cases`), where validation is `false`. The validator is not part of the end-to-end theorem: the meaning of LCNF is **trusted**.
+
+### Still trusted (outside every theorem above)
+
+- **The model of LLVM**: the Lean interpreter `LLVMAst.Eval` (`execFn`) and the textual printing of `LLVMAst` to `.ll`. That the interpreter agrees with what `clang`/LLVM does with the emitted IR (optimizations, instruction selection, undefined behaviour, target ABI) is trusted. The `lean-mlir`/`LNSym`/`sail-riscv` bridges cover only synchronized slices.
+- **clang/LLVM, the assembler and the linker**, including symbol resolution and calling convention at link time.
+- **The C runtime and shims** (`runtime/lean_native_rt.c`, `stock.c`, `__lnir_const_*`, the `RuntimeShimAbi` table). The ABI is checked only by `scripts/check_runtime_abi_sync.py`, which is a sync check, not a proof. The end-to-end fragment excludes shim calls, but whole programs still link them.
+- **FFI**: `@[extern]` and project FFI functions (`lean-sys`, `lean-ui`) are modeled only through the oracle `ext` and its hypotheses. Their C implementations are trusted.
+- **Floats**: `LNIR0` scalars are `i1/i8/i16/i32/i64/usize`. Floating-point values and operations are not modeled.
+- **Multithreaded reference counting**: `OmniEval` models single-threaded, positive reference counts (`rc ≥ 1`). Atomic/multithreaded (`m_rc < 0`) transitions are not modeled.
+- **The meaning of LCNF** and the stock Lean front end that produces `.impure` LCNF (see the ingest section).
+- **The Lean kernel** and the axiom base `propext`, `Classical.choice`, `Quot.sound`.
+- **The interpreter in place of the native binary at the top level**: fuel is a lower bound on interpreter steps, not a statement about wall-clock time or the stack size of the compiled binary.
+
 ## Specification Cards & Trust Boundary
 
 - [`TRUSTED.md`](TRUSTED.md) — Line-locked manifest of every C file and every Lean file containing `unsafe` or `bv_decide`, checked by `lean-native lint`.
