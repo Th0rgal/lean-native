@@ -12,6 +12,7 @@ Every card follows four review criteria:
 
 | Spec Card | Contract Scope | Primary Modules |
 | :--- | :--- | :--- |
+| [RV32 leaf validation](RV32_LEAF.md) | Byte-level validation of a two-instruction scalar leaf, relative to a partial RV32 model | `LeanNative/Semantics/RV32Leaf.lean` |
 | [`WAVE1_COMPILER_COVERAGE.md`](WAVE1_COMPILER_COVERAGE.md) | Wave 1 coverage contracts over `Heap`/`OmniEval`: tag-245 closures, post-`expandResetReuse` exclusive stores, heap-backed slices, `lcVoid` erasure and `EST` bind, each with positive witnesses and refuted mutants | `LeanNative/Semantics/Wave1Specs.lean` |
 | [`WAVE2_SIMD_GPU.md`](WAVE2_SIMD_GPU.md) | Wave 2 lowering contracts: portable `Vec128`/`Vec256` lane operations against scalar `evalPrimOp` (lanewise ALU, masked shifts, extract/insert, shuffle, reduce, packing), data-parallel `map`/stencil kernels over `Heap`/`OmniEval` in every lane order, and barrier epochs, each with positive witnesses and refuted mutants | `LeanNative/Semantics/Wave2Specs.lean` |
 | [`WAVE1B_LNIR0_OMNIEVAL.md`](WAVE1B_LNIR0_OMNIEVAL.md) | Clean-room `LNIR0` ANF IR, ~110-LOC `OmniEval` big-step omni-semantics, `ValTree` observational `RefinesOn` + zero-rollback `RefinesOn.guard_intro`, `lnir_wp`, 1-to-1 `LCNFIngest`, verified `LLVMLower`, and closed `RuntimeAbi` | `LeanNative/IR/{LNIR0,LCNFIngest}.lean`, `LeanNative/Semantics/{HeapAndPrim,OmniEval,Equiv}.lean`, `LeanNative/Backend/{RuntimeAbi,LLVMLower}.lean`, `LeanNative/Proofs/{WP,IngestAndLoweringProofs,AxiomAudit}.lean` |
