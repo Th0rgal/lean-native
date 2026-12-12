@@ -31,6 +31,9 @@ def Op.eval (op : Op) (left right : UInt32) : UInt32 :=
 inductive Inst where
   | alu (op : Op) (dst src1 src2 : Reg)
   | compact (op : Op) (dst src1 src2 : Reg)
+  | li (dst : Reg) (imm : UInt32)
+  | auipc (dst : Reg) (imm : UInt32)
+  | jalr (dst src : Reg) (imm : UInt32)
   | addi (dst : Reg) (imm : UInt32)
   | immediate (dst src : Reg) (imm : UInt32)
   | jump (offset : UInt32)
@@ -42,10 +45,14 @@ inductive Inst where
 def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by decide)⟩
 
 def decode32 (word : Nat) : Option Inst := do
-  if word % 128 = 55 ∧ word < 2 ^ 32 then
-    return .immediate (regAt word 7) 0 (UInt32.ofNat (word / 4096 * 4096))
-  if word % 128 = 19 ∧ word / 4096 % 8 = 0 ∧ word < 2 ^ 32 then
+  let opcode := word % 128
+  if (opcode = 55 ∨ opcode = 23) ∧ word < 2 ^ 32 then
+    let upper := UInt32.ofNat (word / 4096 * 4096)
+    if opcode = 23 then return .auipc (regAt word 7) upper
+    return .immediate (regAt word 7) 0 upper
+  if (opcode = 19 ∨ opcode = 103) ∧ word / 4096 % 8 = 0 ∧ word < 2 ^ 32 then
     let imm := UInt32.ofNat (word / 2 ^ 20 % 2048) - (if word / 2 ^ 31 = 1 then 2048 else 0)
+    if opcode = 103 then return .jalr (regAt word 7) (regAt word 15) imm
     return .immediate (regAt word 7) (regAt word 15) imm
   if word % 128 = 99 then
     let kind := word / 4096 % 8
@@ -76,9 +83,15 @@ def decode16 (half : Nat) : Option Inst := do
     let mid := half / 128 % 2 * 64 + half / 64 % 2 * 128 + half / 512 % 4 * 256
     let offset := UInt32.ofNat (low + mid + half / 256 % 2 * 1024)
     return .jump (offset - (if half / 4096 % 2 = 1 then 2048 else 0))
-  if half / 8192 = 0 ∧ half % 4 = 1 then
-    let imm := UInt32.ofNat (half / 4 % 32) - (if half / 4096 = 1 then 32 else 0)
-    guard (src ≠ 0 ∧ imm ≠ 0)
+  let kind := half / 8192
+  if (kind = 0 ∨ kind = 2 ∨ kind = 3) ∧ half % 4 = 1 then
+    let imm := UInt32.ofNat (half / 4 % 32) - (if half / 4096 % 2 = 1 then 32 else 0)
+    guard (src ≠ 0)
+    if kind = 2 then return .li src imm
+    guard (imm ≠ 0)
+    if kind = 3 then
+      guard (src ≠ 2)
+      return .li src (imm * 4096)
     return .addi src imm
   if half / 1024 = 35 ∧ half % 4 = 1 then
     let dst := regAt (8 + half / 128 % 8) 0
@@ -86,6 +99,10 @@ def decode16 (half : Nat) : Option Inst := do
     let op := match half / 32 % 4 with
       | 0 => Op.sub | 1 => .xor | 2 => .or | _ => .and
     return .compact op dst dst rhs
+  if half / 4096 = 9 ∧ half % 4 = 2 then
+    let rhs := regAt half 2
+    guard (src ≠ 0 ∧ rhs ≠ 0)
+    return .compact .add src src rhs
   guard (half / 4096 = 8 ∧ half % 4 = 2 ∧ src ≠ 0)
   if regAt half 2 ≠ 0 then return .compact .add src 0 (regAt half 2)
   return .jr src
@@ -111,6 +128,10 @@ def execute (state : State) (inst : Inst) : State :=
   | .compact op dst src1 src2 =>
     let next := state.write dst (op.eval (state.read src1) (state.read src2))
     { next with pc := state.pc + 2 }
+  | .li dst imm => { state.write dst imm with pc := state.pc + 2 }
+  | .auipc dst imm => { state.write dst (state.pc + imm) with pc := state.pc + 4 }
+  | .jalr dst src imm =>
+    { state.write dst (state.pc + 4) with pc := (state.read src + imm) &&& 0xfffffffe }
   | .addi dst imm =>
     { state.write dst (state.read dst + imm) with pc := state.pc + 2 }
   | .immediate dst src imm =>

@@ -27,7 +27,19 @@ supports BLTU/BGEU, BEQ/BNE and C.BEQZ/C.BNEZ (signed PC-relative displacement,
 two-byte fallthrough for compressed branches, four otherwise), C.MV,
 LUI, ADDI, C.J, non-hint C.ADDI, C.SUB, C.XOR, C.OR and C.AND. LUI uses
 the same immediate-add semantics with x0 as its source. These additions do not broaden
-the two-instruction `Valid` certificate.
+the two-instruction `Valid` certificate. Register paths can also use C.LI,
+C.LUI, C.ADD, AUIPC and JALR. When the source and destination of JALR alias,
+the target uses the old register value and the link uses the old PC plus four.
+
+**Data writes.** `RV32Memory.lift_run` preserves successful register-only paths
+and all data bytes. The extended machine also decodes SB, adds the signed
+12-bit displacement modulo 2^32 and checks the caller's write permission at
+that address. A denied store has no successor. A successful store writes only
+the low byte, leaves every other byte unchanged and advances PC by four. The
+negative-offset witness checks both adjacent bytes. Changing the allowed
+address or substituting a halfword store prevents completion. Separate immutable
+fetch and ordinary data maps assume no code aliasing or MMIO side effects.
+This does not establish that the board enforces the permission predicate.
 
 **Witness and counterexamples.** `LeanNative/Proofs/RV32Leaf.lean` checks
 `33 b5 a5 00 82 80` with x10 = `0xffffffff` and x11 = 4. Reversing the

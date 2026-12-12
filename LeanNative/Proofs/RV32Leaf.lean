@@ -68,4 +68,44 @@ theorem equality_mutant :
       (step (fun addr => if addr = 5 then some 0xff else image addr) start).map State.pc = some 6 := by
   decide +kernel
 
+private def observeStep (bytes : List UInt8) : Option (UInt32 × UInt32) :=
+  let start : State := ⟨0x100, fun reg => if reg = 10 then 8 else 3⟩
+  (step (fun addr => bytes[(addr - start.pc).toNat]?) start).map
+    (fun final => (final.pc, final.read 10))
+
+theorem cli_witness : observeStep [0x7d, 0x55] = some (0x102, 0xffffffff) := by
+  decide +kernel
+
+theorem cli_mutant : observeStep [0x7d, 0x45] ≠ some (0x102, 0xffffffff) := by
+  decide +kernel
+
+theorem clui_witness : observeStep [0x7d, 0x75] = some (0x102, 0xfffff000) := by
+  decide +kernel
+
+theorem clui_mutant : observeStep [0x7d, 0x65] ≠ some (0x102, 0xfffff000) := by
+  decide +kernel
+
+theorem cadd_witness : observeStep [0x2e, 0x95] = some (0x102, 0xb) := by
+  decide +kernel
+
+theorem cadd_mutant : observeStep [0x2e, 0x85] ≠ some (0x102, 0xb) := by
+  decide +kernel
+
+theorem auipc_witness : observeStep [0x17, 0xf5, 0xff, 0xff] = some (0x104, 0xfffff100) := by
+  decide +kernel
+
+theorem auipc_mutant : observeStep [0x37, 0xf5, 0xff, 0xff] ≠ some (0x104, 0xfffff100) := by
+  decide +kernel
+
+theorem jalr_alias_witness : observeStep [0x67, 0x05, 0xf5, 0xff] = some (0x6, 0x104) := by
+  decide +kernel
+
+theorem jalr_alias_mutant : observeStep [0x67, 0x85, 0xf5, 0xff] ≠ some (0x6, 0x104) := by
+  decide +kernel
+
+theorem leaf_reserved_fields :
+    decode16 0x4005 = none ∧ decode16 0x6105 = none ∧ decode16 0x6501 = none ∧
+    decode16 0x9502 = none ∧ decode16 0x902e = none ∧ decode32 0xfff51567 = none := by
+  decide +kernel
+
 end LeanNative.RV32Leaf
