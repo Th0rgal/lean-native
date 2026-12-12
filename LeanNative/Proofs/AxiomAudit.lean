@@ -138,6 +138,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Leaf.srli_invalid
   , ``LeanNative.RV32Leaf.srli_witness
   , ``LeanNative.RV32Leaf.srli_mutant
+  , ``LeanNative.RV32Leaf.shift_fields
+  , ``LeanNative.RV32Leaf.shift_invalid
+  , ``LeanNative.RV32Leaf.shift_witness
+  , ``LeanNative.RV32Leaf.aluImm_witness
+  , ``LeanNative.RV32Leaf.immediate_mutants
   , ``LeanNative.RV32Leaf.auipc_mutant
   , ``LeanNative.RV32Leaf.jalr_alias_witness
   , ``LeanNative.RV32Leaf.jalr_alias_mutant

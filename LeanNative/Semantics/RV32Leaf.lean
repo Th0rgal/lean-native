@@ -37,6 +37,9 @@ inductive Inst where
   | addi (dst : Reg) (imm : UInt32)
   | immediate (dst src : Reg) (imm : UInt32)
   | srli (dst src : Reg) (shamt : Fin 32)
+  | slli (dst src : Reg) (shamt : Fin 32)
+  | cshift (left : Bool) (dst : Reg) (shamt : Fin 32)
+  | aluImm (op : Op) (dst src : Reg) (imm : UInt32)
   | jump (offset : UInt32)
   | branch (onLess : Bool) (src1 src2 : Reg) (offset : UInt32)
   | equality (compressed onEqual : Bool) (src1 src2 : Reg) (offset : UInt32)
@@ -47,15 +50,20 @@ def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by
 
 def decode32 (word : Nat) : Option Inst := do
   let opcode := word % 128
-  if opcode = 19 ∧ word / 4096 % 8 = 5 then
+  let funct3 := word / 4096 % 8
+  if opcode = 19 ∧ (funct3 = 1 ∨ funct3 = 5) then
     guard (word / 2 ^ 25 = 0)
+    if funct3 = 1 then return .slli (regAt word 7) (regAt word 15) (regAt word 20)
     return .srli (regAt word 7) (regAt word 15) (regAt word 20)
   if (opcode = 55 ∨ opcode = 23) ∧ word < 2 ^ 32 then
     let upper := UInt32.ofNat (word / 4096 * 4096)
     if opcode = 23 then return .auipc (regAt word 7) upper
     return .immediate (regAt word 7) 0 upper
-  if (opcode = 19 ∨ opcode = 103) ∧ word / 4096 % 8 = 0 ∧ word < 2 ^ 32 then
+  if (opcode = 19 ∨ opcode = 103) ∧ word < 2 ^ 32 then
     let imm := UInt32.ofNat (word / 2 ^ 20 % 2048) - (if word / 2 ^ 31 = 1 then 2048 else 0)
+    if opcode = 19 ∧ (funct3 = 3 ∨ funct3 = 7) then
+      return .aluImm (if funct3 = 3 then .sltu else .and) (regAt word 7) (regAt word 15) imm
+    guard (funct3 = 0)
     if opcode = 103 then return .jalr (regAt word 7) (regAt word 15) imm
     return .immediate (regAt word 7) (regAt word 15) imm
   if word % 128 = 99 then
@@ -78,6 +86,12 @@ def decode32 (word : Nat) : Option Inst := do
 
 def decode16 (half : Nat) : Option Inst := do
   let src := regAt half 7
+  if half / 4096 = 0 ∧ half % 4 = 2 then
+    guard (src ≠ 0 ∧ regAt half 2 ≠ 0)
+    return .cshift true src (regAt half 2)
+  if half / 1024 = 32 ∧ half % 4 = 1 then
+    guard (regAt half 2 ≠ 0)
+    return .cshift false (regAt (8 + half / 128 % 8) 0) (regAt half 2)
   if (half / 8192 = 6 ∨ half / 8192 = 7) ∧ half % 4 = 1 then
     let low := half / 8 % 4 * 2 + half / 1024 % 4 * 8 + half / 4 % 2 * 32
     let offset := UInt32.ofNat (low + half / 32 % 4 * 64) - (if half / 4096 % 2 = 1 then 256 else 0)
@@ -148,6 +162,14 @@ def execute (state : State) (inst : Inst) : State :=
     { state.write dst (state.read src + imm) with pc := state.pc + 4 }
   | .srli dst src shamt =>
     { state.write dst (state.read src >>> UInt32.ofNat shamt.val) with pc := state.pc + 4 }
+  | .slli dst src shamt =>
+    { state.write dst (state.read src <<< UInt32.ofNat shamt.val) with pc := state.pc + 4 }
+  | .cshift left dst shamt =>
+    let amount := UInt32.ofNat shamt.val
+    let value := if left then state.read dst <<< amount else state.read dst >>> amount
+    { state.write dst value with pc := state.pc + 2 }
+  | .aluImm op dst src imm =>
+    { state.write dst (op.eval (state.read src) imm) with pc := state.pc + 4 }
   | .jump offset => { state with pc := state.pc + offset }
   | .equality compressed onEqual src1 src2 offset =>
     let taken := decide (state.read src1 = state.read src2) == onEqual

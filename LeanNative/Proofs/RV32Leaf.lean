@@ -161,7 +161,7 @@ theorem srli_fields :
 
 theorem srli_invalid :
     decode32 0x4104d413 = none ∧ decode32 0x0304d413 = none ∧
-    decode32 0x10104d413 = none ∧ decode32 0x01049413 = none := by decide +kernel
+    decode32 0x10104d413 = none ∧ decode32 0x01049413 ≠ some (.srli 8 9 16) := by decide +kernel
 
 private def observeSrli (bytes : List UInt8) : Option (UInt32 × UInt32 × UInt32 × UInt32) :=
   let start : State := ⟨0x100, fun reg => if reg = 9 then 0x8001abcd else 7⟩
@@ -179,5 +179,34 @@ theorem srli_witness :
 theorem srli_mutant :
     observeSrli [0x13, 0xd4, 0x04, 0x01] ≠ some (0x104, 0xffff8001, 0x8001abcd, 0) ∧
     observeSrli [0x13, 0xd4, 0x04, 0x41] = none := by decide +kernel
+
+theorem shift_fields :
+    decode32 0x01049413 = some (.slli 8 9 16) ∧
+    decode16 0x0d8e = some (.cshift true 27 3) ∧
+    decode16 0x83fd = some (.cshift false 15 31) ∧
+    decode16 0x8005 = some (.cshift false 8 1) := by decide +kernel
+
+theorem shift_invalid :
+    decode32 0x03049413 = none ∧ decode32 0x41049413 = none ∧
+    decode16 0x1d8e = none ∧ decode16 0x93fd = none ∧ decode16 0x0006 = none ∧
+    decode16 0x0482 = none ∧ decode16 0x8081 = none := by decide +kernel
+
+theorem shift_witness :
+    observeSrli [0x13, 0x94, 0x04, 0x01] = some (0x104, 0xabcd0000, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0x94, 0xf4, 0x01] = some (0x104, 0x80000000, 0x8001abcd, 0) ∧
+    observeSrli [0x86, 0x04] = some (0x102, 7, 0x3579a, 0) ∧
+    observeSrli [0xfd, 0x80] = some (0x102, 7, 1, 0) := by decide +kernel
+
+theorem aluImm_witness :
+    observeSrli [0x13, 0xf4, 0xf4, 0x0f] = some (0x104, 0xcd, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0xf4, 0x04, 0x80] = some (0x104, 0x8001a800, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0xb4, 0xf4, 0xff] = some (0x104, 1, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0xb4, 0x14, 0x00] = some (0x104, 0, 0x8001abcd, 0) := by decide +kernel
+
+theorem immediate_mutants :
+    observeSrli [0x86, 0x04] ≠ some (0x104, 7, 0x3579a, 0) ∧
+    observeSrli [0xfd, 0x80] ≠ some (0x102, 7, 0xffffffff, 0) ∧
+    observeSrli [0x13, 0xf4, 0x04, 0x80] ≠ some (0x104, 0x800, 0x8001abcd, 0) ∧
+    decode32 0xfff4b467 = none ∧ decode32 0x1fff4b413 = none := by decide +kernel
 
 end LeanNative.RV32Leaf

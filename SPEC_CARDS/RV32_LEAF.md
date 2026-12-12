@@ -67,11 +67,19 @@ both directions, a reversed condition and a negative displacement.
 
 **RV32I SRLI.** `srli_fields` covers the five-bit shift amount and register
 fields. `srli_invalid` checks SRAI, a reserved upper bit, an oversized input
-and a different funct3. In `srli_witness`, fetching `13 d4 04 01` at PC
+and distinguishes SLLI from SRLI. In `srli_witness`, fetching `13 d4 04 01` at PC
 `0x100` shifts x9's `0x8001abcd` into x8 as `0x8001` and advances to
 `0x104`. Other traces exercise shifts 0 and 31 and x0 as source and
 destination. `srli_mutant` refutes sign filling and checks rejection of
 the same bytes with the SRAI selector.
+
+**Immediate operations.** `shift_fields`, `shift_invalid` and `shift_witness`
+cover SLLI, C.SLLI and C.SRLI, including compact register expansion, truncation
+and PC increments. The subset rejects compressed zero shifts and C.SLLI x0
+(hints, not hardware traps), and excludes RV32 shifts with bit 5 set.
+`aluImm_witness` checks ANDI and SLTIU with positive and negative immediates:
+sign-extend before masking or comparing unsigned. `immediate_mutants` rejects
+wrong length, sign fill, zero extension and invalid opcode/width variants.
 
 **Trusted or unchecked.** The caller must connect the bytes to the executable
 mapping, establish the ABI input registers and valid return address, and
