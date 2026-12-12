@@ -9,6 +9,7 @@ open RV32Leaf RV32Memory
 inductive Action where
   | binary (short : Bool) (op : Op) (left right : Reg)
   | immediate (op : Op) (src : Reg) (imm : UInt32)
+  | addWord (src : Reg) (imm : UInt32)
   | addi (imm : UInt32)
   | shift (left : Bool) (amount : Fin 32)
   | reload (offset : UInt32)
@@ -18,7 +19,7 @@ structure Assignment where
   action : Action
 
 def width : Action → UInt32
-  | .binary false .. | .immediate .. => 4
+  | .binary false .. | .immediate .. | .addWord .. => 4
   | _ => 2
 
 def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
@@ -27,6 +28,7 @@ def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
   | .binary false op left right => decide (fetchInst fetch pc = some (.alu op dst left right))
   | .binary true op left right => decide (fetchInst fetch pc = some (.compact op dst left right))
   | .immediate op src imm => decide (fetchInst fetch pc = some (.aluImm op dst src imm))
+  | .addWord src imm => decide (fetchInst fetch pc = some (.immediate dst src imm))
   | .addi imm => decide (fetchInst fetch pc = some (.addi dst imm))
   | .shift left amount => decide (fetchInst fetch pc = some (.cshift left dst amount))
   | .reload offset => decide (fetchInst fetch pc = none ∧ storeAt fetch pc = none ∧
@@ -47,6 +49,7 @@ def value (word : UInt32 → UInt32) (regs : Reg → UInt32) (assign : Assignmen
   match assign.action with
   | .binary _ op left right => op.eval (read left) (read right)
   | .immediate op src imm => op.eval (read src) imm
+  | .addWord src imm => read src + imm
   | .addi imm => read assign.dst + imm
   | .shift left amount =>
     if left then read assign.dst <<< UInt32.ofNat amount.val

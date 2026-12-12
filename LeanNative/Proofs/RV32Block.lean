@@ -24,6 +24,10 @@ theorem block_witness (regs : Reg → UInt32) (data : Bytes) (top : regs 2 = 16)
   simp [program, finish, width, State.read, update, value, Op.eval, top]
 
 theorem block_mutants :
+    check (fun addr => ([0x13, 0x06, 0x96, 0xf7] : List UInt8)[addr.toNat]?) 0
+      [⟨12, .addWord 12 0xffffff79⟩] = true ∧
+    check (fun addr => ([0x13, 0x06, 0x96, 0xf7] : List UInt8)[addr.toNat]?) 0
+      [⟨12, .addWord 12 0xf79⟩] = false ∧
     check (fun addr => if addr = 0 then some 0x22 else image addr) 0 program = false ∧
     check (fun addr => if addr = 7 then none else image addr) 0 program = false ∧
     check (fun addr => ([0x05, 0x01] : List UInt8)[addr.toNat]?) 0 [⟨2, .addi 1⟩] = false ∧
