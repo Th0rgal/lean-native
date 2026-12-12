@@ -152,4 +152,32 @@ theorem caddi16sp_mutant :
     observeSpStep [0x01, 0x61] = none := by
   decide +kernel
 
+theorem srli_fields :
+    decode32 0x0104d413 = some (.srli 8 9 16) ∧
+    decode32 0x0004d413 = some (.srli 8 9 0) ∧
+    decode32 0x01f4d413 = some (.srli 8 9 31) ∧
+    decode32 0x0104d013 = some (.srli 0 9 16) ∧
+    decode32 0x01005413 = some (.srli 8 0 16) := by decide +kernel
+
+theorem srli_invalid :
+    decode32 0x4104d413 = none ∧ decode32 0x0304d413 = none ∧
+    decode32 0x10104d413 = none ∧ decode32 0x01049413 = none := by decide +kernel
+
+private def observeSrli (bytes : List UInt8) : Option (UInt32 × UInt32 × UInt32 × UInt32) :=
+  let start : State := ⟨0x100, fun reg => if reg = 9 then 0x8001abcd else 7⟩
+  (step (fun addr => bytes[(addr - start.pc).toNat]?) start).map
+    (fun final => (final.pc, final.read 8, final.read 9, final.read 0))
+
+theorem srli_witness :
+    observeSrli [0x13, 0xd4, 0x04, 0x01] = some (0x104, 0x8001, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0xd4, 0x04, 0x00] = some (0x104, 0x8001abcd, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0xd4, 0xf4, 0x01] = some (0x104, 1, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0xd0, 0x04, 0x01] = some (0x104, 7, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0x54, 0x00, 0x00] = some (0x104, 0, 0x8001abcd, 0) := by
+  decide +kernel
+
+theorem srli_mutant :
+    observeSrli [0x13, 0xd4, 0x04, 0x01] ≠ some (0x104, 0xffff8001, 0x8001abcd, 0) ∧
+    observeSrli [0x13, 0xd4, 0x04, 0x41] = none := by decide +kernel
+
 end LeanNative.RV32Leaf

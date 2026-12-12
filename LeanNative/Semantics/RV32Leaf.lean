@@ -36,6 +36,7 @@ inductive Inst where
   | jalr (dst src : Reg) (imm : UInt32)
   | addi (dst : Reg) (imm : UInt32)
   | immediate (dst src : Reg) (imm : UInt32)
+  | srli (dst src : Reg) (shamt : Fin 32)
   | jump (offset : UInt32)
   | branch (onLess : Bool) (src1 src2 : Reg) (offset : UInt32)
   | equality (compressed onEqual : Bool) (src1 src2 : Reg) (offset : UInt32)
@@ -46,6 +47,9 @@ def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by
 
 def decode32 (word : Nat) : Option Inst := do
   let opcode := word % 128
+  if opcode = 19 ∧ word / 4096 % 8 = 5 then
+    guard (word / 2 ^ 25 = 0)
+    return .srli (regAt word 7) (regAt word 15) (regAt word 20)
   if (opcode = 55 ∨ opcode = 23) ∧ word < 2 ^ 32 then
     let upper := UInt32.ofNat (word / 4096 * 4096)
     if opcode = 23 then return .auipc (regAt word 7) upper
@@ -142,6 +146,8 @@ def execute (state : State) (inst : Inst) : State :=
     { state.write dst (state.read dst + imm) with pc := state.pc + 2 }
   | .immediate dst src imm =>
     { state.write dst (state.read src + imm) with pc := state.pc + 4 }
+  | .srli dst src shamt =>
+    { state.write dst (state.read src >>> UInt32.ofNat shamt.val) with pc := state.pc + 4 }
   | .jump offset => { state with pc := state.pc + offset }
   | .equality compressed onEqual src1 src2 offset =>
     let taken := decide (state.read src1 = state.read src2) == onEqual

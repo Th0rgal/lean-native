@@ -134,6 +134,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Leaf.cadd_witness
   , ``LeanNative.RV32Leaf.cadd_mutant
   , ``LeanNative.RV32Leaf.auipc_witness
+  , ``LeanNative.RV32Leaf.srli_fields
+  , ``LeanNative.RV32Leaf.srli_invalid
+  , ``LeanNative.RV32Leaf.srli_witness
+  , ``LeanNative.RV32Leaf.srli_mutant
   , ``LeanNative.RV32Leaf.auipc_mutant
   , ``LeanNative.RV32Leaf.jalr_alias_witness
   , ``LeanNative.RV32Leaf.jalr_alias_mutant
