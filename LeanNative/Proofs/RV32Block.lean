@@ -27,7 +27,7 @@ theorem block_mutants :
     check (fun addr => if addr = 0 then some 0x22 else image addr) 0 program = false ∧
     check (fun addr => if addr = 7 then none else image addr) 0 program = false ∧
     check (fun addr => ([0x05, 0x01] : List UInt8)[addr.toNat]?) 0 [⟨2, .addi 1⟩] = false ∧
-    ¬ Permits (· != 31) 16 program := by
+    ¬ Permits (fun addr => decide (addr ≠ 31)) 16 program := by
   simp only [program, Permits]
   decide +kernel
 

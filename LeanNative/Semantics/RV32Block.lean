@@ -23,7 +23,7 @@ def width : Action → UInt32
 
 def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
   let dst := assign.dst
-  dst != 2 && match assign.action with
+  decide (dst ≠ 2) && match assign.action with
   | .binary false op left right => decide (fetchInst fetch pc = some (.alu op dst left right))
   | .binary true op left right => decide (fetchInst fetch pc = some (.compact op dst left right))
   | .immediate op src imm => decide (fetchInst fetch pc = some (.aluImm op dst src imm))
