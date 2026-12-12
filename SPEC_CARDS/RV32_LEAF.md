@@ -41,6 +41,14 @@ address or substituting a halfword store prevents completion. Separate immutable
 fetch and ordinary data maps assume no code aliasing or MMIO side effects.
 This does not establish that the board enforces the permission predicate.
 
+**Stack words.** `C.SWSP` and `C.LWSP` require word alignment and permission
+on all four bytes. For these instructions the same predicate grants both read
+and write access to ordinary RAM. Loads into x0 are rejected. `RV32Word.load_store`
+proves little-endian reconstruction for arbitrary words; `store_other` protects
+every address outside the four-byte footprint. The tests distinguish a wrong
+stack offset, a missing final byte permission and a misaligned stack. The caller
+must establish ABI alignment, frame separation and availability of stack space.
+
 **Witness and counterexamples.** `LeanNative/Proofs/RV32Leaf.lean` checks
 `33 b5 a5 00 82 80` with x10 = `0xffffffff` and x11 = 4. Reversing the
 operands changes the result. A link-writing jump fails validation and a

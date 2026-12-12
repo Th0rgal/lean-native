@@ -1,4 +1,5 @@
 import LeanNative.Semantics.RV32Leaf
+import LeanNative.Semantics.RV32Word
 
 set_option autoImplicit false
 
@@ -22,9 +23,10 @@ structure Store where
 def storeAt (fetch : Fetch) (pc : UInt32) : Option Store := do
   guard (pc.toNat % 2 = 0)
   let low ← halfword fetch pc
+  guard (low % 128 = 35)
   let high ← halfword fetch (pc + 2)
   let word := low + 65536 * high
-  guard (word % 128 = 35 ∧ word / 4096 % 8 = 0)
+  guard (word / 4096 % 8 = 0)
   let imm := word / 128 % 32 + word / 2 ^ 25 % 64 * 32
   let signed := UInt32.ofNat imm - (if word / 2 ^ 31 = 1 then 2048 else 0)
   return ⟨regAt word 15, regAt word 20, signed⟩
@@ -38,11 +40,42 @@ def write (state : Machine) (store : Store) : Machine :=
   ⟨{ state.cpu with pc := state.cpu.pc + 4 },
    put state.data (store.address state.cpu) (state.cpu.read store.src).toUInt8⟩
 
+structure StackOp where
+  saving : Bool
+  reg : Reg
+  offset : UInt32
+  deriving DecidableEq, Repr
+
+def stackAt (fetch : Fetch) (pc : UInt32) : Option StackOp := do
+  guard (pc.toNat % 2 = 0)
+  let half ← halfword fetch pc
+  guard (half % 4 = 2)
+  if half / 8192 = 6 then
+    let offset := half / 512 % 16 * 4 + half / 128 % 4 * 64
+    return ⟨true, regAt half 2, UInt32.ofNat offset⟩
+  guard (half / 8192 = 2 ∧ regAt half 7 ≠ 0)
+  let offset := half / 16 % 8 * 4 + half / 4096 % 2 * 32 + half / 4 % 4 * 64
+  return ⟨false, regAt half 7, UInt32.ofNat offset⟩
+
+def StackOp.address (op : StackOp) (cpu : State) := cpu.read 2 + op.offset
+
+def wordAllowed (allowed : Writable) (addr : UInt32) : Bool :=
+  addr.toNat % 4 == 0 && allowed addr && allowed (addr + 1) && allowed (addr + 2) && allowed (addr + 3)
+
+def stackExec (state : Machine) (op : StackOp) : Machine :=
+  let addr := op.address state.cpu
+  let next := { state.cpu with pc := state.cpu.pc + 2 }
+  if op.saving then ⟨next, RV32Word.store state.data addr (state.cpu.read op.reg)⟩
+  else ⟨next.write op.reg (RV32Word.load state.data addr), state.data⟩
+
 def step (fetch : Fetch) (allowed : Writable) (state : Machine) : Option Machine := do
   if let some next := RV32Leaf.step fetch state.cpu then return ⟨next, state.data⟩
-  let store ← storeAt fetch state.cpu.pc
-  guard (allowed (store.address state.cpu))
-  return write state store
+  if let some store := storeAt fetch state.cpu.pc then
+    guard (allowed (store.address state.cpu))
+    return write state store
+  let op ← stackAt fetch state.cpu.pc
+  guard (wordAllowed allowed (op.address state.cpu))
+  return stackExec state op
 
 def run (fetch : Fetch) (allowed : Writable) : Nat → Machine → Option Machine
   | 0, state => some state
@@ -71,6 +104,15 @@ theorem store_next {fetch : Fetch} {allowed : Writable} {state : Machine} {fuel 
     (permitted : allowed (store.address state.cpu) = true) :
     run fetch allowed (fuel + 1) state = run fetch allowed fuel (write state store) := by
   simp [run, step, RV32Leaf.step, notReg, decoded, permitted]
+  rfl
+
+theorem stack_next {fetch : Fetch} {allowed : Writable} {state : Machine} {fuel : Nat}
+    (op : StackOp) (notReg : fetchInst fetch state.cpu.pc = none)
+    (notByte : storeAt fetch state.cpu.pc = none)
+    (decoded : stackAt fetch state.cpu.pc = some op)
+    (permitted : wordAllowed allowed (op.address state.cpu) = true) :
+    run fetch allowed (fuel + 1) state = run fetch allowed fuel (stackExec state op) := by
+  simp [run, step, RV32Leaf.step, notReg, notByte, decoded, permitted]
   rfl
 
 theorem run_append {fetch : Fetch} {allowed : Writable} {start middle : Machine} {first : Nat}

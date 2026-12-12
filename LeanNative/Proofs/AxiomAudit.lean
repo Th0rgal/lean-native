@@ -101,6 +101,13 @@ open Lean Elab Command
 def pureKernelTheorems : List Name :=
   [ ``LeanNative.RV32Leaf.alu_return
   , ``LeanNative.RV32Memory.lift_run
+  , ``LeanNative.RV32Word.load_store
+  , ``LeanNative.RV32Word.store_other
+  , ``LeanNative.RV32Word.load_congr
+  , ``LeanNative.RV32Memory.stack_next
+  , ``LeanNative.RV32Memory.stack_roundtrip
+  , ``LeanNative.RV32Memory.stack_reject
+  , ``LeanNative.RV32Memory.stack_offset_mutant
   , ``LeanNative.RV32Memory.reg_next
   , ``LeanNative.RV32Memory.store_next
   , ``LeanNative.RV32Memory.run_append
