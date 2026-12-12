@@ -143,6 +143,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Leaf.inverted_branch
   , ``LeanNative.RV32Leaf.backwards_branch
   , ``LeanNative.RV32Leaf.immediate_fields
+  , ``LeanNative.RV32Leaf.caddi16sp_boundaries
+  , ``LeanNative.RV32Leaf.caddi16sp_fields
+  , ``LeanNative.RV32Leaf.caddi16sp_reserved_zero
+  , ``LeanNative.RV32Leaf.caddi16sp_field_mutants
+  , ``LeanNative.RV32Leaf.caddi16sp_witness
+  , ``LeanNative.RV32Leaf.caddi16sp_mutant
   , ``LeanNative.RV32Leaf.jump_mutant
   , ``LeanNative.RV32Leaf.validate
   , ``LeanNative.RV32Leaf.compare_witness

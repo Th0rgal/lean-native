@@ -85,6 +85,12 @@ def decode16 (half : Nat) : Option Inst := do
     return .jump (offset - (if half / 4096 % 2 = 1 then 2048 else 0))
   let kind := half / 8192
   if (kind = 0 ∨ kind = 2 ∨ kind = 3) ∧ half % 4 = 1 then
+    if kind = 3 ∧ src = 2 then
+      let low := half / 64 % 2 * 16 + half / 4 % 2 * 32 + half / 32 % 2 * 64
+      let imm := UInt32.ofNat (low + half / 8 % 4 * 128) -
+        (if half / 4096 % 2 = 1 then 512 else 0)
+      guard (imm ≠ 0)
+      return .addi 2 imm
     let imm := UInt32.ofNat (half / 4 % 32) - (if half / 4096 % 2 = 1 then 32 else 0)
     guard (src ≠ 0)
     if kind = 2 then return .li src imm

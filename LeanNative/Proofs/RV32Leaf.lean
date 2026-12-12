@@ -104,8 +104,52 @@ theorem jalr_alias_mutant : observeStep [0x67, 0x85, 0xf5, 0xff] ≠ some (0x6, 
   decide +kernel
 
 theorem leaf_reserved_fields :
-    decode16 0x4005 = none ∧ decode16 0x6105 = none ∧ decode16 0x6501 = none ∧
+    decode16 0x4005 = none ∧ decode16 0x6101 = none ∧ decode16 0x6501 = none ∧
     decode16 0x9502 = none ∧ decode16 0x902e = none ∧ decode32 0xfff51567 = none := by
+  decide +kernel
+
+theorem caddi16sp_boundaries :
+    decode16 0x6141 = some (.addi 2 16) ∧
+    decode16 0x617d = some (.addi 2 496) ∧
+    decode16 0x7101 = some (.addi 2 0xfffffe00) ∧
+    decode16 0x717d = some (.addi 2 0xfffffff0) := by
+  decide +kernel
+
+theorem caddi16sp_fields :
+    decode16 0x6105 = some (.addi 2 32) ∧
+    decode16 0x6121 = some (.addi 2 64) ∧
+    decode16 0x6109 = some (.addi 2 128) ∧
+    decode16 0x6111 = some (.addi 2 256) := by
+  decide +kernel
+
+theorem caddi16sp_reserved_zero : decode16 0x6101 = none := by
+  decide +kernel
+
+theorem caddi16sp_field_mutants :
+    decode16 0x613d ≠ some (.addi 2 496) ∧
+    decode16 0x6179 ≠ some (.addi 2 496) ∧
+    decode16 0x615d ≠ some (.addi 2 496) ∧
+    decode16 0x6175 ≠ some (.addi 2 496) ∧
+    decode16 0x616d ≠ some (.addi 2 496) ∧
+    decode16 0x717d ≠ some (.addi 2 496) ∧
+    decode16 0x61fd ≠ some (.addi 2 496) ∧
+    decode16 0x617c ≠ some (.addi 2 496) ∧
+    decode16 0x417d ≠ some (.addi 2 496) := by
+  decide +kernel
+
+private def observeSpStep (bytes : List UInt8) : Option (UInt32 × UInt32 × UInt32 × UInt32) :=
+  let start : State := ⟨0x100, fun reg => if reg = 2 then 0xfffffff0 else 7⟩
+  (step (fun addr => bytes[(addr - start.pc).toNat]?) start).map
+    (fun final => (final.pc, final.read 2, final.read 0, final.read 10))
+
+theorem caddi16sp_witness :
+    observeSpStep [0x41, 0x61] = some (0x102, 0, 0, 7) ∧
+    observeSpStep [0x01, 0x71] = some (0x102, 0xfffffdf0, 0, 7) := by
+  decide +kernel
+
+theorem caddi16sp_mutant :
+    observeSpStep [0x41, 0x71] ≠ some (0x102, 0, 0, 7) ∧
+    observeSpStep [0x01, 0x61] = none := by
   decide +kernel
 
 end LeanNative.RV32Leaf

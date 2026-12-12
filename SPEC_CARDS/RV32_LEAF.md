@@ -30,6 +30,9 @@ the same immediate-add semantics with x0 as its source. These additions do not b
 the two-instruction `Valid` certificate. Register paths can also use C.LI,
 C.LUI, C.ADD, AUIPC and JALR. When the source and destination of JALR alias,
 the target uses the old register value and the link uses the old PC plus four.
+C.ADDI16SP adds a nonzero signed multiple of 16 to x2 modulo 2^32, using
+instruction bits 12, 6, 5, 4:3 and 2 as immediate bits 9, 4, 6, 8:7 and 5.
+Witnesses cover both endpoints, register wrap and rejection of reserved zero.
 
 **Data writes.** `RV32Memory.lift_run` preserves successful register-only paths
 and all data bytes. The extended machine also decodes SB, adds the signed
