@@ -63,6 +63,37 @@ import LeanNative.Proofs.Lowering.PipeLower
 import LeanNative.Proofs.Lowering.PipeLowerDecl
 import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Lowering.ObjDec
+import LeanNative.Semantics.LCNFEval
+import LeanNative.Proofs.Ingest.LCNFEvalWit
+import LeanNative.Proofs.Ingest.LCNFProgFrag
+import LeanNative.Proofs.Ingest.LCNFConform
+import LeanNative.Proofs.Ingest.IngestUnfoldHyp
+import LeanNative.Proofs.Ingest.IngestUnfoldCexCall
+import LeanNative.Proofs.Ingest.IngestUnfoldJp
+import LeanNative.Proofs.Ingest.IngestUnfoldIH
+import LeanNative.Proofs.Ingest.IngestUnfoldHeapP
+import LeanNative.Proofs.Ingest.IngestUnfoldCexConf
+import LeanNative.Proofs.Ingest.IngestUnfoldInputs
+import LeanNative.Proofs.Ingest.IngestUnfoldCexShim
+import LeanNative.Proofs.Ingest.IngestUnfoldCexWorld
+import LeanNative.Proofs.Ingest.IngestSoundness
+import LeanNative.Proofs.Ingest.IngestSoundFinal
+import LeanNative.Proofs.Ingest.IngestSoundWitness
+import LeanNative.Proofs.Ingest.IngestSimCallLocalSim
+import LeanNative.Proofs.Ingest.IngestSimTyped
+import LeanNative.Proofs.Ingest.IngestUnfoldCexDefault
+import LeanNative.Proofs.Ingest.IngestUnfoldCases
+import LeanNative.Proofs.Ingest.IngestSimHeap
+import LeanNative.Proofs.Ingest.IngestSimHeapCtor
+import LeanNative.Proofs.Ingest.IngestSimHeapReset
+import LeanNative.Proofs.Ingest.IngestSimHeapShared
+import LeanNative.Proofs.Ingest.IngestSimPrim
+import LeanNative.Proofs.Ingest.IngestSimPrimStep
+import LeanNative.Proofs.Ingest.IngestSimPrimWorld
+import LeanNative.Proofs.Ingest.PrimAgree
+import LeanNative.Proofs.Ingest.IngestRelLCNF
+import LeanNative.Proofs.Ingest.IngestRelParams
+import LeanNative.Proofs.Ingest.IngestUnfoldSim
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -995,6 +1026,166 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.InlOwn.optimizeModule_modRefinesOn_own
   , ``LeanNative.Proofs.Lowering.LowerSim.lower_sim_call_closed
   , ``LeanNative.Proofs.Ingest.ingest_validated_unique
+  , ``LeanNative.Semantics.LCNFImpure.LCNFEval.mono
+  , ``LeanNative.Semantics.LCNFImpure.DeclInFragment_iff
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.inc64_lcnfEval
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.inc64_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.inc64_sub_mutant_refuted
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.del_as_rcDec_stuck
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.cex_untyped_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.cex_bool_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.resetDisciplined_eq
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldParamsVoid_iff
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldParamsVoid_counterexample
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.worldCexDecl_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.reuseTagDecl_not_inFragment
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.reuseTag_only_noReuse
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.declInFragment_noReuse
+  , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_val
+  , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_cmp
+  , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_none_of_match_none
+  , ``LeanNative.Proofs.Ingest.reset_reuse_lcnf
+  , ``LeanNative.Proofs.Ingest.bindParams_varRel
+  , ``LeanNative.Proofs.Ingest.ingest_sound_SL
+  , ``LeanNative.Proofs.Ingest.simH_uproj
+  , ``LeanNative.Proofs.Ingest.simH_sproj
+  , ``LeanNative.Proofs.Ingest.simH_unboxWide
+  , ``LeanNative.Proofs.Ingest.simH_setTag
+  , ``LeanNative.Proofs.Ingest.simH_uset
+  , ``LeanNative.Proofs.Ingest.simH_sset
+  , ``LeanNative.Proofs.Ingest.simH_oset
+  , ``LeanNative.Proofs.Ingest.simH_ctorAlloc
+  , ``LeanNative.Proofs.Ingest.simH_resetReuseExcl
+  , ``LeanNative.Proofs.Ingest.reset_dec_lcnf
+  , ``LeanNative.Proofs.Ingest.simH_resetDecExcl
+  , ``LeanNative.Proofs.Ingest.simH_resetDecShared
+  , ``LeanNative.Proofs.Ingest.simH_resetReuseShared
+  , ``LeanNative.Proofs.Ingest.sim_fapPrim
+  , ``LeanNative.Proofs.Ingest.lcnfScalarFap_some_of_match
+  , ``LeanNative.Proofs.Ingest.bpFold_agree_world
+  , ``LeanNative.Proofs.Ingest.decl_entry_world
+  , ``LeanNative.Proofs.Ingest.ingest_sound_SL_world
+  , ``LeanNative.Proofs.Ingest.ProgInFragment_iff
+  , ``LeanNative.Proofs.Ingest.ProgInFragment.decl
+  , ``LeanNative.Proofs.Ingest.callCex_decls_ok
+  , ``LeanNative.Proofs.Ingest.callCex_rejected
+  , ``LeanNative.Proofs.Ingest.callCex_prog_rejected
+  , ``LeanNative.Proofs.Ingest.callOk_accepted
+  , ``LeanNative.Proofs.Ingest.callBadArg_rejected
+  , ``LeanNative.Proofs.Ingest.callUntabled_rejected
+  , ``LeanNative.Proofs.Ingest.extCall_object_result_rejected
+  , ``LeanNative.Proofs.Ingest.extCall_word_result_accepted
+  , ``LeanNative.Proofs.Ingest.extCall_wrong_param_rejected
+  , ``LeanNative.Proofs.Ingest.HeapConf.lookup
+  , ``LeanNative.Proofs.Ingest.HeapConf.alloc
+  , ``LeanNative.Proofs.Ingest.HeapConf.rcInc
+  , ``LeanNative.Proofs.Ingest.HeapConf.rcDec
+  , ``LeanNative.Proofs.Ingest.HeapConf.release
+  , ``LeanNative.Proofs.Ingest.HeapConf.reuseInPlace
+  , ``LeanNative.Proofs.Ingest.HeapConf.objSet
+  , ``LeanNative.Proofs.Ingest.HeapConf.scalarSet
+  , ``LeanNative.Proofs.Ingest.HeapConf.tagSet
+  , ``LeanNative.Proofs.Ingest.HeapConf.writeCell
+  , ``LeanNative.Proofs.Ingest.HeapConf.eraseCell
+  , ``LeanNative.Proofs.Ingest.lcnfScalarFap_class
+  , ``LeanNative.Proofs.Ingest.EnvConf.bind
+  , ``LeanNative.Proofs.Ingest.argsFit_conf
+  , ``LeanNative.Proofs.Ingest.bindL_conf
+  , ``LeanNative.Proofs.Ingest.selectAlt_mem
+  , ``LeanNative.Proofs.Ingest.let_inv
+  , ``LeanNative.Proofs.Ingest.callOK_local
+  , ``LeanNative.Proofs.Ingest.callOK_ext
+  , ``LeanNative.Proofs.Ingest.decl_body
+  , ``LeanNative.Proofs.Ingest.conform_main
+  , ``LeanNative.Proofs.Ingest.decl_conform
+  , ``LeanNative.Proofs.Ingest.argsConformB_valsConf
+  , ``LeanNative.Proofs.Ingest.cexA_inputs_rejected
+  , ``LeanNative.Proofs.Ingest.cexA_inputs_ok
+  , ``LeanNative.Proofs.Ingest.heapConformB_conf
+  , ``LeanNative.Proofs.Ingest.boolCtor_conf
+  , ``LeanNative.Proofs.Ingest.lit_conf
+  , ``LeanNative.Proofs.Ingest.readScalar_conf
+  , ``LeanNative.Proofs.Ingest.clamp_of_lt
+  , ``LeanNative.Proofs.Ingest.isObj_iff
+  , ``LeanNative.Proofs.Ingest.altFor_match
+  , ``LeanNative.Proofs.Ingest.lowerAlts_hit
+  , ``LeanNative.Proofs.Ingest.lowerAlts_miss
+  , ``LeanNative.Proofs.Ingest.lowerAlts_default
+  , ``LeanNative.Proofs.Ingest.simC_cases
+  , ``LeanNative.Proofs.Ingest.simC_boxSmall
+  , ``LeanNative.Proofs.Ingest.simC_boxWide
+  , ``LeanNative.Proofs.Ingest.CexDefault.cexD_refutes
+  , ``LeanNative.Proofs.Ingest.CexDefault.cexD_rejected
+  , ``LeanNative.Proofs.Ingest.tabledLocal_callSym
+  , ``LeanNative.Proofs.Ingest.classify_of_tclsOf
+  , ``LeanNative.Proofs.Ingest.simHP_ctorAlloc
+  , ``LeanNative.Proofs.Ingest.simHP_resetDecShared
+  , ``LeanNative.Proofs.Ingest.shim_none_of_12
+  , ``LeanNative.Proofs.Ingest.progSimFrag_decl
+  , ``LeanNative.Proofs.Ingest.CtxTyped.of_vars
+  , ``LeanNative.Proofs.Ingest.CtxTyped.alloc
+  , ``LeanNative.Proofs.Ingest.CtxTyped.cls
+  , ``LeanNative.Proofs.Ingest.valCls_at
+  , ``LeanNative.Proofs.Ingest.classify_tcls
+  , ``LeanNative.Proofs.Ingest.bpFold_typed
+  , ``LeanNative.Proofs.Ingest.JPT_get
+  , ``LeanNative.Proofs.Ingest.JPT_ctx
+  , ``LeanNative.Proofs.Ingest.JPT_nil
+  , ``LeanNative.Proofs.Ingest.JPT_jp
+  , ``LeanNative.Proofs.Ingest.SimM.post
+  , ``LeanNative.Proofs.Ingest.simFrag_let
+  , ``LeanNative.Proofs.Ingest.sim_main
+  , ``LeanNative.Proofs.Ingest.decl_cls
+  , ``LeanNative.Proofs.Ingest.ingest_sound
+  , ``LeanNative.Proofs.Ingest.sim_fapExt
+  , ``LeanNative.Proofs.Ingest.sim_fapLocal
+  , ``LeanNative.Proofs.Ingest.resolveArgs_simEx
+  , ``LeanNative.Proofs.Ingest.strip_resolve
+  , ``LeanNative.Proofs.Ingest.decl_entry_world'
+  , ``LeanNative.Proofs.Ingest.ingestDecls_lower
+  , ``LeanNative.Proofs.Ingest.mangle_nullary_not_lowered
+  , ``LeanNative.Proofs.Ingest.isWorldParam_eq_isVoid
+  , ``LeanNative.Proofs.Ingest.keepVals_eq_eraseWorld
+  , ``LeanNative.Proofs.Ingest.shimName_natAdd
+  , ``LeanNative.Proofs.Ingest.shimName_local_covered
+  , ``LeanNative.Proofs.Ingest.fapExtSim_holds
+  , ``LeanNative.Proofs.Ingest.fapLocalSim_holds
+  , ``LeanNative.Proofs.Ingest.ingest_sound_final
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_inFrag
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_simFrag
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_mangle
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_ingest
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_lower_inc64
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_lower_callInc
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_lower_callExt
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_extConf
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_oracle
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_shim
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_inputs_inc64
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_sound_inc64
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_sound_callInc
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.wit_sound_callExt
+  , ``LeanNative.Proofs.Ingest.IngestSoundWitness.extN_not_vacuous
+  , ``LeanNative.Proofs.Ingest.CexWorld.shimAgree_true
+  , ``LeanNative.Proofs.Ingest.CexWorld.w_progSimFrag_rejected
+  , ``LeanNative.Proofs.Ingest.CexWorld.refutesParam
+  , ``LeanNative.Proofs.Ingest.CexWorld.c_progSimFrag_rejected
+  , ``LeanNative.Proofs.Ingest.CexWorld.callWorldMatch_fails
+  , ``LeanNative.Proofs.Ingest.CexWorld.g_omni_stuck
+  , ``LeanNative.Proofs.Ingest.CexWorld.refutesCall
+  , ``LeanNative.Proofs.Ingest.CexWorld.argsFitW_fit
+  , ``LeanNative.Proofs.Ingest.CexWorld.isWorldParam_of_cls
+  , ``LeanNative.Proofs.Ingest.CexWorld.callWorldMatch_of_fitW
+  , ``LeanNative.Proofs.Ingest.CexWorld.argsFitW_rejects
+  , ``LeanNative.Proofs.Ingest.CexWorld.default_progSimFrag_rejected
+  , ``LeanNative.Proofs.Ingest.CexShim.s_oracle
+  , ``LeanNative.Proofs.Ingest.CexShim.s_shim
+  , ``LeanNative.Proofs.Ingest.CexShim.m_omni_wrong
+  , ``LeanNative.Proofs.Ingest.CexShim.refutes
+  , ``LeanNative.Proofs.Ingest.CexShim.s_progSimFrag_rejected
+  , ``LeanNative.Proofs.Ingest.CexWorld.c_progFrag_rejected
+  , ``LeanNative.Proofs.Ingest.CexWorld.argsFit_eq_argsFitW
+  , ``LeanNative.Proofs.Ingest.CexWorld.callWorldMatch_of_localCall
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
   ]
 

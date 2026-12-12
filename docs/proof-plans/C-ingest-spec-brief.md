@@ -175,3 +175,98 @@ which is why this brief comes first.
 6. Where the LCNF semantics lives: reviewed and frozen under `Semantics/` (this brief), or unprotected under
    `Certs/LCNFSem.lean` as `C-ingest.md` (#61) plans. If this brief is accepted, `C-ingest.md` and `BOARD.md`
    should be updated in a follow-up docs PR.
+
+## §3 amendment (2026-12-11, Track C stream C4; decisions by Thomas)
+
+The §3 statement is **false as written**. Two checked counterexamples are in
+`LeanNative/Proofs/Ingest/IngestUnfoldCexCall.lean`. Each comes as one bundled theorem: every hypothesis of §3
+that is defined holds, `LCNFEval` runs the declaration, and no `OmniEval` run of its lowering exists for any
+entry environment.
+
+- **(a) Untabled external callee, `cexCall_refutes`.** `def main : Obj := let x := g; return x`, where `g` is
+  neither local nor in `callees` (`callees = []`). Ingest emits `call (mangleDeclName "" g) []`. `OracleAgree`
+  only constrains tabled callees and the `ctor_set*` shims, so `progN.extCall` may reject that symbol while
+  accepting every shim. LCNF runs `main` through `fapExt`, and `OmniEval` is stuck.
+- **(b) `find?` capture, `cexB_refutes`.** `def h (p) := return p` and `def main (p) := let x := h p; return x`,
+  with `m.decls = [junk "l_h" (no params), main', h']`. `hmod` only says each lowering is *somewhere* in
+  `m.decls`, and `OmniEval.callInternal` takes the first `find?` hit (`junk`), whose parameter binding fails.
+
+**Amended hypotheses.** All are defined in `LeanNative/Proofs/Ingest/IngestUnfoldHyp.lean`, and all are `Bool`
+or computable equations that ingest's pipeline can evaluate:
+
+```lean
+(hcov  : ∀ d ∈ lp.decls, CalleesCovered lp.decls callees d = true)     -- next to hfrag
+(hmod  : ingestDecls pkgPfx callees lp.decls = .ok m.decls)             -- replaces the old hmod
+(hsym  : MangleInjective pkgPfx (lp.decls.map (·.name)) callees = true) -- callees added
+```
+
+- `CalleesCovered decls callees d`: every `fap`/`pap` target in `d`'s body (`collectCalleeNames 16384`) is one
+  of three things:
+  - a `matchScalarPrimOp?` intrinsic;
+  - an *untabled* local declaration with parameters (LCNF `fapLocal`, ingest's mangled call);
+  - a *tabled* local declaration `d` with parameters whose entry passes `localTabledOK d info` (not `@[extern]`,
+    `keep` = `d`'s non-`lcVoid` parameters, `arity` = parameter count), i.e. the entry `calleeInfo?` computes
+    from `d`'s own signature. Ingest lowers it through the table, and the result is the internal call of `d`
+    (`tabledLocal_callSym`, below);
+  - a *tabled* name with no local declaration with parameters (LCNF `fapExt`, ingest's `CalleeInfo` call or
+    `__lnir_const_*` read, both governed by `OracleAgree` (a)/(c)).
+
+  `matchRuntimeShimFap?` names (`Nat.add`, `Array.size`, …) are **not** covered unless tabled. `OracleAgree`
+  says nothing about `lean_native_rt_nat_add` and the like, so admitting them reopens (a). Admitting them
+  later would need a checked shim clause added to `OracleAgree`.
+- `ingestDecls pkgPfx callees ds := (ds.filter (!·.params.isEmpty)).mapM (lowerImpureDecl · pkgPfx 16384 callees)`
+  is the pure core of `ingestLocalImpureModule`. `m` is ingest's own output for the declarations with
+  parameters, in order. Nullary declarations are data (`constReads`), as in ingest.
+- `MangleInjective pkgPfx names callees` holds when:
+  - the mangled names are `Nodup`;
+  - a tabled non-extern callee whose name is a declaration name calls exactly its own mangled name
+    (`calleeCallSym info = mangleDeclName pkgPfx fn`, which is what real ingest produces);
+  - every other tabled callee's `calleeCallSym` is no declaration name, and the `constReadSym sym` of a nullary
+    non-extern callee is no declaration name;
+  - no declaration name starts with `lean_native_rt_`.
+
+  Proven consequences: `ingestDecls_find` (a local callee's mangled name finds exactly its lowering),
+  `ingestDecls_find_none` with `mangleInjective_callSym`/`mangleInjective_shim` (tabled and shim symbols miss
+  `m.decls`, so `callExtern` applies), `tabledLocal_callSym` (a tabled local callee's call symbol is its mangled
+  name and finds exactly its lowering), `localTabledOK_keep_all` (with no `lcVoid` parameter, `keepArgs info.keep`
+  keeps every argument), and witnesses `mangleInjective_main` / `mangleInjective_dup_refuted`.
+- `codeOf d` is `c` for `d.value = .code c`. `DeclInFragment` already forces `.code`.
+
+**Rejections, proved.** `cexCall_not_covered : CalleesCovered lpC.decls [] declF = false` (by `decide`) and
+`cexB_rejected : ingestDecls "" [] lpB.decls ≠ .ok mB.decls`, since ingest's output is `[main', h']`
+(`cexB_ingestDecls`). The honest program is accepted (`cexB_covered`).
+
+**Why this is a restriction, not a weakening.** The conclusion is unchanged. Each new premise is decidable
+from the program, the module and the callee table, all of which ingest already has. None of them is a
+semantic assumption about `extCall`, the heap or the runtime, and `OracleAgree` is not extended. They only
+shrink the set of (program, module) pairs the theorem talks about, to those ingest really produces and whose
+call targets the existing oracle hypotheses already cover. The pipeline can check them per module and fall
+back to stock for any module that fails.
+
+**Tabled local callees (decision (3), resolved).** Real ingest tables local callees too, with
+`sym = mangleDeclName pkgPfx fn`. Both checks accept them now (`CexCall.tabledLocal_covered`,
+`tabledLocal_mangleInjective`, `tabledLocal_frag` for the self-recursive
+`def main (p) := let x := main p; return x` with `main` tabled as real ingest tables it). For that program the
+tabled lowering equals the untabled one (`tabledLocal_lower_same`, by `rfl`). In general the two lowerings
+differ only in the argument list (`keepArgs info.keep ids` vs `stripWorldArgs ctx ids`). With no `lcVoid`
+parameter and no `unit` argument both are `ids` (`localTabledOK_keep_all`, `stripWorldArgs_noUnit`). With world
+tokens they agree when the argument classes match the parameter classes, which is the call-site clause below.
+Rejected, proved: a tabled local with a foreign symbol (`tabledLocal_foreign_rejected`, its call would leave the
+module and fall to `OracleAgree`, which says nothing about `fapLocal`), and an entry whose `keep` is not the
+callee's own (`tabledLocal_badKeep_rejected`).
+
+**Open (C1 STREAMS note).** Argument classes at call sites (a world token passed where the callee expects a
+value, or the reverse) are not checked per declaration. This needs a checked call-site clause in
+`CalleesCovered` (argument erasure pattern = callee's `eraseWorld` pattern), to be added with the call case.
+
+**Open, needs a decision (C4, checked counterexample).** `IngestUnfoldCexConf.cexA_refutes` shows the problem with
+`def main (x : UInt8) : UInt8 := cases x | C(cidx 0) => return x` called with `args = [lean_box 0]`. The declaration
+is in C1's typed `DeclInFragment` and satisfies every amended hypothesis above, `LCNFEval` takes the alternative, and
+the lowering `cases 0 [litAlt (.word .i8 0) (ret 0)] none` is stuck. `ingest_sound` therefore needs a precondition
+that the entry values conform:
+- each argument conforms to its parameter's class: a word of the parameter's width for a scalar, `ptr`/`imm` for
+  an object, `unit` for `lcVoid`;
+- object fields in the initial heap are objects, which matters for `oproj` results.
+
+This is an input typing precondition, not an oracle or trust assumption. With the conforming argument
+`.word .i8 0`, the lowering runs (`cexA_conforming_ok`). C1's `LCNFConform` invariant is meant to supply it.
