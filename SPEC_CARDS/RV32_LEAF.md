@@ -22,7 +22,9 @@ instruction and `branch_step` additionally checks the comparison against the
 current registers. `Reaches` requires successful execution for exactly the
 given number of steps and a postcondition on the final state. The client must
 prove both feasible outcomes, the return PC, result and register preservation.
-The model also supports BLTU/BGEU (signed PC-relative displacement), C.MV,
+`run_append` joins successful paths at the exact intermediate state. The model
+supports BLTU/BGEU, BEQ/BNE and C.BEQZ/C.BNEZ (signed PC-relative displacement,
+two-byte fallthrough for compressed branches, four otherwise), C.MV,
 LUI, ADDI, C.J, non-hint C.ADDI, C.SUB, C.XOR, C.OR and C.AND. LUI uses
 the same immediate-add semantics with x0 as its source. These additions do not broaden
 the two-instruction `Valid` certificate.

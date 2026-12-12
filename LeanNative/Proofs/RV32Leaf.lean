@@ -56,4 +56,16 @@ theorem immediate_fields : decode32 0x00053537 = some (.immediate 10 0 0x53000) 
 theorem jump_mutant : decode16 0xa029 = some (.jump 10) ∧
     decode16 0xa829 ≠ some (.jump 10) := by decide +kernel
 
+theorem equality_fields : decode32 0x00b50463 = some (.equality false true 10 11 8) ∧
+    decode32 0x00b51463 = some (.equality false false 10 11 8) ∧
+    decode16 0xdffd = some (.equality true true 15 0 0xfffffffe) ∧
+    decode16 0xfffd = some (.equality true false 15 0 0xfffffffe) := by decide +kernel
+
+theorem equality_mutant :
+    let start : State := ⟨4, fun _ => 0⟩
+    let image := fun (addr : UInt32) => ([0xfd, 0xdf] : List UInt8)[(addr - 4).toNat]?
+    (step image start).map State.pc = some 2 ∧
+      (step (fun addr => if addr = 5 then some 0xff else image addr) start).map State.pc = some 6 := by
+  decide +kernel
+
 end LeanNative.RV32Leaf

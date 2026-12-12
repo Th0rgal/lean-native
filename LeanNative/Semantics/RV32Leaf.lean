@@ -35,6 +35,7 @@ inductive Inst where
   | immediate (dst src : Reg) (imm : UInt32)
   | jump (offset : UInt32)
   | branch (onLess : Bool) (src1 src2 : Reg) (offset : UInt32)
+  | equality (compressed onEqual : Bool) (src1 src2 : Reg) (offset : UInt32)
   | jr (src : Reg)
   deriving DecidableEq, Repr
 
@@ -48,9 +49,10 @@ def decode32 (word : Nat) : Option Inst := do
     return .immediate (regAt word 7) (regAt word 15) imm
   if word % 128 = 99 then
     let kind := word / 4096 % 8
-    guard (word < 2 ^ 32 ∧ (kind = 6 ∨ kind = 7))
+    guard (word < 2 ^ 32 ∧ (kind = 0 ∨ kind = 1 ∨ kind = 6 ∨ kind = 7))
     let offset := word / 256 % 16 * 2 + word / 2 ^ 25 % 64 * 32 + word / 128 % 2 * 2048
     let signed := UInt32.ofNat offset - (if word / 2 ^ 31 = 1 then 4096 else 0)
+    if kind < 2 then return .equality false (kind == 0) (regAt word 15) (regAt word 20) signed
     return .branch (kind == 6) (regAt word 15) (regAt word 20) signed
   guard (word % 128 = 51)
   let op ← match word / 2 ^ 25, word / 2 ^ 12 % 8 with
@@ -65,6 +67,10 @@ def decode32 (word : Nat) : Option Inst := do
 
 def decode16 (half : Nat) : Option Inst := do
   let src := regAt half 7
+  if (half / 8192 = 6 ∨ half / 8192 = 7) ∧ half % 4 = 1 then
+    let low := half / 8 % 4 * 2 + half / 1024 % 4 * 8 + half / 4 % 2 * 32
+    let offset := UInt32.ofNat (low + half / 32 % 4 * 64) - (if half / 4096 % 2 = 1 then 256 else 0)
+    return .equality true (half / 8192 == 6) (regAt (8 + half / 128 % 8) 0) 0 offset
   if half / 8192 = 5 ∧ half % 4 = 1 then
     let low := half / 8 % 8 * 2 + half / 2048 % 2 * 16 + half / 4 % 2 * 32
     let mid := half / 128 % 2 * 64 + half / 64 % 2 * 128 + half / 512 % 4 * 256
@@ -110,6 +116,9 @@ def execute (state : State) (inst : Inst) : State :=
   | .immediate dst src imm =>
     { state.write dst (state.read src + imm) with pc := state.pc + 4 }
   | .jump offset => { state with pc := state.pc + offset }
+  | .equality compressed onEqual src1 src2 offset =>
+    let taken := decide (state.read src1 = state.read src2) == onEqual
+    { state with pc := state.pc + (if taken then offset else if compressed then 2 else 4) }
   | .branch onLess src1 src2 offset =>
     let taken := decide (state.read src1 < state.read src2) == onLess
     { state with pc := state.pc + (if taken then offset else 4) }
@@ -145,6 +154,27 @@ theorem branch_step {fetch : Fetch} {state : State} {fuel : Nat} {post : State �
     Reaches fetch (fuel + 1) state post := by
   apply advance _ decoded
   simpa only [execute, cmp] using rest
+
+theorem equality_step {fetch : Fetch} {state : State} {fuel : Nat} {post : State → Prop}
+    (compressed onEqual : Bool) (src1 src2 : Reg) (offset : UInt32) (equal : Bool)
+    (decoded : fetchInst fetch state.pc = some (.equality compressed onEqual src1 src2 offset))
+    (cmp : decide (state.read src1 = state.read src2) = equal)
+    (rest : Reaches fetch fuel { state with pc := state.pc +
+      (if equal == onEqual then offset else if compressed then 2 else 4) } post) :
+    Reaches fetch (fuel + 1) state post := by
+  apply advance _ decoded
+  simpa only [execute, cmp] using rest
+
+theorem run_append {fetch : Fetch} {start middle : State} {first : Nat}
+    (ran : run fetch first start = some middle) (second : Nat) :
+    run fetch (first + second) start = run fetch second middle := by
+  induction first generalizing start with
+  | zero => simp [run] at ran; simp [ran]
+  | succ first ih =>
+    rw [Nat.succ_add, run]
+    rw [run] at ran
+    cases next : step fetch start <;> simp [next] at ran ⊢
+    exact ih ran
 
 def Loaded (fetch : Fetch) (pc : UInt32) : List UInt8 → Prop
   | [] => True

@@ -102,6 +102,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Leaf.run_next
   , ``LeanNative.RV32Leaf.advance
   , ``LeanNative.RV32Leaf.branch_step
+  , ``LeanNative.RV32Leaf.equality_step
+  , ``LeanNative.RV32Leaf.run_append
+  , ``LeanNative.RV32Leaf.equality_fields
+  , ``LeanNative.RV32Leaf.equality_mutant
   , ``LeanNative.RV32Leaf.branch_taken
   , ``LeanNative.RV32Leaf.branch_fallthrough
   , ``LeanNative.RV32Leaf.inverted_branch
