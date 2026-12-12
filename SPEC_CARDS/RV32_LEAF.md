@@ -23,7 +23,8 @@ current registers. `Reaches` requires successful execution for exactly the
 given number of steps and a postcondition on the final state. The client must
 prove both feasible outcomes, the return PC, result and register preservation.
 The model also supports BLTU/BGEU (signed PC-relative displacement), C.MV,
-non-hint C.ADDI, C.SUB, C.XOR, C.OR and C.AND. These additions do not broaden
+LUI, ADDI, C.J, non-hint C.ADDI, C.SUB, C.XOR, C.OR and C.AND. LUI uses
+the same immediate-add semantics with x0 as its source. These additions do not broaden
 the two-instruction `Valid` certificate.
 
 **Witness and counterexamples.** `LeanNative/Proofs/RV32Leaf.lean` checks

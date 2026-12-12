@@ -32,6 +32,8 @@ inductive Inst where
   | alu (op : Op) (dst src1 src2 : Reg)
   | compact (op : Op) (dst src1 src2 : Reg)
   | addi (dst : Reg) (imm : UInt32)
+  | immediate (dst src : Reg) (imm : UInt32)
+  | jump (offset : UInt32)
   | branch (onLess : Bool) (src1 src2 : Reg) (offset : UInt32)
   | jr (src : Reg)
   deriving DecidableEq, Repr
@@ -39,6 +41,11 @@ inductive Inst where
 def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by decide)⟩
 
 def decode32 (word : Nat) : Option Inst := do
+  if word % 128 = 55 ∧ word < 2 ^ 32 then
+    return .immediate (regAt word 7) 0 (UInt32.ofNat (word / 4096 * 4096))
+  if word % 128 = 19 ∧ word / 4096 % 8 = 0 ∧ word < 2 ^ 32 then
+    let imm := UInt32.ofNat (word / 2 ^ 20 % 2048) - (if word / 2 ^ 31 = 1 then 2048 else 0)
+    return .immediate (regAt word 7) (regAt word 15) imm
   if word % 128 = 99 then
     let kind := word / 4096 % 8
     guard (word < 2 ^ 32 ∧ (kind = 6 ∨ kind = 7))
@@ -58,6 +65,11 @@ def decode32 (word : Nat) : Option Inst := do
 
 def decode16 (half : Nat) : Option Inst := do
   let src := regAt half 7
+  if half / 8192 = 5 ∧ half % 4 = 1 then
+    let low := half / 8 % 8 * 2 + half / 2048 % 2 * 16 + half / 4 % 2 * 32
+    let mid := half / 128 % 2 * 64 + half / 64 % 2 * 128 + half / 512 % 4 * 256
+    let offset := UInt32.ofNat (low + mid + half / 256 % 2 * 1024)
+    return .jump (offset - (if half / 4096 % 2 = 1 then 2048 else 0))
   if half / 8192 = 0 ∧ half % 4 = 1 then
     let imm := UInt32.ofNat (half / 4 % 32) - (if half / 4096 = 1 then 32 else 0)
     guard (src ≠ 0 ∧ imm ≠ 0)
@@ -95,6 +107,9 @@ def execute (state : State) (inst : Inst) : State :=
     { next with pc := state.pc + 2 }
   | .addi dst imm =>
     { state.write dst (state.read dst + imm) with pc := state.pc + 2 }
+  | .immediate dst src imm =>
+    { state.write dst (state.read src + imm) with pc := state.pc + 4 }
+  | .jump offset => { state with pc := state.pc + offset }
   | .branch onLess src1 src2 offset =>
     let taken := decide (state.read src1 < state.read src2) == onLess
     { state with pc := state.pc + (if taken then offset else 4) }

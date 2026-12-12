@@ -49,4 +49,11 @@ theorem inverted_branch : (run (fun addr => if addr = 1 then some 0x73 else bran
 theorem backwards_branch : decode32 0xfeb66ee3 = some (.branch true 12 11 0xfffffffc) := by
   decide +kernel
 
+theorem immediate_fields : decode32 0x00053537 = some (.immediate 10 0 0x53000) ∧
+    decode32 0xfff50513 = some (.immediate 10 10 0xffffffff) ∧
+    decode16 0xbffd = some (.jump 0xfffffffe) := by decide +kernel
+
+theorem jump_mutant : decode16 0xa029 = some (.jump 10) ∧
+    decode16 0xa829 ≠ some (.jump 10) := by decide +kernel
+
 end LeanNative.RV32Leaf
