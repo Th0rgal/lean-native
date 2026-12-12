@@ -68,14 +68,38 @@ def stackExec (state : Machine) (op : StackOp) : Machine :=
   if op.saving then ⟨next, RV32Word.store state.data addr (state.cpu.read op.reg)⟩
   else ⟨next.write op.reg (RV32Word.load state.data addr), state.data⟩
 
+structure Load where
+  base : Reg
+  dst : Reg
+  displacement : UInt32
+  deriving DecidableEq, Repr
+
+def loadAt (fetch : Fetch) (pc : UInt32) : Option Load := do
+  guard (pc.toNat % 2 = 0)
+  let low ← halfword fetch pc
+  guard (low % 128 = 3 ∧ low / 4096 % 8 = 4)
+  let high ← halfword fetch (pc + 2)
+  let word := low + 65536 * high
+  let displacement := UInt32.ofNat (word / 2 ^ 20) - (if word / 2 ^ 31 = 1 then 4096 else 0)
+  return ⟨regAt word 15, regAt word 7, displacement⟩
+
+def Load.address (load : Load) (cpu : State) := cpu.read load.base + load.displacement
+
+def readByte (state : Machine) (load : Load) : Machine :=
+  let next := { state.cpu with pc := state.cpu.pc + 4 }
+  ⟨next.write load.dst (state.data (load.address state.cpu)).toUInt32, state.data⟩
+
 def step (fetch : Fetch) (allowed : Writable) (state : Machine) : Option Machine := do
   if let some next := RV32Leaf.step fetch state.cpu then return ⟨next, state.data⟩
   if let some store := storeAt fetch state.cpu.pc then
     guard (allowed (store.address state.cpu))
     return write state store
-  let op ← stackAt fetch state.cpu.pc
-  guard (wordAllowed allowed (op.address state.cpu))
-  return stackExec state op
+  if let some op := stackAt fetch state.cpu.pc then
+    guard (wordAllowed allowed (op.address state.cpu))
+    return stackExec state op
+  let load ← loadAt fetch state.cpu.pc
+  guard (allowed (load.address state.cpu))
+  return readByte state load
 
 def run (fetch : Fetch) (allowed : Writable) : Nat → Machine → Option Machine
   | 0, state => some state
@@ -113,6 +137,15 @@ theorem stack_next {fetch : Fetch} {allowed : Writable} {state : Machine} {fuel 
     (permitted : wordAllowed allowed (op.address state.cpu) = true) :
     run fetch allowed (fuel + 1) state = run fetch allowed fuel (stackExec state op) := by
   simp [run, step, RV32Leaf.step, notReg, notByte, decoded, permitted]
+  rfl
+
+theorem load_next {fetch : Fetch} {allowed : Writable} {state : Machine} {fuel : Nat}
+    (load : Load) (notReg : fetchInst fetch state.cpu.pc = none)
+    (notByte : storeAt fetch state.cpu.pc = none) (notStack : stackAt fetch state.cpu.pc = none)
+    (decoded : loadAt fetch state.cpu.pc = some load)
+    (permitted : allowed (load.address state.cpu) = true) :
+    run fetch allowed (fuel + 1) state = run fetch allowed fuel (readByte state load) := by
+  simp [run, step, RV32Leaf.step, notReg, notByte, notStack, decoded, permitted]
   rfl
 
 theorem run_append {fetch : Fetch} {allowed : Writable} {start middle : Machine} {first : Nat}

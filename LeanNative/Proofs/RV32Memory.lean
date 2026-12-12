@@ -42,4 +42,32 @@ theorem stack_offset_mutant :
     (run (fun addr => if addr = 2 then some 0x22 else stackImage addr) (fun _ => true) 2
       (stackStart 16)).map (fun final => final.cpu.read 8) = some 0xffffffff := by decide +kernel
 
+-- lbu x1, -1(x10). Changing the first byte to 0x03 selects x0.
+private def loadImage : RV32Leaf.Fetch := fun addr =>
+  ([0x83, 0x40, 0xf5, 0xff] : List UInt8)[addr.toNat]?
+
+private def loadStart : Machine :=
+  { initial with data := fun addr => if addr = 31 then 0x80 else 0x11 }
+
+theorem load_witness :
+    (step loadImage (· == 31) loadStart).map (fun final =>
+      (final.cpu.pc, final.cpu.read 1, final.cpu.read 10, final.data 31)) =
+      some (4, 128, 32, 128) := by decide +kernel
+
+private def loadZeroImage : RV32Leaf.Fetch := fun addr =>
+  if addr = 0 then some 0x03 else loadImage addr
+
+theorem load_x0_witness :
+    (step loadZeroImage (· == 31) loadStart).map (fun final =>
+      (final.cpu.pc, final.cpu.read 0, final.cpu.regs 0, final.cpu.read 1)) =
+      some (4, 0, 0x1234, 0x1234) := by decide +kernel
+
+theorem load_denied :
+    (step loadImage (· == 32) loadStart).isNone = true ∧
+    (step loadZeroImage (· == 32) loadStart).isNone = true := by decide +kernel
+
+theorem load_signed_opcode_mutant :
+    (step (fun addr => if addr = 1 then some 0 else loadImage addr)
+      (fun _ => true) loadStart).isNone = true := by decide +kernel
+
 end LeanNative.RV32Memory

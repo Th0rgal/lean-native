@@ -41,6 +41,12 @@ address or substituting a halfword store prevents completion. Separate immutable
 fetch and ordinary data maps assume no code aliasing or MMIO side effects.
 This does not establish that the board enforces the permission predicate.
 
+**Unsigned byte loads.** LBU uses the same permission predicate as SB at
+the base plus sign-extended 12-bit displacement modulo 2^32. It zero-extends
+the selected byte without changing memory. A load targeting x0 still checks
+permission. Witnesses cover displacement -1 and byte 0x80; denied accesses
+and the unsupported signed LB encoding fail closed.
+
 **Stack words.** `C.SWSP` and `C.LWSP` require word alignment and permission
 on all four bytes. For these instructions the same predicate grants both read
 and write access to ordinary RAM. Loads into x0 are rejected. `RV32Word.load_store`
