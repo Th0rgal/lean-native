@@ -17,7 +17,18 @@ v3 Steps 0/0b and Waves 1, 1b, 2 and 3 are on `main` (Wave 3 closed by [#50](htt
 
 | Active Track | Active Path Globs | Current Scope |
 | :--- | :--- | :--- |
-| *(none in flight)* | `LeanNative/IR/**`, `LeanNative/Backend/**` | Waves 1–3 landed. Overlap warning still applies to these globs. |
+| Ingest semantics | `LeanNative/Semantics/LCNF*`, `LeanNative/Proofs/Ingest/**` | [#228](https://github.com/Th0rgal/lean-native/pull/228) is a draft. Coordinate changes to the source model there. |
+| Scalar instruction subset | `LeanNative/Proofs/Lowering/Scalar*.lean` | [#147](https://github.com/Th0rgal/lean-native/pull/147) concerns instruction membership, not execution equivalence. |
+
+### Verification milestones and acceptance evidence
+
+Baseline: `a6a012a`. Check current heads before claiming work. The rows below describe dependencies, not additional CI path rules.
+
+1. **Agree on observations.** [The ingest validator](LeanNative/Proofs/Ingest/IngestCert.lean) proves uniqueness of a validated translation. Review the proposed source semantics separately against Lean's impure IR, including world erasure, reset/reuse timing, external effects and failure. A proof starting with a successful evaluation does not establish divergence preservation or behavior on failing runs.
+2. **Connect the production boundaries.** At #228 `9e00ad2e`, `ingest_sound_final` derives `OmniEval` from `LCNFEval`. Feed that derivation to [`pipeline_lower_sim`](LeanNative/Proofs/Lowering/PipeLower.lean) for the **same** declaration, module environment and postcondition. Show how ingestion establishes lookup, argument binding and call admission. Preserve the oracle hypotheses, observable postcondition, argument normalization and fuel bound. Require a real source witness, a rejected mutant and kernel axiom audit before counting a composed result.
+3. **Check the executed artifact.** Bind the simulated function to the emitted module and exact IR text. [Printer/parser roundtrip](LeanNative/Backend/LLVMLower.lean) checks internal representation. Track LLVM undefined behavior, ABI/runtime agreement and external toolchain fidelity separately. `lfModule` permits guards emitting `condBr`; [the instruction subset](LeanNative/Proofs/Lowering/LLVMSubset.lean) rejects that terminator. Neither subset membership nor a passing fragment test replaces execution evidence.
+4. **Measure coverage.** Pin the source revision, workload, declaration identities and denominator. For ingest, optimization, lowering and composition, distinguish a passed executable check, a kernel-checked theorem with discharged premises, an external assumption and an open obligation. Report whole-module closure and hot-path weights separately. Never add stage percentages to estimate composition.
+5. **Open independent optimization tasks.** Start with a rewrite checked by [`landDagModule_refinesOn`](LeanNative/Proofs/Passes/DagLandProofs.lean), a replacement proved against a reference, and a strategy composed from proven passes. Keep search outside production. Each task needs a frozen contract, pinned inputs, allowed paths, rejection tests, fallback, reproduction command and independent consumer check. Promote only the validated implementation measured on the workload. Record compile time, generated runtime and memory separately; require matching outputs, zero errors and at least 11 interleaved trials with gain at least twice measured A/A noise.
 
 ---
 
