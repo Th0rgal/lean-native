@@ -40,8 +40,8 @@ def check(project, definitions, body, expected=None):
 
 
 if __name__ == '__main__':
-    probe = 'import Lean\ndef choiceProbe : Nat := Classical.choice (inferInstance : Nonempty Nat)\n'
-    rejection = subprocess.run(['lean', '-j2', '--stdin'], input=probe + axiom_guard(['choiceProbe']),
+    probe = 'import LeanNative.Proofs.AxiomCone\ndef choiceProbe : Nat := Classical.choice (inferInstance : Nonempty Nat)\n'
+    rejection = subprocess.run(['lake', 'env', 'lean', '-j2', '--stdin'], input=probe + axiom_guard(['choiceProbe']),
                                text=True, cwd=ROOT, env=dict(os.environ, ELAN_TOOLCHAIN=TOOLCHAIN),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     if rejection.returncode != 1 or 'unexpected axiom Classical.choice in choiceProbe' not in rejection.stdout:
@@ -56,6 +56,17 @@ if __name__ == '__main__':
         target = 'def Example.mix := helper\n'
         check(root, helper, target)
         verify_mix(root)
+        check(root, 'partial def unusedSpin (x : UInt32) : UInt32 := unusedSpin x\n',
+              'def Example.mix (x y : UInt32) := let _ := unusedSpin x; x + y\n')
+        try:
+            with redirect_stdout(StringIO()):
+                verify_mix(root)
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1 or 'unusedSpin (p-flagged declaration)' not in (error.stdout or ''):
+                raise RuntimeError(error.stdout) from error
+        else:
+            raise RuntimeError('verify accepted a transitive partial definition')
+        check(root, helper, target)
         stale = root / '.lake/build/lib/lean/Example/Defs.olean'
         stale.parent.mkdir(parents=True)
         subprocess.run(['lean', '-j2', '-o', stale, 'Example/Defs.lean'], cwd=root, check=True,
@@ -82,4 +93,4 @@ if __name__ == '__main__':
                 raise
         else:
             raise RuntimeError('accepted toolchain-package shadowing')
-        print('PASS: full verify, symlink, two-hop imports, stale object, module, namespace, package shadowing')
+        print('PASS: full verify, partial helper, symlink, two-hop imports, stale object, module, namespace, package shadowing')

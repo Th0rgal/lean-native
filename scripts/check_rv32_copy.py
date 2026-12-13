@@ -20,7 +20,7 @@ def check(length, directory):
                     '-x', 'c', '-', '-o', elf], input=code, text=True, check=True)
     snapshot = elf.read_bytes()
     images = extract(elf, [name], 'LeanNative.Semantics.RV32CopyRange', namespace)
-    proof = 'import Lean\n' + images + f'''
+    proof = 'import LeanNative.Proofs.AxiomCone\n' + images + f'''
 namespace {namespace}
 open LeanNative LeanNative.RV32CopyRange LeanNative.RV32Scalar
 example : imageUsesRVC = false ∧ {name}Bytes.length = 8 * {length} + 4 := by decide +kernel

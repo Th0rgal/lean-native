@@ -150,7 +150,7 @@ def verify(elf, suite, lean, env):
     imports, body = proof.split('\n', 1)
     guard = source_guard(suite.source, suite.namespace, suite.kernels)
     result = subprocess.run([*lean, '--stdin'], env=env,
-                            input='import Lean\n' + imports + '\n' + guard + body + audit,
+                            input='import LeanNative.Proofs.AxiomCone\n' + imports + '\n' + guard + body + audit,
                             text=True, cwd=ROOT, stdout=subprocess.PIPE)
     print(result.stdout, end='')
     result.check_returncode()
@@ -173,7 +173,7 @@ if __name__ == '__main__':
     suite = (WRITE_LOOP if args.write_loop else FOLD if args.fold else XOR if args.xor
              else CHECKSUM if args.checksum else COPY)
     if not args.no_build:
-        subprocess.run(['lake', 'build', 'LeanNative.Proofs.' + suite.module, 'lean-native'],
+        subprocess.run(['lake', 'build', 'LeanNative.Proofs.AxiomCone', 'LeanNative.Proofs.' + suite.module, 'lean-native'],
                        cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as temp:
         elf = build(Path(temp), suite)

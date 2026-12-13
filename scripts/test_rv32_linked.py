@@ -63,7 +63,10 @@ def mutations(elf, compact=False):
     yield 'wrong count mask', patch((masked, 0x0ff5f593, 0x07f5f593)), 'case init'
     if struct.unpack_from('<I', data, 36)[0] == 1:
         yield 'compressed seed changed', patch((seed, 0xc5890545, 0xc5890549)), 'case init'
+        yield 'compressed preheader clobbers s0', patch((seed, 0xc5890545, 0xc5890445)), 'invalid loop preheader'
+        yield 'compressed guard removed', patch((seed, 0xc5890545, 0x05050545)), 'recursive wrapper requires'
         invalid = 'invalid loop layout'
+        yield 'compressed loop trailing instruction', patch((loop_entry + 8, 12, 14)), invalid
         yield 'compressed guard skips return', patch((loop, 0x8d2dc589, 0x8d2dc591)), invalid
         yield 'compressed wrong back edge', patch((loop + 8, 0x8082fded, 0x8082fde5)), invalid
         yield 'compressed wrong return', patch((loop + 8, 0x8082fded, 0x8102fded)), invalid

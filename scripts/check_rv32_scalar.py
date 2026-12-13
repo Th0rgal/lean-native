@@ -183,18 +183,23 @@ def axiom_guard(roots):
     return '''
 open Lean Elab Command in
 run_cmd do
-  for root in [ROOTS] do
+  let roots := [ROOTS]
+  for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
       unless [``propext, ``Quot.sound].contains dep do
         throwError "unexpected axiom {dep} in {root}"
     logInfo m!"{root}: {deps}"
+  let violations := LeanNative.Proofs.auditExecutableCone (← getEnv) roots
+  unless violations.isEmpty do
+    throwError "RV32 dependency audit rejected {LeanNative.Proofs.renderConeViolations violations}"
 '''.replace('ROOTS', targets)
 
 
 def verify(directory, source, namespace, names, images, project):
     lean, env = fresh_source(directory, source, project)
-    proof = 'import LeanNative.Proofs.RV32ScalarTactic\n' + images + source_guard(source, namespace, names)
+    proof = ('import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32ScalarTactic\n'
+             + images + source_guard(source, namespace, names))
     proof += f'\nnamespace {namespace}\n'
     for name in names:
         target = f'_root_.{namespace}.{name}'

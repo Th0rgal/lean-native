@@ -211,7 +211,8 @@ def verify(elf, lean, env, nested=False):
             roots.append(f'{scope}.{name}_correct')
     body += f'end {scope}\n'
     audit = axiom_guard(roots)
-    result = subprocess.run([*lean, '--stdin'], input=imports + guard + body + audit,
+    result = subprocess.run([*lean, '--stdin'],
+                            input='import LeanNative.Proofs.AxiomCone\n' + imports + guard + body + audit,
                             cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(result.stdout, end='')
     result.check_returncode()
@@ -231,7 +232,7 @@ if __name__ == '__main__':
     if args.nested:
         OUTPUT = OUTPUT.with_name('RV32NestedImages.lean')
     if not args.no_build:
-        subprocess.run(['lake', 'build', 'LeanNative.Semantics.RV32Nested', 'LeanNative.Proofs.RV32ScalarTactic',
+        subprocess.run(['lake', 'build', 'LeanNative.Proofs.AxiomCone', 'LeanNative.Semantics.RV32Nested', 'LeanNative.Proofs.RV32ScalarTactic',
                         'lean-native'], cwd=ROOT, env=dict(os.environ, ELAN_TOOLCHAIN=TOOLCHAIN), check=True)
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp).resolve()

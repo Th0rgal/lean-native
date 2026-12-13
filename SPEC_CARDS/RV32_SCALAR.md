@@ -4,6 +4,16 @@
 linked function image at its entry PC. The input arguments are a0 and a1.
 The source is trusted project code, not an untrusted Lean plugin or tactic.
 
+**Replay audit.** Each generated proof root must pass `Lean.collectAxioms`
+with only `propext` and `Quot.sound`, then `auditExecutableCone` checks
+reachable declarations outside the toolchain. Lean 4.36 can expose a partial
+helper as an opaque constant, so the replay also checks the safety flag of
+its `Compiler.mkUnsafeRecName` companion. A regression uses an unused call
+through a two-hop import that previously passed the axiom check alone.
+This does not validate `extern`, `implemented_by`, plugins or the compiler's
+runtime substitutions. The repository-wide kernel audit uses the same walk
+without the additional executable-companion check.
+
 **Guarantee.** `RV32Scalar.compile_correct` proves a validated expression for
 arbitrary decoded straight-line blocks. `source_correct` connects a successful
 `inferImage` and an all-register-file equation to `Implements` for the actual
@@ -167,7 +177,8 @@ size, reassociated constant, prefix destination and physical load address indepe
 It also corrupts the zero guard, back edge, decrement and accumulator update.
 Preheader mutations change the seed, mask or destination, or remove the guard.
 The RVC build of the same fifteen kernels separately mutates both compressed
-branches, the compressed return register, counter and accumulator.
+branches, the compressed return register, counter, accumulator, preheader
+destination, missing guard and extended loop symbol.
 The loop-drop mutations replace recursion with a scalar or one branch. The
 driver rejects recursive sources lacking a recognized loop before simplification;
 `loop_extent` checks trailing bytes independently. Timeouts and recursion-limit
