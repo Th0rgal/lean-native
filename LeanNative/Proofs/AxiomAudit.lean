@@ -4,6 +4,7 @@ import LeanNative.Proofs.RV32Leaf
 import LeanNative.Proofs.RV32Memory
 import LeanNative.Proofs.RV32Block
 import LeanNative.Proofs.RV32Scalar
+import LeanNative.Proofs.RV32Words
 import LeanNative.Proofs.RV32ByteCopy
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
@@ -159,6 +160,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.scalar_block
   , ``LeanNative.RV32Scalar.run_loaded
   , ``LeanNative.RV32Scalar.Bounded.loaded
+  , ``LeanNative.RV32Scalar.Bounded.firstExit
+  , ``LeanNative.RV32Scalar.FirstExitResult.agree
+  , ``LeanNative.RV32Words.validate
+  , ``LeanNative.RV32Words.Validated.firstExit
+  , ``LeanNative.RV32Words.disjoint
+  , ``LeanNative.RV32Words.distribute
   , ``LeanNative.RV32Scalar.Bounded.prepend
   , ``LeanNative.RV32Scalar.decision_correct
   , ``LeanNative.RV32Scalar.prefix_source_correct
@@ -1568,6 +1575,9 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
       (`LeanNative.RV32PairIteration).isPrefixOf name ||
+      (`LeanNative.RV32Words).isPrefixOf name ||
+      name == ``LeanNative.RV32Scalar.Bounded.firstExit ||
+      name == ``LeanNative.RV32Scalar.FirstExitResult.agree ||
       (`LeanNative.RV32CheckedStores).isPrefixOf name ||
       (`LeanNative.RV32StoreTrace).isPrefixOf name ||
       (`LeanNative.RV32Packet).isPrefixOf name

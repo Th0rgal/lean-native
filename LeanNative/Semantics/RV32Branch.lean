@@ -197,22 +197,22 @@ theorem BoundedImplements.place {pc : UInt32} {bytes : List UInt8} {source : UIn
     (fits : pc.toNat + bytes.length ≤ 2^32) : Placed compressed pc bytes source :=
   ⟨entry, widths, fits, image_loaded fits, impl, fun _ mapped => impl.abi compressed mapped⟩
 
-def FirstExit (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
-    (source : UInt32 → UInt32 → UInt32) : Prop :=
+def FirstExitResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (result : (Reg → UInt32) → UInt32) : Prop :=
   ∃ bound : Nat, ∀ regs : Reg → UInt32, aligned compressed (regs 1) → image pc bytes (regs 1) = none →
     ∃ steps : Nat, 0 < steps ∧ steps ≤ bound ∧ ∀ fetch, Loaded fetch pc bytes →
       ∀ (allowed : Writable) (data : Bytes), ∃ final : State,
         RV32Memory.run fetch allowed steps ⟨⟨pc, regs⟩, data⟩ = some ⟨final, data⟩ ∧
-        final.pc = regs 1 ∧ final.read 10 = source (regs 10) (regs 11) ∧
+        final.pc = regs 1 ∧ final.read 10 = result regs ∧
         (∀ reg, temporary reg = false → final.read reg = (State.mk pc regs).read reg) ∧
         ∀ index, index < steps → ∃ middle inst,
           RV32Memory.run fetch allowed index ⟨⟨pc, regs⟩, data⟩ = some ⟨middle, data⟩ ∧
           middle.pc ≠ regs 1 ∧ fetchInst (image pc bytes) middle.pc = some inst ∧
           fetchInst fetch middle.pc = some inst
 
-theorem Placed.firstExit {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
-    {compressed : Bool} (placed : Placed compressed pc bytes source) : FirstExit compressed pc bytes source := by
-  obtain ⟨bound, runs⟩ := placed.execution.isolated
+theorem Bounded.firstExit {pc : UInt32} {bytes : List UInt8} {result : (Reg → UInt32) → UInt32}
+    {compressed : Bool} (impl : Bounded (image pc bytes) pc result) : FirstExitResult compressed pc bytes result := by
+  obtain ⟨bound, runs⟩ := impl
   refine ⟨bound, fun regs link outside => ?_⟩
   obtain ⟨steps, positive, limit, run⟩ := runs regs
   refine ⟨steps, positive, limit, fun fetch mapped allowed data => ?_⟩
@@ -227,12 +227,19 @@ theorem Placed.firstExit {pc : UInt32} {bytes : List UInt8} {source : UInt32 →
     by_cases even : (regs 1).toNat % 2 = 0 <;>
       simp [fetchInst, halfword, outside, even, guard, failure, Alternative.failure, Option.bind] at decoded
 
-theorem FirstExit.unique {pc : UInt32} {bytes : List UInt8} {left right : UInt32 → UInt32 → UInt32}
-    {compressed : Bool} (first : FirstExit compressed pc bytes left) (second : FirstExit compressed pc bytes right)
-    {fetch : Fetch} (mapped : Loaded fetch pc bytes) {link : UInt32}
-    (alignedLink : aligned compressed link) (outside : image pc bytes link = none) : left = right := by
-  funext arg other
-  let regs : Reg → UInt32 := fun reg => if reg = 10 then arg else if reg = 11 then other else link
+def FirstExit (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (source : UInt32 → UInt32 → UInt32) : Prop :=
+  FirstExitResult compressed pc bytes (fun regs => source (regs 10) (regs 11))
+
+theorem Placed.firstExit {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
+    {compressed : Bool} (placed : Placed compressed pc bytes source) : FirstExit compressed pc bytes source :=
+  placed.execution.isolated.firstExit
+
+theorem FirstExitResult.agree {pc : UInt32} {bytes : List UInt8} {left right : (Reg → UInt32) → UInt32}
+    {compressed : Bool} (first : FirstExitResult compressed pc bytes left)
+    (second : FirstExitResult compressed pc bytes right) {fetch : Fetch} (mapped : Loaded fetch pc bytes)
+    (regs : Reg → UInt32) (alignedLink : aligned compressed (regs 1))
+    (outside : image pc bytes (regs 1) = none) : left regs = right regs := by
   obtain ⟨_, runLeft⟩ := first
   obtain ⟨_, runRight⟩ := second
   obtain ⟨steps, _, _, execLeft⟩ := runLeft regs alignedLink outside
@@ -249,6 +256,14 @@ theorem FirstExit.unique {pc : UInt32} {bytes : List UInt8} {left right : UInt32
   · obtain ⟨_, _, ran, distinct, _⟩ := beforeLeft count later
     cases Option.some.inj (ran.symm.trans ranRight)
     exact False.elim (distinct exitRight)
+
+theorem FirstExit.unique {pc : UInt32} {bytes : List UInt8} {left right : UInt32 → UInt32 → UInt32}
+    {compressed : Bool} (first : FirstExit compressed pc bytes left) (second : FirstExit compressed pc bytes right)
+    {fetch : Fetch} (mapped : Loaded fetch pc bytes) {link : UInt32}
+    (alignedLink : aligned compressed link) (outside : image pc bytes link = none) : left = right := by
+  funext arg other
+  let regs : Reg → UInt32 := fun reg => if reg = 10 then arg else if reg = 11 then other else link
+  exact FirstExitResult.agree first second mapped regs alignedLink outside
 
 theorem Implements.toBounded {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
     (impl : Implements pc bytes source) : BoundedImplements pc bytes source :=

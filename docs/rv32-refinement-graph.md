@@ -1,5 +1,14 @@
 # RV32 refinement graph
 
+## Register-only word functions
+
+`RV32Words.Validated` binds a curried Lean function to one through eight
+consecutive argument registers. `rv32_words` checks the linked leaf and
+proves its inferred expression equals that source on every register file.
+`Bounded.firstExit` transports the result to loaded execution, including
+the unchanged memory, register frame and all pre-return fetches. See the
+[word spec card](../SPEC_CARDS/RV32_WORDS.md) for scope and replay.
+
 ## Checked arena with paired RV32 registers
 
 `RV32PairSource.Recurrence.represents` connects descending `USize` copy and

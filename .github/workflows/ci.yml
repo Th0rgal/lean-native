@@ -249,6 +249,7 @@ jobs:
         run: |
           work=$(mktemp -d)
           python3 -B scripts/check_rv32_scalar.py --elf-out "$work/kernels.elf"
+          python3 -B scripts/check_rv32_crypto_words.py
           python3 -B scripts/test_rv32_linked.py "$work/kernels.elf"
           python3 -B scripts/test_rv32_conditional.py
 
