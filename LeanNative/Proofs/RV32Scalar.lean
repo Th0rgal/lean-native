@@ -69,6 +69,21 @@ theorem wrong_direction :
       (fun decision => decision.eval (fun reg => if reg = 10 then 1 else 2)) = some 2 ∧
     minimum 1 2 ≠ 2 := by decide +kernel
 
+theorem reversed_minimum : ¬ FirstExit false minimumPC (minimumBytes.set 1 0x74) minimum := by
+  intro claimed
+  have actual : BoundedImplements minimumPC (minimumBytes.set 1 0x74) maximum := by rv32_validate
+  have placed : Placed false minimumPC (minimumBytes.set 1 0x74) maximum :=
+    actual.place (by unfold aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
+  have same := claimed.unique placed.firstExit placed.witness (link := 0x400)
+    (by unfold aligned; decide) (by decide +kernel)
+  exact (by decide +kernel : minimum 1 2 ≠ maximum 1 2) (congrFun (congrFun same 1) 2)
+
+theorem loop_extent :
+    (inferCounted foldDownPC foldDownBytes).map (checkCounted foldDownPC (foldDownBytes ++ [0, 0])) =
+      some false ∧
+    (inferCounted foldDownPC foldDownBytes).map (checkCounted foldDownPC foldDownBytes) = some true := by
+  decide +kernel
+
 theorem rejected_images :
     inferImage mixPC (mixBytes.set 0 0) = none ∧
     inferImage mixPC (mixBytes.set 0 0x33 |>.set 1 0xc4) = none ∧

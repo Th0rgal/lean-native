@@ -50,7 +50,7 @@ def build(directory, suite):
     return elf
 
 
-def check_mutations(elf, suite):
+def check_mutations(elf, suite, lean, env):
     report, = json.loads(subprocess.check_output([
         'llvm-readobj-18', '--elf-output-style=JSON', '--sections', '--symbols', elf]))
     text, = [row['Section'] for row in report['Sections'] if row['Section']['Name']['Name'] == '.text']
@@ -73,7 +73,7 @@ def check_mutations(elf, suite):
                            f'example : checkImage {entry}PC {entry}Bytes {suite.kernels[name] - 1} = false '
                            ':= by decide +kernel', f'end {label}_{entry}'])
     proofs.append(f'end {suite.namespace}')
-    subprocess.run(['lake', 'env', 'lean', '-j2', '-DwarningAsError=true', '--stdin'],
+    subprocess.run([*lean, '--stdin'], env=env,
                    input='\n'.join(proofs), text=True, cwd=ROOT, check=True)
     malformed = bytearray(data)
     malformed[36] = 8
@@ -88,14 +88,14 @@ def check_mutations(elf, suite):
     print(f'Kernel rejected {3 * len(suite.entries)} instruction mutations; extractor rejected RV32E flags')
 
 
-def verify(elf, suite):
+def verify(elf, suite, lean, env):
     snapshot = elf.read_bytes()
     print('ELF SHA256', sha256(snapshot).hexdigest(), flush=True)
     proof = extract(elf, suite.entries, 'LeanNative.Proofs.' + suite.module, suite.namespace)
     proof += f'\nnamespace {suite.namespace}\n\nexample : imageUsesRVC = false := by decide +kernel\n\n'
     roots = []
     for entry, name in suite.entries.items():
-        args = f'{entry}PC {entry}Bytes {suite.kernels[name] - 1} {name}'
+        args = f'{entry}PC {entry}Bytes {suite.kernels[name] - 1} _root_.{suite.namespace}.{name}'
         proof += (f'theorem {entry}_placed : Placed {args} := by\n'
                   f'  {suite.tactic} {name}\n\n')
         roots.append(f'``{suite.namespace}.{entry}_placed')
@@ -112,9 +112,10 @@ run_cmd do
         throwError "unexpected axiom {dep} in {root}"
     logInfo m!"{root}: {deps}"
 '''.replace('ROOTS', ', '.join(roots))
-    lean, env = fresh_source(elf.parent, suite.source, ROOT)
+    imports, body = proof.split('\n', 1)
+    guard = source_guard(suite.source, suite.namespace, suite.kernels)
     result = subprocess.run([*lean, '--stdin'], env=env,
-                            input='import Lean\n' + proof + source_guard(suite.source, suite.namespace, suite.kernels) + audit,
+                            input='import Lean\n' + imports + '\n' + guard + body + audit,
                             text=True, cwd=ROOT, stdout=subprocess.PIPE)
     print(result.stdout, end='')
     result.check_returncode()
@@ -136,9 +137,10 @@ if __name__ == '__main__':
                        cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as temp:
         elf = build(Path(temp), suite)
-        generated = verify(elf, suite)
+        lean, env = fresh_source(elf.parent, suite.source, ROOT)
+        generated = verify(elf, suite, lean, env)
         if args.mutations:
-            check_mutations(elf, suite)
+            check_mutations(elf, suite, lean, env)
         if args.write:
             suite.output.write_text(generated)
         elif suite.output.read_text() != generated:

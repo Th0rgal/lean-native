@@ -57,7 +57,7 @@ def mutations(elf, compact=False):
     minimum, _ = locate('minimum')
     mixed, _ = locate('mixedMax')
     reorder, _ = locate('reorder')
-    loop, _ = locate('foldDown')
+    loop, loop_entry = locate('foldDown')
     if struct.unpack_from('<I', data, 36)[0] == 1:
         invalid = 'invalid loop layout'
         yield 'compressed guard skips return', patch((loop, 0x8d2dc589, 0x8d2dc591)), invalid
@@ -67,6 +67,13 @@ def mutations(elf, compact=False):
         yield 'compressed wrong update', patch((loop + 4, 0x051d15fd, 0x052115fd)), 'case recurrence.e_acc'
         return
     yield 'loop guard skips return', patch((loop, 0x00058a63, 0x00058c63)), 'invalid loop layout'
+    yield 'loop trailing instruction', patch((loop_entry + 8, 24, 28)), 'invalid loop layout'
+    hashed, _ = locate('hashDown')
+    yield 'hash loop dropped', patch((hashed, 0x00058a63, 0x293),
+                                     (hashed + 16, 0xfe059ae3, 0x293)), 'recursive source requires a validated loop'
+    yield 'fold reduced to one branch', patch((loop, 0x00058a63, 0x00b07863),
+                                              (loop + 16, 0xfe059ae3, 0x8067),
+                                              (loop_entry + 8, 24, 20)), 'recursive source requires a validated loop'
     yield 'loop back edge skips XOR', patch((loop + 16, 0xfe059ae3, 0xfe059ce3)), 'invalid loop layout'
     yield 'counter increments', patch((loop + 8, 0xfff58593, 0x00158593)), 'loop counter does not decrement'
     yield 'incorrect recurrence', patch((loop + 12, 0x00750513, 0x00850513)), 'case recurrence.e_acc'

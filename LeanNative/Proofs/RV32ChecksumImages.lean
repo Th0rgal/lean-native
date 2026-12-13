@@ -34,28 +34,28 @@ namespace LeanNative.RV32Checksum
 
 example : imageUsesRVC = false := by decide +kernel
 
-theorem checksumOne_placed : Placed checksumOnePC checksumOneBytes 0 checksumOne := by
+theorem checksumOne_placed : Placed checksumOnePC checksumOneBytes 0 _root_.LeanNative.RV32Checksum.checksumOne := by
   rv32_checksum checksumOne
 
-theorem checksumTwo_placed : Placed checksumTwoPC checksumTwoBytes 1 checksumTwo := by
+theorem checksumTwo_placed : Placed checksumTwoPC checksumTwoBytes 1 _root_.LeanNative.RV32Checksum.checksumTwo := by
   rv32_checksum checksumTwo
 
-theorem checksumFour_placed : Placed checksumFourPC checksumFourBytes 3 checksumFour := by
+theorem checksumFour_placed : Placed checksumFourPC checksumFourBytes 3 _root_.LeanNative.RV32Checksum.checksumFour := by
   rv32_checksum checksumFour
 
-theorem checksumEight_placed : Placed checksumEightPC checksumEightBytes 7 checksumEight := by
+theorem checksumEight_placed : Placed checksumEightPC checksumEightBytes 7 _root_.LeanNative.RV32Checksum.checksumEight := by
   rv32_checksum checksumEight
 
-theorem checksumOne___redArg_placed : Placed checksumOne___redArgPC checksumOne___redArgBytes 0 checksumOne := by
+theorem checksumOne___redArg_placed : Placed checksumOne___redArgPC checksumOne___redArgBytes 0 _root_.LeanNative.RV32Checksum.checksumOne := by
   rv32_checksum checksumOne
 
-theorem checksumTwo___redArg_placed : Placed checksumTwo___redArgPC checksumTwo___redArgBytes 1 checksumTwo := by
+theorem checksumTwo___redArg_placed : Placed checksumTwo___redArgPC checksumTwo___redArgBytes 1 _root_.LeanNative.RV32Checksum.checksumTwo := by
   rv32_checksum checksumTwo
 
-theorem checksumFour___redArg_placed : Placed checksumFour___redArgPC checksumFour___redArgBytes 3 checksumFour := by
+theorem checksumFour___redArg_placed : Placed checksumFour___redArgPC checksumFour___redArgBytes 3 _root_.LeanNative.RV32Checksum.checksumFour := by
   rv32_checksum checksumFour
 
-theorem checksumEight___redArg_placed : Placed checksumEight___redArgPC checksumEight___redArgBytes 7 checksumEight := by
+theorem checksumEight___redArg_placed : Placed checksumEight___redArgPC checksumEight___redArgBytes 7 _root_.LeanNative.RV32Checksum.checksumEight := by
   rv32_checksum checksumEight
 
 end LeanNative.RV32Checksum

@@ -101,8 +101,10 @@ run the compiler or establish build provenance. The proof driver requires an
 exact fully qualified declaration owned by the nominated module. It rebuilds
 project-local Lean imports recursively in an isolated search path, trusting
 the installed Lean toolchain and separately built validator. External projects
-must not shadow `LeanNative`; third-party package imports outside the project
-are unsupported. `python3 -B scripts/test_rv32_source.py` exercises stale helper
+must not shadow validator or toolchain packages; the repository source cone
+under `LeanNative` is restricted to `Tests`. Third-party package imports outside
+the project are unsupported. Elan uses the validator's `lean-toolchain`, not
+the external root's selection. `python3 -B scripts/test_rv32_source.py` exercises stale helper
 objects, a declaration owned by an import and a same-named root definition.
 
 **Static load contract.** Before slicing any symbol, the host checks every
@@ -142,7 +144,10 @@ size, reassociated constant, prefix destination and physical load address indepe
 It also corrupts the zero guard, back edge, decrement and accumulator update.
 The RVC build of the same thirteen kernels separately mutates both compressed
 branches, the compressed return register, counter and accumulator.
-Timeouts and recursion-limit failures fail the test. Both masked and unmasked variable rotates must
+The loop-drop mutations replace recursion with a scalar or one branch. The
+driver rejects recursive sources lacking a recognized loop before simplification;
+`loop_extent` checks trailing bytes independently. Timeouts and recursion-limit
+failures fail the test. Both masked and unmasked variable rotates must
 match the optimized negated shift count for all inputs, including counts ≥ 32.
 These integration tests exercise the extraction and proof driver; they are
 not a proof of ELF parsing.
@@ -156,6 +161,10 @@ This does not certify reentrant return links inside the symbol, identify the
 last opcode as a particular return encoding, or prove constant time. The raw
 existential step count in `Bounded` alone does not exclude execution after
 return. `stub_wrong_result` refutes a return-only stub claiming to produce 42.
+`FirstExit.unique` proves that two such certificates for the same mapped bytes
+and an available external link imply equality of the source functions. In
+`reversed_minimum`, automatic validation proves the mutated image implements
+`maximum`, so it cannot also implement `minimum`.
 
 **Boundary.** Execution in an external mapping requires `RV32Leaf.Loaded`.
 The low-level `validate` and `compile_correct` operate on a modular address

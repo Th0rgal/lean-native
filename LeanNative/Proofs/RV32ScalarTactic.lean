@@ -37,7 +37,7 @@ elab "rv32_scalar" : tactic => withMainContext do
   let some name := source.getAppFn.constName? | throwError "expected a named source definition"
   let fn := mkIdent name
   evalTactic (← `(tactic| first | rfl | decide +kernel))
-  evalTactic (← `(tactic| (intro regs; simp only [$fn:ident, LeanNative.RV32Scalar.Expr.eval,
+  evalTactic (← `(tactic| (intro regs; rw [$fn:ident] <;> simp only [LeanNative.RV32Scalar.Expr.eval,
     LeanNative.RV32Leaf.Op.eval, unsigned_order, Bool.false_eq_true, ↓reduceIte]
     <;> first | rv32_normalize | solve | repeat' first
       | rfl
@@ -71,11 +71,11 @@ elab "rv32_branch" : tactic => withMainContext do
   let some name := source.getAppFn.constName? | throwError "expected a named source definition"
   let fn := mkIdent name
   evalTactic (← `(tactic| first | rfl | decide +kernel))
-  evalTactic (← `(tactic| (intro regs; simp [$fn:ident, Decision.eval, testBranch, blockRegs, symbolic,
+  evalTactic (← `(tactic| (intro regs; rw [$fn:ident] <;> simp [Decision.eval, testBranch, blockRegs, symbolic,
     LeanNative.RV32Leaf.State.read, LeanNative.RV32Scalar.Expr.eval, LeanNative.RV32Leaf.Op.eval,
     minimum_strict, UInt32.max_def, UInt32.add_comm, UInt32.xor_comm]
     <;> first | rfl | simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
-    <;> (repeat' split) <;> first | rfl | (apply UInt32.toNat_inj.mp; omega) | omega)))
+    <;> (repeat' split) <;> first | rfl | (apply UInt32.toNat_inj.mp; omega) | rv32_normalize | omega)))
 
 elab "rv32_counted" : tactic => withMainContext do
   let goal ← getMainGoal
@@ -101,9 +101,11 @@ elab "rv32_counted" : tactic => withMainContext do
 elab "rv32_validate" : tactic => withMainContext do
   let target ← instantiateMVars (← getMainTarget)
   unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
-  let #[pc, bytes, _] := target.getAppArgs | throwError "missing validation arguments"
+  let #[pc, bytes, source] := target.getAppArgs | throwError "missing validation arguments"
   let loop ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferCounted) pc bytes)
   if loop.isAppOfArity ``Option.some 2 then return ← evalTactic (← `(tactic| rv32_counted))
+  if let some name := source.getAppFn.constName? then
+    if ← isRecursiveDefinition name then throwError "recursive source requires a validated loop"
   let pre ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferPrefix) pc bytes)
   if pre.isAppOfArity ``Option.some 2 then evalTactic (← `(tactic| rv32_branch))
   else evalTactic (← `(tactic| (apply Implements.toBounded; rv32_scalar)))

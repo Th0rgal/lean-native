@@ -28,28 +28,28 @@ namespace LeanNative.RV32Buffers
 
 example : imageUsesRVC = false := by decide +kernel
 
-theorem copyOne_placed : Placed copyOnePC copyOneBytes 0 copyOne := by
+theorem copyOne_placed : Placed copyOnePC copyOneBytes 0 _root_.LeanNative.RV32Buffers.copyOne := by
   rv32_buffer copyOne
 
-theorem copyOne_correct : Implements copyOnePC copyOneBytes 0 copyOne := copyOne_placed.implements
+theorem copyOne_correct : Implements copyOnePC copyOneBytes 0 _root_.LeanNative.RV32Buffers.copyOne := copyOne_placed.implements
 
-theorem copyTwo_placed : Placed copyTwoPC copyTwoBytes 1 copyTwo := by
+theorem copyTwo_placed : Placed copyTwoPC copyTwoBytes 1 _root_.LeanNative.RV32Buffers.copyTwo := by
   rv32_buffer copyTwo
 
-theorem copyTwo_correct : Implements copyTwoPC copyTwoBytes 1 copyTwo := copyTwo_placed.implements
+theorem copyTwo_correct : Implements copyTwoPC copyTwoBytes 1 _root_.LeanNative.RV32Buffers.copyTwo := copyTwo_placed.implements
 
-theorem copyFour_placed : Placed copyFourPC copyFourBytes 3 copyFour := by
+theorem copyFour_placed : Placed copyFourPC copyFourBytes 3 _root_.LeanNative.RV32Buffers.copyFour := by
   rv32_buffer copyFour
 
-theorem copyFour_correct : Implements copyFourPC copyFourBytes 3 copyFour := copyFour_placed.implements
+theorem copyFour_correct : Implements copyFourPC copyFourBytes 3 _root_.LeanNative.RV32Buffers.copyFour := copyFour_placed.implements
 
-theorem copyOne___redArg_placed : Placed copyOne___redArgPC copyOne___redArgBytes 0 copyOne := by
+theorem copyOne___redArg_placed : Placed copyOne___redArgPC copyOne___redArgBytes 0 _root_.LeanNative.RV32Buffers.copyOne := by
   rv32_buffer copyOne
 
-theorem copyTwo___redArg_placed : Placed copyTwo___redArgPC copyTwo___redArgBytes 1 copyTwo := by
+theorem copyTwo___redArg_placed : Placed copyTwo___redArgPC copyTwo___redArgBytes 1 _root_.LeanNative.RV32Buffers.copyTwo := by
   rv32_buffer copyTwo
 
-theorem copyFour___redArg_placed : Placed copyFour___redArgPC copyFour___redArgBytes 3 copyFour := by
+theorem copyFour___redArg_placed : Placed copyFour___redArgPC copyFour___redArgBytes 3 _root_.LeanNative.RV32Buffers.copyFour := by
   rv32_buffer copyFour
 
 end LeanNative.RV32Buffers

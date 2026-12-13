@@ -12,6 +12,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+TOOLCHAIN = (ROOT / 'lean-toolchain').read_text().strip()
 SOURCE = "LeanNative/Tests/RV32Kernels.lean"
 OUTPUT = ROOT / "LeanNative/Proofs/RV32Images.lean"
 NAMES = ("mix", "mix2", "product", "minimum", "maximum", "difference", "cappedSum", "mixedMax",
@@ -115,12 +116,13 @@ def generate(directory, names, source, namespace, march='rv32im'):
 
 
 def fresh_source(directory, source, project):
-    scratch = directory / 'fresh'
+    project = project.resolve()
+    scratch = directory.resolve() / 'fresh'
     scratch.mkdir()
-    env = dict(os.environ, LEAN_SRC_PATH=str(project), LEAN_PATH=str(scratch))
+    env = dict(os.environ, LEAN_SRC_PATH=str(project), LEAN_PATH=str(scratch), ELAN_TOOLCHAIN=TOOLCHAIN)
     lean = ['lean', '-j2', '-DwarningAsError=true']
-    toolchain = Path(subprocess.check_output(['lean', '--print-prefix'], cwd=project,
-                                             text=True).strip()).resolve() / 'src/lean'
+    prefix = subprocess.check_output(['lean', '--print-prefix'], cwd=ROOT, env=env, text=True).strip()
+    toolchain = (Path(prefix) / 'src/lean').resolve()
     built, visiting = set(), set()
 
     def elaborate(path):
@@ -130,6 +132,10 @@ def fresh_source(directory, source, project):
             raise ValueError(f'cyclic import of {path}')
         visiting.add(path)
         relative = path.relative_to(project)
+        package = relative.with_suffix('').parts[0]
+        if package in ('Init', 'Lean', 'Std', 'Lake', 'LeanSys') or (
+                package == 'LeanNative' and (project != ROOT or relative.parts[1:2] != ('Tests',))):
+            raise ValueError(f'source shadows a validator or toolchain package: {relative}')
         output = scratch / relative.with_suffix('.olean')
         output.parent.mkdir(exist_ok=True, parents=True)
         dependencies = subprocess.check_output([*lean, '--src-deps', relative], cwd=project,
@@ -145,8 +151,6 @@ def fresh_source(directory, source, project):
     elaborate((project / source).resolve())
     library = ROOT / '.lake/build/lib/lean'
     if (scratch / 'LeanNative').exists():
-        if project != ROOT:
-            raise ValueError('external project shadows the validator package')
         for parent in sorted((scratch / 'LeanNative').rglob('*'), reverse=True) + [scratch / 'LeanNative']:
             original = library / parent.relative_to(scratch)
             if parent.is_dir() and original.is_dir():
@@ -214,6 +218,7 @@ if __name__ == "__main__":
     parser.add_argument('--namespace', default=NAMESPACE)
     parser.add_argument('names', nargs='*')
     args = parser.parse_args()
+    args.project = args.project.resolve()
     fixture = (not args.linked_elf and args.march == 'rv32im' and args.source == SOURCE
                and args.namespace == NAMESPACE and not args.names)
     if (args.project != ROOT or args.byte_loader) and not args.linked_elf:

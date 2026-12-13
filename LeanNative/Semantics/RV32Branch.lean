@@ -203,6 +203,29 @@ theorem Placed.firstExit {pc : UInt32} {bytes : List UInt8} {source : UInt32 →
     by_cases even : (regs 1).toNat % 2 = 0 <;>
       simp [fetchInst, halfword, outside, even, guard, failure, Alternative.failure, Option.bind] at decoded
 
+theorem FirstExit.unique {pc : UInt32} {bytes : List UInt8} {left right : UInt32 → UInt32 → UInt32}
+    {compressed : Bool} (first : FirstExit compressed pc bytes left) (second : FirstExit compressed pc bytes right)
+    {fetch : Fetch} (mapped : Loaded fetch pc bytes) {link : UInt32}
+    (alignedLink : aligned compressed link) (outside : image pc bytes link = none) : left = right := by
+  funext arg other
+  let regs : Reg → UInt32 := fun reg => if reg = 10 then arg else if reg = 11 then other else link
+  obtain ⟨_, runLeft⟩ := first
+  obtain ⟨_, runRight⟩ := second
+  obtain ⟨steps, _, _, execLeft⟩ := runLeft regs alignedLink outside
+  obtain ⟨count, _, _, execRight⟩ := runRight regs alignedLink outside
+  obtain ⟨lhs, ranLeft, exitLeft, valueLeft, _, beforeLeft⟩ := execLeft fetch mapped (fun _ => false) (fun _ => 0)
+  obtain ⟨rhs, ranRight, exitRight, valueRight, _, beforeRight⟩ := execRight fetch mapped (fun _ => false) (fun _ => 0)
+  rcases Nat.lt_trichotomy steps count with earlier | same | later
+  · obtain ⟨_, _, ran, distinct, _⟩ := beforeRight steps earlier
+    cases Option.some.inj (ran.symm.trans ranLeft)
+    exact False.elim (distinct exitLeft)
+  · subst count
+    cases Option.some.inj (ranLeft.symm.trans ranRight)
+    exact valueLeft.symm.trans valueRight
+  · obtain ⟨_, _, ran, distinct, _⟩ := beforeLeft count later
+    cases Option.some.inj (ran.symm.trans ranRight)
+    exact False.elim (distinct exitRight)
+
 theorem Implements.toBounded {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
     (impl : Implements pc bytes source) : BoundedImplements pc bytes source :=
   ⟨Refines.bounded impl, fun _ mapped => (impl.loaded mapped).bounded⟩

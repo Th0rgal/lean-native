@@ -51,14 +51,14 @@ theorem wrong_definition : ¬ Implements copyOnePC copyOneBytes 0 (fun dst _ _ _
   decide +kernel
 
 private def pair (pc : UInt32) : Machine :=
-  ⟨{sample.cpu with pc}, fun address => if address = 0x201 then 0 else 0x52⟩
+  ⟨{sample.cpu with pc}, fun address => if address = 0x200 || address = 0x201 then 0 else 0x52⟩
 
 private theorem second {pc : UInt32} {bytes : List UInt8} {last : Nat} {fn : Kernel last}
     (verified : Implements pc bytes last fn) (small : last < 2) :
     (RV32Permissions.run (image pc bytes) (fun _ => true) writes ((last + 1) * 2 + 1) (pair pc)).map
       (fun state => state.data 0x201) =
-      (fn ⟨#[0x52, 0]⟩ ⟨#[0x52, 0x52]⟩ small small).data[1]? := by
-  have dst : Represents (pair pc).data ((pair pc).cpu.read 10) ⟨#[0x52, 0]⟩ := by
+      (fn ⟨#[0, 0]⟩ ⟨#[0x52, 0x52]⟩ small small).data[1]? := by
+  have dst : Represents (pair pc).data ((pair pc).cpu.read 10) ⟨#[0, 0]⟩ := by
     refine ⟨by change 0x200 + 2 ≤ 2^32; decide, ?_⟩
     intro index bound
     change index < 2 at bound
@@ -70,7 +70,7 @@ private theorem second {pc : UInt32} {bytes : List UInt8} {last : Nat} {fn : Ker
     rcases (by omega : index = 0 ∨ index = 1) with rfl | rfl <;> rfl
   obtain ⟨final, ran, _, target, _, size, output, _⟩ :=
     verified.2 _ verified.1 (pair pc) rfl (fun _ => true) writes
-      ⟨#[0x52, 0]⟩ ⟨#[0x52, 0x52]⟩ small small dst src
+      ⟨#[0, 0]⟩ ⟨#[0x52, 0x52]⟩ small small dst src
       (Or.inr (by change 0x100 + 2 ≤ 0x200; decide)) (by
         intro index bound
         rcases (by omega : index = 0 ∨ index = 1) with rfl | rfl <;> exact ⟨rfl, rfl⟩)
@@ -78,7 +78,7 @@ private theorem second {pc : UInt32} {bytes : List UInt8} {last : Nat} {fn : Ker
   rw [ran, Option.map_some]
   exact (output.byte 1 (by rw [size]; decide)).symm
 
-theorem suffix_clobber : ¬ Implements copyOnePC (copyOneBytes.set 4 0xa3) 0 copyOne := by
+theorem suffix_clobber : ¬ Implements copyOnePC copyOneBytes 0 (fun _ src _ _ => src) := by
   intro claimed
   have mismatch := second claimed (by decide)
   revert mismatch
@@ -94,11 +94,13 @@ theorem partial_prefix : ¬ Implements copyTwoPC copyTwoBytes 1
 theorem invalid_placement :
     (¬ Placed 2 copyOneBytes 0 copyOne) ∧
     (¬ Placed 0xfffffffc copyOneBytes 0 copyOne) ∧
-    (¬ Placed copyOnePC (copyOneBytes ++ [0, 0, 0, 0]) 0 copyOne) := by
-  refine ⟨fun placed => ?_, fun placed => ?_, fun placed => ?_⟩
+    (¬ Placed copyOnePC (copyOneBytes ++ [0, 0, 0, 0]) 0 copyOne) ∧
+    (¬ Placed copyOnePC (copyOneBytes.take 8 ++ [0x82, 0x80, 0, 0]) 0 copyOne) := by
+  refine ⟨fun placed => ?_, fun placed => ?_, fun placed => ?_, fun placed => ?_⟩
   · have := placed.entry; revert this; decide +kernel
   · have := placed.fits; revert this; decide +kernel
   · have := placed.extent; revert this; decide +kernel
+  · have := placed.widths; revert this; decide +kernel
 
 theorem rejected_images :
     checkImage copyTwoPC (copyTwoBytes.set 10 5) 1 = false ∧
