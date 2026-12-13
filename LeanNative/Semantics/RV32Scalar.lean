@@ -36,6 +36,8 @@ def symbolic (regs : Reg → Expr) (assign : Assignment) : Reg → Expr :=
     | .immediate op src imm => .binary op (read src) (.literal imm)
     | .addWord src imm => .binary .add (read src) (.literal imm)
     | .addi imm => .binary .add (read assign.dst) (.literal imm)
+    | .li imm => .literal imm
+    | .candi imm => .binary .and (read assign.dst) (.literal imm)
     | .shift left amount => .shift left (read assign.dst) amount
     | .shiftWord left src amount => .shift left (read src) amount
     | .reload .. | .reloadWord .. => regs assign.dst
@@ -47,6 +49,8 @@ def assign? : Inst → Option Assignment
   | .aluImm op dst src imm => some ⟨dst, .immediate op src imm⟩
   | .immediate dst src imm => some ⟨dst, .addWord src imm⟩
   | .addi dst imm => some ⟨dst, .addi imm⟩
+  | .li dst imm => some ⟨dst, .li imm⟩
+  | .candi dst imm => some ⟨dst, .candi imm⟩
   | .slli dst src amount => some ⟨dst, .shiftWord true src amount⟩
   | .srli dst src amount => some ⟨dst, .shiftWord false src amount⟩
   | .cshift left dst amount => some ⟨dst, .shift left amount⟩

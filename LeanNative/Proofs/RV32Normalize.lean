@@ -37,6 +37,11 @@ private theorem count_twice (amount : UInt32) : amount % 32 % 32 = amount % 32 :
   apply UInt32.toNat_inj.mp
   simp only [UInt32.toNat_mod, Nat.mod_mod]
 
+private theorem twice (value : UInt32) : value * (2 : UInt32) = value <<< (1 : UInt32) := by
+  apply UInt32.toNat_inj.mp
+  rw [UInt32.toNat_shiftLeft, Nat.shiftLeft_eq, UInt32.toNat_mul]
+  rfl
+
 private def shl (value amount : UInt32) := value <<< amount
 private def shr (value amount : UInt32) := value >>> amount
 
@@ -48,6 +53,7 @@ private theorem right_count (value amount : UInt32) : value >>> amount = shr val
 
 macro "rv32_normalize" : tactic =>
   `(tactic| first
+    | (simp only [UInt32.sub_eq_add_neg, UInt32.zero_add, UInt32.add_zero, twice] <;> rfl)
     | rfl
     | (try simp only [decoded_zero, mask_count, left_count, right_count, count_twice,
           ← UInt32.zero_sub, opposite_count, reduced_count])

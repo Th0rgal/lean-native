@@ -70,12 +70,12 @@ def symbol_name(namespace, name):
     return 'l_' + (namespace + '.' + name).replace('.', '_')
 
 
-def generate(directory, names, source, namespace):
+def generate(directory, names, source, namespace, march='rv32im'):
     ir, elf = directory / "kernels.ll", directory / "kernels.elf"
     subprocess.run([ROOT / ".lake/build/bin/lean-native", "emit-llvm",
                     source, "--arch", "riscv64", "-o", ir], cwd=ROOT, check=True)
     subprocess.run([
-        "clang-18", "--target=riscv32-unknown-elf", "-march=rv32im", "-mabi=ilp32",
+        "clang-18", "--target=riscv32-unknown-elf", f"-march={march}", "-mabi=ilp32",
         "-mno-relax", "-O2", "-ffunction-sections", "-nostdlib", "-fuse-ld=lld-18",
         "-Wl,--no-relax,--gc-sections,-Ttext=0x20000", "-Wl,-e," + symbol_name(namespace, names[0]),
         *["-Wl,-u," + symbol_name(namespace, name) for name in names], ir, "-o", elf,
@@ -126,13 +126,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     parser.add_argument('--elf-out', type=Path, help='save a new ELF only after successful validation')
-    parser.add_argument('--linked-elf', type=Path, help='validate an existing ELF instead of compiling one')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--linked-elf', type=Path, help='validate an existing ELF instead of compiling one')
+    mode.add_argument('--march', choices=('rv32im', 'rv32imc'), default='rv32im')
     parser.add_argument('--project', type=Path, default=ROOT, help='source root for an existing ELF')
     parser.add_argument('--source', default=SOURCE)
     parser.add_argument('--namespace', default=NAMESPACE)
     parser.add_argument('names', nargs='*')
     args = parser.parse_args()
-    fixture = not args.linked_elf and args.source == SOURCE and args.namespace == NAMESPACE and not args.names
+    fixture = (not args.linked_elf and args.march == 'rv32im' and args.source == SOURCE
+               and args.namespace == NAMESPACE and not args.names)
     if args.project != ROOT and not args.linked_elf:
         parser.error('--project requires --linked-elf')
     if not fixture and (args.write or not args.names):
@@ -148,7 +151,7 @@ if __name__ == "__main__":
         if args.linked_elf:
             elf.write_bytes(args.linked_elf.read_bytes())
         else:
-            generate(Path(temp), names, args.source, args.namespace)
+            generate(Path(temp), names, args.source, args.namespace, args.march)
         snapshot = elf.read_bytes()
         print('ELF SHA256', sha256(snapshot).hexdigest(), flush=True)
         module = args.source[:-5].replace('/', '.')

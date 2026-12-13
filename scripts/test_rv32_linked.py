@@ -11,7 +11,12 @@ import tempfile
 from check_rv32_scalar import NAMES, NAMESPACE, ROOT, symbol_name
 
 
-def mutations(elf):
+COMPACT_NAMESPACE = 'LeanNative.RV32Compact'
+COMPACT = ('--source', 'LeanNative/Tests/RV32Compact.lean', '--namespace', COMPACT_NAMESPACE,
+           'tag', 'page', 'nibble', 'alignDown', 'second', 'shift', 'subtract', 'twice')
+
+
+def mutations(elf, compact=False):
     data = elf.read_bytes()
     report, = json.loads(subprocess.check_output([
         'llvm-readobj-18', '--elf-output-style=JSON', '--sections', '--symbols', elf,
@@ -22,7 +27,7 @@ def mutations(elf):
 
     def locate(name):
         index, = [index for index, symbol in enumerate(symbols)
-                  if symbol['Name']['Name'] == symbol_name(NAMESPACE, name)]
+                  if symbol['Name']['Name'] == symbol_name(COMPACT_NAMESPACE if compact else NAMESPACE, name)]
         offset = text['Offset'] + symbols[index]['Value'] - text['Address']
         return offset, table['Offset'] + index * table['EntrySize']
 
@@ -33,6 +38,19 @@ def mutations(elf):
                 raise ValueError(f'unexpected fixture word at {offset:#x}')
             struct.pack_into('<I', result, offset, replacement)
         return result
+
+    if compact:
+        for name, old, new in [('tag', 0x4545, 0x4549), ('page', 0x650d, 0x6511),
+                               ('nibble', 0x893d, 0x8939), ('alignDown', 0x9941, 0x8941),
+                               ('subtract', 0x156d, 0x1571)]:
+            address, _ = locate(name)
+            expected = 'unsolved goals' if name in ('nibble', 'alignDown') else 'differs at zero inputs'
+            yield name + ' immediate', patch((address, 0x80820000 | old, 0x80820000 | new)), expected
+        tag, _ = locate('tag')
+        yield 'compressed write to s0', patch((tag, 0x80824545, 0x80824445)), 'unsupported RV32 leaf'
+        yield 'compressed wrong return', patch((tag, 0x80824545, 0x81024545)), 'unsupported RV32 leaf'
+        yield 'RVC disabled', patch((36, 1, 0)), 'invalid RV32 instruction bytes'
+        return
 
     product, entry = locate('product')
     mix, _ = locate('mix')
@@ -46,7 +64,7 @@ def mutations(elf):
     yield 'incorrect recurrence', patch((loop + 12, 0x00750513, 0x00850513)), 'case recurrence.e_acc'
     invalid = 'unsupported RV32 leaf or ABI violation'
     yield 'wrong multiply operand', patch((product, 0x02a58533, 0x02a50533)), 'unsolved goals'
-    yield 'wrong reassociated constant', patch((reorder + 4, 0x01150513, 0x01250513)), 'unsolved goals'
+    yield 'wrong reassociated constant', patch((reorder + 4, 0x01150513, 0x01250513)), 'differs at zero inputs'
     yield 'jump replacing return', patch((product + 4, 0x8067, 0x6f)), invalid
     yield 'reversed branch', patch((minimum, 0x00b56463, 0x00b57463)), 'omega could not prove'
     yield 'out-of-image target', patch((minimum, 0x00b56463, 0x00b56863)), 'unsupported branch'
@@ -66,9 +84,10 @@ def mutations(elf):
     raise ValueError('missing product load segment')
 
 
-def check(elf, label, expected=None):
+def check(elf, label, expected=None, *, compact=False):
     result = subprocess.run([
-        sys.executable, ROOT / 'scripts/check_rv32_scalar.py', '--linked-elf', elf, *NAMES,
+        sys.executable, ROOT / 'scripts/check_rv32_scalar.py', '--linked-elf', elf,
+        *(COMPACT if compact else NAMES),
     ], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     passed = result.returncode == 0 if expected is None else (
         result.returncode == 1 and expected in result.stdout and 'timeout' not in result.stdout
@@ -81,10 +100,11 @@ def check(elf, label, expected=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('elf', type=Path)
+    parser.add_argument('--compact', action='store_true')
     args = parser.parse_args()
-    check(args.elf, 'positive baseline')
+    check(args.elf, 'positive baseline', compact=args.compact)
     with tempfile.TemporaryDirectory() as directory:
         mutant = Path(directory) / 'mutant.elf'
-        for label, image, expected in mutations(args.elf):
+        for label, image, expected in mutations(args.elf, args.compact):
             mutant.write_bytes(image)
-            check(mutant, label, expected)
+            check(mutant, label, expected, compact=args.compact)

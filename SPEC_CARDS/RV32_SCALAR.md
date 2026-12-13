@@ -75,6 +75,10 @@ wall-clock bound or support for arbitrary recursion, calls or memory loops.
 LEAN_NUM_THREADS=2 lake build lean-native LeanNative.Proofs.AxiomAudit
 lake env python3 scripts/check_rv32_scalar.py --elf-out kernels.elf
 lake env python3 -B scripts/test_rv32_linked.py kernels.elf
+lake env python3 scripts/check_rv32_scalar.py --march rv32imc \
+  --source LeanNative/Tests/RV32Compact.lean --namespace LeanNative.RV32Compact \
+  tag page nibble alignDown second shift subtract twice --elf-out compact.elf
+lake env python3 -B scripts/test_rv32_linked.py --compact compact.elf
 ```
 
 For another standalone file `Example.lean` defining `Example.blend` use
@@ -90,6 +94,15 @@ To validate an existing executable, use `--linked-elf kernels.elf mix mix2 produ
 `--project` selects a different root for the named source. This mode checks a
 private snapshot, supports compressed instructions when flagged, and does not
 run the compiler or establish build provenance.
+
+**Compressed immediates.** `RV32Block.validate` and `source_correct` now also
+cover `c.li`, `c.lui` and signed `c.andi` via two-byte assignments. The compact
+suite exercises constants, both mask signs, move, variable shift, subtraction
+and strength reduction. It changes five immediates, a destination, the return
+register and the ELF compression flag. `agreesAtZero` is a rejection-only
+diagnostic before proof search; a match never discharges any proof obligation.
+The wrong masks agree at zero but fail the universal proof. Unsupported HINTs
+and NOPs remain outside the fragment, not a claim that the ISA traps on them.
 
 **Negative evidence.** `rejected_images` covers a broken opcode, s0 clobber,
 bad return, truncation and trailing data. `wrong_operand` changes the shift

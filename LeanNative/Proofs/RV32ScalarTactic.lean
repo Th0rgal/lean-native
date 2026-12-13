@@ -18,6 +18,9 @@ elab "rv32_congr" : tactic => withMainContext do
   unless lhs.getAppFn.isConst && lhs.getAppFn == rhs.getAppFn && lhs.isApp do failure
   evalTactic (← `(tactic| congr 1))
 
+private def agreesAtZero (expr : RV32Scalar.Expr) (source : UInt32 → UInt32 → UInt32) : Bool :=
+  expr.eval (fun _ => 0) == source 0 0
+
 elab "rv32_scalar" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
@@ -27,6 +30,8 @@ elab "rv32_scalar" : tactic => withMainContext do
   let answer ← withTransparency .all <| whnf request
   unless answer.isAppOfArity ``Option.some 2 do throwError "unsupported RV32 leaf or ABI violation"
   let expr ← withTransparency .all <| reduce answer.appArg!
+  let probe ← withTransparency .all <| whnf (mkApp2 (mkConst ``agreesAtZero) expr source)
+  if probe.isConstOf ``Bool.false then throwError "RV32 result differs at zero inputs"
   let goals ← goal.apply (mkApp4 (mkConst ``source_correct) pc bytes source expr)
   replaceMainGoal goals
   let some name := source.getAppFn.constName? | throwError "expected a named source definition"

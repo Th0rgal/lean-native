@@ -11,6 +11,8 @@ inductive Action where
   | immediate (op : Op) (src : Reg) (imm : UInt32)
   | addWord (src : Reg) (imm : UInt32)
   | addi (imm : UInt32)
+  | li (imm : UInt32)
+  | candi (imm : UInt32)
   | shift (left : Bool) (amount : Fin 32)
   | shiftWord (left : Bool) (src : Reg) (amount : Fin 32)
   | reload (offset : UInt32)
@@ -32,6 +34,8 @@ def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
   | .immediate op src imm => decide (fetchInst fetch pc = some (.aluImm op dst src imm))
   | .addWord src imm => decide (fetchInst fetch pc = some (.immediate dst src imm))
   | .addi imm => decide (fetchInst fetch pc = some (.addi dst imm))
+  | .li imm => decide (fetchInst fetch pc = some (.li dst imm))
+  | .candi imm => decide (fetchInst fetch pc = some (.candi dst imm))
   | .shift left amount => decide (fetchInst fetch pc = some (.cshift left dst amount))
   | .shiftWord true src amount => decide (fetchInst fetch pc = some (.slli dst src amount))
   | .shiftWord false src amount => decide (fetchInst fetch pc = some (.srli dst src amount))
@@ -57,6 +61,8 @@ def value (word : UInt32 → UInt32) (regs : Reg → UInt32) (assign : Assignmen
   | .immediate op src imm => op.eval (read src) imm
   | .addWord src imm => read src + imm
   | .addi imm => read assign.dst + imm
+  | .li imm => imm
+  | .candi imm => read assign.dst &&& imm
   | .shift left amount =>
     if left then read assign.dst <<< UInt32.ofNat amount.val
     else read assign.dst >>> UInt32.ofNat amount.val
