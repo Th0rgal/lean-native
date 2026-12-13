@@ -30,20 +30,21 @@ def load_table(data, byte_loader):
     for index in range(count):
         kind, offset, address, physical, size, memory, flags, align = struct.unpack_from(
             '<8I', data, phoff + index * stride)
+        if kind == 0x6474e551 and flags & 1:
+            raise ValueError('executable stack in static image')
         if kind in (0, 6, 0x6474e551, 0x70000003):
             continue
         if kind != 1:
             raise ValueError('unsupported program header in static image')
-        if (physical != address or size > memory or offset + size > len(data)
+        if (not memory or physical != address or size > memory or offset + size > len(data)
                 or address + memory > 2**32 or flags not in (4, 5, 6)):
             raise ValueError('invalid static load range or permissions')
         if align & (align - 1) or (address - offset) % max(align, granule):
             raise ValueError('invalid load alignment')
-        if not memory:
-            continue
-        if address < previous_end:
+        step = 1 if byte_loader else max(align, granule)
+        if address // step * step < previous_end:
             raise ValueError('overlapping or unordered load mappings')
-        previous_end = (address + memory + granule - 1) // granule * granule
+        previous_end = (address + memory + step - 1) // step * step
         loads.append((offset, address, size, flags))
     return loads
 
@@ -59,7 +60,8 @@ def extract_definitions(elf, names, namespace, *, byte_loader=False):
         raise ValueError("expected a linked little-endian RV32 soft-float ELF")
     alignment = 2 if header["Flags"]["Value"] else 4
     sections = [row["Section"] for row in report["Sections"]]
-    if any(s['Type']['Name'] in ('SHT_DYNAMIC', 'SHT_REL', 'SHT_RELA', 'SHT_RELR') for s in sections):
+    if any(s['Type']['Name'] in ('SHT_DYNAMIC', 'SHT_DYNSYM', 'SHT_REL', 'SHT_RELA', 'SHT_RELR')
+           for s in sections):
         raise ValueError('dynamic or relocatable sections in static image')
     section, = [s for s in sections if s["Name"]["Name"] == ".text"]
     if section["Type"]["Name"] != "SHT_PROGBITS" or section["Flags"]["Value"] != 6:
@@ -73,6 +75,7 @@ def extract_definitions(elf, names, namespace, *, byte_loader=False):
         pc, size = symbol["Value"], symbol["Size"]
         offset = pc - section["Address"]
         if (symbol["Type"]["Name"] != "Function" or symbol["Section"]["Value"] != section["Index"]
+                or symbol['Binding']['Name'] != 'Global' or symbol['Other']['Value'] != 0
                 or offset < 0 or offset + size > section["Size"] or not size or pc % alignment or size % alignment):
             raise ValueError(f"invalid .text function {name}")
         start = section["Offset"] + offset

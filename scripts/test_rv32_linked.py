@@ -79,6 +79,11 @@ def mutations(elf, compact=False):
     yield 'clobber s0, preserve result', patch(
         (mix, 0x00a5c5b3, 0x00a5c433), (mix + 4, 0x00759593, 0x00741593)), invalid
     yield 'extent past return', patch((entry + 8, 8, 12)), invalid
+    info, = struct.unpack_from('<I', data, entry + 12)
+    if info & 0xffff != 0x12:
+        raise ValueError('expected a standard global function')
+    for label, change in [('local', 0x10), ('weak', 0x30), ('variant calling convention', 0x8000)]:
+        yield label, patch((entry + 12, info, info ^ change)), 'invalid .text function product'
     yield 'prefix clobbers s0', patch((mixed, 0x00050613, 0x00050413)), 'prefix ABI violation'
     phoff, = struct.unpack_from('<I', data, 28)
     stride, count = struct.unpack_from('<HH', data, 42)
@@ -88,6 +93,8 @@ def mutations(elf, compact=False):
         kind, start, address, _, size = struct.unpack_from('<5I', data, header)
         if kind == 1:
             loads.append(header)
+        if kind == 0x6474e551:
+            yield 'executable stack', patch((header + 24, 6, 7)), 'executable stack in static image'
         if kind == 1 and start <= product < start + size:
             yield 'physical mapping', patch((header + 12, address, address + 4)), \
                 'invalid static load range'
@@ -97,6 +104,8 @@ def mutations(elf, compact=False):
     invalid = 'invalid static load range'
     yield 'unrelated wrap', patch((other + 20, memory, 0xffffffff)), invalid
     yield 'file exceeds memory', patch((other + 20, memory, 0)), invalid
+    yield 'empty mapping', patch((other + 16, length, 0), (other + 20, memory, 0)), invalid
+    yield 'large alignment alias', patch((other + 28, alignment, 65536)), 'overlapping or unordered'
     yield 'truncated load', patch((other + 4, offset, len(data))), invalid
     yield 'writable executable', patch((other + 24, flags, 7)), invalid
     yield 'bad alignment', patch((other + 28, alignment, 3)), 'invalid load alignment'
