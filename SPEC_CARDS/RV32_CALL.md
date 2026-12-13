@@ -18,9 +18,10 @@ wrappers, `87f1654` produced `772f5f21…` and `f7626916…` with the same
 certified entry addresses and instruction bytes.
 The earlier package-alias builds at `1758d18` had hashes `358c0689…` and
 `4e9f2e38…` respectively; removing aliases changed ELF metadata, not the
-certified entry addresses or instruction bytes. `--nested --mutations`
-also re-extracts and rejects six modified instructions per caller from
-copies of the linked ELF, including both levels of the call chains.
+certified entry addresses or instruction bytes. `--mutations` re-extracts
+seven changes per caller and one per leaf from copies of each linked ELF:
+16 checks for one hop and 30 with `--nested`. The extractor separately rejects
+a compressed width in each leaf and RV32E metadata.
 
 **Source to bytes.** `emit-llvm --arch riscv64` compiles the caller and kernel
 modules separately. Before emitting LLVM, the driver freshly elaborates the
@@ -79,7 +80,9 @@ physical load mapping, memory protections and ISA fidelity remain boundaries.
 **Negatives.** For each caller, Lean rejects changes to frame allocation,
 spill offset, JAL destination, reload offset, deallocation and return base.
 A changed result immediate is a valid instruction but fails the source equation
-at zero inputs. These are distinct from a proof that every rejected image is wrong.
+at zero inputs. For both leaves, changing the shift amount gives a different
+machine result from the Lean definition at `(8, 0)` after four steps. These
+are distinct from a proof that every rejected image is wrong.
 `wrong_spill_not_implements` refutes the execution contract for a changed SW
 offset, and `wrapping_callee_not_implements` rules out a wrapping layout.
 `inner_spill_denied` shows four successful steps followed by failure on the

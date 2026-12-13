@@ -51,7 +51,9 @@ def check_mutations(elf, lean, env, nested):
     text, = [row['Section'] for row in report['Sections'] if row['Section']['Name']['Name'] == '.text']
     original = elf.read_bytes()
     mutant = elf.with_name('mutant.elf')
-    proofs = ['import LeanNative.Semantics.RV32Call', 'namespace LeanNative.RV32Call']
+    tests = 'RV32Nested' if nested else 'RV32Calls'
+    proofs = ['import LeanNative.Semantics.RV32Call', f'import LeanNative.Tests.{tests}',
+              'namespace LeanNative.RV32Call']
     groups = [(CALLS, PAIRS, KERNELS)]
     if nested:
         groups.append((NESTED, OUTER, CALLS))
@@ -70,10 +72,61 @@ def check_mutations(elf, lean, env, nested):
                                f'example : check {name}PC {name}Bytes {child}PC (adjustment {name}PC '
                                f'{name}Bytes) = false := by decide +kernel', f'end mutation{offset}'])
                 count += 1
-            proofs.append(f'end {name}')
+            changed = bytearray(original)
+            changed[start + 14] ^= 16
+            mutant.write_bytes(changed)
+            proofs.extend(['namespace result', extract_definitions(mutant, [name], namespace),
+                           wrong_result(namespace, name, targets, child, f'{name}Bytes'),
+                           'end result', f'end {name}'])
+            count += 1
+    for leaf in dict.fromkeys(PAIRS.values()):
+        symbol, = [row['Symbol'] for row in report['Symbols']
+                   if row['Symbol']['Name']['Name'] == symbol_name(KERNELS, leaf)]
+        changed = bytearray(original)
+        start = text['Offset'] + symbol['Value'] - text['Address']
+        changed[start + 6] ^= 16
+        mutant.write_bytes(changed)
+        proofs.extend([f'namespace {leaf}', extract_definitions(mutant, [leaf], KERNELS),
+                       f'example : (RV32Leaf.run (RV32Scalar.image {leaf}PC {leaf}Bytes) 4 '
+                       f'⟨{leaf}PC, fun reg => if reg = 10 then 8 else 0⟩).map (fun final => final.read 10) '
+                       f'≠ some (_root_.{KERNELS}.{leaf} 8 0) := by decide +kernel',
+                       f'end {leaf}'])
+        count += 1
+        malformed = bytearray(original)
+        malformed[start] ^= 1
+        mutant.write_bytes(malformed)
+        try:
+            extract_definitions(mutant, [leaf], KERNELS)
+        except ValueError as error:
+            if str(error) != f'invalid RV32 instruction bytes for {leaf}':
+                raise
+        else:
+            raise ValueError(f'accepted compressed width in {leaf}')
     proofs.append('end LeanNative.RV32Call')
     subprocess.run([*lean, '--stdin'], env=env, input='\n'.join(proofs), text=True, cwd=ROOT, check=True)
-    print(f'Kernel rejected {count} linked call mutations')
+    malformed = bytearray(original)
+    malformed[36] = 8
+    mutant.write_bytes(malformed)
+    try:
+        extract_definitions(mutant, list(PAIRS), CALLS)
+    except ValueError as error:
+        if str(error) != 'expected a linked little-endian RV32 soft-float ELF':
+            raise
+    else:
+        raise ValueError('accepted RV32E call image')
+    print(f'Kernel rejected {count} linked mutations; extractor rejected RV32E flags')
+
+
+def wrong_result(namespace, caller, targets, leaf, code):
+    return f'''
+theorem {caller}_wrong_result : ¬ ∀ left right, _root_.{namespace}.{caller} left right =
+    _root_.{targets}.{leaf} left right + RV32Call.adjustment {caller}PC {code} := by
+  intro same
+  have wrong := same 0 0
+  revert wrong
+  decide +kernel
+
+'''
 
 
 def chain_proof(path):
@@ -147,19 +200,14 @@ def verify(elf, lean, env, nested=False):
             body += (f'example : RV32Call.checkPair {caller}PC ({caller}Bytes.modify {offset} (· ^^^ {mask})) '
                      f'{leaf}PC {leaf}Bytes\n    (RV32Call.adjustment {caller}PC {caller}Bytes) = false '
                      ':= by decide +kernel\n')
-        body += f'''
-theorem {caller}_wrong_result : ¬ ∀ left right, _root_.{CALLS}.{caller} left right =
-    _root_.{KERNELS}.{leaf} left right + RV32Call.adjustment {caller}PC ({caller}Bytes.modify 14 (· ^^^ 16)) := by
-  intro same
-  have wrong := same 0 0
-  revert wrong
-  decide +kernel
-
-'''
+        body += wrong_result(CALLS, caller, KERNELS, leaf, f'({caller}Bytes.modify 14 (· ^^^ 16))')
+        roots.append(f'{scope}.{caller}_wrong_result')
     if nested:
         roots.extend(['LeanNative.RV32Call.Nested.firstExit', 'LeanNative.RV32Call.Nested.unique'])
         for name, caller in OUTER.items():
             body += chain_proof([(NESTED, name), (CALLS, caller), (KERNELS, PAIRS[caller])])
+            body += wrong_result(NESTED, name, CALLS, caller, f'({name}Bytes.modify 14 (· ^^^ 16))')
+            roots.append(f'{scope}.{name}_wrong_result')
             roots.append(f'{scope}.{name}_correct')
     body += f'end {scope}\n'
     audit = axiom_guard(roots)

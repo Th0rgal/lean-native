@@ -143,6 +143,14 @@ theorem bumped_correct : RV32Call.Nested bumpedPC bumpedSections 2
   · unfold RV32Call.Layout; decide +kernel
   · decide +kernel
 
+
+theorem bumped_wrong_result : ¬ ∀ left right, _root_.LeanNative.RV32Nested.bumped left right =
+    _root_.LeanNative.RV32Calls.tagged left right + RV32Call.adjustment bumpedPC (bumpedBytes.modify 14 (· ^^^ 16)) := by
+  intro same
+  have wrong := same 0 0
+  revert wrong
+  decide +kernel
+
 def loweredSections : RV32Call.Sections := [(loweredPC, loweredBytes), (adjustedPC, adjustedBytes), (mix2PC, mix2Bytes)]
 
 theorem lowered_correct : RV32Call.Nested loweredPC loweredSections 2
@@ -165,5 +173,13 @@ theorem lowered_correct : RV32Call.Nested loweredPC loweredSections 2
   apply RV32Call.nested_correct loweredChain
   · unfold RV32Call.Layout; decide +kernel
   · decide +kernel
+
+
+theorem lowered_wrong_result : ¬ ∀ left right, _root_.LeanNative.RV32Nested.lowered left right =
+    _root_.LeanNative.RV32Calls.adjusted left right + RV32Call.adjustment loweredPC (loweredBytes.modify 14 (· ^^^ 16)) := by
+  intro same
+  have wrong := same 0 0
+  revert wrong
+  decide +kernel
 
 end LeanNative.RV32NestedImages
