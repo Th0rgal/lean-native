@@ -12,6 +12,11 @@ private theorem unsigned_order (left right yes no : UInt32) :
   simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
   split <;> split <;> first | rfl | omega
 
+elab "rv32_congr" : tactic => withMainContext do
+  let some (_, lhs, rhs) := (← getMainTarget).eq? | failure
+  unless lhs.getAppFn.isConst && lhs.getAppFn == rhs.getAppFn && lhs.isApp do failure
+  evalTactic (← `(tactic| congr 1))
+
 elab "rv32_scalar" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
@@ -35,7 +40,7 @@ elab "rv32_scalar" : tactic => withMainContext do
       | exact UInt32.mul_comm _ _
       | exact UInt32.and_comm _ _
       | exact UInt32.or_comm _ _
-      | congr 1)))
+      | rv32_congr)))
 
 elab "rv32_branch" : tactic => withMainContext do
   let goal ← getMainGoal
@@ -54,8 +59,15 @@ elab "rv32_branch" : tactic => withMainContext do
     UInt32.min_def, UInt32.max_def, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
     <;> (repeat' split) <;> first | rfl | (apply UInt32.toNat_inj.mp; omega) | omega)))
 
-macro "rv32_validate" : tactic => `(tactic| first
-  | (apply Implements.toBounded; rv32_scalar)
-  | rv32_branch)
+elab "rv32_validate" : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
+  let #[pc, bytes, _] := target.getAppArgs | throwError "missing validation arguments"
+  let fetch := mkApp2 (mkConst ``image) pc bytes
+  let firstInst ← withTransparency .all <| whnf (mkApp2 (mkConst ``RV32Leaf.fetchInst) fetch pc)
+  unless firstInst.isAppOfArity ``Option.some 2 do throwError "invalid entry instruction"
+  let inst ← withTransparency .all <| whnf firstInst.appArg!
+  if inst.isAppOf ``RV32Leaf.Inst.branch then evalTactic (← `(tactic| rv32_branch))
+  else evalTactic (← `(tactic| (apply Implements.toBounded; rv32_scalar)))
 
 end LeanNative.RV32Scalar

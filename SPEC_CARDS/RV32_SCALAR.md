@@ -43,6 +43,7 @@ arbitrary prefix, loop, join into another block or nested decision is admitted.
 ```sh
 LEAN_NUM_THREADS=2 lake build lean-native LeanNative.Proofs.AxiomAudit
 lake env python3 scripts/check_rv32_scalar.py --elf-out kernels.elf
+lake env python3 -B scripts/test_rv32_linked.py kernels.elf
 ```
 
 For another standalone file `Example.lean` defining `Example.blend` use
@@ -65,6 +66,11 @@ from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
 `rejected_branches` checks out-of-image control flow, a corrupt second return,
 trailing bytes and a skipped path. `wrong_direction` reverses the minimum
 predicate with a legal BGEU and demonstrates a different result on (1,2).
+The linked mutation suite first validates all six symbols, then changes a
+multiply operand, return, branch direction, target, saved register, symbol
+size and physical load address independently. A timeout is a test failure.
+These integration tests exercise the extraction and proof driver; they are
+not a proof of ELF parsing.
 
 **Boundary.** The proof requires `RV32Leaf.Loaded` for the extracted bytes.
 It does not establish ELF parsing, actual loading, Sail or silicon. Trust the

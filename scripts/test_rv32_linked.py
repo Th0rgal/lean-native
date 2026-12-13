@@ -1,0 +1,80 @@
+"""Mutate the actual six-kernel linked ELF; reject unrelated tool failures."""
+
+import argparse
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+from check_rv32_scalar import NAMES, NAMESPACE, ROOT, symbol_name
+
+
+def mutations(elf):
+    data = elf.read_bytes()
+    report, = json.loads(subprocess.check_output([
+        'llvm-readobj-18', '--elf-output-style=JSON', '--sections', '--symbols', elf,
+    ]))
+    sections = {row['Section']['Name']['Name']: row['Section'] for row in report['Sections']}
+    text, table = sections['.text'], sections['.symtab']
+    symbols = [row['Symbol'] for row in report['Symbols']]
+
+    def locate(name):
+        index, = [index for index, symbol in enumerate(symbols)
+                  if symbol['Name']['Name'] == symbol_name(NAMESPACE, name)]
+        offset = text['Offset'] + symbols[index]['Value'] - text['Address']
+        return offset, table['Offset'] + index * table['EntrySize']
+
+    def patch(*changes):
+        result = bytearray(data)
+        for offset, expected, replacement in changes:
+            if struct.unpack_from('<I', data, offset)[0] != expected:
+                raise ValueError(f'unexpected fixture word at {offset:#x}')
+            struct.pack_into('<I', result, offset, replacement)
+        return result
+
+    product, entry = locate('product')
+    mix, _ = locate('mix')
+    minimum, _ = locate('minimum')
+    invalid = 'unsupported RV32 leaf or ABI violation'
+    yield 'wrong multiply operand', patch((product, 0x02a58533, 0x02a50533)), 'unsolved goals'
+    yield 'jump replacing return', patch((product + 4, 0x8067, 0x6f)), invalid
+    yield 'reversed branch', patch((minimum, 0x00b56463, 0x00b57463)), 'omega could not prove'
+    yield 'out-of-image target', patch((minimum, 0x00b56463, 0x00b56863)), 'unsupported branch'
+    yield 'clobber s0, preserve result', patch(
+        (mix, 0x00a5c5b3, 0x00a5c433), (mix + 4, 0x00759593, 0x00741593)), invalid
+    yield 'extent past return', patch((entry + 8, 8, 12)), invalid
+    phoff, = struct.unpack_from('<I', data, 28)
+    stride, count = struct.unpack_from('<HH', data, 42)
+    for index in range(count):
+        header = phoff + index * stride
+        kind, start, address, _, size = struct.unpack_from('<5I', data, header)
+        if kind == 1 and start <= product < start + size:
+            yield 'physical mapping', patch((header + 12, address, address + 4)), \
+                'not uniquely file-backed in an RX load segment'
+            return
+    raise ValueError('missing product load segment')
+
+
+def check(elf, label, expected=None):
+    result = subprocess.run([
+        sys.executable, ROOT / 'scripts/check_rv32_scalar.py', '--linked-elf', elf, *NAMES,
+    ], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    passed = result.returncode == 0 if expected is None else (
+        result.returncode == 1 and expected in result.stdout and 'timeout' not in result.stdout)
+    if not passed:
+        raise SystemExit(f'{label}: expected {expected or "success"}, got {result.returncode}\n{result.stdout}')
+    print(f'PASS: {label}', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('elf', type=Path)
+    args = parser.parse_args()
+    check(args.elf, 'positive baseline')
+    with tempfile.TemporaryDirectory() as directory:
+        mutant = Path(directory) / 'mutant.elf'
+        for label, image, expected in mutations(args.elf):
+            mutant.write_bytes(image)
+            check(mutant, label, expected)
