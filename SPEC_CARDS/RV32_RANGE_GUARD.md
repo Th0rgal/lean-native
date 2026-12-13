@@ -19,8 +19,9 @@ masked link PC. Neither result assumes a loop invariant or disjoint ranges.
 
 **Evidence and limits.** Run `lake build LeanNative.Proofs.AxiomAudit` and
 `python3 -B scripts/check_arena_copy.py` in the sibling signer checkout.
-The checker covers bytes [0,28) and [54,78), not the remaining paths. The
+The early-exit checker covers bytes [0,28) and [54,78), not the remaining paths. The
 replay rejects bit-zero changes at each of those 52 positions and executes a
 wrapped-sum example with a displaced store under restricted permissions.
-No positive-length copy, denied-store trap, loader, instruction coherence,
+The [paired entry theorem](RV32_FORWARD_BYTES.md) separately covers positive
+bounded lengths. No denied-store trap, loader, instruction coherence,
 physical device or authoritative ISA correspondence follows from these exits.

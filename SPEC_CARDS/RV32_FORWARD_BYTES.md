@@ -35,7 +35,17 @@ and destination offsets and a source-end sentinel, with 11 instructions
 per byte. Only x12 through x15 may change in this second body. Its entry
 requires `PairCursor`; it stops before the exit jump. This is not a second
 ABI-entry theorem. `scripts/check_arena_copy.py` in the signer checkout
-replays the second body and rejects 36 mutations of fetched bytes.
+replays the second body as part of a larger check.
+
+**Paired entry.** `Kernel.loaded_pair_entry` discharges `PairCursor` from
+the ABI entry for nonempty bounded ranges. The initial index is zero. It
+checks the four range comparisons, peeled byte, single-byte return, cursor
+setup, paired loop, exit jump and return. It uses the same source equations,
+`Range`, memory frame and `CallerFrame` as the shifted schedule. Execution
+takes 27 instructions for one byte and `32 + 11 * (length - 1)` for longer
+copies. The placement checker does not require the other paths to be
+correct. The sibling `linked_all` combines this with `checkExits` on the
+same symbol for the error and zero cases. No proof transfers between links.
 
 **Evidence.** Build `lake build LeanNative.Proofs.AxiomAudit` and run
 `python3 -B scripts/check_arena_lookup.py` in the sibling signer checkout.
