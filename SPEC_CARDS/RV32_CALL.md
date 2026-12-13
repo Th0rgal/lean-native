@@ -72,7 +72,10 @@ constructs the aligned-word access witness for that proof. `wrong_source`
 uses uniqueness to refute `lowered` as a specification for `bumped` bytes.
 
 **Inputs and limits.** The incoming link is word aligned; sp is 16-byte aligned
-with at least 16 bytes below it. The saved word must be readable and writable.
+with at least 16 bytes below it per active edge. Each saved word must be
+readable and writable. `Nested` requires every nonleaf section to be 28 bytes;
+`Implements` requires a nonempty width-checked callee. `wrong_outer_result`
+refutes the full nested claim for a changed outer result adjustment.
 Instruction fetch is separate from data; `protected_call` exhibits a nonempty
 shared code backing with only the saved word accessible as data. The generic
 one-edge `Implements` guarantee alone is bounded execution, not first exit.

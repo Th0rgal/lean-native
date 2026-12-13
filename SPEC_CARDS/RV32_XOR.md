@@ -12,6 +12,7 @@
 `lean-native emit-llvm --arch riscv64`, retargets with RV32IM ILP32 LTO and
 checks the selected symbol addresses and bytes against the committed fixture.
 Initial ELF SHA-256: `4e55ae00a4fef0392e17c24ee81e195fd0bc6f318861ee155e974461566ffc27`.
+With LTO `-mattr=+m`: `b7f71fc83326a3fa82776746cfd044186faa9a7c93a491575fc9c3049d1abf6c`.
 The hash is a receipt, not a proof of ELF loading.
 
 **Claim.** `RV32Xor.source_correct` combines a pure `Xors` equation and a

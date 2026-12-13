@@ -67,9 +67,40 @@ theorem wrong_entry : ¬ Nested taggedPC bumpedSections 2 _root_.LeanNative.RV32
   intro wrong
   exact (by decide : bumpedPC ≠ taggedPC) (Option.some.inj (bumped_correct.entry.symm.trans wrong.entry))
 
-example : ¬ Layout [(bumpedPC, [])] := by unfold Layout; decide +kernel
-example : ¬ Layout [(bumpedPC, bumpedBytes ++ [0])] := by unfold Layout; decide +kernel
-example : ¬ Layout [(bumpedPC, [0x01, 0, 0x01, 0])] := by unfold Layout; decide +kernel
+theorem invalid_nested_layout (fn : Fn) :
+    (¬ Nested bumpedPC [(bumpedPC, [])] 0 fn) ∧
+    (¬ Nested bumpedPC [(bumpedPC, bumpedBytes ++ [0])] 0 fn) ∧
+    (¬ Nested bumpedPC [(bumpedPC, [0x01, 0, 0x01, 0])] 0 fn) := by
+  refine ⟨?_, ?_, ?_⟩
+  all_goals
+    intro claimed
+    have layout := claimed.layout
+    revert layout
+    unfold Layout
+    decide +kernel
+
+theorem short_inner_caller (fn : Fn) : ¬ Nested bumpedPC
+    [(bumpedPC, bumpedBytes), (taggedPC, taggedBytes.take 24), (mixPC, mixBytes)] 2 fn := by
+  intro claimed
+  have extent := claimed.caller_lengths (taggedPC, taggedBytes.take 24) (.tail _ (.head _))
+  revert extent
+  decide +kernel
+
+theorem wrong_outer_result : ¬ Nested bumpedPC
+    [(bumpedPC, bumpedBytes.modify 14 (· ^^^ 16)), (taggedPC, taggedBytes), (mixPC, mixBytes)]
+    2 _root_.LeanNative.RV32Nested.bumped := by
+  intro claimed
+  let changed := bumpedBytes.modify 14 (· ^^^ 16)
+  have inner := Chain.push (pc := taggedPC) (bytes := taggedBytes)
+    (fn := _root_.LeanNative.RV32Calls.tagged) (Chain.leaf mix_placed)
+    (by decide +kernel) (by intro left right; rfl)
+  have outer := Chain.push (pc := bumpedPC) (bytes := changed)
+    (fn := fun left right => _root_.LeanNative.RV32Calls.tagged left right + adjustment bumpedPC changed)
+    inner (by decide +kernel) (by intro left right; rfl)
+  have actual := nested_correct outer (by unfold Layout; decide +kernel) (by decide +kernel)
+  have same := claimed.unique actual (link := 0x400) (sp := 0x1000)
+    (by unfold RV32Scalar.aligned; decide) (by decide +kernel) (by decide) (by decide)
+  exact bumped_wrong_result (fun left right => congrFun (congrFun same left) right)
 
 theorem wrong_source : ¬ Nested bumpedPC bumpedSections 2 _root_.LeanNative.RV32Nested.lowered := by
   intro wrong

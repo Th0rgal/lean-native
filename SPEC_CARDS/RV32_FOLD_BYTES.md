@@ -27,7 +27,7 @@ when LLVM reverses the source operands. There is no proof input per iteration.
 For every loaded mapping, aligned
 return link, accumulator a0 and count a1, the count must fit the source array.
 Only the count-sized prefix at a2 must be represented, nonwrapping and readable.
-Zero requires no mapped data. The last read may be at `0xffffffff`.
+Zero requires no mapped data. The highest address read may be `0xffffffff`.
 The machine returns the Lean result in a0, preserves all data and non-temporary
 registers and takes two steps for zero, otherwise `6 * count + 3`. For a link
 outside the image this is the first exit. These are instructions, not cycles.

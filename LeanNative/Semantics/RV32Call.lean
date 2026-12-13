@@ -146,6 +146,7 @@ structure Implements (pc : UInt32) (caller : List UInt8) (target : UInt32) (call
   witness : ∃ fetch, Loaded fetch pc caller ∧ Loaded fetch target callee
   layout : pc.toNat % 4 = 0 ∧ caller.length = 28 ∧ pc.toNat + caller.length ≤ 2^32 ∧
     aligned false target ∧ target.toNat + callee.length ≤ 2^32 ∧
+    0 < callee.length ∧ widthCheck false callee = true ∧
     (pc.toNat + caller.length ≤ target.toNat ∨ target.toNat + callee.length ≤ pc.toNat)
   execution : ∃ bound : Nat, ∀ fetch, Loaded fetch pc caller → Loaded fetch target callee →
     ∀ regs : Reg → UInt32, aligned false (regs 1) → (regs 2).toNat % 16 = 0 → 16 ≤ (regs 2).toNat →
@@ -155,6 +156,18 @@ structure Implements (pc : UInt32) (caller : List UInt8) (target : UInt32) (call
         some ⟨final, RV32Word.store data (slot (regs 2)) (regs 1)⟩ ∧
         final.pc = regs 1 ∧ final.read 10 = fn (regs 10) (regs 11) ∧
         ∀ reg, temporary reg = false → final.read reg = (State.mk pc regs).read reg
+
+theorem callee_nonempty {callee : List UInt8} {leaf : Fn}
+    (placed : RV32Scalar.Placed false target callee leaf) : 0 < callee.length := by
+  cases callee with
+  | cons => exact Nat.succ_pos _
+  | nil =>
+    obtain ⟨_, runs⟩ := placed.firstExit
+    obtain ⟨_, positive, _, run⟩ := runs (fun _ => target) placed.entry (by simp [image])
+    obtain ⟨_, _, _, _, _, trace⟩ := run _ placed.witness (fun _ => false) (fun _ => 0)
+    obtain ⟨_, _, start, outside, _⟩ := trace 0 positive
+    cases Option.some.inj start
+    exact False.elim (outside rfl)
 
 theorem source_correct {caller callee : List UInt8} {fn leaf : Fn}
     (placed : RV32Scalar.Placed false target callee leaf)
@@ -167,7 +180,7 @@ theorem source_correct {caller callee : List UInt8} {fn leaf : Fn}
     release, ret⟩ := checked
   obtain ⟨bound, runs⟩ := placed.firstExit
   refine ⟨⟨_, contains_loaded hasCaller, contains_loaded hasCallee⟩,
-    ⟨entry, extent, fits, placed.entry, placed.fits, apart⟩,
+    ⟨entry, extent, fits, placed.entry, placed.fits, callee_nonempty placed, placed.widths, apart⟩,
     bound + 7, ?_⟩
   intro fetch mapped loaded regs link _ _
   obtain ⟨fuel, positive, limit, run⟩ := runs (enter pc regs) resumeAligned outside

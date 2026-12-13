@@ -134,6 +134,15 @@ theorem Chain.entry {pc sections depth fn} (chain : Chain pc sections depth fn) 
     sections.head?.map Prod.fst = some pc := by
   cases chain <;> rfl
 
+theorem Chain.caller_lengths {pc sections depth fn} (chain : Chain pc sections depth fn) :
+    ∀ part ∈ sections.take depth, part.2.length = 28 := by
+  induction chain with
+  | leaf => simp
+  | push _ valid _ ih =>
+    simp only [check, Bool.and_eq_true, decide_eq_true_eq] at valid
+    obtain ⟨⟨⟨⟨⟨_, extent, _⟩, _⟩, _⟩, _⟩, _⟩ := valid
+    exact List.forall_mem_cons.mpr ⟨extent, ih⟩
+
 def Layout (sections : Sections) : Prop :=
   (∀ part ∈ sections, part.1.toNat % 4 = 0 ∧ part.1.toNat + part.2.length ≤ 2^32 ∧
     0 < part.2.length ∧ widthCheck false part.2 = true) ∧
@@ -144,6 +153,7 @@ structure Nested (pc : UInt32) (sections : Sections) (depth : Nat) (fn : Fn) : P
   layout : Layout sections
   length : sections.length = depth + 1
   entry : sections.head?.map Prod.fst = some pc
+  caller_lengths : ∀ part ∈ sections.take depth, part.2.length = 28
   witness : Mapped (overlay sections) sections
   execution : ∀ fetch, Mapped fetch sections → ∃ bound : Nat, ∀ regs : Reg → UInt32,
     aligned false (regs 1) → (regs 2).toNat % 16 = 0 → 16 * depth ≤ (regs 2).toNat →
@@ -159,7 +169,7 @@ structure Nested (pc : UInt32) (sections : Sections) (depth : Nat) (fn : Fn) : P
 theorem nested_correct {pc sections depth fn} (chain : Chain pc sections depth fn)
     (layout : Layout sections) (joint : covers (overlay sections) sections = true) :
     Nested pc sections depth fn := by
-  refine ⟨layout, chain.length, chain.entry, covers_mapped joint, fun fetch mapped => ?_⟩
+  refine ⟨layout, chain.length, chain.entry, chain.caller_lengths, covers_mapped joint, fun fetch mapped => ?_⟩
   obtain ⟨bound, runs⟩ := chain.runs fetch mapped
   refine ⟨bound, fun regs link alignment room => ?_⟩
   obtain ⟨steps, positive, limit, run⟩ := runs regs link alignment room

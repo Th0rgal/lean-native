@@ -13,8 +13,9 @@ test adapter, extraction and fresh source elaboration. The latter replays the
 committed literal images without LLVM. `--write` refreshes the images after
 proof success. The initial eight-entry ELF SHA-256 was
 `b8c4d6844308c804e3ce225481290e95f0f95f04035ed641941f3cea668b02b8`.
-With balanced, reversed and shuffled definitions the fourteen-entry ELF is
+With balanced, reversed and shuffled definitions the fourteen-entry ELF was
 `84535491a7dfdcfe3d46d170559041be28a5ba892d80eb1fd2a568cec8569347`.
+With LTO `-mattr=+m` it is `4574ed3f0e2f0318832caa54fd5ae24621e8ff9efe70847e8396e58b9e82c35e`.
 The comparison binds selected symbol addresses and bytes, not the entire ELF.
 
 **Guarantee.** `RV32Checksum.source_correct` takes any `Kernel last` satisfying
