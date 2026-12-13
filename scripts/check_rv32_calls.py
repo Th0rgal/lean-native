@@ -117,6 +117,14 @@ def check_mutations(elf, lean, env, nested):
     print(f'Kernel rejected {count} linked mutations; extractor rejected RV32E flags')
 
 
+def pair_mutations(caller, leaf):
+    return ''.join(
+        f'example : RV32Call.checkPair {caller}PC ({caller}Bytes.modify {offset} (· ^^^ {mask})) '
+        f'{leaf}PC {leaf}Bytes\n    (RV32Call.adjustment {caller}PC {caller}Bytes) = false '
+        ':= by decide +kernel\n'
+        for offset, mask in [(2, 0x10), (5, 0x02), (10, 0x20), (18, 0x40), (22, 0x10), (25, 0x80)])
+
+
 def wrong_result(namespace, caller, targets, leaf, code):
     return f'''
 theorem {caller}_wrong_result : ¬ ∀ left right, _root_.{namespace}.{caller} left right =
@@ -175,6 +183,7 @@ def verify(elf, lean, env, nested=False):
         body += f'open {scope}.RV32Nested\n\n'
     roots = []
     for leaf in dict.fromkeys(PAIRS.values()):
+        roots.append(f'{scope}.{leaf}_placed')
         body += f'''theorem {leaf}_placed : Placed false {leaf}PC {leaf}Bytes _root_.{KERNELS}.{leaf} := by
   apply BoundedImplements.place
   · rv32_validate
@@ -196,16 +205,14 @@ def verify(elf, lean, env, nested=False):
 
 '''
         roots.append(f'{scope}.{caller}_correct')
-        for offset, mask in [(2, 0x10), (5, 0x02), (10, 0x20), (18, 0x40), (22, 0x10), (25, 0x80)]:
-            body += (f'example : RV32Call.checkPair {caller}PC ({caller}Bytes.modify {offset} (· ^^^ {mask})) '
-                     f'{leaf}PC {leaf}Bytes\n    (RV32Call.adjustment {caller}PC {caller}Bytes) = false '
-                     ':= by decide +kernel\n')
+        body += pair_mutations(caller, leaf)
         body += wrong_result(CALLS, caller, KERNELS, leaf, f'({caller}Bytes.modify 14 (· ^^^ 16))')
         roots.append(f'{scope}.{caller}_wrong_result')
     if nested:
         roots.extend(['LeanNative.RV32Call.Nested.firstExit', 'LeanNative.RV32Call.Nested.unique'])
         for name, caller in OUTER.items():
             body += chain_proof([(NESTED, name), (CALLS, caller), (KERNELS, PAIRS[caller])])
+            body += pair_mutations(name, caller)
             body += wrong_result(NESTED, name, CALLS, caller, f'({name}Bytes.modify 14 (· ^^^ 16))')
             roots.append(f'{scope}.{name}_wrong_result')
             roots.append(f'{scope}.{name}_correct')

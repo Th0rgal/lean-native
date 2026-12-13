@@ -143,6 +143,18 @@ theorem bumped_correct : RV32Call.Nested bumpedPC bumpedSections 2
   · unfold RV32Call.Layout; decide +kernel
   · decide +kernel
 
+example : RV32Call.checkPair bumpedPC (bumpedBytes.modify 2 (· ^^^ 16)) taggedPC taggedBytes
+    (RV32Call.adjustment bumpedPC bumpedBytes) = false := by decide +kernel
+example : RV32Call.checkPair bumpedPC (bumpedBytes.modify 5 (· ^^^ 2)) taggedPC taggedBytes
+    (RV32Call.adjustment bumpedPC bumpedBytes) = false := by decide +kernel
+example : RV32Call.checkPair bumpedPC (bumpedBytes.modify 10 (· ^^^ 32)) taggedPC taggedBytes
+    (RV32Call.adjustment bumpedPC bumpedBytes) = false := by decide +kernel
+example : RV32Call.checkPair bumpedPC (bumpedBytes.modify 18 (· ^^^ 64)) taggedPC taggedBytes
+    (RV32Call.adjustment bumpedPC bumpedBytes) = false := by decide +kernel
+example : RV32Call.checkPair bumpedPC (bumpedBytes.modify 22 (· ^^^ 16)) taggedPC taggedBytes
+    (RV32Call.adjustment bumpedPC bumpedBytes) = false := by decide +kernel
+example : RV32Call.checkPair bumpedPC (bumpedBytes.modify 25 (· ^^^ 128)) taggedPC taggedBytes
+    (RV32Call.adjustment bumpedPC bumpedBytes) = false := by decide +kernel
 
 theorem bumped_wrong_result : ¬ ∀ left right, _root_.LeanNative.RV32Nested.bumped left right =
     _root_.LeanNative.RV32Calls.tagged left right + RV32Call.adjustment bumpedPC (bumpedBytes.modify 14 (· ^^^ 16)) := by
@@ -174,6 +186,18 @@ theorem lowered_correct : RV32Call.Nested loweredPC loweredSections 2
   · unfold RV32Call.Layout; decide +kernel
   · decide +kernel
 
+example : RV32Call.checkPair loweredPC (loweredBytes.modify 2 (· ^^^ 16)) adjustedPC adjustedBytes
+    (RV32Call.adjustment loweredPC loweredBytes) = false := by decide +kernel
+example : RV32Call.checkPair loweredPC (loweredBytes.modify 5 (· ^^^ 2)) adjustedPC adjustedBytes
+    (RV32Call.adjustment loweredPC loweredBytes) = false := by decide +kernel
+example : RV32Call.checkPair loweredPC (loweredBytes.modify 10 (· ^^^ 32)) adjustedPC adjustedBytes
+    (RV32Call.adjustment loweredPC loweredBytes) = false := by decide +kernel
+example : RV32Call.checkPair loweredPC (loweredBytes.modify 18 (· ^^^ 64)) adjustedPC adjustedBytes
+    (RV32Call.adjustment loweredPC loweredBytes) = false := by decide +kernel
+example : RV32Call.checkPair loweredPC (loweredBytes.modify 22 (· ^^^ 16)) adjustedPC adjustedBytes
+    (RV32Call.adjustment loweredPC loweredBytes) = false := by decide +kernel
+example : RV32Call.checkPair loweredPC (loweredBytes.modify 25 (· ^^^ 128)) adjustedPC adjustedBytes
+    (RV32Call.adjustment loweredPC loweredBytes) = false := by decide +kernel
 
 theorem lowered_wrong_result : ¬ ∀ left right, _root_.LeanNative.RV32Nested.lowered left right =
     _root_.LeanNative.RV32Calls.adjusted left right + RV32Call.adjustment loweredPC (loweredBytes.modify 14 (· ^^^ 16)) := by

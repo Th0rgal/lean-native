@@ -224,6 +224,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32NestedImages.padded_sections
   , ``LeanNative.RV32NestedImages.wrong_entry
   , ``LeanNative.RV32NestedImages.wrong_inner_spill
+  , ``LeanNative.RV32NestedImages.mix_placed
+  , ``LeanNative.RV32NestedImages.mix2_placed
   , ``LeanNative.RV32NestedImages.tagged_correct
   , ``LeanNative.RV32NestedImages.adjusted_correct
   , ``LeanNative.RV32NestedImages.tagged_wrong_result
