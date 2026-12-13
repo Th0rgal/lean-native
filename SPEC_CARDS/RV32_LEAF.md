@@ -58,6 +58,14 @@ every address outside the four-byte footprint. The tests distinguish a wrong
 stack offset, a missing final byte permission and a misaligned stack. The caller
 must establish ABI alignment, frame separation and availability of stack space.
 
+**RV32I word access.** `word_next` uses a full-width SW or LW with an
+arbitrary base register and a signed 12-bit displacement. All four bytes
+must be permitted and the address must be aligned, even for LW into x0.
+`word_roundtrip` saves and reloads an arbitrary register at offset 428,
+including the exact updated byte map. `word_mutants` checks the negative
+offset boundary, truncated fetch, wrong width, denied bytes and misalignment.
+Rejection models an unsupported transition, not a proof of trap behavior.
+
 **Witness and counterexamples.** `LeanNative/Proofs/RV32Leaf.lean` checks
 `33 b5 a5 00 82 80` with x10 = `0xffffffff` and x11 = 4. Reversing the
 operands changes the result. A link-writing jump fails validation and a

@@ -107,6 +107,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Block.block_mutants
   , ``LeanNative.RV32Memory.lift_run
   , ``LeanNative.RV32Memory.load_next
+  , ``LeanNative.RV32Memory.word_next
+  , ``LeanNative.RV32Memory.word_roundtrip
+  , ``LeanNative.RV32Memory.word_mutants
   , ``LeanNative.RV32Memory.load_witness
   , ``LeanNative.RV32Memory.load_x0_witness
   , ``LeanNative.RV32Memory.load_denied

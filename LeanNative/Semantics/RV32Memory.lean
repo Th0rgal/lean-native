@@ -89,6 +89,33 @@ def readByte (state : Machine) (load : Load) : Machine :=
   let next := { state.cpu with pc := state.cpu.pc + 4 }
   ⟨next.write load.dst (state.data (load.address state.cpu)).toUInt32, state.data⟩
 
+structure WordOp where
+  saving : Bool
+  base : Reg
+  reg : Reg
+  displacement : UInt32
+  deriving DecidableEq, Repr
+
+def wordAt (fetch : Fetch) (pc : UInt32) : Option WordOp := do
+  guard (pc.toNat % 2 = 0)
+  let low ← halfword fetch pc
+  let opcode := low % 128
+  guard ((opcode = 3 ∨ opcode = 35) ∧ low / 4096 % 8 = 2)
+  let high ← halfword fetch (pc + 2)
+  let word := low + 65536 * high
+  let saving := decide (opcode = 35)
+  let imm := if saving then word / 128 % 32 + word / 2 ^ 25 * 32 else word / 2 ^ 20
+  let displacement := UInt32.ofNat imm - (if imm ≥ 2048 then 4096 else 0)
+  return ⟨saving, regAt word 15, regAt word (if saving then 20 else 7), displacement⟩
+
+def WordOp.address (op : WordOp) (cpu : State) := cpu.read op.base + op.displacement
+
+def wordExec (state : Machine) (op : WordOp) : Machine :=
+  let addr := op.address state.cpu
+  let next := { state.cpu with pc := state.cpu.pc + 4 }
+  if op.saving then ⟨next, RV32Word.store state.data addr (state.cpu.read op.reg)⟩
+  else ⟨next.write op.reg (RV32Word.load state.data addr), state.data⟩
+
 def step (fetch : Fetch) (allowed : Writable) (state : Machine) : Option Machine := do
   if let some next := RV32Leaf.step fetch state.cpu then return ⟨next, state.data⟩
   if let some store := storeAt fetch state.cpu.pc then
@@ -97,9 +124,12 @@ def step (fetch : Fetch) (allowed : Writable) (state : Machine) : Option Machine
   if let some op := stackAt fetch state.cpu.pc then
     guard (wordAllowed allowed (op.address state.cpu))
     return stackExec state op
-  let load ← loadAt fetch state.cpu.pc
-  guard (allowed (load.address state.cpu))
-  return readByte state load
+  if let some load := loadAt fetch state.cpu.pc then
+    guard (allowed (load.address state.cpu))
+    return readByte state load
+  let op ← wordAt fetch state.cpu.pc
+  guard (wordAllowed allowed (op.address state.cpu))
+  return wordExec state op
 
 def run (fetch : Fetch) (allowed : Writable) : Nat → Machine → Option Machine
   | 0, state => some state
@@ -146,6 +176,15 @@ theorem load_next {fetch : Fetch} {allowed : Writable} {state : Machine} {fuel :
     (permitted : allowed (load.address state.cpu) = true) :
     run fetch allowed (fuel + 1) state = run fetch allowed fuel (readByte state load) := by
   simp [run, step, RV32Leaf.step, notReg, notByte, notStack, decoded, permitted]
+  rfl
+
+theorem word_next {fetch : Fetch} {allowed : Writable} {state : Machine} {fuel : Nat}
+    (op : WordOp) (notReg : fetchInst fetch state.cpu.pc = none)
+    (notByte : storeAt fetch state.cpu.pc = none) (notStack : stackAt fetch state.cpu.pc = none)
+    (notLoad : loadAt fetch state.cpu.pc = none) (decoded : wordAt fetch state.cpu.pc = some op)
+    (permitted : wordAllowed allowed (op.address state.cpu) = true) :
+    run fetch allowed (fuel + 1) state = run fetch allowed fuel (wordExec state op) := by
+  simp [run, step, RV32Leaf.step, notReg, notByte, notStack, notLoad, decoded, permitted]
   rfl
 
 theorem run_append {fetch : Fetch} {allowed : Writable} {start middle : Machine} {first : Nat}

@@ -70,4 +70,35 @@ theorem load_signed_opcode_mutant :
     (step (fun addr => if addr = 1 then some 0 else loadImage addr)
       (fun _ => true) loadStart).isNone = true := by decide +kernel
 
+private def words : RV32Leaf.Fetch := fun addr =>
+  ([0x23, 0x26, 0x11, 0x1a, 0x03, 0x25, 0xc1, 0x1a] : List UInt8)[addr.toNat]?
+
+theorem word_roundtrip (regs : RV32Leaf.Reg → UInt32) (data : Bytes) (top : regs 2 = 16) :
+    (run words (fun addr => decide (444 ≤ addr ∧ addr < 448)) 2 ⟨⟨0, regs⟩, data⟩).map
+      (fun final => (final.cpu.pc, final.cpu.read 10, final.data)) =
+      some ((8 : UInt32), regs 1, RV32Word.store data 444 (regs 1)) := by
+  rw [word_next ⟨true, 2, 1, 428⟩ rfl rfl rfl rfl rfl
+    (by simp [WordOp.address, RV32Leaf.State.read, top]; decide)]
+  simp only [wordExec, ↓reduceIte, UInt32.zero_add]
+  rw [word_next ⟨false, 2, 10, 428⟩
+    (by change RV32Leaf.fetchInst words 4 = none; decide +kernel)
+    (by change storeAt words 4 = none; decide +kernel)
+    (by change stackAt words 4 = none; decide +kernel)
+    (by change loadAt words 4 = none; decide +kernel)
+    (by change wordAt words 4 = _; decide +kernel)
+    (by simp [WordOp.address, RV32Leaf.State.read, top]; decide)]
+  simp [run, wordExec, WordOp.address, RV32Leaf.State.read, RV32Leaf.State.write, top, RV32Word.load_store]
+
+theorem word_mutants :
+    wordAt (fun addr => ([0x23, 0x20, 0xa4, 0x80] : List UInt8)[addr.toNat]?) 0 =
+      some ⟨true, 8, 10, 0xfffff800⟩ ∧
+    wordAt (fun addr => ([0x83, 0x25, 0x04, 0x80] : List UInt8)[addr.toNat]?) 0 =
+      some ⟨false, 8, 11, 0xfffff800⟩ ∧
+    (step words (fun addr => decide (addr ≠ 447)) (stackStart 16)).isNone = true ∧
+    (step words (fun _ => true) (stackStart 17)).isNone = true ∧
+    (step (fun addr => ([0x03, 0x20, 0xc1, 0x1a] : List UInt8)[addr.toNat]?)
+      (fun addr => decide (addr ≠ 445)) (stackStart 16)).isNone = true ∧
+    wordAt (fun addr => if addr = 3 then none else words addr) 0 = none ∧
+    wordAt (fun addr => if addr = 1 then some 0x16 else words addr) 0 = none := by decide +kernel
+
 end LeanNative.RV32Memory
