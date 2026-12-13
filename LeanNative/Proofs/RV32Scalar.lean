@@ -21,6 +21,17 @@ theorem reorder_correct : BoundedImplements reorderPC reorderBytes reorder := by
 theorem foldDown_correct : BoundedImplements foldDownPC foldDownBytes foldDown := by rv32_validate
 theorem hashDown_correct : BoundedImplements hashDownPC hashDownBytes hashDown := by rv32_validate
 
+theorem foldDown_placed : Placed imageUsesRVC foldDownPC foldDownBytes foldDown :=
+  foldDown_correct.place (by unfold aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
+
+theorem alignment_boundary :
+    aligned true 2 ∧ ¬aligned false 2 ∧ ¬aligned true 1 ∧
+    widthCheck false [0x2e, 0x85, 0x82, 0x80] = false ∧
+    widthCheck false [0x1f, 0, 0, 0] = false ∧
+    inferImage 0xfffffffc productBytes = none := by
+  unfold aligned
+  decide +kernel
+
 theorem rejected_branches :
     inferDecision minimumPC (minimumBytes.set 1 0x68) = none ∧
     inferDecision differencePC (differenceBytes.set 16 0) = none ∧

@@ -21,6 +21,31 @@ private theorem loaded_byte {fetch : Fetch} {pc : UInt32} {bytes : List UInt8}
         rfl]
       exact h
 
+theorem loaded_iff_bytes {fetch : Fetch} {pc : UInt32} {bytes : List UInt8} :
+    Loaded fetch pc bytes ↔ ∀ index byte, bytes[index]? = some byte →
+      fetch (pc + UInt32.ofNat index) = some byte := by
+  refine ⟨fun loaded _ _ found => loaded_byte loaded found, ?_⟩
+  induction bytes generalizing pc with
+  | nil => exact fun _ => trivial
+  | cons head tail ih =>
+    intro mapped
+    refine ⟨by simpa using mapped 0 head rfl, ih ?_⟩
+    intro index byte found
+    have next := mapped (index + 1) byte (by simpa using found)
+    rw [UInt32.ofNat_add, UInt32.add_comm (UInt32.ofNat index), ← UInt32.add_assoc] at next
+    exact next
+
+theorem image_loaded {pc : UInt32} {bytes : List UInt8} (fits : pc.toNat + bytes.length ≤ 2^32) :
+    Loaded (image pc bytes) pc bytes := by
+  apply loaded_iff_bytes.mpr
+  intro index byte found
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp found
+  have size : index < UInt32.size := by change index < 2^32; omega
+  unfold image
+  rw [UInt32.add_comm, UInt32.add_sub_cancel]
+  have index_eq : (UInt32.ofNat index).toNat = index := UInt32.toNat_ofNat_of_lt size
+  rwa [index_eq]
+
 private abbrev Extends (src dst : Fetch) :=
   ∀ addr b, src addr = some b → dst addr = some b
 

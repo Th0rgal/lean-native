@@ -40,7 +40,8 @@ def extract(elf, names, module, namespace):
         raise ValueError('invalid program header table')
     segments = [struct.unpack_from('<8I', data, phoff + index * stride) for index in range(count)]
     symbols = [row["Symbol"] for row in report["Symbols"]]
-    lines = [f"import {module}", "", f"namespace {namespace}", ""]
+    lines = [f"import {module}", "", f"namespace {namespace}", "",
+             f"def imageUsesRVC : Bool := {str(alignment == 2).lower()}", ""]
     for name in names:
         symbol, = [s for s in symbols if s["Name"]["Name"] == symbol_name(namespace, name)]
         pc, size = symbol["Value"], symbol["Size"]
@@ -105,15 +106,20 @@ def verify(directory, source, namespace, names, images, project):
                   f'theorem {name}_loaded (fetch : LeanNative.RV32Leaf.Fetch) '
                   f'(mapped : LeanNative.RV32Leaf.Loaded fetch {name}PC {name}Bytes) : '
                   f'LeanNative.RV32Scalar.Bounded fetch {name}PC (fun regs => {name} (regs 10) (regs 11)) := '
-                  f'{name}_validated.loaded fetch mapped\n#print axioms {namespace}.{name}_loaded\n')
+                  f'{name}_validated.loaded fetch mapped\n#print axioms {namespace}.{name}_loaded\n'
+                  f'theorem {name}_placed : LeanNative.RV32Scalar.Placed imageUsesRVC {name}PC {name}Bytes '
+                  f'{name} := {name}_validated.place (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) '
+                  f'(by decide +kernel) (by decide +kernel)\n#print axioms {namespace}.{name}_placed\n')
     proof += f'end {namespace}\n'
     report = subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT,
                             env=env, stdout=subprocess.PIPE)
     print(report.stdout, end='')
     report.check_returncode()
     for name in names:
-        if f"'{namespace}.{name}_loaded' depends on axioms: [propext, Quot.sound]" not in report.stdout.splitlines():
-            raise ValueError(f'unexpected axiom report for {name}')
+        for suffix in ('loaded', 'placed'):
+            expected = f"'{namespace}.{name}_{suffix}' depends on axioms: [propext, Quot.sound]"
+            if expected not in report.stdout.splitlines():
+                raise ValueError(f'unexpected axiom report for {name}_{suffix}')
 
 
 if __name__ == "__main__":

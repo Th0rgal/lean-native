@@ -110,6 +110,69 @@ structure BoundedImplements (pc : UInt32) (bytes : List UInt8) (source : UInt32 
   isolated : Bounded (image pc bytes) pc (fun regs => source (regs 10) (regs 11))
   loaded : ∀ fetch, Loaded fetch pc bytes → Bounded fetch pc (fun regs => source (regs 10) (regs 11))
 
+def aligned (compressed : Bool) (addr : UInt32) : Prop :=
+  addr.toNat % (if compressed then 2 else 4) = 0
+
+theorem aligned_mask {compressed : Bool} {addr : UInt32} (ok : aligned compressed addr) :
+    addr &&& 0xfffffffe = addr := by
+  have even : addr.toNat % 2 = 0 := by
+    cases compressed <;> simp [aligned] at ok <;> omega
+  apply UInt32.toNat_inj.mp
+  rw [UInt32.toNat_and]
+  apply Nat.eq_of_testBit_eq
+  intro index
+  rw [Nat.testBit_and]
+  by_cases small : index < 32
+  · cases index with
+    | zero => simp [Nat.testBit_zero, even]
+    | succ index =>
+      have ones : ∀ bit : Fin 31, Nat.testBit 0xfffffffe (bit.val + 1) = true := by decide +kernel
+      rw [show (0xfffffffe : UInt32).toNat = 0xfffffffe from rfl, ones ⟨index, by omega⟩]
+      simp
+  · have high := Nat.lt_of_lt_of_le addr.toNat_lt (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_gt small))
+    simp [Nat.testBit_lt_two_pow high]
+
+def AbiReturns (compressed : Bool) (fetch : Fetch) (pc : UInt32) (source : UInt32 → UInt32 → UInt32) : Prop :=
+  ∃ bound : Nat, ∀ regs : Reg → UInt32, aligned compressed (regs 1) →
+    ∃ steps : Nat, 0 < steps ∧ steps ≤ bound ∧ ∀ (allowed : Writable) (data : Bytes),
+      ∃ final : State, RV32Memory.run fetch allowed steps ⟨⟨pc, regs⟩, data⟩ = some ⟨final, data⟩ ∧
+        final.pc = regs 1 ∧ aligned compressed final.pc ∧ final.read 10 = source (regs 10) (regs 11) ∧
+        ∀ reg, temporary reg = false → final.read reg = (State.mk pc regs).read reg
+
+theorem BoundedImplements.abi {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
+    (impl : BoundedImplements pc bytes source) (compressed : Bool) {fetch : Fetch}
+    (mapped : Loaded fetch pc bytes) : AbiReturns compressed fetch pc source := by
+  obtain ⟨bound, runs⟩ := impl.loaded fetch mapped
+  refine ⟨bound, fun regs link => ?_⟩
+  obtain ⟨steps, positive, limit, run⟩ := runs regs
+  refine ⟨steps, positive, limit, fun allowed data => ?_⟩
+  obtain ⟨final, ran, returned, answer, frame⟩ := run allowed data
+  rw [aligned_mask link] at returned
+  refine ⟨final, ran, returned, returned.symm ▸ link, answer, fun reg keep => ?_⟩
+  simp only [State.read, frame reg keep]
+
+def widthCheck (compressed : Bool) (bytes : List UInt8) : Bool :=
+  if compressed then bytes.length % 2 == 0 else
+    bytes.length % 4 == 0 && (List.range (bytes.length / 4)).all fun index =>
+      match bytes[4 * index]? with
+      | some byte => byte.toNat % 4 == 3 && byte.toNat % 32 != 31
+      | none => false
+
+structure Placed (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (source : UInt32 → UInt32 → UInt32) : Prop where
+  entry : aligned compressed pc
+  widths : widthCheck compressed bytes = true
+  fits : pc.toNat + bytes.length ≤ 2^32
+  witness : Loaded (image pc bytes) pc bytes
+  execution : BoundedImplements pc bytes source
+  returns : ∀ fetch, Loaded fetch pc bytes → AbiReturns compressed fetch pc source
+
+theorem BoundedImplements.place {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
+    (impl : BoundedImplements pc bytes source) {compressed : Bool} (entry : aligned compressed pc)
+    (widths : widthCheck compressed bytes = true)
+    (fits : pc.toNat + bytes.length ≤ 2^32) : Placed compressed pc bytes source :=
+  ⟨entry, widths, fits, image_loaded fits, impl, fun _ mapped => impl.abi compressed mapped⟩
+
 theorem Implements.toBounded {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
     (impl : Implements pc bytes source) : BoundedImplements pc bytes source :=
   ⟨Refines.bounded impl, fun _ mapped => (impl.loaded mapped).bounded⟩

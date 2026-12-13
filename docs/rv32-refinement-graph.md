@@ -67,6 +67,10 @@ shared return; absolute difference uses separate arithmetic and return paths.
 `Bounded.prepend` and `prefix_source_correct` handle computed predicates and
 operands, including a copied temporary, modular addition and XOR in `mixedMax`.
 `Bounded.loaded` transfers the whole bounded execution into surrounding code.
+`BoundedImplements.place` adds nonwrapping placement, an explicit `Loaded`
+witness, instruction-width tags for non-RVC symbols, and architectural
+register reads with an aligned caller return. These checks do not prove the
+ELF parser, ISA extension availability, or trap-free execution on silicon.
 
 The [byte-transfer checker](../SPEC_CARDS/RV32_BYTE_COPY.md) establishes the
 two-step `RV32ByteCopy.infer_correct` rule, including denied accesses. It

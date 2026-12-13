@@ -19,6 +19,20 @@ denied data access to recover a register-only run, extends instruction fetch,
 then lifts back to arbitrary data permissions. `Implements.loaded` specializes
 this argument to the function entry.
 
+**Placement and return.** The driver additionally proves `Placed` for every
+symbol. `image_loaded` constructs a witness to `Loaded` from the nonwrapping
+extent, and `loaded_iff_bytes` characterizes arbitrary mappings pointwise.
+`Placed` checks entry alignment, the extent bound, and `widthCheck`: even
+length with RVC, otherwise full words with 32-bit instruction length tags.
+The RVC flag comes from the ELF, not a hardware capability probe.
+`AbiReturns` requires a caller link address aligned to two bytes with RVC or
+four without it, then proves return to that exact address and preservation
+of architectural register reads (x0 always reads zero). The underlying
+`Bounded` result is retained for every register file, including odd or
+misaligned links. Its masked PC is only a model result: e.g. ra = 2 does
+not satisfy the RV32IM caller condition. The raw backing cell for x0 is
+not an extra architectural register.
+
 **Admission.** `scan` uses the existing mixed-width decoder. Only checked ALU
 assignments to caller temporaries and a final `jalr x0,ra,0` or `c.jr ra` are
 admitted. The symbol extent must end at this return without wrapping. Loads,
@@ -92,7 +106,11 @@ match the optimized negated shift count for all inputs, including counts ≥ 32.
 These integration tests exercise the extraction and proof driver; they are
 not a proof of ELF parsing.
 
-**Boundary.** The proof requires `RV32Leaf.Loaded` for the extracted bytes.
+**Boundary.** Execution in an external mapping requires `RV32Leaf.Loaded`.
+The low-level `validate` and `compile_correct` operate on a modular address
+space and do not enforce a nonwrapping ELF extent. Use `Placed` for that
+obligation. Retargeting 64-bit LLVM IR does not justify pointer or `USize`
+layout on ILP32; validation here concerns two UInt32 arguments and result.
 It does not establish ELF parsing, actual loading, Sail or silicon. Trust the
 Lean kernel and source interpretation, extraction and symbol binding, immutable
 instruction fetch, correct ISA implementation and platform setup. Hardware
