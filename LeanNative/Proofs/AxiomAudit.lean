@@ -253,6 +253,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32FoldBytes.xorBytes_placed
   , ``LeanNative.RV32FoldBytes.sumBytes___redArg_placed
   , ``LeanNative.RV32FoldBytes.xorBytes___redArg_placed
+  , ``LeanNative.RV32FoldBytes.mulBytes_placed
+  , ``LeanNative.RV32FoldBytes.mulBytes___redArg_placed
+  , ``LeanNative.RV32FoldBytes.commutedSum_placed
+  , ``LeanNative.RV32FoldBytes.commutedSum___redArg_placed
   , ``LeanNative.RV32FoldBytes.xor_not_sum
   , ``LeanNative.RV32FoldBytes.zero_no_read
   , ``LeanNative.RV32FoldBytes.denied_second_read

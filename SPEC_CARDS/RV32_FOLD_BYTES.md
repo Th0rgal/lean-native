@@ -10,14 +10,21 @@
 **Replay.** Run `python3 -B scripts/check_rv32_buffers.py --fold --mutations`
 and `lake build LeanNative.Proofs.AxiomAudit`. The driver uses `lean-native
 emit-llvm --arch riscv64` followed by Clang/LLD 18 RV32IM ILP32 LTO. The
-original and reduced entries for `sumBytes` and `xorBytes` are compared with
-committed address and byte fixtures. Initial ELF SHA-256:
+original and reduced entries for `sumBytes`, `xorBytes`, `mulBytes` and
+`commutedSum` are compared with committed address and byte fixtures. Pass
+`-mattr=+m` to LLD's LTO backend as well as `-march=rv32im` to Clang. Without
+this the IR-only link targeted RV32I and required `__mulsi3` for multiplication.
+The eight-entry ELF has SHA-256
+`052550dbc241144d3f0b3b5402f15dbbda1fcc8af733a5c8b8f2060d106bbc62`.
+The initial four-entry ELF had SHA-256
 `cdeedf8f40a841dbfcde7933046f4e4fd2d0b67a89141f34a2b5c1f92fcc4d00`.
 
 **Claim.** `RV32FoldBytes.source_correct` derives `Placed` from decoded bytes,
 instruction widths and two source equations (`Recurrence`). `rv32_fold_bytes`
 infers the ALU operation and checks all three premises, including the operation
-itself. There is no proof input per iteration. For every loaded mapping, aligned
+itself. The tactic also tries commutativity of UInt32 addition and multiplication
+when LLVM reverses the source operands. There is no proof input per iteration.
+For every loaded mapping, aligned
 return link, accumulator a0, count a1 and represented nonwrapping flat array
 at a2, the count must fit the array and only its prefix must be readable.
 The machine returns the Lean result in a0, preserves all data and non-temporary
@@ -31,7 +38,7 @@ the back edge. Only the checked nine-instruction schedule is supported.
 `Placed.unique` compares executions on a constructed representation. Hence
 `xor_not_sum` refutes a valid XOR substitution on input `(1, 1, #[1])`, even
 though both operations are supported. `zero_no_read` and `denied_second_read`
-exercise empty and partially readable prefixes. CI also checks 40 structural
+exercise empty and partially readable prefixes. CI also checks 80 structural
 mutations and rejects RV32E metadata.
 
 **Failure.** `fold_failure` proves that at the exact step budget a loaded,

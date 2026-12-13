@@ -24,4 +24,20 @@ def xorBytes (acc count : UInt32) (src : @& ByteArray) (fits : count.toNat ≤ s
 termination_by count.toNat
 decreasing_by exact previous more
 
+def mulBytes (acc count : UInt32) (src : @& ByteArray) (fits : count.toNat ≤ src.size) : UInt32 :=
+  if more : count = 0 then acc else
+    let index := count - 1
+    have inside : index.toNat < src.size := Nat.lt_of_lt_of_le (previous more) fits
+    mulBytes (acc * (src.get index.toNat inside).toUInt32) index src (Nat.le_of_lt inside)
+termination_by count.toNat
+decreasing_by exact previous more
+
+def commutedSum (acc count : UInt32) (src : @& ByteArray) (fits : count.toNat ≤ src.size) : UInt32 :=
+  if more : count = 0 then acc else
+    let index := count - 1
+    have inside : index.toNat < src.size := Nat.lt_of_lt_of_le (previous more) fits
+    commutedSum ((src.get index.toNat inside).toUInt32 + acc) index src (Nat.le_of_lt inside)
+termination_by count.toNat
+decreasing_by exact previous more
+
 end LeanNative.RV32FoldBytes

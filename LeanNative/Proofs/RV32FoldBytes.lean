@@ -15,7 +15,11 @@ macro "rv32_fold_bytes" fn:ident : tactic => `(tactic| (
     rfl
   · intro acc count src fits nonzero inside
     rw [$fn:ident, dite_eq_right nonzero]
-    rfl
+    first
+    | rfl
+    | dsimp only
+      first | rw [UInt32.add_comm _ acc] | rw [UInt32.mul_comm _ acc]
+      try rfl
 ))
 
 end LeanNative.RV32FoldBytes

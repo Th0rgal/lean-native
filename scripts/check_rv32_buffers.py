@@ -38,7 +38,7 @@ CHECKSUM = Suite('RV32Checksum', {'checksumOne': 1, 'checksumTwo': 2, 'checksumF
                  'rv32_checksum', ROOT / 'LeanNative/Proofs/RV32ChecksumImages.lean')
 XOR = Suite('RV32Xor', {'xorOne': 1, 'xorTwo': 2, 'xorFour': 4, 'xorEight': 8},
             'rv32_xor', ROOT / 'LeanNative/Proofs/RV32XorImages.lean')
-FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None},
+FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None, 'mulBytes': None, 'commutedSum': None},
              'rv32_fold_bytes', ROOT / 'LeanNative/Proofs/RV32FoldBytesImages.lean')
 
 
@@ -52,7 +52,8 @@ def build(directory, suite):
         adapters.append(ROOT / 'scripts/rv32_flat_indices.ll')
     subprocess.run(['clang-18', '--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32',
                     '-O2', '-flto', '-ffunction-sections', '-nostdlib', '-fuse-ld=lld-18',
-                    '-mno-relax', '-Wl,--no-relax,--gc-sections,-Ttext=0x20000,-e,' + names[0],
+                    '-mno-relax', '-Wl,-mllvm,-mattr=+m',
+                    '-Wl,--no-relax,--gc-sections,-Ttext=0x20000,-e,' + names[0],
                     *['-Wl,-u,' + symbol for symbol in names[1:]], ir,
                     *adapters, '-o', elf], check=True)
     return elf

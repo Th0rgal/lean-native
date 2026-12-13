@@ -103,7 +103,8 @@ For [variable-length byte folds](../SPEC_CARDS/RV32_FOLD_BYTES.md),
 `RV32FoldBytes.source_correct` combines source recurrence equations and
 checked linked instructions. Induction over a dynamic count relates each
 descending load to `ByteArray.get` and preserves all memory. `sumBytes` and
-`xorBytes` share the validator at both original and reduced entries. This
+`xorBytes` share the validator with `mulBytes` and `commutedSum` at both
+original and reduced entries. This
 read-only loop uses a flat index ABI, not the managed runtime.
 
 `counted_source_correct` covers tail-recursive UInt32 folds compiled into
