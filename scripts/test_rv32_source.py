@@ -1,11 +1,25 @@
-"""Exercise the declaration guard and fresh project imports without a compiler cache."""
+"""Exercise the declaration guard and full scalar verification with fresh project imports."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import os
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, TOOLCHAIN, fresh_source, source_guard
+from check_rv32_scalar import ROOT, TOOLCHAIN, fresh_source, source_guard, verify
+
+
+def verify_mix(project):
+    images = '''import Example.Kernel
+namespace Example
+def imageUsesRVC : Bool := false
+def mixPC : UInt32 := 0x20000
+def mixBytes : List UInt8 := [0x33, 0x05, 0xb5, 0x00, 0x67, 0x80, 0x00, 0x00]
+end Example
+'''
+    with tempfile.TemporaryDirectory() as work:
+        verify(Path(work), 'Example/Kernel.lean', 'Example', ['mix'], images, project)
 
 
 def check(project, definitions, body, expected=None):
@@ -35,10 +49,20 @@ if __name__ == '__main__':
         helper = 'def helper (left right : UInt32) := left + right\n'
         target = 'def Example.mix := helper\n'
         check(root, helper, target)
+        verify_mix(root)
         stale = root / '.lake/build/lib/lean/Example/Defs.olean'
         stale.parent.mkdir(parents=True)
-        subprocess.run(['lean', '-o', stale, 'Example/Defs.lean'], cwd=root, check=True,
+        subprocess.run(['lean', '-j2', '-o', stale, 'Example/Defs.lean'], cwd=root, check=True,
                        env=dict(os.environ, ELAN_TOOLCHAIN=TOOLCHAIN))
+        (root / 'Example/Defs.lean').write_text(helper.replace('left + right', 'left + right + 1'))
+        try:
+            with redirect_stdout(StringIO()):
+                verify_mix(root)
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1 or 'RV32 result differs at zero inputs' not in (error.stdout or ''):
+                raise RuntimeError(error.stdout) from error
+        else:
+            raise RuntimeError('verify accepted stale Example.Defs.olean')
         check(root, helper.replace('+', '-'), target, 'is false')
         wrong = 'expected Example.mix defined in Example.Kernel'
         check(root, helper + target, '', wrong)
@@ -52,4 +76,4 @@ if __name__ == '__main__':
                 raise
         else:
             raise RuntimeError('accepted toolchain-package shadowing')
-        print('PASS: symlink, two-hop imports, stale object, module, namespace, package shadowing')
+        print('PASS: full verify, symlink, two-hop imports, stale object, module, namespace, package shadowing')
