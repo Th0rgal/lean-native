@@ -14,7 +14,7 @@ from check_rv32_scalar import ROOT, axiom_guard, extract, extract_definitions, f
 @dataclass(frozen=True)
 class Suite:
     module: str
-    kernels: dict[str, int]
+    kernels: dict[str, int | None]
     tactic: str
     output: Path
 
@@ -38,6 +38,8 @@ CHECKSUM = Suite('RV32Checksum', {'checksumOne': 1, 'checksumTwo': 2, 'checksumF
                  'rv32_checksum', ROOT / 'LeanNative/Proofs/RV32ChecksumImages.lean')
 XOR = Suite('RV32Xor', {'xorOne': 1, 'xorTwo': 2, 'xorFour': 4, 'xorEight': 8},
             'rv32_xor', ROOT / 'LeanNative/Proofs/RV32XorImages.lean')
+FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None},
+             'rv32_fold_bytes', ROOT / 'LeanNative/Proofs/RV32FoldBytesImages.lean')
 
 
 def build(directory, suite):
@@ -45,11 +47,14 @@ def build(directory, suite):
     subprocess.run(['lake', 'env', ROOT / '.lake/build/bin/lean-native', 'emit-llvm', suite.source,
                     '--arch', 'riscv64', '-o', ir], cwd=ROOT, check=True)
     names = [symbol_name(suite.namespace, name) for name in suite.entries]
+    adapters = [ROOT / 'scripts/rv32_flat_buffers.ll']
+    if suite == FOLD:
+        adapters.append(ROOT / 'scripts/rv32_flat_indices.ll')
     subprocess.run(['clang-18', '--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32',
                     '-O2', '-flto', '-ffunction-sections', '-nostdlib', '-fuse-ld=lld-18',
                     '-mno-relax', '-Wl,--no-relax,--gc-sections,-Ttext=0x20000,-e,' + names[0],
                     *['-Wl,-u,' + symbol for symbol in names[1:]], ir,
-                    ROOT / 'scripts/rv32_flat_buffers.ll', '-o', elf], check=True)
+                    *adapters, '-o', elf], check=True)
     return elf
 
 
@@ -78,15 +83,21 @@ def check_mutations(elf, suite, lean, env):
         if suite == XOR:
             store = locate(0x707f, 0x23)
             extra.extend([('storeOffset', store, 0x80), ('storeBase', store + 1, 0x80)])
-        for label, offset, mask in [('loadBase', 1, 0x80), operand, *extra,
-                                    ('returnBase', symbol['Size'] - 3, 0x80)]:
+        changes = [('loadBase', 1, 0x80), operand, *extra, ('returnBase', symbol['Size'] - 3, 0x80)]
+        if suite == FOLD:
+            changes = [('guard', 1, 1), ('bias', 6, 16), ('pointer', 10, 16), ('loadBase', 13, 128),
+                       ('loadOffset', 14, 16), ('counter', 18, 16), ('operand', 22, 16),
+                       ('copy', 26, 16), ('back', 29, 1), ('returnBase', 33, 128)]
+        for label, offset, mask in changes:
             changed = bytearray(data)
             mutations += 1
             changed[start + offset] ^= mask
             mutant.write_bytes(changed)
             image = extract_definitions(mutant, [entry], suite.namespace)
+            parameter = (f'((inferOp {entry}PC {entry}Bytes).getD .add)' if suite == FOLD
+                         else str(suite.kernels[name] - 1))
             proofs.extend([f'namespace {label}_{entry}', image,
-                           f'example : checkImage {entry}PC {entry}Bytes {suite.kernels[name] - 1} = false '
+                           f'example : checkImage {entry}PC {entry}Bytes {parameter} = false '
                            ':= by decide +kernel', f'end {label}_{entry}'])
     proofs.append(f'end {suite.namespace}')
     subprocess.run([*lean, '--stdin'], env=env,
@@ -111,7 +122,9 @@ def verify(elf, suite, lean, env):
     proof += f'\nnamespace {suite.namespace}\n\nexample : imageUsesRVC = false := by decide +kernel\n\n'
     roots = []
     for entry, name in suite.entries.items():
-        args = f'{entry}PC {entry}Bytes {suite.kernels[name] - 1} _root_.{suite.namespace}.{name}'
+        length = suite.kernels[name]
+        index = '' if length is None else f'{length - 1} '
+        args = f'{entry}PC {entry}Bytes {index}_root_.{suite.namespace}.{name}'
         proof += (f'theorem {entry}_placed : Placed {args} := by\n'
                   f'  {suite.tactic} _root_.{suite.namespace}.{name}\n\n')
         roots.append(f'{suite.namespace}.{entry}_placed')
@@ -139,8 +152,9 @@ if __name__ == '__main__':
     suites = parser.add_mutually_exclusive_group()
     suites.add_argument('--checksum', action='store_true')
     suites.add_argument('--xor', action='store_true')
+    suites.add_argument('--fold', action='store_true')
     args = parser.parse_args()
-    suite = XOR if args.xor else CHECKSUM if args.checksum else COPY
+    suite = FOLD if args.fold else XOR if args.xor else CHECKSUM if args.checksum else COPY
     if not args.no_build:
         subprocess.run(['lake', 'build', 'LeanNative.Proofs.' + suite.module, 'lean-native'],
                        cwd=ROOT, check=True)

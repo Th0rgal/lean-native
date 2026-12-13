@@ -97,8 +97,14 @@ plan for an in-place destination and disjoint source. `RV32Permissions.run_loade
 transfers successful isolated executions including memory effects, yielding
 `RV32Checksum.Placed.firstExit` and `RV32Xor.Placed.firstExit` for external links.
 `RV32Xor.xor_failure` characterizes permission failures for checked in-place
-XOR, including cases with earlier successful writes. Memory loops and more
-general aliasing remain open.
+XOR, including cases with earlier successful writes.
+
+For [variable-length byte folds](../SPEC_CARDS/RV32_FOLD_BYTES.md),
+`RV32FoldBytes.source_correct` combines source recurrence equations and
+checked linked instructions. Induction over a dynamic count relates each
+descending load to `ByteArray.get` and preserves all memory. `sumBytes` and
+`xorBytes` share the validator at both original and reduced entries. This
+read-only loop uses a flat index ABI, not the managed runtime.
 
 `counted_source_correct` covers tail-recursive UInt32 folds compiled into
 zero-guarded countdown loops. `counted_run` uses induction on the remaining
@@ -121,7 +127,7 @@ source results under a feasible stack and link. Shared backing requires
 non-writable executable bytes.
 
 Next edges, in dependency order: joins and nested decisions;
-loop invariants with memory effects and
+loop invariants with writes and
 alias conditions for byte kernels; general spills and argument reshuffling; immutable
 data and relocation; external contracts. Measure coverage on independent word
 kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.
