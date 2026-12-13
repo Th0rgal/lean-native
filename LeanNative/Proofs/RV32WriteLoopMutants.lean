@@ -1,5 +1,4 @@
 import LeanNative.Proofs.RV32WriteLoopImages
-import LeanNative.Semantics.RV32WritePrefix
 
 set_option autoImplicit false
 

@@ -1,4 +1,4 @@
-import LeanNative.Semantics.RV32WriteLoop
+import LeanNative.Semantics.RV32WritePrefix
 import LeanNative.Proofs.RV32WriteSource
 
 set_option autoImplicit false

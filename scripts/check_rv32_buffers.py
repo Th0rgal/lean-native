@@ -157,6 +157,7 @@ def verify(elf, suite, lean, env):
     proof += f'end {suite.namespace}\n'
     if suite == WRITE_LOOP:
         roots.append('LeanNative.RV32WriteLoop.Recurrence.result')
+        roots.append('LeanNative.RV32WriteLoop.Placed.prefix_execution')
     audit = axiom_guard(roots)
     imports, body = proof.split('\n', 1)
     guard = source_guard(suite.source, suite.namespace, suite.kernels)

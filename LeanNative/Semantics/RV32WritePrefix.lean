@@ -8,18 +8,23 @@ namespace LeanNative.RV32WriteLoop
 open RV32Leaf RV32Scalar RV32Memory RV32CopyRange RV32Buffers
 open RV32FoldBytes (PrefixRep prefixRep_iff)
 
-private theorem sliced {buffer : ByteArray} {count index : Nat}
-    (fits : count ≤ buffer.size) (inside : index < count) :
-    (buffer.extract 0 count).data[index]? = buffer.data[index]? := by
+private def takeBytes (buffer : ByteArray) (count : Nat) : ByteArray :=
+  ⟨(buffer.data.toList.take count).toArray⟩
+
+private theorem take_size {buffer : ByteArray} {count : Nat} (fits : count ≤ buffer.size) :
+    (takeBytes buffer count).size = count := by
   change count ≤ buffer.data.size at fits
-  rw [ByteArray.data_extract, Array.getElem?_extract, Nat.sub_zero, Nat.min_eq_left fits,
-    ite_eq_left inside, Nat.zero_add]
+  simp only [takeBytes, ByteArray.size, List.size_toArray, List.length_take, Array.length_toList, Nat.min_eq_left fits]
+
+private theorem sliced {buffer : ByteArray} {count index : Nat}
+    (_fits : count ≤ buffer.size) (inside : index < count) :
+    (takeBytes buffer count).data[index]? = buffer.data[index]? := by
+  simp only [takeBytes, List.getElem?_toArray, List.getElem?_take, ite_eq_left inside, Array.getElem?_toList]
 
 private theorem slice_rep {buffer : ByteArray} {count : Nat} {data : Bytes} {base : UInt32}
     (fits : count ≤ buffer.size) (rep : PrefixRep data base buffer count) :
-    Represents data base (buffer.extract 0 count) := by
-  have size := ByteArray.size_extract (a := buffer) (b := 0) (e := count)
-  rw [Nat.min_eq_left fits, Nat.sub_zero] at size
+    Represents data base (takeBytes buffer count) := by
+  have size := take_size fits
   obtain ⟨bound, bytes⟩ := prefixRep_iff.mp rep
   refine ⟨by rw [size]; exact bound, fun index inside => ?_⟩
   rw [size] at inside
@@ -44,10 +49,10 @@ theorem Placed.prefix_execution {pc bytes fn isXor budget size}
       (CodeBacked fetch writable data → CodeBacked fetch writable final.data) ∧
       (image pc bytes (regs 1) = none → RV32Permissions.FirstExit fetch pc bytes readable writable
         (budget (regs 11)) ⟨⟨pc, regs⟩, data⟩ final) := by
-  have dsize : (dst.extract 0 (regs 11).toNat).size = (regs 11).toNat := by
-    rw [ByteArray.size_extract, Nat.min_eq_left hd, Nat.sub_zero]
-  have ssize : (src.extract 0 (regs 11).toNat).size = (regs 11).toNat := by
-    rw [ByteArray.size_extract, Nat.min_eq_left hs, Nat.sub_zero]
+  have dsize : (takeBytes dst (regs 11).toNat).size = (regs 11).toNat := by
+    exact take_size hd
+  have ssize : (takeBytes src (regs 11).toNat).size = (regs 11).toNat := by
+    exact take_size hs
   obtain ⟨final, ran, returned, pointer, preserved, result, input, frame⟩ :=
     placed.execution fetch loaded regs data _ _ (Nat.le_of_eq dsize.symm) (Nat.le_of_eq ssize.symm) (slice_rep hd target)
       (slice_rep hs source) (by unfold Separate; rw [dsize, ssize]; exact apart) link readable writable access
