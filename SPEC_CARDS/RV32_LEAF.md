@@ -35,6 +35,15 @@ C.ADDI16SP adds a nonzero signed multiple of 16 to x2 modulo 2^32, using
 instruction bits 12, 6, 5, 4:3 and 2 as immediate bits 9, 4, 6, 8:7 and 5.
 Witnesses cover both endpoints, register wrap and rejection of reserved zero.
 
+**Read-only tables.** `RV32Memory.mappedRun` extends successful `run` paths
+unchanged (`lift_mapped`). The additional Zca `C.LW` case consumes four
+aligned, present little-endian bytes from a separate immutable map. All four
+must be outside writable RAM. Other loads still require RAM; `C.LW` from
+RAM remains unsupported. The map does not authorize instruction fetch or
+writes. `compact_jump` follows a loaded pointer with `C.JR`; `compact_mutants`
+rejects partial, overlapping and unaligned reads and a denied store. The
+caller must bind the map to actual loaded bytes and platform permissions.
+
 **Data writes.** `RV32Memory.lift_run` preserves successful register-only paths
 and all data bytes. The extended machine also decodes SB, adds the signed
 12-bit displacement modulo 2^32 and checks the caller's write permission at

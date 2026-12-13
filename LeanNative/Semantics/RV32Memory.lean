@@ -202,4 +202,56 @@ theorem write_frame (state : Machine) (store : Store) (index : UInt32) :
     (write state store).data index = if index = store.address state.cpu then
       (state.cpu.read store.src).toUInt8 else state.data index := by rfl
 
+def compactAt (fetch : Fetch) (pc : UInt32) : Option Load := do
+  guard (pc.toNat % 2 = 0)
+  let half ← halfword fetch pc
+  guard (half % 4 = 0 ∧ half / 8192 = 2)
+  let offset := half / 64 % 2 * 4 + half / 1024 % 8 * 8 + half / 32 % 2 * 64
+  return ⟨regAt (8 + half / 128 % 8) 0, regAt (8 + half / 4 % 8) 0, UInt32.ofNat offset⟩
+
+def readOnlyWord (rom : Fetch) (allowed : Writable) (addr : UInt32) : Option UInt32 := do
+  guard (wordAllowed (fun pos => !allowed pos) addr)
+  let low ← halfword rom addr
+  let high ← halfword rom (addr + 2)
+  return UInt32.ofNat (low + 65536 * high)
+
+def mappedStep (fetch rom : Fetch) (allowed : Writable) (state : Machine) : Option Machine := do
+  if let some next := step fetch allowed state then return next
+  let load ← compactAt fetch state.cpu.pc
+  let word ← readOnlyWord rom allowed (load.address state.cpu)
+  return ⟨{ state.cpu.write load.dst word with pc := state.cpu.pc + 2 }, state.data⟩
+
+def mappedRun (fetch rom : Fetch) (allowed : Writable) : Nat → Machine → Option Machine
+  | 0, state => some state
+  | fuel + 1, state => (mappedStep fetch rom allowed state).bind (mappedRun fetch rom allowed fuel)
+
+theorem lift_mapped {fetch : Fetch} {allowed : Writable} {start final : Machine} {fuel : Nat}
+    (ran : run fetch allowed fuel start = some final) (rom : Fetch) :
+    mappedRun fetch rom allowed fuel start = some final := by
+  induction fuel generalizing start with
+  | zero => exact ran
+  | succ fuel ih =>
+    rw [run] at ran
+    cases next : step fetch allowed start <;> simp [next] at ran
+    simp [mappedRun, mappedStep, next, ih ran]
+
+theorem mapped_append {fetch rom : Fetch} {allowed : Writable} {start middle : Machine} {first : Nat}
+    (ran : mappedRun fetch rom allowed first start = some middle) (second : Nat) :
+    mappedRun fetch rom allowed (first + second) start = mappedRun fetch rom allowed second middle := by
+  induction first generalizing start with
+  | zero => simp [mappedRun] at ran; simp [ran, mappedRun]
+  | succ first ih =>
+    rw [Nat.succ_add, mappedRun]
+    rw [mappedRun] at ran
+    cases next : mappedStep fetch rom allowed start <;> simp [next] at ran ⊢
+    exact ih ran
+
+theorem compact_next {fetch rom : Fetch} {allowed : Writable} {state : Machine} {fuel : Nat}
+    (load : Load) (word : UInt32) (other : step fetch allowed state = none)
+    (decoded : compactAt fetch state.cpu.pc = some load)
+    (read : readOnlyWord rom allowed (load.address state.cpu) = some word) :
+    mappedRun fetch rom allowed (fuel + 1) state = mappedRun fetch rom allowed fuel
+      ⟨{ state.cpu.write load.dst word with pc := state.cpu.pc + 2 }, state.data⟩ := by
+  simp [mappedRun, mappedStep, other, decoded, read]
+
 end LeanNative.RV32Memory

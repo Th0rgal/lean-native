@@ -101,4 +101,30 @@ theorem word_mutants :
     wordAt (fun addr => if addr = 3 then none else words addr) 0 = none ∧
     wordAt (fun addr => if addr = 1 then some 0x16 else words addr) 0 = none := by decide +kernel
 
+private def compactImage : RV32Leaf.Fetch := fun addr =>
+  ([0x08, 0x41, 0x02, 0x85] : List UInt8)[addr.toNat]?
+
+private def table : RV32Leaf.Fetch := fun addr =>
+  ([0x35, 0x12, 0x00, 0x80] : List UInt8)[(addr - 32).toNat]?
+
+theorem compact_jump :
+    (mappedRun compactImage table (fun _ => false) 2 initial).map
+      (fun final => (final.cpu.pc, final.cpu.read 10, final.data 32)) =
+      some (0x80001234, 0x80001235, 0xff) := by decide +kernel
+
+theorem compact_fields :
+    compactAt (fun addr => ([0x7c, 0x5c] : List UInt8)[addr.toNat]?) 0 = some ⟨8, 15, 124⟩ ∧
+    compactAt (fun addr => ([0xc0, 0x43] : List UInt8)[addr.toNat]?) 0 = some ⟨15, 8, 4⟩ ∧
+    compactAt (fun addr => ([0x24, 0x41] : List UInt8)[addr.toNat]?) 0 = some ⟨10, 9, 64⟩ := by
+  decide +kernel
+
+theorem compact_mutants :
+    (mappedStep compactImage table (fun addr => decide (addr = 35)) initial).isNone = true ∧
+    (mappedStep compactImage (fun addr => if addr = 34 then none else table addr)
+      (fun _ => false) initial).isNone = true ∧
+    (mappedStep image table (fun _ => false) initial).isNone = true ∧
+    (readOnlyWord (fun _ => some 0) (fun _ => false) 33).isNone = true ∧
+    (compactAt (fun _ => some 0x40) 1).isNone = true ∧
+    (compactAt (fun addr => ([0x08, 0xc1] : List UInt8)[addr.toNat]?) 0).isNone = true := by decide +kernel
+
 end LeanNative.RV32Memory
