@@ -6,31 +6,37 @@ namespace LeanNative.RV32WriteLoop
 
 open RV32Leaf RV32Scalar RV32Memory RV32CopyRange RV32Buffers
 
-structure Placed (pc : UInt32) (bytes : List UInt8) (fn : Kernel) : Prop where
-  entry : aligned false pc
-  extent : bytes.length = (exitOffset (mode bytes)).toNat + 4
-  fits : pc.toNat + bytes.length ≤ 2^32
-  widths : widthCheck false bytes = true
-  witness : Loaded (image pc bytes) pc bytes
-  source : Recurrence fn (mode bytes)
-  failure : ∀ {fetch : Fetch}, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
-    (readable writable : Writable), RV32Permissions.run fetch readable writable (steps (mode bytes) (regs 11))
-      ⟨⟨pc, regs⟩, data⟩ = none ↔ ¬ Access (mode bytes) readable writable (regs 10) (regs 12) (regs 11).toNat
-  execution : ∀ fetch, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
+def Executes (pc : UInt32) (bytes : List UInt8) (fn : Kernel)
+    (isXor : Bool) (budget : UInt32 → Nat) : Prop :=
+  ∀ fetch, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
     (dst src : ByteArray) (hd : (regs 11).toNat ≤ dst.size) (hs : (regs 11).toNat ≤ src.size),
     Represents data (regs 10) dst → Represents data (regs 12) src → Separate dst src (regs 10) (regs 12) →
-    aligned false (regs 1) → ∀ readable writable, Access (mode bytes) readable writable (regs 10) (regs 12) (regs 11).toNat →
-    ∃ final : Machine, RV32Permissions.run fetch readable writable (steps (mode bytes) (regs 11))
+    aligned false (regs 1) → ∀ readable writable, Access isXor readable writable (regs 10) (regs 12) (regs 11).toNat →
+    ∃ final : Machine, RV32Permissions.run fetch readable writable (budget (regs 11))
       ⟨⟨pc, regs⟩, data⟩ = some final ∧ final.cpu.pc = regs 1 ∧ final.cpu.read 10 = regs 10 ∧
       (∀ reg, temporary reg = false → final.cpu.regs reg = regs reg) ∧
       Represents final.data (regs 10) (fn dst (regs 11) src hd hs) ∧ Represents final.data (regs 12) src ∧
       (∀ address, (∀ index < (regs 11).toNat, address ≠ addr (regs 10) index) → final.data address = data address) ∧
       (CodeBacked fetch writable data → CodeBacked fetch writable final.data) ∧
       (image pc bytes (regs 1) = none → RV32Permissions.FirstExit fetch pc bytes readable writable
-        (steps (mode bytes) (regs 11)) ⟨⟨pc, regs⟩, data⟩ final)
+        (budget (regs 11)) ⟨⟨pc, regs⟩, data⟩ final)
+
+structure Placed (pc : UInt32) (bytes : List UInt8) (fn : Kernel)
+    (isXor : Bool) (budget : UInt32 → Nat) (size : Nat) : Prop where
+  entry : aligned false pc
+  extent : bytes.length = size
+  fits : pc.toNat + bytes.length ≤ 2^32
+  widths : widthCheck false bytes = true
+  witness : Loaded (image pc bytes) pc bytes
+  source : Recurrence fn isXor
+  failure : ∀ {fetch : Fetch}, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
+    (readable writable : Writable), RV32Permissions.run fetch readable writable (budget (regs 11))
+      ⟨⟨pc, regs⟩, data⟩ = none ↔ ¬ Access isXor readable writable (regs 10) (regs 12) (regs 11).toNat
+  execution : Executes pc bytes fn isXor budget
 
 theorem source_correct {pc : UInt32} {bytes : List UInt8} {fn : Kernel}
-    (valid : checkImage pc bytes = true) (spec : Recurrence fn (mode bytes)) : Placed pc bytes fn := by
+    (valid : checkImage pc bytes = true) (spec : Recurrence fn (mode bytes)) :
+    Placed pc bytes fn (mode bytes) (steps (mode bytes)) ((exitOffset (mode bytes)).toNat + 4) := by
   have layoutCheck := valid
   simp only [checkImage, Bool.and_eq_true] at layoutCheck
   obtain ⟨⟨setup, widths⟩, checked⟩ := layoutCheck

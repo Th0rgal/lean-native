@@ -6,7 +6,10 @@ descending schedules by extent, checks instruction widths, alignment, address
 range and every decoded operation, including the guard, back edge and return.
 `rv32_write_loop` checks this Boolean in the kernel and unfolds the source to
 prove the base and recursive equations. No per-function execution proof or
-assumed iteration theorem enters `source_correct`.
+assumed iteration theorem enters `source_correct`. `Executes` takes the
+operation and instruction budget independently of the decoder. `Placed`
+also requires the claimed byte extent. Each fixture supplies all three
+explicitly rather than deriving the expected operation from its own bytes.
 
 **Inputs.** a0 points at the destination, a1 is the UInt32 count and a2 points
 at the borrowed source. The count fits both arrays. Full buffers are represented,
@@ -30,9 +33,13 @@ python3 -B scripts/check_rv32_buffers.py --no-build --write-loop --mutations
 
 `emit-llvm` plus the test flat-buffer and index adapters, RV32IM LTO and LLD
 produce ELF SHA-256 `d84032e91bc7acd9cc57f22cee10eac8c61c1c921986b5275329b8bd6e252adf`.
-Both ordinary and reduced entries are checked. The replay rejects 56 instruction
+The replay pins that digest and checks both ordinary and reduced entries.
+It targets every instruction in each symbol and rejects 64 instruction
 mutations and incompatible RV32E metadata. `xor_not_copy` refutes a false copy
 claim by executing the XOR image with one byte at each address-space extreme.
+`or_not_xor` refutes the execution claim for an OR substitution. With two
+consistent views of the same memory, `overlap_excluded` shows descending
+copy returning a first byte of 2 where the source semantics requires 1.
 
 **Failure.** `Placed.failure` characterizes failure at the full instruction
 budget on any loaded mapping, even without array representations. Failure
@@ -43,7 +50,9 @@ permissions when the isolated run succeeds with unrestricted permissions.
 any number of permitted iterations, requiring no permissions for later ones.
 `partial_xor` exhibits the second byte already modified after 12 instructions
 even though the first byte is not writable and the full run fails. `none` is
-not a rollback guarantee.
+not a rollback guarantee. `RV32WriteDenied` checks the first and second
+stores of both linked loops, including the denied address, the effect of
+granting permission at that step and failure for all larger budgets.
 
 **Limits.** This does not verify general Lean heap management, overlapping
 buffer semantics, trap handlers or rollback. The extracted symbol bytes

@@ -13,6 +13,7 @@ import LeanNative.Proofs.RV32CounterCopies
 import LeanNative.Proofs.RV32WriteSource
 import LeanNative.Semantics.RV32WriteSetup
 import LeanNative.Proofs.RV32WriteLoopMutants
+import LeanNative.Proofs.RV32WriteDenied
 import LeanNative.Proofs.RV32CallStack
 import LeanNative.Proofs.RV32NestedStack
 import LeanNative.Proofs.RV32Spill
@@ -283,8 +284,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32WriteLoop.copyBytes___redArg_placed
   , ``LeanNative.RV32WriteLoop.xorBytes___redArg_placed
   , ``LeanNative.RV32WriteLoop.xor_not_copy
+  , ``LeanNative.RV32WriteLoop.or_not_xor
+  , ``LeanNative.RV32WriteLoop.rejected_images
   , ``LeanNative.RV32WriteLoop.zero_no_access
   , ``LeanNative.RV32WriteLoop.overlap_excluded
+  , ``LeanNative.RV32WriteDenied.copy_first
+  , ``LeanNative.RV32WriteDenied.copy_partial
+  , ``LeanNative.RV32WriteDenied.xor_first
+  , ``LeanNative.RV32WriteDenied.xor_partial
   , ``LeanNative.RV32FoldBytes.fold_failure
   , ``LeanNative.RV32FoldBytes.validate
   , ``LeanNative.RV32FoldBytes.Placed.unique

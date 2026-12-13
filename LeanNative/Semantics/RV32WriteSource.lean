@@ -57,7 +57,9 @@ theorem Recurrence.result {fn : Kernel} {isXor : Bool} (spec : Recurrence fn isX
         Array.getElem?_eq_getElem (show (count - 1).toNat < src.data.size from insideS),
         Array.getElem?_eq_getElem (show (count - 1).toNat < dst.data.size from insideD)]
       rfl
-    · simp only [ite_eq_right (Ne.symm atHead), show index < length + 1 ↔ index < length by omega]
+    · have below : index < length + 1 ↔ index < length :=
+        ⟨fun _ => by omega, Nat.lt_succ_of_lt⟩
+      simp only [ite_eq_right (Ne.symm atHead), below]
 
 def storeByte (isXor : Bool) (data : Bytes) (target source : UInt32) (index : Nat) : Bytes :=
   put data (addr target index) (combine isXor (data (addr source index)) (data (addr target index)))

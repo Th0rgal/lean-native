@@ -42,6 +42,7 @@ FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None, 'mulBytes': N
              'rv32_fold_bytes', ROOT / 'LeanNative/Proofs/RV32FoldBytesImages.lean')
 WRITE_LOOP = Suite('RV32WriteLoop', {'copyBytes': None, 'xorBytes': None},
                    'rv32_write_loop', ROOT / 'LeanNative/Proofs/RV32WriteLoopImages.lean')
+WRITE_SHA256 = 'd84032e91bc7acd9cc57f22cee10eac8c61c1c921986b5275329b8bd6e252adf'
 
 
 def build(directory, suite):
@@ -99,9 +100,13 @@ def check_mutations(elf, suite, lean, env):
                        ('storeValue', store + 2, 16), ('restore', store + 5, 128),
                        ('back', store + 9, 1), ('returnBase', store + 13, 128)]
             if name == 'xorBytes':
-                changes.extend([('targetRead', 25, 128), ('counter', 30, 16), ('xorToOr', 33, 32)])
+                changes.extend([('targetPointer', 21, 128), ('targetRead', 25, 128),
+                                ('targetReadBase', 26, 1), ('targetReadOffset', 26, 16),
+                                ('counter', 30, 16), ('xorToOr', 33, 32)])
             else:
-                changes.append(('counter', 22, 16))
+                changes.extend([('targetPointer', 25, 128), ('counter', 22, 16)])
+            if {offset // 4 for _, offset, _ in changes} != set(range(symbol['Size'] // 4)):
+                raise ValueError(f'incomplete write-loop instruction coverage for {entry}')
         for label, offset, mask in changes:
             changed = bytearray(data)
             mutations += 1
@@ -133,6 +138,8 @@ def check_mutations(elf, suite, lean, env):
 def verify(elf, suite, lean, env):
     snapshot = elf.read_bytes()
     print('ELF SHA256', sha256(snapshot).hexdigest(), flush=True)
+    if suite == WRITE_LOOP and sha256(snapshot).hexdigest() != WRITE_SHA256:
+        raise ValueError('write-loop ELF differs from the pinned artifact')
     proof = extract(elf, suite.entries, 'LeanNative.Proofs.' + suite.module, suite.namespace)
     proof += f'\nnamespace {suite.namespace}\n\nexample : imageUsesRVC = false := by decide +kernel\n\n'
     roots = []
@@ -140,12 +147,16 @@ def verify(elf, suite, lean, env):
         length = suite.kernels[name]
         index = '' if length is None else f'{length - 1} '
         args = f'{entry}PC {entry}Bytes {index}_root_.{suite.namespace}.{name}'
+        if suite == WRITE_LOOP:
+            args += ' false (steps false) 44' if name == 'copyBytes' else ' true (steps true) 52'
         proof += (f'theorem {entry}_placed : Placed {args} := by\n'
                   f'  {suite.tactic} _root_.{suite.namespace}.{name}\n\n')
         roots.append(f'{suite.namespace}.{entry}_placed')
         if suite == COPY and entry == name:
             proof += f'theorem {name}_correct : Implements {args} := {name}_placed.implements\n\n'
     proof += f'end {suite.namespace}\n'
+    if suite == WRITE_LOOP:
+        roots.append('LeanNative.RV32WriteLoop.Recurrence.result')
     audit = axiom_guard(roots)
     imports, body = proof.split('\n', 1)
     guard = source_guard(suite.source, suite.namespace, suite.kernels)

@@ -22,16 +22,16 @@ namespace LeanNative.RV32WriteLoop
 
 example : imageUsesRVC = false := by decide +kernel
 
-theorem copyBytes_placed : Placed copyBytesPC copyBytesBytes _root_.LeanNative.RV32WriteLoop.copyBytes := by
+theorem copyBytes_placed : Placed copyBytesPC copyBytesBytes _root_.LeanNative.RV32WriteLoop.copyBytes false (steps false) 44 := by
   rv32_write_loop _root_.LeanNative.RV32WriteLoop.copyBytes
 
-theorem xorBytes_placed : Placed xorBytesPC xorBytesBytes _root_.LeanNative.RV32WriteLoop.xorBytes := by
+theorem xorBytes_placed : Placed xorBytesPC xorBytesBytes _root_.LeanNative.RV32WriteLoop.xorBytes true (steps true) 52 := by
   rv32_write_loop _root_.LeanNative.RV32WriteLoop.xorBytes
 
-theorem copyBytes___redArg_placed : Placed copyBytes___redArgPC copyBytes___redArgBytes _root_.LeanNative.RV32WriteLoop.copyBytes := by
+theorem copyBytes___redArg_placed : Placed copyBytes___redArgPC copyBytes___redArgBytes _root_.LeanNative.RV32WriteLoop.copyBytes false (steps false) 44 := by
   rv32_write_loop _root_.LeanNative.RV32WriteLoop.copyBytes
 
-theorem xorBytes___redArg_placed : Placed xorBytes___redArgPC xorBytes___redArgBytes _root_.LeanNative.RV32WriteLoop.xorBytes := by
+theorem xorBytes___redArg_placed : Placed xorBytes___redArgPC xorBytes___redArgBytes _root_.LeanNative.RV32WriteLoop.xorBytes true (steps true) 52 := by
   rv32_write_loop _root_.LeanNative.RV32WriteLoop.xorBytes
 
 end LeanNative.RV32WriteLoop
