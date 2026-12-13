@@ -1,6 +1,6 @@
 import Lean
 import LeanNative.Proofs.RV32Normalize
-import LeanNative.Semantics.RV32Branch
+import LeanNative.Semantics.RV32Counted
 
 set_option autoImplicit false
 
@@ -72,10 +72,33 @@ elab "rv32_branch" : tactic => withMainContext do
     <;> first | rfl | simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
     <;> (repeat' split) <;> first | rfl | (apply UInt32.toNat_inj.mp; omega) | omega)))
 
+elab "rv32_counted" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let target ← instantiateMVars (← goal.getType)
+  unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
+  let #[pc, bytes, source] := target.getAppArgs | throwError "missing loop arguments"
+  let answer ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferCounted) pc bytes)
+  unless answer.isAppOfArity ``Option.some 2 do throwError "unsupported loop body"
+  let block ← withTransparency .all <| reduce answer.appArg!
+  let dec ← withTransparency .all <| whnf (mkApp (mkConst ``decrements) block)
+  unless dec.isConstOf ``Bool.true do throwError "loop counter does not decrement"
+  let valid ← withTransparency .all <| whnf (mkApp3 (mkConst ``checkCounted) pc bytes block)
+  unless valid.isConstOf ``Bool.true do throwError "invalid loop layout or ABI violation"
+  replaceMainGoal (← goal.apply (mkApp4 (mkConst ``counted_source_correct) pc bytes source block))
+  let some name := source.getAppFn.constName? | throwError "expected a named source definition"
+  let fn := mkIdent name
+  evalTactic (← `(tactic| first | rfl | decide +kernel))
+  evalTactic (← `(tactic| (intro acc; rw [$fn:ident]; rfl)))
+  evalTactic (← `(tactic| (intro regs nonzero; rw [$fn:ident]; simp [nonzero, blockRegs, symbolic,
+    LeanNative.RV32Scalar.Expr.eval, LeanNative.RV32Leaf.Op.eval, UInt32.xor_comm, UInt32.add_comm]
+    <;> first | rfl | (congr 1 <;> rv32_normalize))))
+
 elab "rv32_validate" : tactic => withMainContext do
   let target ← instantiateMVars (← getMainTarget)
   unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
   let #[pc, bytes, _] := target.getAppArgs | throwError "missing validation arguments"
+  let loop ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferCounted) pc bytes)
+  if loop.isAppOfArity ``Option.some 2 then return ← evalTactic (← `(tactic| rv32_counted))
   let pre ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferPrefix) pc bytes)
   if pre.isAppOfArity ``Option.some 2 then evalTactic (← `(tactic| rv32_branch))
   else evalTactic (← `(tactic| (apply Implements.toBounded; rv32_scalar)))

@@ -72,8 +72,13 @@ The [byte-transfer checker](../SPEC_CARDS/RV32_BYTE_COPY.md) establishes the
 two-step `RV32ByteCopy.infer_correct` rule, including denied accesses. It
 does not yet connect a compiled array function to its source semantics.
 
+`counted_source_correct` covers tail-recursive UInt32 folds compiled into
+zero-guarded countdown loops. `counted_run` uses induction on the remaining
+counter, not a per-iteration certificate. `foldDown` and `hashDown` exercise
+different arithmetic and different scheduling of the counter decrement.
+
 Next edges, in dependency order: joins and nested decisions;
-bounded loops and induction over remaining work; memory effects and
+loop invariants with memory effects and
 alias conditions for byte kernels; stack spills and composed calls; immutable
 data and relocation; external contracts. Measure coverage on independent word
 kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.

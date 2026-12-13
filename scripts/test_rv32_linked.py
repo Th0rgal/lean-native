@@ -39,6 +39,11 @@ def mutations(elf):
     minimum, _ = locate('minimum')
     mixed, _ = locate('mixedMax')
     reorder, _ = locate('reorder')
+    loop, _ = locate('foldDown')
+    yield 'loop guard skips return', patch((loop, 0x00058a63, 0x00058c63)), 'invalid loop layout'
+    yield 'loop back edge skips XOR', patch((loop + 16, 0xfe059ae3, 0xfe059ce3)), 'invalid loop layout'
+    yield 'counter increments', patch((loop + 8, 0xfff58593, 0x00158593)), 'loop counter does not decrement'
+    yield 'incorrect recurrence', patch((loop + 12, 0x00750513, 0x00850513)), 'case recurrence.e_acc'
     invalid = 'unsupported RV32 leaf or ABI violation'
     yield 'wrong multiply operand', patch((product, 0x02a58533, 0x02a50533)), 'unsolved goals'
     yield 'wrong reassociated constant', patch((reorder + 4, 0x01150513, 0x01250513)), 'unsolved goals'
@@ -66,7 +71,8 @@ def check(elf, label, expected=None):
         sys.executable, ROOT / 'scripts/check_rv32_scalar.py', '--linked-elf', elf, *NAMES,
     ], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     passed = result.returncode == 0 if expected is None else (
-        result.returncode == 1 and expected in result.stdout and 'timeout' not in result.stdout)
+        result.returncode == 1 and expected in result.stdout and 'timeout' not in result.stdout
+        and 'maximum recursion depth' not in result.stdout)
     if not passed:
         raise SystemExit(f'{label}: expected {expected or "success"}, got {result.returncode}\n{result.stdout}')
     print(f'PASS: {label}', flush=True)

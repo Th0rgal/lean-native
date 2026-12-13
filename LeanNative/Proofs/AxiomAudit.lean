@@ -126,6 +126,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Kernels.rotate_correct
   , ``LeanNative.RV32Kernels.maskedRotate_correct
   , ``LeanNative.RV32Kernels.reorder_correct
+  , ``LeanNative.RV32Scalar.counted_run
+  , ``LeanNative.RV32Scalar.decrements_correct
+  , ``LeanNative.RV32Scalar.counted_source_correct
+  , ``LeanNative.RV32Kernels.foldDown_correct
+  , ``LeanNative.RV32Kernels.hashDown_correct
   , ``LeanNative.RV32ByteCopy.destination_eq
   , ``LeanNative.RV32ByteCopy.frame
   , ``LeanNative.RV32ByteCopy.reg_frame

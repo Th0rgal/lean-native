@@ -18,6 +18,8 @@ theorem mixedMax_correct : BoundedImplements mixedMaxPC mixedMaxBytes mixedMax :
 theorem rotate_correct : BoundedImplements rotatePC rotateBytes rotate := by rv32_validate
 theorem maskedRotate_correct : BoundedImplements maskedRotatePC maskedRotateBytes maskedRotate := by rv32_validate
 theorem reorder_correct : BoundedImplements reorderPC reorderBytes reorder := by rv32_validate
+theorem foldDown_correct : BoundedImplements foldDownPC foldDownBytes foldDown := by rv32_validate
+theorem hashDown_correct : BoundedImplements hashDownPC hashDownBytes hashDown := by rv32_validate
 
 theorem rejected_branches :
     inferDecision minimumPC (minimumBytes.set 1 0x68) = none ∧

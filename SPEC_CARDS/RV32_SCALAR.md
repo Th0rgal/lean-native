@@ -40,7 +40,20 @@ or the first instruction after it; the taken return ends the symbol.
 `Bounded.prepend` composes any validated register-only block with a bounded
 continuation. `prefix_source_correct` checks that block and both paths against
 one image and evaluates the decision in the symbolic post-prefix registers.
-No loop, join into another block or nested decision is admitted.
+This branch rule does not handle joins into other blocks or nested decisions.
+
+**Counted recursion.** `counted_source_correct` accepts a separate loop shape:
+an uncompressed BEQZ on a1 to the return, a scalar body, BNEZ on a1 back
+to the body, then `jalr x0,ra,0`. `checkCounted` validates both destinations,
+the complete extent, the register frame and the symbolic final counter
+expression a1 + 0xffffffff. `decrements_correct` turns that check into the
+modular decrement equation. The tactic unfolds the named source once to
+prove the identity at zero and the nonzero recurrence for arbitrary registers.
+These are source equations, not assumed properties of a machine run.
+`counted_run` proves by induction that a body of k assignments executes in
+exactly `2 + (k + 1) * count.toNat` instructions including guard and return.
+This covers zero and the full UInt32 range without unrolling. It is not a
+wall-clock bound or support for arbitrary recursion, calls or memory loops.
 
 **Reproduce.** Lean 4.36, Linux, LLVM/Clang/LLD 18. From the repository root:
 
@@ -70,10 +83,11 @@ from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
 `rejected_branches` checks out-of-image control flow, a corrupt second return,
 trailing bytes and a skipped path. `wrong_direction` reverses the minimum
 predicate with a legal BGEU and demonstrates a different result on (1,2).
-The linked mutation suite first validates all eleven symbols, then changes a
+The linked mutation suite first validates all thirteen symbols, then changes a
 multiply operand, return, branch direction, target, saved register, symbol
 size, reassociated constant, prefix destination and physical load address independently.
-A timeout is a test failure. Both masked and unmasked variable rotates must
+It also corrupts the zero guard, back edge, decrement and accumulator update.
+Timeouts and recursion-limit failures fail the test. Both masked and unmasked variable rotates must
 match the optimized negated shift count for all inputs, including counts ≥ 32.
 These integration tests exercise the extraction and proof driver; they are
 not a proof of ELF parsing.
