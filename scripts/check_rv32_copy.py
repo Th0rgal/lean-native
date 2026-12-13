@@ -25,17 +25,22 @@ namespace {namespace}
 open LeanNative LeanNative.RV32CopyRange LeanNative.RV32Scalar
 example : imageUsesRVC = false ∧ {name}Bytes.length = 8 * {length} + 4 := by decide +kernel
 theorem {name}_correct (regs : RV32Leaf.Reg → UInt32) (data : RV32Memory.Bytes)
-    (allowed : RV32Memory.Writable) (bounds : Bounds (regs 11) (regs 10) {length})
-    (access : ∀ index, index < {length} → allowed (addr (regs 11) index) = true ∧
-      allowed (addr (regs 10) index) = true) :
+    (readable writable : RV32Memory.Writable) (bounds : Bounds (regs 11) (regs 10) {length})
+    (access : ∀ index, index < {length} → readable (addr (regs 11) index) = true ∧
+      writable (addr (regs 10) index) = true) :
     ∃ final : RV32Memory.Machine,
-      RV32Memory.run (image {name}PC {name}Bytes) allowed ({length} * 2 + 1)
+      RV32Permissions.run (image {name}PC {name}Bytes) readable writable ({length} * 2 + 1)
         ⟨⟨{name}PC, regs⟩, data⟩ = some final ∧
       final.cpu.pc = regs 1 &&& 0xfffffffe ∧ final.cpu.read 10 = regs 10 ∧
       (∀ reg, temporary reg = false → final.cpu.read reg = (RV32Leaf.State.mk {name}PC regs).read reg) ∧
-      Prefix data final.data (regs 11) (regs 10) {length} := by
+      Prefix data final.data (regs 11) (regs 10) {length} ∧
+      (CodeBacked (image {name}PC {name}Bytes) writable data →
+        CodeBacked (image {name}PC {name}Bytes) writable final.data) := by
   have checked : checkCopy (image {name}PC {name}Bytes) {name}PC {length} = true := by decide +kernel
-  exact copy_correct (start := ⟨⟨{name}PC, regs⟩, data⟩) checked bounds access
+  obtain ⟨final, ran, link, dst, saved, copied⟩ :=
+    copy_separate (start := ⟨⟨{name}PC, regs⟩, data⟩) checked bounds access
+  exact ⟨final, ran, link, dst, saved, copied, fun backed =>
+    code_preserved (start := ⟨⟨{name}PC, regs⟩, data⟩) checked bounds access backed ran⟩
 #print axioms {name}_correct
 end {namespace}
 '''

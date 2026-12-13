@@ -28,6 +28,20 @@ theorem alias_pair (regs : RV32Leaf.Reg → UInt32) (data : Bytes) (allowed : Wr
   simpa [destination, readByte, Store.address, Load.address, RV32Leaf.State.write,
     RV32Leaf.State.read] using infer_correct allowed ⟨⟨0, regs⟩, data⟩ decoded
 
+private def sample : Machine :=
+  ⟨⟨0, fun reg => if reg = 11 then 0x100 else 0x200⟩, fun address => if address = 0x100 then 0x42 else 0⟩
+
+theorem asymmetric_access :
+    let fetch := image 0 pair
+    let readOnly := fun address : UInt32 => address == 0x100
+    let writeOnly := fun address : UInt32 => address == 0x200
+    (RV32Permissions.run fetch readOnly writeOnly 2 sample).map
+      (fun state => (state.cpu.pc, state.data 0x200)) = some (8, 0x42) ∧
+    (RV32Permissions.run fetch writeOnly writeOnly 2 sample).isNone = true ∧
+    (RV32Permissions.run fetch readOnly readOnly 2 sample).isNone = true ∧
+    (RV32Permissions.run fetch readOnly readOnly 1 sample).map
+      (fun state => (state.cpu.pc, state.cpu.read 12)) = some (4, 0x42) := by decide +kernel
+
 end LeanNative.RV32ByteCopy
 
 namespace LeanNative.RV32CopyRange

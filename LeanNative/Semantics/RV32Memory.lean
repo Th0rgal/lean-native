@@ -239,7 +239,7 @@ theorem mapped_append {fetch rom : Fetch} {allowed : Writable} {start middle : M
     (ran : mappedRun fetch rom allowed first start = some middle) (second : Nat) :
     mappedRun fetch rom allowed (first + second) start = mappedRun fetch rom allowed second middle := by
   induction first generalizing start with
-  | zero => simp [mappedRun] at ran; simp [ran, mappedRun]
+  | zero => simp [mappedRun] at ran; simp [ran]
   | succ first ih =>
     rw [Nat.succ_add, mappedRun]
     rw [mappedRun] at ran

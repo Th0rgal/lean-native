@@ -1,4 +1,4 @@
-import LeanNative.Semantics.RV32ByteCopy
+import LeanNative.Semantics.RV32Permissions
 import LeanNative.Semantics.RV32Counted
 
 set_option autoImplicit false
@@ -78,12 +78,12 @@ def check (fetch : Fetch) (pc : UInt32) (source target : Reg) (scratch : Reg →
     RV32ByteCopy.check fetch (cursor pc index) ⟨source, tmp, UInt32.ofNat index⟩
       ⟨target, tmp, UInt32.ofNat index⟩
 
-theorem run_prefix {fetch : Fetch} {start : Machine} {source target : Reg} {allowed : Writable}
+theorem run_prefix {fetch : Fetch} {start : Machine} {source target : Reg} {readable writable : Writable}
     {scratch : Reg → Bool} (code : check fetch start.cpu.pc source target scratch len count = true)
     (bounds : Bounds (start.cpu.read source) (start.cpu.read target) len) (within : count ≤ len)
-    (access : ∀ index, index < len → allowed (addr (start.cpu.read source) index) = true ∧
-      allowed (addr (start.cpu.read target) index) = true) :
-    ∃ final : Machine, RV32Memory.run fetch allowed (count * 2) start = some final ∧
+    (access : ∀ index, index < len → readable (addr (start.cpu.read source) index) = true ∧
+      writable (addr (start.cpu.read target) index) = true) :
+    ∃ final : Machine, RV32Permissions.run fetch readable writable (count * 2) start = some final ∧
       final.cpu.pc = cursor start.cpu.pc count ∧
       (∀ reg, scratch reg = false ∨ reg = target ∨ (reg = source ∧ count < len) →
         final.cpu.read reg = start.cpu.read reg) ∧
@@ -97,12 +97,12 @@ theorem run_prefix {fetch : Fetch} {start : Machine} {source target : Reg} {allo
     generalize scratchAt fetch (cursor start.cpu.pc index) = tmp at canWrite fromSrc toDst pair
     rw [← pos] at pair
     have nz : tmp ≠ 0 := (of_decide_eq_true pair).1
-    have step := RV32ByteCopy.validate (start := mid) pair
+    have step := RV32Permissions.validate (start := mid) pair
       (by unfold Load.address addr; rw [frame source (.inr (.inr ⟨rfl, within⟩))])
       (by rw [RV32ByteCopy.destination_eq _ _ _ nz, ite_eq_right (Ne.symm toDst)];
           unfold Store.address addr; rw [frame target (.inr (.inl rfl))])
       (access index within).1 (access index within).2
-    rw [Nat.succ_mul, RV32Memory.run_append ran]
+    rw [Nat.succ_mul, RV32Permissions.run_append ran]
     refine ⟨_, step, ?_, ?_, inv.next bounds within⟩
     · exact congrArg (· + 8) pos
     · intro reg keep
@@ -121,6 +121,25 @@ def checkCopy (fetch : Fetch) (pc : UInt32) (length : Nat) : Bool :=
   check fetch pc 11 10 RV32Scalar.temporary length length &&
     decide (fetchInst fetch exit = some (.jalr 0 1 0) ∨ fetchInst fetch exit = some (.jr 1))
 
+theorem copy_separate {fetch : Fetch} {start : Machine} {readable writable : Writable}
+    (code : checkCopy fetch start.cpu.pc len = true)
+    (bounds : Bounds (start.cpu.read 11) (start.cpu.read 10) len)
+    (access : ∀ index, index < len → readable (addr (start.cpu.read 11) index) = true ∧
+      writable (addr (start.cpu.read 10) index) = true) :
+    ∃ final : Machine, RV32Permissions.run fetch readable writable (len * 2 + 1) start = some final ∧
+      final.cpu.pc = start.cpu.read 1 &&& 0xfffffffe ∧
+      final.cpu.read 10 = start.cpu.read 10 ∧
+      (∀ reg, RV32Scalar.temporary reg = false → final.cpu.read reg = start.cpu.read reg) ∧
+      Prefix start.data final.data (start.cpu.read 11) (start.cpu.read 10) len := by
+  obtain ⟨body, ret⟩ := Bool.and_eq_true_iff.mp code
+  obtain ⟨mid, ran, pos, frame, copied⟩ := run_prefix body bounds (Nat.le_refl len) access
+  have exit := of_decide_eq_true ret
+  rw [← pos] at exit
+  rw [RV32Permissions.run_append ran]
+  refine ⟨_, RV32Permissions.return_run mid.cpu.regs mid.data exit, ?_,
+    frame 10 (.inr (.inl rfl)), fun reg saved => frame reg (.inl saved), copied⟩
+  exact congrArg (· &&& 0xfffffffe) (frame 1 (.inl (by decide)))
+
 theorem copy_correct {fetch : Fetch} {start : Machine} {allowed : Writable}
     (code : checkCopy fetch start.cpu.pc len = true)
     (bounds : Bounds (start.cpu.read 11) (start.cpu.read 10) len)
@@ -131,13 +150,40 @@ theorem copy_correct {fetch : Fetch} {start : Machine} {allowed : Writable}
       final.cpu.read 10 = start.cpu.read 10 ∧
       (∀ reg, RV32Scalar.temporary reg = false → final.cpu.read reg = start.cpu.read reg) ∧
       Prefix start.data final.data (start.cpu.read 11) (start.cpu.read 10) len := by
-  obtain ⟨body, ret⟩ := Bool.and_eq_true_iff.mp code
-  obtain ⟨mid, ran, pos, frame, copied⟩ := run_prefix body bounds (Nat.le_refl len) access
-  have exit := of_decide_eq_true ret
-  rw [← pos] at exit
-  rw [RV32Memory.run_append ran]
-  refine ⟨_, RV32Scalar.return_run mid.cpu.regs allowed mid.data exit, ?_,
-    frame 10 (.inr (.inl rfl)), fun reg saved => frame reg (.inl saved), copied⟩
-  exact congrArg (· &&& 0xfffffffe) (frame 1 (.inl (by decide)))
+  simpa only [RV32Permissions.run_same] using copy_separate code bounds access
+
+theorem Prefix.protected_byte {writable : Writable} (inv : Prefix initial current src dst len)
+    (bounds : Bounds src dst len) (writes : ∀ index, index < len → writable (addr dst index) = true)
+    (address : UInt32) (protectedAt : writable address = false) : current address = initial address := by
+  apply inv.frame
+  by_cases outside : address.toNat < dst.toNat ∨ dst.toNat + len ≤ address.toNat
+  · exact outside
+  have inside : address.toNat - dst.toNat < len := by omega
+  have same : addr dst (address.toNat - dst.toNat) = address := by
+    apply UInt32.toNat_inj.mp
+    rw [addr_nat bounds.dstEnd inside]
+    omega
+  have conflict := writes _ inside
+  rw [same, protectedAt] at conflict
+  contradiction
+
+def CodeBacked (fetch : Fetch) (writable : Writable) (data : Bytes) : Prop :=
+  ∀ address byte, fetch address = some byte → writable address = false ∧ data address = byte
+
+theorem code_preserved {fetch : Fetch} {start : Machine} {readable writable : Writable}
+    (code : checkCopy fetch start.cpu.pc len = true)
+    (bounds : Bounds (start.cpu.read 11) (start.cpu.read 10) len)
+    (access : ∀ index, index < len → readable (addr (start.cpu.read 11) index) = true ∧
+      writable (addr (start.cpu.read 10) index) = true)
+    (backed : CodeBacked fetch writable start.data) {final : Machine}
+    (ran : RV32Permissions.run fetch readable writable (len * 2 + 1) start = some final) :
+    CodeBacked fetch writable final.data := by
+  obtain ⟨output, done, _, _, _, copied⟩ := copy_separate code bounds access
+  rw [ran] at done
+  cases done
+  intro address byte mapped
+  obtain ⟨protectedAt, value⟩ := backed address byte mapped
+  exact ⟨protectedAt, (copied.protected_byte bounds (fun index ok => (access index ok).2)
+    address protectedAt).trans value⟩
 
 end LeanNative.RV32CopyRange
