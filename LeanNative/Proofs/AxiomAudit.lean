@@ -17,6 +17,7 @@ import LeanNative.Proofs.RV32WriteLoopMutants
 import LeanNative.Proofs.RV32WriteDenied
 import LeanNative.Proofs.RV32ArenaImages
 import LeanNative.Semantics.RV32ArenaOutcomes
+import LeanNative.Semantics.RV32ArenaControl
 import LeanNative.Semantics.RV32ArenaLookup
 import LeanNative.Semantics.RV32ArenaUpdate
 import LeanNative.Semantics.RV32ForwardEntry
@@ -346,6 +347,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ArenaGuard.Placed.index_rejected
   , ``LeanNative.RV32ArenaGuard.Placed.uget_outcome
   , ``LeanNative.RV32ArenaGuard.Placed.uset_outcome
+  , ``LeanNative.RV32ArenaGuard.checked_widths
+  , ``LeanNative.RV32ArenaGuard.Placed.accepted_control
+  , ``LeanNative.RV32ArenaGuard.Placed.masked_first_exit
+  , ``LeanNative.RV32ArenaGuard.Placed.first_exit
+  , ``LeanNative.RV32ArenaGuard.Placed.rejected_control
   , ``LeanNative.RV32ArenaGuard.lookup_correct
   , ``LeanNative.RV32ArenaGuard.put_set
   , ``LeanNative.RV32ArenaGuard.update_correct

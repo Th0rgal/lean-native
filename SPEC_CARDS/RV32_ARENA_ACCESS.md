@@ -24,6 +24,14 @@ The load returns the zero-extended byte and leaves memory unchanged. The store
 returns the base and changes only the indexed byte. Fetch and data are separate.
 This does not prove a compiler's argument marshalling or alias discipline.
 
+**Control flow.** `checked_widths` derives the noncompressed width check
+from `checkImage`. `Placed.accepted_control` keeps each pre-return fetch
+inside the image and preserves `CodeBacked` when initially supplied.
+`masked_first_exit` proves step eleven is the earliest exit if the masked
+link lies outside. `first_exit` additionally requires masking to leave the
+link unchanged. `rejected_control` keeps the rejection prefix inside and
+ends at the mapped final word, not outside. No trap is executed.
+
 **Outcomes.** `Placed.failure` characterizes `none` on valid inputs exactly
 by denial of the required read or write. The proof uses complementary
 permission maps: a successful run under both would use only register
