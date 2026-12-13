@@ -1,6 +1,11 @@
 target datalayout = "e-m:e-p:32:32-i64:64-n32-S128"
 target triple = "riscv32-unknown-unknown-elf"
 
+define i32 @lean_native_rt_uint8_to_uint32(i8 zeroext %value) alwaysinline {
+  %wide = zext i8 %value to i32
+  ret i32 %wide
+}
+
 define ptr @lean_native_rt_box(i64 %index) alwaysinline {
   %offset = inttoptr i64 %index to ptr
   ret ptr %offset

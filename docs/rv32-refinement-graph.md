@@ -79,6 +79,14 @@ two-step `RV32ByteCopy.infer_correct` rule, including denied accesses.
 joins this execution to a named Lean `ByteArray` prefix copy via `Copies`, retaining
 the exact nonwrapping RV32IM extent. `Implements.protected_run` adds protected code
 and exact aligned return. These are flat pointers, not managed Lean objects.
+`Placed.failure` characterizes permission denial without claiming atomicity.
+
+For read-only [XOR checksums](../SPEC_CARDS/RV32_CHECKSUM.md), `RV32ReadLoaded.step_loaded`
+and `RV32Checksum.Tracks.write` connect interleaved byte reads and XORs to symbolic
+offset lists. `covers_correct` removes operand-order and association dependence;
+`scan_correct` and `source_correct` lift this to the actual Lean definition and
+the exact loaded RV32IM symbol. The next memory boundary is a computed result
+stored into a distinct buffer, rather than a copy or a scalar return.
 
 `counted_source_correct` covers tail-recursive UInt32 folds compiled into
 zero-guarded countdown loops. `counted_run` uses induction on the remaining
