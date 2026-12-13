@@ -60,7 +60,7 @@ host CPU hardware.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 240 lines
+`LeanNative/Driver/Main.lean`, 243 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
   `build-exe`, `optimize`, `census`) and invokes `unsafe Lean.enableInitializersExecution`

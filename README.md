@@ -118,6 +118,20 @@ python3 scripts/check_lnsym_bridge_sync.py
 python3 scripts/check_sail_riscv_bridge_sync.py
 ```
 
+## Build telemetry
+
+Set `LEAN_NATIVE_TELEMETRY=off` or `SANDBOXED_TELEMETRY_MODE=off` to disable uploads.
+By default, each successful `lean-native build-exe` sends one anonymous
+`lean-native.telemetry.v1` event to `https://telemetry.thomas.md/v2/ns/community/ingest`.
+It includes a random event ID, command, backend, elapsed milliseconds and compiled,
+proved and fallback declaration counts. Source code, paths and names stay local.
+The CLI starts `curl` with a two-second timeout and exits without waiting for delivery.
+
+The driver reads `~/.config/sandboxed-telemetry/config.json` first, then
+`/etc/sandboxed-telemetry/config.json`. Each file can set `url` (base URL), `namespace`,
+`token` and `mode` (`"off"` disables uploads). If neither file is available, it uses
+`SANDBOXED_TELEMETRY_URL`, `SANDBOXED_TELEMETRY_NAMESPACE` and `SANDBOXED_TELEMETRY_TOKEN`.
+
 ## Specification Cards & Trust Boundary
 
 - [`TRUSTED.md`](TRUSTED.md) — Line-locked manifest of every C file and every Lean file containing `unsafe` or `bv_decide`, checked by `lean-native lint`.
