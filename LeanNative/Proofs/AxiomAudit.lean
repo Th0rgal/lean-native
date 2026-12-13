@@ -411,6 +411,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32RangeGuard.accepts_iff
   , ``LeanNative.RV32RangeGuard.guard_run
   , ``LeanNative.RV32RangeGuard.reject_run
+  , ``LeanNative.RV32RangeGuard.reject_denied
+  , ``LeanNative.RV32RangeGuard.reject_wrong_base
   , ``LeanNative.RV32RangeGuard.empty_run
   , ``LeanNative.RV32WriteLoop.boundary_prefix
   , ``LeanNative.RV32LoopWrappers.direct_ok
