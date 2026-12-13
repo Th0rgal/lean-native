@@ -6,8 +6,10 @@
 XOR on one mutable array to `RV32WriteLoop.stores`, including overlap.
 Separately, `RV32PairWindow.loaded_run` and `indices` validate the index
 calculation in first and steady iterations. `RV32PairPrologue.first_window`
-starts at ABI entry and `empty` covers zero through return. The missing
-edge is execution through the ordered memory operations and loop to return.
+starts at ABI entry and `empty` covers zero through return. `RV32PairIteration.linked`
+joins the recurrence to the checked memory operations, back edges and
+masked return for all bounded counts. Its four instances use a separate
+flat-arena test ELF. They do not establish heap or firmware equivalence.
 See the [paired arena spec card](../SPEC_CARDS/RV32_PAIR_ARENA.md).
 
 At `68c5de6`, the longest compiler proofs start with an LNIR0 evaluation and end with execution in the project's LLVM subset. The neighboring repositories supply a second graph starting at selected linked bytes. Joining them requires identifying the emitted program, its target ABI and runtime, and its behavior after LLVM optimization and linking. The journal selector already has a shorter, direct proof from loaded bytes to a Lean function.
