@@ -82,14 +82,28 @@ def mutations(elf, compact=False):
     yield 'prefix clobbers s0', patch((mixed, 0x00050613, 0x00050413)), 'prefix ABI violation'
     phoff, = struct.unpack_from('<I', data, 28)
     stride, count = struct.unpack_from('<HH', data, 42)
+    loads = []
     for index in range(count):
         header = phoff + index * stride
         kind, start, address, _, size = struct.unpack_from('<5I', data, header)
+        if kind == 1:
+            loads.append(header)
         if kind == 1 and start <= product < start + size:
             yield 'physical mapping', patch((header + 12, address, address + 4)), \
-                'not uniquely file-backed in an RX load segment'
-            return
-    raise ValueError('missing product load segment')
+                'invalid static load range'
+    _, code, other = loads
+    _, offset, base, _, length, memory, flags, alignment = struct.unpack_from('<8I', data, other)
+    assert base == text['Address'] + text['Size'] + 4096
+    invalid = 'invalid static load range'
+    yield 'unrelated wrap', patch((other + 20, memory, 0xffffffff)), invalid
+    yield 'file exceeds memory', patch((other + 20, memory, 0)), invalid
+    yield 'truncated load', patch((other + 4, offset, len(data))), invalid
+    yield 'writable executable', patch((other + 24, flags, 7)), invalid
+    yield 'bad alignment', patch((other + 28, alignment, 3)), 'invalid load alignment'
+    yield 'same-page alias', patch((other + 8, base, base - 4096),
+                                   (other + 12, base, base - 4096)), 'overlapping or unordered'
+    yield 'dynamic header', patch((other, 1, 2)), 'unsupported program header'
+    yield 'non-executable text', patch((code + 24, 5, 4)), 'not uniquely file-backed'
 
 
 def check(elf, label, expected=None, *, compact=False):

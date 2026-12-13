@@ -99,6 +99,18 @@ To validate an existing executable, use `--linked-elf kernels.elf mix mix2 produ
 private snapshot, supports compressed instructions when flagged, and does not
 run the compiler or establish build provenance.
 
+**Static load contract.** Before slicing any symbol, the host checks every
+PT_LOAD for equal virtual and physical addresses, ordered disjoint ranges,
+file bounds, nonwrapping memory extent, alignment and R/RX/RW permissions.
+Only NULL, PHDR, GNU_STACK and RISC-V attributes are ignored as metadata.
+Dynamic loading and relocation sections are unsupported. By default file
+offsets and addresses must agree modulo 4096 and no load may share a page.
+For a bare-metal loader copying exact byte intervals, pass `--byte-loader`
+with `--linked-elf`. This permits adjacent .text and .rodata in one page,
+not overlapping bytes. It is not appropriate for a page-remapping loader.
+These are host checks, not a proof of a loader. Only named symbol slices
+are validated, not the ELF entry point, startup code or remaining text.
+
 **Compressed immediates.** `RV32Block.validate` and `source_correct` now also
 cover `c.li`, `c.lui` and signed `c.andi` via two-byte assignments. The compact
 suite exercises constants, both mask signs, move, variable shift, subtraction

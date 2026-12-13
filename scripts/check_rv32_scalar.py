@@ -19,7 +19,36 @@ NAMES = ("mix", "mix2", "product", "minimum", "maximum", "difference", "cappedSu
 NAMESPACE = "LeanNative.RV32Kernels"
 
 
-def extract(elf, names, module, namespace):
+def load_table(data, byte_loader):
+    phoff, = struct.unpack_from('<I', data, 28)
+    stride, count = struct.unpack_from('<HH', data, 42)
+    if phoff < 52 or stride != 32 or not 0 < count < 0xffff or phoff + stride * count > len(data):
+        raise ValueError('invalid program header table')
+    loads = []
+    granule = 1 if byte_loader else 4096
+    previous_end = 0
+    for index in range(count):
+        kind, offset, address, physical, size, memory, flags, align = struct.unpack_from(
+            '<8I', data, phoff + index * stride)
+        if kind in (0, 6, 0x6474e551, 0x70000003):
+            continue
+        if kind != 1:
+            raise ValueError('unsupported program header in static image')
+        if (physical != address or size > memory or offset + size > len(data)
+                or address + memory > 2**32 or flags not in (4, 5, 6)):
+            raise ValueError('invalid static load range or permissions')
+        if align & (align - 1) or (address - offset) % max(align, granule):
+            raise ValueError('invalid load alignment')
+        if not memory:
+            continue
+        if address < previous_end:
+            raise ValueError('overlapping or unordered load mappings')
+        previous_end = (address + memory + granule - 1) // granule * granule
+        loads.append((offset, address, size, flags))
+    return loads
+
+
+def extract(elf, names, module, namespace, *, byte_loader=False):
     report, = json.loads(subprocess.check_output([
         "llvm-readobj-18", "--elf-output-style=JSON", "--file-headers",
         "--sections", "--symbols", elf,
@@ -30,15 +59,13 @@ def extract(elf, names, module, namespace):
         raise ValueError("expected a linked little-endian RV32 soft-float ELF")
     alignment = 2 if header["Flags"]["Value"] else 4
     sections = [row["Section"] for row in report["Sections"]]
+    if any(s['Type']['Name'] in ('SHT_DYNAMIC', 'SHT_REL', 'SHT_RELA', 'SHT_RELR') for s in sections):
+        raise ValueError('dynamic or relocatable sections in static image')
     section, = [s for s in sections if s["Name"]["Name"] == ".text"]
     if section["Type"]["Name"] != "SHT_PROGBITS" or section["Flags"]["Value"] != 6:
         raise ValueError("expected allocated executable .text")
     data = elf.read_bytes()
-    phoff, = struct.unpack_from('<I', data, 28)
-    stride, count = struct.unpack_from('<HH', data, 42)
-    if stride != 32 or phoff + stride * count > len(data):
-        raise ValueError('invalid program header table')
-    segments = [struct.unpack_from('<8I', data, phoff + index * stride) for index in range(count)]
+    segments = load_table(data, byte_loader)
     symbols = [row["Symbol"] for row in report["Symbols"]]
     lines = [f"import {module}", "", f"namespace {namespace}", "",
              f"def imageUsesRVC : Bool := {str(alignment == 2).lower()}", ""]
@@ -50,12 +77,9 @@ def extract(elf, names, module, namespace):
                 or offset < 0 or offset + size > section["Size"] or not size or pc % alignment or size % alignment):
             raise ValueError(f"invalid .text function {name}")
         start = section["Offset"] + offset
-        segment, = [entry for entry in segments if entry[0] == 1 and any(
-            base < pc + size and pc < base + entry[5] for base in entry[2:4])]
-        _, file_offset, address, physical, file_size, mem_size, flags, _ = segment
-        if (flags != 5 or physical != address or pc < address or file_size > mem_size or
-                pc + size > address + file_size or file_offset + pc - address != start or
-                file_offset + file_size > len(data) or address + mem_size > 2**32):
+        if not any(flags == 5 and address <= pc and pc + size <= address + file_size
+                   and file_offset + pc - address == start
+                   for file_offset, address, file_size, flags in segments):
             raise ValueError(f'not uniquely file-backed in an RX load segment: {name}')
         code = data[start:start + size]
         if len(code) != size or (alignment == 4 and any(byte & 3 != 3 for byte in code[::4])):
@@ -130,14 +154,15 @@ if __name__ == "__main__":
     mode.add_argument('--linked-elf', type=Path, help='validate an existing ELF instead of compiling one')
     mode.add_argument('--march', choices=('rv32im', 'rv32imc'), default='rv32im')
     parser.add_argument('--project', type=Path, default=ROOT, help='source root for an existing ELF')
+    parser.add_argument('--byte-loader', action='store_true', help='assume exact byte loads, not page mappings')
     parser.add_argument('--source', default=SOURCE)
     parser.add_argument('--namespace', default=NAMESPACE)
     parser.add_argument('names', nargs='*')
     args = parser.parse_args()
     fixture = (not args.linked_elf and args.march == 'rv32im' and args.source == SOURCE
                and args.namespace == NAMESPACE and not args.names)
-    if args.project != ROOT and not args.linked_elf:
-        parser.error('--project requires --linked-elf')
+    if (args.project != ROOT or args.byte_loader) and not args.linked_elf:
+        parser.error('--project and --byte-loader require --linked-elf')
     if not fixture and (args.write or not args.names):
         parser.error('custom sources require declaration names and cannot replace the fixture')
     identifier = r'[A-Za-z][A-Za-z0-9]*'
@@ -155,7 +180,8 @@ if __name__ == "__main__":
         snapshot = elf.read_bytes()
         print('ELF SHA256', sha256(snapshot).hexdigest(), flush=True)
         module = args.source[:-5].replace('/', '.')
-        result = extract(elf, names, module, args.namespace)
+        print('Load granularity:', 'exact bytes' if args.byte_loader else '4096-byte pages')
+        result = extract(elf, names, module, args.namespace, byte_loader=args.byte_loader)
         verify(Path(temp), args.source, args.namespace, names, result, args.project.resolve())
         if elf.read_bytes() != snapshot:
             raise SystemExit('ELF changed during proof generation')
