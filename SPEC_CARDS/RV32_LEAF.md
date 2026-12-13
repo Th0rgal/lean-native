@@ -29,7 +29,9 @@ two-byte fallthrough for compressed branches, four otherwise), C.MV,
 LUI, ADDI, C.J, non-hint C.ADDI, C.SUB, C.XOR, C.OR and C.AND. LUI uses
 the same immediate-add semantics with x0 as its source. These additions do not broaden
 the two-instruction `Valid` certificate. Register paths can also use C.LI,
-C.LUI, C.ADD, AUIPC and JALR. When the source and destination of JALR alias,
+C.LUI, C.ADD, AUIPC, JAL and JALR. JAL adds its signed 21-bit displacement
+to the instruction PC and writes PC + 4 to the encoded destination. A JAL
+with destination x0 preserves the entire register file. When the source and destination of JALR alias,
 the target uses the old register value and the link uses the old PC plus four.
 C.ADDI16SP adds a nonzero signed multiple of 16 to x2 modulo 2^32, using
 instruction bits 12, 6, 5, 4:3 and 2 as immediate bits 9, 4, 6, 8:7 and 5.

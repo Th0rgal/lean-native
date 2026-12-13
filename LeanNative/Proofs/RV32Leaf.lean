@@ -97,6 +97,32 @@ theorem auipc_witness : observeStep [0x17, 0xf5, 0xff, 0xff] = some (0x104, 0xff
 theorem auipc_mutant : observeStep [0x37, 0xf5, 0xff, 0xff] ≠ some (0x104, 0xfffff100) := by
   decide +kernel
 
+theorem jal_step {fetch : Fetch} {state : State} {dst : Reg} {offset : UInt32}
+    (decoded : fetchInst fetch state.pc = some (.jal dst offset)) :
+    step fetch state = some { state.write dst (state.pc + 4) with pc := state.pc + offset } := by
+  simp [step, decoded, execute]
+
+theorem jal_fields :
+    decode32 0x002000ef = some (.jal 1 2) ∧
+    decode32 0x00100fef = some (.jal 31 2048) ∧
+    decode32 0x0000106f = some (.jal 0 4096) ∧
+    decode32 0x8000006f = some (.jal 0 0xfff00000) ∧
+    decode32 0x7ffff06f = some (.jal 0 0xffffe) ∧
+    decode32 0x10000006f = none := by decide +kernel
+
+theorem jal_witness :
+    observeStep [0x6f, 0xf5, 0xff, 0xff] = some (0xfe, 0x104) ∧
+    observeStep [0x6f, 0x00, 0x20, 0x00] = some (0x102, 8) := by decide +kernel
+
+theorem jal_mutants :
+    observeStep [0x6f, 0xf0, 0xff, 0xff] ≠ some (0xfe, 0x104) ∧
+    observeStep [0x6f, 0xf5, 0xff, 0x7f] ≠ some (0xfe, 0x104) ∧
+    observeStep [0x6f, 0xf5, 0xff, 0xff] ≠ some (0xfe, 0x102) := by decide +kernel
+
+theorem jal_zero (state : State) (offset : UInt32) :
+    execute state (.jal 0 offset) = { state with pc := state.pc + offset } := by
+  simp [execute, State.write]
+
 theorem jalr_alias_witness : observeStep [0x67, 0x05, 0xf5, 0xff] = some (0x6, 0x104) := by
   decide +kernel
 

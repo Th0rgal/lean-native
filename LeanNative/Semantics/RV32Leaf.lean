@@ -49,6 +49,7 @@ inductive Inst where
   | equality (compressed onEqual : Bool) (src1 src2 : Reg) (offset : UInt32)
   | jr (src : Reg)
   | candi (dst : Reg) (imm : UInt32)
+  | jal (dst : Reg) (offset : UInt32)
   deriving DecidableEq, Repr
 
 def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by decide)⟩
@@ -72,6 +73,11 @@ def decode32 (word : Nat) : Option Inst := do
     guard (funct3 = 0)
     if opcode = 103 then return .jalr (regAt word 7) (regAt word 15) imm
     return .immediate (regAt word 7) (regAt word 15) imm
+  if opcode = 111 then
+    guard (word < 2 ^ 32)
+    let low := word / 2 ^ 21 % 1024 * 2 + word / 2 ^ 20 % 2 * 2048
+    let offset := UInt32.ofNat (low + word / 4096 % 256 * 4096)
+    return .jal (regAt word 7) (offset - (if word / 2 ^ 31 = 1 then 0x100000 else 0))
   if word % 128 = 99 then
     let kind := word / 4096 % 8
     guard (word < 2 ^ 32 ∧ (kind = 0 ∨ kind = 1 ∨ kind = 6 ∨ kind = 7))
@@ -167,6 +173,7 @@ def execute (state : State) (inst : Inst) : State :=
     { next with pc := state.pc + 2 }
   | .li dst imm => { state.write dst imm with pc := state.pc + 2 }
   | .auipc dst imm => { state.write dst (state.pc + imm) with pc := state.pc + 4 }
+  | .jal dst offset => { state.write dst (state.pc + 4) with pc := state.pc + offset }
   | .jalr dst src imm =>
     { state.write dst (state.pc + 4) with pc := (state.read src + imm) &&& 0xfffffffe }
   | .addi dst imm =>
