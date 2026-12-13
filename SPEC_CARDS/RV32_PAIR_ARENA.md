@@ -18,7 +18,11 @@ Clang/LLD 18. The fixture lowers `Arena.copy` and `Arena.xorBytes` with
   advances PC by 68, preserves data and computes the exact register state.
   `indices` identifies the decremented count and both effective addresses.
   Replay checks first and steady windows of ordinary and reduced symbols,
-  plus 136 targeted bit flips. This does not check every bit or path.
-* Not yet composed: entry, memory accesses, back edges and return. The
+  plus the prologues and returns, with 160 targeted bit flips in total.
+  `RV32PairPrologue.empty` returns to the masked link in three steps,
+  independent of base. With positive count, a wrong base reaches the
+  final word in five steps. `first_window` reaches byte offset 88 from
+  valid entry in 22 steps without any data access.
+* Not yet composed: memory accesses, back edges and nonempty return. The
   final word is checked as bytes, not executed as a trap. The test adapter,
   extraction, loader, ISA fidelity and physical deployment are not proved.

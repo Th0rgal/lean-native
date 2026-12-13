@@ -31,7 +31,7 @@ def replay(elf):
     if digest != DIGEST:
         raise ValueError(f'unexpected paired arena ELF: {digest}')
     lean, env = fresh_source(elf.parent, SOURCE, ROOT)
-    proof = ['import LeanNative.Tests.RV32PairArena', 'import LeanNative.Semantics.RV32PairWindow',
+    proof = ['import LeanNative.Tests.RV32PairArena', 'import LeanNative.Semantics.RV32PairPrologue',
              'import LeanNative.Semantics.RV32PairSource',
              'import LeanNative.Proofs.AxiomCone', source_guard(SOURCE, 'Arena', ['copy', 'xorBytes']),
              'namespace LeanNative.RV32PairWindow', extract_definitions(elf, ENTRIES, 'Arena')]
@@ -49,8 +49,13 @@ def replay(elf):
     for entry in ENTRIES:
         xor = entry.startswith('xorBytes')
         mode = str(xor).lower()
-        proof.append(f'theorem {entry}_checked : checkImage {entry}PC {entry}Bytes {mode} = true := by decide +kernel')
+        proof.append(f'theorem {entry}_checked : checkImage {entry}PC {entry}Bytes {mode} = true ∧ '
+                     f'RV32PairPrologue.check {entry}PC 0x40000 {entry}Bytes {mode} = true := by decide +kernel')
         roots.append(entry + '_checked')
+        for offset in (0, 4, 8, 12, 16, 232 if xor else 216):
+            proof.append(f'example : RV32PairPrologue.check {entry}PC 0x40000 '
+                         f'({entry}Bytes.modify {offset + 2} (· ^^^ 16)) {mode} = false := by decide +kernel')
+            mutations += 1
         for start in (20, 132 if xor else 124):
             for offset in range(start, start + 68, 4):
                 proof.append(f'example : checkImage {entry}PC ({entry}Bytes.modify {offset + 2} (· ^^^ 16)) '
@@ -58,15 +63,16 @@ def replay(elf):
                 mutations += 1
     audited = ['LeanNative.RV32PairWindow.' + name for name in roots]
     audited.append('LeanNative.RV32PairSource.Recurrence.represents')
+    audited.extend('LeanNative.RV32PairPrologue.' + name for name in ('finish', 'empty', 'nonempty', 'first_window'))
     proof.extend(['end LeanNative.RV32PairWindow', axiom_guard(audited)])
     subprocess.run([*lean, '--stdin'], env=env, input='\n'.join(proof), text=True, cwd=ROOT, check=True)
     if sha256(elf.read_bytes()).hexdigest() != digest:
         raise ValueError('ELF changed during replay')
-    print(f'Paired arena ELF {digest}: eight arithmetic windows, {mutations} rejected mutations')
+    print(f'Paired arena ELF {digest}: four prologues and returns, eight arithmetic windows, {mutations} rejected mutations')
 
 
 if __name__ == '__main__':
-    subprocess.run(['lake', 'build', 'LeanNative.Semantics.RV32PairWindow', 'LeanNative.Semantics.RV32PairSource', 'LeanNative.Proofs.AxiomCone',
+    subprocess.run(['lake', 'build', 'LeanNative.Semantics.RV32PairPrologue', 'LeanNative.Semantics.RV32PairSource', 'LeanNative.Proofs.AxiomCone',
                     'lean-native'], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as directory:
         replay(build(Path(directory)))
