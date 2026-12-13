@@ -42,14 +42,35 @@ theorem Bounded.prepend {fetch : Fetch} {pc : UInt32} {block : List Assignment}
   rw [preserved 1 (by decide)] at link
   exact ⟨final, done, link, value, fun reg keep => (saved reg keep).trans (preserved reg keep)⟩
 
-def testBranch (onLess : Bool) (left right : Reg) (regs : Reg → UInt32) : Bool :=
-  decide ((State.mk 0 regs).read left < (State.mk 0 regs).read right) == onLess
+inductive BranchKind where
+  | unsigned (onLess : Bool)
+  | equality (compressed onEqual : Bool)
 
-theorem branch_correct {fetch : Fetch} {pc offset : UInt32} {onLess : Bool} {left right : Reg}
+def BranchKind.inst (kind : BranchKind) (left right : Reg) (offset : UInt32) : Inst :=
+  match kind with
+  | .unsigned onLess => .branch onLess left right offset
+  | .equality short onEqual => .equality short onEqual left right offset
+
+def BranchKind.size : BranchKind → UInt32
+  | .unsigned _ => 4
+  | .equality short _ => if short then 2 else 4
+
+private def branchInfo? : Inst → Option (BranchKind × Reg × Reg × UInt32)
+  | .branch onLess left right offset => some (.unsigned onLess, left, right, offset)
+  | .equality short onEqual left right offset => some (.equality short onEqual, left, right, offset)
+  | _ => none
+
+def testBranch (kind : BranchKind) (left right : Reg) (regs : Reg → UInt32) : Bool :=
+  let state := State.mk 0 regs
+  match kind with
+  | .unsigned onLess => decide (state.read left < state.read right) == onLess
+  | .equality _ onEqual => decide (state.read left = state.read right) == onEqual
+
+theorem branch_correct {fetch : Fetch} {pc offset : UInt32} {kind : BranchKind} {left right : Reg}
     {yes no : (Reg → UInt32) → UInt32}
-    (decoded : fetchInst fetch pc = some (.branch onLess left right offset))
-    (taken : Bounded fetch (pc + offset) yes) (fall : Bounded fetch (pc + 4) no) :
-    Bounded fetch pc (fun regs => if testBranch onLess left right regs then yes regs else no regs) := by
+    (decoded : fetchInst fetch pc = some (kind.inst left right offset))
+    (taken : Bounded fetch (pc + offset) yes) (fall : Bounded fetch (pc + kind.size) no) :
+    Bounded fetch pc (fun regs => if testBranch kind left right regs then yes regs else no regs) := by
   obtain ⟨boundY, runY⟩ := taken
   obtain ⟨boundN, runN⟩ := fall
   refine ⟨max boundY boundN + 1, ?_⟩
@@ -57,9 +78,10 @@ theorem branch_correct {fetch : Fetch} {pc offset : UInt32} {onLess : Bool} {lef
   have next (allowed : Writable) (data : Bytes) (steps : Nat) :
       RV32Memory.run fetch allowed (steps + 1) ⟨⟨pc, regs⟩, data⟩ =
       RV32Memory.run fetch allowed steps
-        ⟨⟨pc + (if testBranch onLess left right regs then offset else 4), regs⟩, data⟩ := by
-    rw [reg_next _ decoded]; rfl
-  cases choice : testBranch onLess left right regs with
+        ⟨⟨pc + (if testBranch kind left right regs then offset else kind.size), regs⟩, data⟩ := by
+    rw [reg_next _ decoded]
+    cases kind <;> rfl
+  cases choice : testBranch kind left right regs with
   | true =>
     obtain ⟨steps, _, limit, runs⟩ := runY regs
     refine ⟨steps + 1, by omega, by omega, ?_⟩
@@ -72,7 +94,7 @@ theorem branch_correct {fetch : Fetch} {pc offset : UInt32} {onLess : Bool} {lef
     simpa only [next, choice, Bool.false_eq_true, ↓reduceIte] using runs allowed data
 
 structure Decision where
-  onLess : Bool
+  kind : BranchKind
   left : Reg
   right : Reg
   offset : UInt32
@@ -80,31 +102,33 @@ structure Decision where
   no : Expr
 
 def Decision.eval (decision : Decision) (regs : Reg → UInt32) : UInt32 :=
-  if testBranch decision.onLess decision.left decision.right regs then decision.yes.eval regs
+  if testBranch decision.kind decision.left decision.right regs then decision.yes.eval regs
   else decision.no.eval regs
 
-def branchExtent (base : UInt32) (bytes : List UInt8) (offset : UInt32) (pc := base) : Bool := Id.run do
+def branchExtent (base : UInt32) (bytes : List UInt8) (offset : UInt32) (pc := base)
+    (size : UInt32 := 4) : Bool := Id.run do
   let fetch := image base bytes
   let target := pc + offset
-  let some fall := scan fetch (pc + 4) bytes.length | return false
+  let some fall := scan fetch (pc + size) bytes.length | return false
   let some taken := scan fetch target bytes.length | return false
   let endOf := fun last => last.toNat + (if fetchInst fetch last = some (.jr 1) then 2 else 4)
-  let last := finish (pc + 4) fall
-  return decide (base.toNat + bytes.length ≤ 2 ^ 32 ∧ base ≤ pc ∧ pc.toNat + 4 ≤ target.toNat ∧
+  let last := finish (pc + size) fall
+  return decide (base.toNat + bytes.length ≤ 2 ^ 32 ∧ base ≤ pc ∧ pc.toNat + size.toNat ≤ target.toNat ∧
     (target = last ∨ target.toNat = endOf last) ∧
     endOf (finish target taken) = base.toNat + bytes.length)
 
 def checkDecision (base : UInt32) (bytes : List UInt8) (decision : Decision) (pc := base) : Bool :=
   let fetch := image base bytes
-  decide (fetchInst fetch pc = some (.branch decision.onLess decision.left decision.right decision.offset)) &&
+  decide (fetchInst fetch pc = some (decision.kind.inst decision.left decision.right decision.offset)) &&
     validate fetch (pc + decision.offset) bytes.length decision.yes &&
-    validate fetch (pc + 4) bytes.length decision.no && branchExtent base bytes decision.offset pc
+    validate fetch (pc + decision.kind.size) bytes.length decision.no &&
+    branchExtent base bytes decision.offset pc decision.kind.size
 
 def inferDecision (base : UInt32) (bytes : List UInt8) (pc := base) : Option Decision := do
   let fetch := image base bytes
-  let .branch onLess left right offset ← fetchInst fetch pc | none
-  return ⟨onLess, left, right, offset, ← inferExpr fetch (pc + offset) bytes.length,
-    ← inferExpr fetch (pc + 4) bytes.length⟩
+  let (kind, left, right, offset) ← branchInfo? (← fetchInst fetch pc)
+  return ⟨kind, left, right, offset, ← inferExpr fetch (pc + offset) bytes.length,
+    ← inferExpr fetch (pc + kind.size) bytes.length⟩
 
 structure BoundedImplements (pc : UInt32) (bytes : List UInt8) (source : UInt32 → UInt32 → UInt32) : Prop where
   isolated : Bounded (image pc bytes) pc (fun regs => source (regs 10) (regs 11))
@@ -245,7 +269,7 @@ def scanUntil (stop : Inst → Bool) (fetch : Fetch) (pc : UInt32) : Nat → Opt
     let assign ← assign? inst
     return assign :: (← scanUntil stop fetch (pc + width assign.action) fuel)
 
-def scanPrefix := scanUntil (fun inst => match inst with | .branch .. => true | _ => false)
+def scanPrefix := scanUntil (fun inst => (branchInfo? inst).isSome)
 
 def inferPrefix (pc : UInt32) (bytes : List UInt8) := scanPrefix (image pc bytes) pc bytes.length
 

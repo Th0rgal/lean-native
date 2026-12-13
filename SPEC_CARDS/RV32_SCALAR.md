@@ -42,7 +42,12 @@ variable shift counts modulo 32, not arbitrary
 algebraic equivalence. Failure is inconclusive, never acceptance.
 
 **Control flow.** `rv32_validate` proves `BoundedImplements` for straight-line
-leaves or an unsigned BLTU/BGEU with a scalar prefix and two straight-line successors.
+leaves or one BLTU/BGEU, BEQ/BNE or C.BEQZ/C.BNEZ decision with a scalar
+prefix and two straight-line successors. The decoded kind determines the
+fall-through width for both successors and extent checking. Run
+`python3 -B scripts/test_rv32_conditional.py` to relink four conditional
+definitions in RV32IM and RV32IMC and refute flipped equality branch polarity
+using `FirstExit.unique` on each extracted image.
 `branch_correct` composes bounded runs with a uniform bound of one plus the
 larger successor bound. The positive step count can depend on registers, not
 on data or permissions. This is not a constant-time guarantee. The result

@@ -74,7 +74,7 @@ elab "rv32_branch" : tactic => withMainContext do
   evalTactic (← `(tactic| (intro regs; rw [$fn:ident] <;> simp [Decision.eval, testBranch, blockRegs, symbolic,
     LeanNative.RV32Leaf.State.read, LeanNative.RV32Scalar.Expr.eval, LeanNative.RV32Leaf.Op.eval,
     minimum_strict, UInt32.max_def, UInt32.add_comm, UInt32.xor_comm]
-    <;> first | rfl | simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
+    <;> first | rfl | (try simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le])
     <;> (repeat' split) <;> first | rfl | (apply UInt32.toNat_inj.mp; omega) | rv32_normalize | omega)))
 
 private def proveRecurrence (name : Name) : TacticM Unit := do
