@@ -46,12 +46,16 @@ alignment preservation. The saved word remains in memory after return.
 **Nested calls.** `RV32Call.nested_correct` accepts a finite `Chain` built
 from a placed scalar leaf and any number of checked caller edges. Each edge
 checks the resolved destination, frame instructions and source equation.
-`Nested` requires aligned, non-wrapping, pairwise disjoint sections and
-exhibits one fetch mapping containing all bytes. For every joint mapping,
+`Nested` requires exactly `depth + 1` nonempty, word-width, aligned,
+non-wrapping, pairwise disjoint sections, the first beginning at the entry.
+It exhibits one fetch mapping containing all bytes. For every joint mapping,
 execution has a uniform step bound and preserves all data outside the
 `16 * depth` bytes below entry sp. `frame_push` proves that a child's writes
 leave the parent's saved word intact. The proof needs room for the full
 chain but permission only for the four bytes actually touched per frame.
+`access_iff_split` characterizes the permission premise byte by byte at
+`sp - 16 * index - 4 + offset`. `slotByte_eq_iff` proves non-aliasing for
+distinct valid slot/offset pairs. Frame padding need not be accessible.
 With `CodeBacked` on entry, the result preserves code backing; this excludes
 a writable stack slot aliasing the epilogue. Without that premise, fetch
 and data are separate and no unified-memory claim follows. `protected_nested`
@@ -88,3 +92,6 @@ offset, and `wrapping_callee_not_implements` rules out a wrapping layout.
 `inner_spill_denied` shows four successful steps followed by failure on the
 inner SW when only the outer slot is writable. `misdirected_call` rejects
 the other caller as a target even though it has the same frame shape.
+`wrong_inner_spill` refutes the nested execution contract itself: a changed
+inner SW fails after five steps under the legitimate minimal stack permissions.
+`padded_sections` and `wrong_entry` refute extraneous sections and entry mismatch.

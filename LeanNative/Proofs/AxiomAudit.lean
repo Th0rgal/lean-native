@@ -210,6 +210,15 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Permissions.run_extends
   , ``LeanNative.RV32Permissions.Within.earliest
   , ``LeanNative.RV32NestedImages.wrong_source
+  , ``LeanNative.RV32Call.Chain.length
+  , ``LeanNative.RV32Call.Chain.entry
+  , ``LeanNative.RV32Call.slotByte_nat
+  , ``LeanNative.RV32Call.slotByte_eq_iff
+  , ``LeanNative.RV32Call.access_iff_bytes
+  , ``LeanNative.RV32Call.access_iff_split
+  , ``LeanNative.RV32NestedImages.padded_sections
+  , ``LeanNative.RV32NestedImages.wrong_entry
+  , ``LeanNative.RV32NestedImages.wrong_inner_spill
   , ``LeanNative.RV32NestedImages.tagged_correct
   , ``LeanNative.RV32NestedImages.adjusted_correct
   , ``LeanNative.RV32NestedImages.tagged_wrong_result

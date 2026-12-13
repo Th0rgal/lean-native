@@ -1,4 +1,5 @@
 import LeanNative.Proofs.RV32NestedImages
+import LeanNative.Semantics.RV32StackAccess
 
 set_option autoImplicit false
 
@@ -24,7 +25,9 @@ theorem protected_nested : CodeBacked fetch stack initial ∧
   obtain ⟨_, runs⟩ := bumped_correct.execution fetch bumped_correct.witness
   obtain ⟨steps, _, _, execute⟩ := runs regs (by unfold RV32Scalar.aligned; decide) (by decide) (by decide)
   obtain ⟨final, result, ran, ret, value, saved, _, protectedCode⟩ :=
-    execute initial stack stack (by unfold Access; simp only [Access]; decide +kernel)
+    execute initial stack stack (by
+      apply (access_iff_split (by decide) (by decide)).mpr
+      decide +kernel)
   exact ⟨backed, steps, _, ran, ret, saved 2 (by decide), value.trans (by decide +kernel), protectedCode backed⟩
 
 theorem inner_spill_denied :
@@ -35,6 +38,38 @@ theorem inner_spill_denied :
 
 theorem misdirected_call : RV32Call.check bumpedPC bumpedBytes adjustedPC
     (adjustment bumpedPC bumpedBytes) = false := by decide +kernel
+
+open LeanNative.RV32NestedImages.RV32Kernels
+
+theorem wrong_inner_spill : ¬ Nested bumpedPC
+    [(bumpedPC, bumpedBytes), (taggedPC, taggedBytes.modify 5 (· ^^^ 2)), (mixPC, mixBytes)]
+    2 _root_.LeanNative.RV32Nested.bumped := by
+  intro claimed
+  obtain ⟨_, runs⟩ := claimed.execution _ claimed.witness
+  obtain ⟨steps, enough, _, execute⟩ := runs regs (by unfold RV32Scalar.aligned; decide) (by decide) (by decide)
+  obtain ⟨_, _, ran, _⟩ := execute initial stack stack (by
+    apply (access_iff_split (by decide) (by decide)).mpr
+    decide +kernel)
+  have failed : RV32Permissions.run (overlay [(bumpedPC, bumpedBytes),
+      (taggedPC, taggedBytes.modify 5 (· ^^^ 2)), (mixPC, mixBytes)]) stack stack 5
+      ⟨⟨bumpedPC, regs⟩, initial⟩ = none := by decide +kernel
+  have impossible := RV32Permissions.failed_more failed (steps - 5)
+  rw [show 5 + (steps - 5) = steps by omega, ran] at impossible
+  contradiction
+
+theorem padded_sections (extra : UInt32 × List UInt8) :
+    ¬ Nested bumpedPC (bumpedSections ++ [extra]) 2 _root_.LeanNative.RV32Nested.bumped := by
+  intro padded
+  have size := padded.length
+  simp [bumped_correct.length] at size
+
+theorem wrong_entry : ¬ Nested taggedPC bumpedSections 2 _root_.LeanNative.RV32Nested.bumped := by
+  intro wrong
+  exact (by decide : bumpedPC ≠ taggedPC) (Option.some.inj (bumped_correct.entry.symm.trans wrong.entry))
+
+example : ¬ Layout [(bumpedPC, [])] := by unfold Layout; decide +kernel
+example : ¬ Layout [(bumpedPC, bumpedBytes ++ [0])] := by unfold Layout; decide +kernel
+example : ¬ Layout [(bumpedPC, [0x01, 0, 0x01, 0])] := by unfold Layout; decide +kernel
 
 theorem wrong_source : ¬ Nested bumpedPC bumpedSections 2 _root_.LeanNative.RV32Nested.lowered := by
   intro wrong

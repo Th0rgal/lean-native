@@ -124,13 +124,26 @@ theorem Chain.runs {pc sections depth fn} (chain : Chain pc sections depth fn) :
     rw [other reg one two notResult, frame reg keep]
     simp [State.read, enter, one, two]
 
+theorem Chain.length {pc sections depth fn} (chain : Chain pc sections depth fn) :
+    sections.length = depth + 1 := by
+  induction chain with
+  | leaf => rfl
+  | push _ _ _ ih => exact congrArg Nat.succ ih
+
+theorem Chain.entry {pc sections depth fn} (chain : Chain pc sections depth fn) :
+    sections.head?.map Prod.fst = some pc := by
+  cases chain <;> rfl
+
 def Layout (sections : Sections) : Prop :=
-  (∀ part ∈ sections, part.1.toNat % 4 = 0 ∧ part.1.toNat + part.2.length ≤ 2^32) ∧
+  (∀ part ∈ sections, part.1.toNat % 4 = 0 ∧ part.1.toNat + part.2.length ≤ 2^32 ∧
+    0 < part.2.length ∧ widthCheck false part.2 = true) ∧
   sections.Pairwise (fun left right => left.1.toNat + left.2.length ≤ right.1.toNat ∨
     right.1.toNat + right.2.length ≤ left.1.toNat)
 
 structure Nested (pc : UInt32) (sections : Sections) (depth : Nat) (fn : Fn) : Prop where
   layout : Layout sections
+  length : sections.length = depth + 1
+  entry : sections.head?.map Prod.fst = some pc
   witness : Mapped (overlay sections) sections
   execution : ∀ fetch, Mapped fetch sections → ∃ bound : Nat, ∀ regs : Reg → UInt32,
     aligned false (regs 1) → (regs 2).toNat % 16 = 0 → 16 * depth ≤ (regs 2).toNat →
@@ -146,7 +159,7 @@ structure Nested (pc : UInt32) (sections : Sections) (depth : Nat) (fn : Fn) : P
 theorem nested_correct {pc sections depth fn} (chain : Chain pc sections depth fn)
     (layout : Layout sections) (joint : covers (overlay sections) sections = true) :
     Nested pc sections depth fn := by
-  refine ⟨layout, covers_mapped joint, fun fetch mapped => ?_⟩
+  refine ⟨layout, chain.length, chain.entry, covers_mapped joint, fun fetch mapped => ?_⟩
   obtain ⟨bound, runs⟩ := chain.runs fetch mapped
   refine ⟨bound, fun regs link alignment room => ?_⟩
   obtain ⟨steps, positive, limit, run⟩ := runs regs link alignment room
