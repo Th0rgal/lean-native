@@ -85,16 +85,6 @@ theorem first_denied (code : checkCopy fetch start.cpu.pc len = true)
       (by rw [RV32ByteCopy.destination_eq _ _ _ (of_decide_eq_true pair).1, ite_eq_right (Ne.symm dst)]
           unfold Store.address addr; rw [frame 10 (.inr (.inl rfl))])).mpr denied
 
-private theorem failed_more {count : Nat} (failed : run fetch readable writable count start = none) (extra : Nat) :
-    run fetch readable writable (count + extra) start = none := by
-  induction count generalizing start with
-  | zero => simp [run] at failed
-  | succ count ih =>
-    rw [Nat.succ_add, run]
-    rw [run] at failed
-    cases next : RV32Permissions.step fetch readable writable start <;> simp [next] at failed ⊢
-    exact ih failed
-
 theorem copy_failure (code : checkCopy fetch start.cpu.pc len = true)
     (bounds : Bounds (start.cpu.read 11) (start.cpu.read 10) len) :
     run fetch readable writable (len * 2 + 1) start = none ↔ ∃ index < len, Denied start readable writable index := by
@@ -111,6 +101,6 @@ theorem copy_failure (code : checkCopy fetch start.cpu.pc len = true)
     clear bad
     obtain ⟨extra, eq⟩ := Nat.exists_eq_add_of_le (show index * 2 + 2 ≤ len * 2 + 1 by omega)
     rw [eq, Nat.add_assoc, RV32Permissions.run_append ran]
-    exact failed_more failed extra
+    exact RV32Permissions.failed_more failed extra
 
 end LeanNative.RV32CopyDenied

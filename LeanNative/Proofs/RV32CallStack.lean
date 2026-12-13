@@ -32,4 +32,24 @@ theorem protected_call : CodeBacked code stack initial ∧
   · decide +kernel
   · exact RV32Word.load_store initial 0xffc 0x400
 
+theorem wrong_spill_not_implements : ¬ RV32Call.Implements taggedPC
+    (taggedBytes.modify 5 (· ^^^ 2)) mixPC mixBytes _root_.LeanNative.RV32Calls.tagged := by
+  intro bad
+  let fetch := join taggedPC (taggedBytes.modify 5 (· ^^^ 2)) mixPC mixBytes
+  obtain ⟨_, runs⟩ := bad.execution
+  obtain ⟨steps, enough, _, run⟩ := runs fetch (contains_loaded (by decide +kernel))
+    (contains_loaded (by decide +kernel)) regs (by unfold RV32Scalar.aligned; decide) (by decide) (by decide)
+  obtain ⟨_, ran, _⟩ := run initial stack stack (by decide +kernel)
+  have denied : RV32Permissions.run fetch stack stack 2 ⟨⟨taggedPC, regs⟩, initial⟩ = none := by
+    decide +kernel
+  have failed := RV32Permissions.failed_more denied (steps - 2)
+  rw [show 2 + (steps - 2) = steps by omega, ran] at failed
+  contradiction
+
+theorem wrapping_callee_not_implements (fn : Fn) :
+    ¬ RV32Call.Implements 0 (List.replicate 28 0x13) 0xfffffff8 (List.replicate 16 0x13) fn := by
+  intro bad
+  exact (by decide +kernel : ¬ (0xfffffff8 : UInt32).toNat + (List.replicate 16 (0x13 : UInt8)).length ≤ 2^32)
+    bad.layout.2.2.2.2.1
+
 end LeanNative.RV32CallImages

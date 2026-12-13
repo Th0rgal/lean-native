@@ -50,6 +50,16 @@ theorem run_append {middle : Machine} {first : Nat}
     cases next : step fetch readable writable start <;> simp [next] at ran ⊢
     exact ih ran
 
+theorem failed_more {count : Nat} (failed : run fetch readable writable count start = none) (extra : Nat) :
+    run fetch readable writable (count + extra) start = none := by
+  induction count generalizing start with
+  | zero => simp [run] at failed
+  | succ count ih =>
+    rw [Nat.succ_add, run]
+    rw [run] at failed
+    cases next : step fetch readable writable start <;> simp [next] at failed ⊢
+    exact ih failed
+
 theorem copy_exact (checked : check fetch start.cpu.pc load store = true)
     (source : load.address start.cpu = src) (target : destination start load store = dst) :
     run fetch readable writable 2 start =

@@ -1,0 +1,39 @@
+import LeanNative.Proofs.RV32NestedImages
+
+set_option autoImplicit false
+
+namespace LeanNative.RV32NestedImages
+
+open RV32Leaf RV32Memory RV32CopyRange RV32Call
+open LeanNative.RV32NestedImages.RV32Calls LeanNative.RV32NestedImages.RV32Nested
+
+private def fetch := overlay bumpedSections
+private def initial : Bytes := fun addr => (fetch addr).getD 0
+private def stack : Writable := fun addr =>
+  (fetch addr).isNone && decide (0xfec ≤ addr ∧ addr < 0xff0 ∨ 0xffc ≤ addr ∧ addr < 0x1000)
+private def regs : Reg → UInt32 := fun reg =>
+  if reg = 1 then 0x400 else if reg = 2 then 0x1000 else if reg = 10 then 3 else 5
+
+theorem protected_nested : CodeBacked fetch stack initial ∧
+    ∃ steps final, RV32Permissions.run fetch stack stack steps ⟨⟨bumpedPC, regs⟩, initial⟩ = some final ∧
+      final.cpu.pc = 0x400 ∧ final.cpu.read 2 = 0x1000 ∧ final.cpu.read 10 = 797 ∧
+      CodeBacked fetch stack final.data := by
+  have backed : CodeBacked fetch stack initial := by
+    intro addr byte found
+    simp [initial, stack, found]
+  obtain ⟨_, runs⟩ := bumped_correct.execution fetch bumped_correct.witness
+  obtain ⟨steps, _, _, execute⟩ := runs regs (by unfold RV32Scalar.aligned; decide) (by decide) (by decide)
+  obtain ⟨final, result, ran, ret, value, saved, _, protectedCode⟩ :=
+    execute initial stack stack (by unfold Access; simp only [Access]; decide +kernel)
+  exact ⟨backed, steps, _, ran, ret, saved 2 (by decide), value.trans (by decide +kernel), protectedCode backed⟩
+
+theorem inner_spill_denied :
+    let outerOnly : Writable := fun addr => decide (0xffc ≤ addr ∧ addr < 0x1000)
+    let start : Machine := ⟨⟨bumpedPC, regs⟩, initial⟩
+    (RV32Permissions.run fetch stack outerOnly 4 start).isSome = true ∧
+    RV32Permissions.run fetch stack outerOnly 5 start = none := by decide +kernel
+
+theorem misdirected_call : RV32Call.check bumpedPC bumpedBytes adjustedPC
+    (adjustment bumpedPC bumpedBytes) = false := by decide +kernel
+
+end LeanNative.RV32NestedImages

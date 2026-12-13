@@ -4,11 +4,15 @@
 - sync_commit (compiler and machine baseline): `2da1c08772b706307bd0dbd9c0c8b2f1a5e6c993`
 - covered_files: `LeanNative/Semantics/RV32Call.lean`, `LeanNative/Tests/RV32Calls.lean`,
   `LeanNative/Proofs/RV32Call{Images,Stack}.lean`, `scripts/check_rv32_calls.py`
+  and `LeanNative/{Semantics,Tests}/RV32Nested.lean`, `LeanNative/Proofs/RV32Nested{Images,Stack}.lean`
 
 **Replay.** Run `python3 -B scripts/check_rv32_calls.py` with the pinned Lean and
 Clang, LLD and LLVM 18. Then `lake build LeanNative.Proofs.AxiomAudit` replays
 the committed images and protected-stack witness. Initial linked ELF SHA-256:
 `358c06898eb29d88d69284c4151418ecac3b32233c50c728ecb0c96cb874db6c`.
+Add `--nested` to compile three separate modules and replay the two-hop paths
+`bumped → tagged → mix` and `lowered → adjusted → mix2` (ELF SHA-256
+`4e9f2e38173e65d46c488f8ba75fd1197af07afb2165c4b042b8749b63d01c39`).
 
 **Source to bytes.** `emit-llvm --arch riscv64` compiles the caller and kernel
 modules separately. Clang retargets both to RV32IM ILP32. LLD `--defsym` binds
@@ -27,13 +31,27 @@ The caller executes seven instructions in addition to the callee. It saves ra
 in the top word of a 16-byte frame; `slot_bounds` proves no stack wrap and
 alignment preservation. The saved word remains in memory after return.
 
+**Nested calls.** `RV32Call.nested_correct` accepts a finite `Chain` built
+from a placed scalar leaf and any number of checked caller edges. Each edge
+checks the resolved destination, frame instructions and source equation.
+`Nested` requires aligned, non-wrapping, pairwise disjoint sections and
+exhibits one fetch mapping containing all bytes. For every joint mapping,
+execution has a uniform step bound and preserves all data outside the
+`16 * depth` bytes below entry sp. `frame_push` proves that a child's writes
+leave the parent's saved word intact. The proof needs room for the full
+chain but permission only for the four bytes actually touched per frame.
+With `CodeBacked` on entry, the result preserves code backing; this excludes
+a writable stack slot aliasing the epilogue. Without that premise, fetch
+and data are separate and no unified-memory claim follows. `protected_nested`
+exhibits both the premise and a successful run with only two accessible words.
+
 **Inputs and limits.** The incoming link is word aligned; sp is 16-byte aligned
 with at least 16 bytes below it. The saved word must be readable and writable.
 Instruction fetch is separate from data; `protected_call` exhibits a nonempty
 shared code backing with only the saved word accessible as data. The generic
 caller guarantee is bounded execution, not first exit of the whole call graph.
-It covers one direct scalar call with unchanged arguments and one ADDI result
-adjustment, not arbitrary frames, indirect calls, nested spills, interrupts or
+Each edge covers a direct scalar call with unchanged arguments and one ADDI
+result adjustment, not arbitrary frames, indirect calls, other spills, interrupts or
 managed objects. Source interpretation, Lean kernel, host symbol extraction,
 physical load mapping, memory protections and ISA fidelity remain boundaries.
 
@@ -41,3 +59,8 @@ physical load mapping, memory protections and ISA fidelity remain boundaries.
 spill offset, JAL destination, reload offset, deallocation and return base.
 A changed result immediate is a valid instruction but fails the source equation
 at zero inputs. These are distinct from a proof that every rejected image is wrong.
+`wrong_spill_not_implements` refutes the execution contract for a changed SW
+offset, and `wrapping_callee_not_implements` rules out a wrapping layout.
+`inner_spill_denied` shows four successful steps followed by failure on the
+inner SW when only the outer slot is writable. `misdirected_call` rejects
+the other caller as a target even though it has the same frame shape.

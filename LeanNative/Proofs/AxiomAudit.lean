@@ -8,6 +8,7 @@ import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
 import LeanNative.Proofs.RV32CallStack
+import LeanNative.Proofs.RV32NestedStack
 import LeanNative.Proofs.RV32Spill
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
@@ -190,6 +191,17 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Call.prologue
   , ``LeanNative.RV32Call.slot_bounds
   , ``LeanNative.RV32Call.epilogue
+  , ``LeanNative.RV32Call.epilogue_loaded
+  , ``LeanNative.RV32Call.frame_push
+  , ``LeanNative.RV32Call.covers_mapped
+  , ``LeanNative.RV32Call.Chain.runs
+  , ``LeanNative.RV32Call.nested_correct
+  , ``LeanNative.RV32NestedImages.bumped_correct
+  , ``LeanNative.RV32NestedImages.lowered_correct
+  , ``LeanNative.RV32NestedImages.protected_nested
+  , ``LeanNative.RV32NestedImages.inner_spill_denied
+  , ``LeanNative.RV32NestedImages.misdirected_call
+  , ``LeanNative.RV32Permissions.failed_more
   , ``LeanNative.RV32Call.contains_loaded
   , ``LeanNative.RV32Call.source_correct
   , ``LeanNative.RV32Call.validate
@@ -200,6 +212,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32CallImages.adjusted_wrong_result
   , ``LeanNative.RV32CallImages.tagged_wrong_result
   , ``LeanNative.RV32CallImages.protected_call
+  , ``LeanNative.RV32CallImages.wrong_spill_not_implements
+  , ``LeanNative.RV32CallImages.wrapping_callee_not_implements
   , ``LeanNative.RV32Checksum.internal_link
   , ``LeanNative.RV32Checksum.Placed.firstExit
   , ``LeanNative.RV32Xor.Placed.firstExit

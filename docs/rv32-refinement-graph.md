@@ -108,10 +108,15 @@ For [direct calls](../SPEC_CARDS/RV32_CALL.md), `RV32Call.source_correct`
 composes a separately validated scalar callee's `Placed.firstExit` with a
 checked caller frame, resolved JAL, immediate adjustment and reload. The same
 two-module replay verifies both `tagged` and `adjusted` from linked bytes.
+`RV32Call.nested_correct` lifts the frame proof to finite direct-call chains
+over a common mapping, with an explicit stack bound and preservation outside
+the stack. The three-module `--nested` replay checks both two-hop paths and
+the protected-stack fixture. This is bounded return, not first exit for a
+whole call graph; shared backing requires non-writable executable bytes.
 
 Next edges, in dependency order: joins and nested decisions;
 loop invariants with memory effects and
-alias conditions for byte kernels; general spills and nested calls; immutable
+alias conditions for byte kernels; general spills and argument reshuffling; immutable
 data and relocation; external contracts. Measure coverage on independent word
 kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.
 The application supplies the cryptographic and policy specifications, not

@@ -21,7 +21,7 @@ theorem slot_bounds {sp : UInt32} (alignedStack : sp.toNat % 16 = 0) (room : 16 
   rw [frame, slot, UInt32.toNat_add, frame]
   change _ ∧ _ ∧ (sp.toNat - 16 + 12) % 4294967296 + 4 = sp.toNat
   rw [Nat.mod_eq_of_lt (show sp.toNat - 16 + 12 < 4294967296 by omega)]
-  omega
+  exact ⟨by omega, by omega, by omega⟩
 
 def word (code : Fetch) (pc : UInt32) (saving : Bool) : Bool :=
   decide (fetchInst code pc = none ∧ storeAt code pc = none ∧ stackAt code pc = none ∧
@@ -76,6 +76,33 @@ theorem prologue (regs : Reg → UInt32) (data : Bytes)
   · subst reg; rfl
   simp [enter, one, two]
 
+theorem epilogue_loaded (mid : State) (saved : Bytes) (sp link : UInt32)
+    (intact : RV32Word.load saved (slot sp) = link)
+    (stack : mid.read 2 = sp + 0xfffffff0) (alignedLink : aligned false link)
+    (adjust : fetchInst code mid.pc = some (.immediate 10 10 delta))
+    (restore : word code (mid.pc + 4) false = true)
+    (release : fetchInst code (mid.pc + 4 + 4) = some (.immediate 2 2 16))
+    (ret : fetchInst code (mid.pc + 4 + 4 + 4) = some (.jalr 0 1 0))
+    (access : wordAllowed allowed (slot sp) = true) :
+    ∃ final : State, RV32Memory.run code allowed 4 ⟨mid, saved⟩ =
+      some ⟨final, saved⟩ ∧ final.pc = link ∧
+      final.read 10 = mid.read 10 + delta ∧ final.read 1 = link ∧ final.read 2 = sp ∧
+      ∀ reg, reg ≠ 1 → reg ≠ 2 → reg ≠ 10 → final.read reg = mid.read reg := by
+  let first : Machine := ⟨execute mid (.immediate 10 10 delta), saved⟩
+  let second := wordExec first ⟨false, 2, 1, 12⟩
+  let third : Machine := ⟨execute second.cpu (.immediate 2 2 16), second.data⟩
+  have pointer : mid.regs 2 = sp + 0xfffffff0 := stack
+  have permitted : wordAllowed allowed (first.cpu.read 2 + 12) = true := by
+    simpa [first, execute, State.write, State.read, pointer, slot] using access
+  rw [reg_next _ (state := ⟨mid, saved⟩) adjust, word_run (state := first) 2 restore permitted,
+    reg_next _ (state := second) release, reg_next _ (state := third) ret]
+  refine ⟨_, rfl, ?_⟩
+  simp [slot, UInt32.add_assoc] at intact
+  simp [first, second, third, execute, wordExec, WordOp.address, State.write, State.read,
+    pointer, intact, aligned_mask alignedLink, UInt32.add_assoc]
+  intro reg notLink notStack notResult
+  simp [notLink, notStack, notResult]
+
 theorem epilogue (mid : State) (data : Bytes) (sp link : UInt32)
     (stack : mid.read 2 = sp + 0xfffffff0) (alignedLink : aligned false link)
     (adjust : fetchInst code mid.pc = some (.immediate 10 10 delta))
@@ -86,21 +113,8 @@ theorem epilogue (mid : State) (data : Bytes) (sp link : UInt32)
     ∃ final : State, RV32Memory.run code allowed 4 ⟨mid, RV32Word.store data (slot sp) link⟩ =
       some ⟨final, RV32Word.store data (slot sp) link⟩ ∧ final.pc = link ∧
       final.read 10 = mid.read 10 + delta ∧ final.read 1 = link ∧ final.read 2 = sp ∧
-      ∀ reg, reg ≠ 1 → reg ≠ 2 → reg ≠ 10 → final.read reg = mid.read reg := by
-  let saved := RV32Word.store data (slot sp) link
-  let first : Machine := ⟨execute mid (.immediate 10 10 delta), saved⟩
-  let second := wordExec first ⟨false, 2, 1, 12⟩
-  let third : Machine := ⟨execute second.cpu (.immediate 2 2 16), second.data⟩
-  have pointer : mid.regs 2 = sp + 0xfffffff0 := stack
-  have permitted : wordAllowed allowed (first.cpu.read 2 + 12) = true := by
-    simpa [first, execute, State.write, State.read, pointer, slot] using access
-  rw [reg_next _ (state := ⟨mid, saved⟩) adjust, word_run (state := first) 2 restore permitted,
-    reg_next _ (state := second) release, reg_next _ (state := third) ret]
-  refine ⟨_, rfl, ?_⟩
-  simp [first, second, third, saved, execute, wordExec, WordOp.address, State.write, State.read,
-    pointer, slot, RV32Word.load_store, aligned_mask alignedLink, UInt32.add_assoc]
-  intro reg notLink notStack notResult
-  simp [notLink, notStack, notResult]
+      ∀ reg, reg ≠ 1 → reg ≠ 2 → reg ≠ 10 → final.read reg = mid.read reg :=
+  epilogue_loaded mid _ sp link (RV32Word.load_store ..) stack alignedLink adjust restore release ret access
 
 def contains (fetch : Fetch) : UInt32 → List UInt8 → Bool
   | _, [] => true
@@ -131,6 +145,7 @@ structure Implements (pc : UInt32) (caller : List UInt8) (target : UInt32) (call
     (fn : Fn) : Prop where
   witness : ∃ fetch, Loaded fetch pc caller ∧ Loaded fetch target callee
   layout : pc.toNat % 4 = 0 ∧ caller.length = 28 ∧ pc.toNat + caller.length ≤ 2^32 ∧
+    aligned false target ∧ target.toNat + callee.length ≤ 2^32 ∧
     (pc.toNat + caller.length ≤ target.toNat ∨ target.toNat + callee.length ≤ pc.toNat)
   execution : ∃ bound : Nat, ∀ fetch, Loaded fetch pc caller → Loaded fetch target callee →
     ∀ regs : Reg → UInt32, aligned false (regs 1) → (regs 2).toNat % 16 = 0 → 16 ≤ (regs 2).toNat →
@@ -151,7 +166,8 @@ theorem source_correct {caller callee : List UInt8} {fn leaf : Fn}
   obtain ⟨⟨⟨⟨⟨entry, extent, fits, resumeAligned, alloc⟩, save⟩, call, adjust⟩, restore⟩,
     release, ret⟩ := checked
   obtain ⟨bound, runs⟩ := placed.firstExit
-  refine ⟨⟨_, contains_loaded hasCaller, contains_loaded hasCallee⟩, ⟨entry, extent, fits, apart⟩,
+  refine ⟨⟨_, contains_loaded hasCaller, contains_loaded hasCallee⟩,
+    ⟨entry, extent, fits, placed.entry, placed.fits, apart⟩,
     bound + 7, ?_⟩
   intro fetch mapped loaded regs link _ _
   obtain ⟨fuel, positive, limit, run⟩ := runs (enter pc regs) resumeAligned outside
