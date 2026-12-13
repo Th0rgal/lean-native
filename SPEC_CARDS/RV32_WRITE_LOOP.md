@@ -1,0 +1,41 @@
+# Dynamic byte copy and XOR
+
+**Claim.** `LeanNative.RV32WriteLoop.source_correct` quantifies over a Lean
+`Kernel`, a PC and linked symbol bytes. `checkImage` selects one of two
+descending schedules by extent, checks instruction widths, alignment, address
+range and every decoded operation, including the guard, back edge and return.
+`rv32_write_loop` checks this Boolean in the kernel and unfolds the source to
+prove the base and recursive equations. No per-function execution proof or
+assumed iteration theorem enters `source_correct`.
+
+**Inputs.** a0 points at the destination, a1 is the UInt32 count and a2 points
+at the borrowed source. The count fits both arrays. Full buffers are represented,
+nonwrapping and disjoint. Only the prefix needs permissions: source read,
+destination write and, for XOR, destination read. The return link is word aligned.
+
+**Outputs.** `Placed.execution` on any loaded mapping returns the destination
+pointer, preserves non-temporary registers and represents the Lean result.
+`Placed.source.result` characterizes each output byte and size. Source and
+memory outside the destination prefix are unchanged. Initially code-backed,
+nonwritable executable memory remains backed. An external link gives first exit.
+Zero executes two instructions with no data access. Nonzero copy takes `7n + 4`
+instructions and XOR `9n + 4`; neither is a cycle or constant-time claim.
+
+**Reproduce.** Lean 4.36 and LLVM 18, from the repository root:
+
+```sh
+lake build LeanNative.Proofs.AxiomAudit lean-native
+python3 -B scripts/check_rv32_buffers.py --no-build --write-loop --mutations
+```
+
+`emit-llvm` plus the test flat-buffer and index adapters, RV32IM LTO and LLD
+produce ELF SHA-256 `d84032e91bc7acd9cc57f22cee10eac8c61c1c921986b5275329b8bd6e252adf`.
+Both ordinary and reduced entries are checked. The replay rejects 56 instruction
+mutations and incompatible RV32E metadata. `xor_not_copy` refutes a false copy
+claim by executing the XOR image with one byte at each address-space extreme.
+
+**Limits.** This does not verify general Lean heap management, overlapping
+buffers, rollback or permission failure behavior. The extracted symbol bytes
+are checked, not the extractor, ELF loader, ISA implementation or device.
+The frontend must identify the intended source definitions. Compiler and linker
+correctness are not premises for accepted symbol executions.

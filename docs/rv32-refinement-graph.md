@@ -127,9 +127,16 @@ the union of sections for an external link; `Nested.unique` excludes different
 source results under a feasible stack and link. Shared backing requires
 non-writable executable bytes.
 
+Dynamic writes: `RV32WriteLoop.Recurrence.result` specifies all output bytes;
+`stores_correct` and `stores_frame` connect separated buffers to descending
+stores. `bodyCheck` implies `BodyStep` by `iteration`, not by assumption.
+`run_isolated` inducts over the register count. `source_correct` uses
+`RV32Permissions.run_loaded` to transfer execution to a loaded image. See
+[the dynamic write contract](../SPEC_CARDS/RV32_WRITE_LOOP.md).
+
 Next edges, in dependency order: joins and nested decisions;
-loop invariants with writes and
-alias conditions for byte kernels; general spills and argument reshuffling; immutable
+partial-write failure traces, alias-safe schedules and more general byte kernels;
+general spills and argument reshuffling; immutable
 data and relocation; external contracts. Measure coverage on independent word
 kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.
 The application supplies the cryptographic and policy specifications, not

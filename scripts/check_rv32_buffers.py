@@ -40,6 +40,8 @@ XOR = Suite('RV32Xor', {'xorOne': 1, 'xorTwo': 2, 'xorFour': 4, 'xorEight': 8},
             'rv32_xor', ROOT / 'LeanNative/Proofs/RV32XorImages.lean')
 FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None, 'mulBytes': None, 'commutedSum': None},
              'rv32_fold_bytes', ROOT / 'LeanNative/Proofs/RV32FoldBytesImages.lean')
+WRITE_LOOP = Suite('RV32WriteLoop', {'copyBytes': None, 'xorBytes': None},
+                   'rv32_write_loop', ROOT / 'LeanNative/Proofs/RV32WriteLoopImages.lean')
 
 
 def build(directory, suite):
@@ -48,7 +50,7 @@ def build(directory, suite):
                     '--arch', 'riscv64', '-o', ir], cwd=ROOT, check=True)
     names = [symbol_name(suite.namespace, name) for name in suite.entries]
     adapters = [ROOT / 'scripts/rv32_flat_buffers.ll']
-    if suite == FOLD:
+    if suite in (FOLD, WRITE_LOOP):
         adapters.append(ROOT / 'scripts/rv32_flat_indices.ll')
     subprocess.run(['clang-18', '--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32',
                     '-O2', '-flto', '-ffunction-sections', '-nostdlib', '-fuse-ld=lld-18',
@@ -89,13 +91,25 @@ def check_mutations(elf, suite, lean, env):
             changes = [('guard', 1, 1), ('bias', 6, 16), ('pointer', 10, 16), ('loadBase', 13, 128),
                        ('loadOffset', 14, 16), ('counter', 18, 16), ('operand', 22, 16),
                        ('copy', 26, 16), ('back', 29, 1), ('returnBase', 33, 128)]
+        if suite == WRITE_LOOP:
+            store = locate(0x707f, 0x23)
+            changes = [('guard', 1, 1), ('targetBias', 6, 16), ('sourceBias', 10, 16),
+                       ('pointer', 14, 16), ('loadBase', 17, 128), ('loadOffset', 18, 16),
+                       ('storeOffset', store, 128), ('storeBase', store + 1, 128),
+                       ('storeValue', store + 2, 16), ('restore', store + 5, 128),
+                       ('back', store + 9, 1), ('returnBase', store + 13, 128)]
+            if name == 'xorBytes':
+                changes.extend([('targetRead', 25, 128), ('counter', 30, 16), ('xorToOr', 33, 32)])
+            else:
+                changes.append(('counter', 22, 16))
         for label, offset, mask in changes:
             changed = bytearray(data)
             mutations += 1
             changed[start + offset] ^= mask
             mutant.write_bytes(changed)
             image = extract_definitions(mutant, [entry], suite.namespace)
-            parameter = (f'((inferOp {entry}PC {entry}Bytes).getD .add)' if suite == FOLD
+            parameter = ('' if suite == WRITE_LOOP else
+                         f'((inferOp {entry}PC {entry}Bytes).getD .add)' if suite == FOLD
                          else str(suite.kernels[name] - 1))
             proofs.extend([f'namespace {label}_{entry}', image,
                            f'example : checkImage {entry}PC {entry}Bytes {parameter} = false '
@@ -154,8 +168,10 @@ if __name__ == '__main__':
     suites.add_argument('--checksum', action='store_true')
     suites.add_argument('--xor', action='store_true')
     suites.add_argument('--fold', action='store_true')
+    suites.add_argument('--write-loop', action='store_true')
     args = parser.parse_args()
-    suite = FOLD if args.fold else XOR if args.xor else CHECKSUM if args.checksum else COPY
+    suite = (WRITE_LOOP if args.write_loop else FOLD if args.fold else XOR if args.xor
+             else CHECKSUM if args.checksum else COPY)
     if not args.no_build:
         subprocess.run(['lake', 'build', 'LeanNative.Proofs.' + suite.module, 'lean-native'],
                        cwd=ROOT, check=True)
