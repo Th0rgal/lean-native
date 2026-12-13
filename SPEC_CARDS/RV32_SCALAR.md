@@ -97,7 +97,13 @@ the committed images. `--write` refreshes these only after proof success.
 To validate an existing executable, use `--linked-elf kernels.elf mix mix2 product`.
 `--project` selects a different root for the named source. This mode checks a
 private snapshot, supports compressed instructions when flagged, and does not
-run the compiler or establish build provenance.
+run the compiler or establish build provenance. The proof driver requires an
+exact fully qualified declaration owned by the nominated module. It rebuilds
+project-local Lean imports recursively in an isolated search path, trusting
+the installed Lean toolchain and separately built validator. External projects
+must not shadow `LeanNative`; third-party package imports outside the project
+are unsupported. `python3 -B scripts/test_rv32_source.py` exercises stale helper
+objects, a declaration owned by an import and a same-named root definition.
 
 **Static load contract.** Before slicing any symbol, the host checks every
 PT_LOAD for equal virtual and physical addresses, ordered disjoint ranges,

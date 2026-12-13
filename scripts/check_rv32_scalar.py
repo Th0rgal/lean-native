@@ -112,36 +112,77 @@ def generate(directory, names, source, namespace, march='rv32im'):
 
 
 def fresh_source(directory, source, project):
-    output = directory / Path(source).with_suffix('.olean')
-    output.parent.mkdir(exist_ok=True, parents=True)
-    library = ROOT / '.lake/build/lib/lean'
-    for parent in Path(source).parents:
-        if parent == Path('.') or not (library / parent).is_dir():
-            continue
-        for sibling in (library / parent).iterdir():
-            target = directory / parent / sibling.name
-            if not target.exists() and sibling.stem != output.stem:
-                target.symlink_to(sibling)
-    env = os.environ.copy()
-    env['LEAN_PATH'] = os.pathsep.join([str(directory), str(library), str(project / '.lake/build/lib/lean'),
-                                       str(ROOT / '.lake/packages/lean-sys/.lake/build/lib/lean')])
+    scratch = directory / 'fresh'
+    scratch.mkdir()
+    env = dict(os.environ, LEAN_SRC_PATH=str(project), LEAN_PATH=str(scratch))
     lean = ['lean', '-j2', '-DwarningAsError=true']
-    subprocess.run([*lean, '-o', output, source], cwd=project, env=env, check=True)
+    toolchain = Path(subprocess.check_output(['lean', '--print-prefix'], cwd=project,
+                                             text=True).strip()).resolve() / 'src/lean'
+    built, visiting = set(), set()
+
+    def elaborate(path):
+        if path in built:
+            return
+        if path in visiting:
+            raise ValueError(f'cyclic import of {path}')
+        visiting.add(path)
+        relative = path.relative_to(project)
+        output = scratch / relative.with_suffix('.olean')
+        output.parent.mkdir(exist_ok=True, parents=True)
+        dependencies = subprocess.check_output([*lean, '--src-deps', relative], cwd=project,
+                                               env=env, text=True)
+        for line in dependencies.splitlines():
+            dependency = (project / line).resolve()
+            if not dependency.is_relative_to(toolchain):
+                elaborate(dependency)
+        subprocess.run([*lean, '-o', output, relative], cwd=project, env=env, check=True)
+        visiting.remove(path)
+        built.add(path)
+
+    elaborate((project / source).resolve())
+    library = ROOT / '.lake/build/lib/lean'
+    if (scratch / 'LeanNative').exists():
+        if project != ROOT:
+            raise ValueError('external project shadows the validator package')
+        for parent in sorted((scratch / 'LeanNative').rglob('*'), reverse=True) + [scratch / 'LeanNative']:
+            original = library / parent.relative_to(scratch)
+            if parent.is_dir() and original.is_dir():
+                for sibling in original.iterdir():
+                    target = parent / sibling.name
+                    if not target.exists() and not target.with_suffix('.olean').exists():
+                        target.symlink_to(sibling)
+    env['LEAN_PATH'] = os.pathsep.join([str(scratch), str(library),
+                                       str(ROOT / '.lake/packages/lean-sys/.lake/build/lib/lean')])
     return lean, env
+
+
+def source_guard(source, namespace, names):
+    module = source[:-5].replace('/', '.')
+    targets = ', '.join(f'`{namespace}.{name}' for name in names)
+    return f'''
+set_option autoImplicit false
+open Lean in
+run_cmd do
+  for target in [{targets}] do
+    unless (← findModuleOf? target) == some `{module} do
+      throwError "expected {{target}} defined in {module}"
+'''
 
 
 def verify(directory, source, namespace, names, images, project):
     lean, env = fresh_source(directory, source, project)
-    proof = 'import LeanNative.Proofs.RV32ScalarTactic\n' + images + f'\nnamespace {namespace}\n'
+    proof = 'import LeanNative.Proofs.RV32ScalarTactic\n' + images + source_guard(source, namespace, names)
+    proof += f'\nnamespace {namespace}\n'
     for name in names:
+        target = f'_root_.{namespace}.{name}'
         proof += (f'theorem {name}_validated : LeanNative.RV32Scalar.BoundedImplements {name}PC {name}Bytes '
-                  f'{name} := by rv32_validate\n'
+                  f'{target} := by rv32_validate\n'
                   f'theorem {name}_loaded (fetch : LeanNative.RV32Leaf.Fetch) '
                   f'(mapped : LeanNative.RV32Leaf.Loaded fetch {name}PC {name}Bytes) : '
-                  f'LeanNative.RV32Scalar.Bounded fetch {name}PC (fun regs => {name} (regs 10) (regs 11)) := '
+                  f'LeanNative.RV32Scalar.Bounded fetch {name}PC (fun regs => {target} (regs 10) (regs 11)) := '
                   f'{name}_validated.loaded fetch mapped\n#print axioms {namespace}.{name}_loaded\n'
                   f'theorem {name}_placed : LeanNative.RV32Scalar.Placed imageUsesRVC {name}PC {name}Bytes '
-                  f'{name} := {name}_validated.place (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) '
+                  f'{target} := {name}_validated.place (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) '
                   f'(by decide +kernel) (by decide +kernel)\n#print axioms {namespace}.{name}_placed\n')
     proof += f'end {namespace}\n'
     report = subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT,

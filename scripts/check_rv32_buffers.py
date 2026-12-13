@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, extract, extract_definitions, fresh_source, symbol_name
+from check_rv32_scalar import ROOT, extract, extract_definitions, fresh_source, source_guard, symbol_name
 
 
 SOURCE = 'LeanNative/Tests/RV32Buffers.lean'
@@ -93,7 +93,7 @@ run_cmd do
 '''.replace('ROOTS', ', '.join(roots))
     lean, env = fresh_source(elf.parent, SOURCE, ROOT)
     result = subprocess.run([*lean, '--stdin'], env=env,
-                            input='import Lean\n' + proof + audit,
+                            input='import Lean\n' + proof + source_guard(SOURCE, NAMESPACE, KERNELS) + audit,
                             text=True, cwd=ROOT, stdout=subprocess.PIPE)
     print(result.stdout, end='')
     result.check_returncode()
