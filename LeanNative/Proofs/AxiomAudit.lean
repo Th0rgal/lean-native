@@ -9,6 +9,8 @@ import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
 import LeanNative.Proofs.RV32FoldBytesMutants
 import LeanNative.Proofs.RV32CounterCopies
+import LeanNative.Proofs.RV32WriteSource
+import LeanNative.Semantics.RV32WriteSetup
 import LeanNative.Proofs.RV32CallStack
 import LeanNative.Proofs.RV32NestedStack
 import LeanNative.Proofs.RV32Spill
@@ -255,6 +257,15 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Kernels.reroutedMv_correct
   , ``LeanNative.RV32Kernels.preCopy_correct
   , ``LeanNative.RV32Kernels.counter_copy_checks
+  , ``LeanNative.RV32WriteLoop.Recurrence.result
+  , ``LeanNative.RV32WriteLoop.copy_recurrence
+  , ``LeanNative.RV32WriteLoop.xor_recurrence
+  , ``LeanNative.RV32WriteLoop.store_correct
+  , ``LeanNative.RV32WriteLoop.stores_correct
+  , ``LeanNative.RV32WriteLoop.stores_frame
+  , ``LeanNative.RV32WriteLoop.zero_run
+  , ``LeanNative.RV32WriteLoop.setup_run
+  , ``LeanNative.RV32WriteLoop.finish_run
   , ``LeanNative.RV32FoldBytes.fold_failure
   , ``LeanNative.RV32FoldBytes.validate
   , ``LeanNative.RV32FoldBytes.Placed.unique
