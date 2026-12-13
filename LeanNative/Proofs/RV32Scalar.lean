@@ -24,6 +24,32 @@ theorem hashDown_correct : BoundedImplements hashDownPC hashDownBytes hashDown :
 theorem foldDown_placed : Placed imageUsesRVC foldDownPC foldDownBytes foldDown :=
   foldDown_correct.place (by unfold aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
 
+theorem foldDown_firstExit : FirstExit imageUsesRVC foldDownPC foldDownBytes foldDown :=
+  foldDown_placed.firstExit
+
+theorem stub_wrong_result : ¬ FirstExit true 0x100 [0x82, 0x80] (fun _ _ => 42) := by
+  rintro ⟨_, runs⟩
+  let regs : RV32Leaf.Reg → UInt32 := fun reg => if reg = 1 then 0x200 else 0
+  let bytes : List UInt8 := [0x82, 0x80]
+  let fetch := image 0x100 bytes
+  obtain ⟨steps, positive, _, run⟩ := runs regs (by unfold aligned regs; decide) (by unfold regs; decide +kernel)
+  obtain ⟨final, ran, _, answer, _, earlier⟩ :=
+    run fetch (image_loaded (by decide)) (fun _ => false) (fun _ => 0)
+  have first : RV32Memory.run fetch (fun _ => false) 1 ⟨⟨0x100, regs⟩, fun _ => 0⟩ =
+      some ⟨⟨0x200, regs⟩, fun _ => 0⟩ := by
+    apply RV32Memory.lift_run
+    have decoded : RV32Leaf.fetchInst fetch 0x100 = some (.jr 1) := by unfold fetch bytes; decide +kernel
+    rw [RV32Leaf.run_next (state := ⟨0x100, regs⟩) decoded]
+    simp [RV32Leaf.run, RV32Leaf.execute, RV32Leaf.State.read, regs]
+  by_cases more : 1 < steps
+  · obtain ⟨middle, _, prefixRun, distinct, _⟩ := earlier 1 more
+    cases Option.some.inj (prefixRun.symm.trans first)
+    exact distinct rfl
+  · have one : steps = 1 := by omega
+    rw [one] at ran
+    cases Option.some.inj (ran.symm.trans first)
+    exact (by decide : (0 : UInt32) ≠ 42) answer
+
 theorem alignment_boundary :
     aligned true 2 ∧ ¬aligned false 2 ∧ ¬aligned true 1 ∧
     widthCheck false [0x2e, 0x85, 0x82, 0x80] = false ∧

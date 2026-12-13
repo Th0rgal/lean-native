@@ -143,6 +143,16 @@ match the optimized negated shift count for all inputs, including counts ≥ 32.
 These integration tests exercise the extraction and proof driver; they are
 not a proof of ELF parsing.
 
+**Call boundary.** Use `Placed.firstExit` for composition, not `Bounded` alone.
+For an aligned return address outside the symbol, every earlier state decodes
+the same instruction in the isolated bytes and in the surrounding mapping,
+with unchanged data, and has not reached that address. The result and saved
+registers hold at first arrival, with one step count for all such mappings.
+This does not certify reentrant return links inside the symbol, identify the
+last opcode as a particular return encoding, or prove constant time. The raw
+existential step count in `Bounded` alone does not exclude execution after
+return. `stub_wrong_result` refutes a return-only stub claiming to produce 42.
+
 **Boundary.** Execution in an external mapping requires `RV32Leaf.Loaded`.
 The low-level `validate` and `compile_correct` operate on a modular address
 space and do not enforce a nonwrapping ELF extent. Use `Placed` for that

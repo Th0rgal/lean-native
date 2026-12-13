@@ -118,6 +118,38 @@ theorem run_loaded {pc : UInt32} {bytes : List UInt8} {fetch : Fetch} {steps : N
     (allowed : Writable) : RV32Memory.run fetch allowed steps ⟨start, data⟩ = some ⟨final, data⟩ :=
   lift_run (run_ext (image_ext loaded) (denied_run ran)) allowed data
 
+private theorem prefix_decode {fetch : Fetch} {start final : State} {steps index : Nat}
+    (ran : RV32Leaf.run fetch steps start = some final) (earlier : index < steps) :
+    ∃ middle inst, RV32Leaf.run fetch index start = some middle ∧
+      fetchInst fetch middle.pc = some inst := by
+  induction index generalizing steps start with
+  | zero =>
+    cases steps with
+    | zero => exact False.elim (Nat.not_lt_zero _ earlier)
+    | succ steps =>
+      cases decoded : fetchInst fetch start.pc with
+      | none => simp [RV32Leaf.run, RV32Leaf.step, decoded] at ran
+      | some inst => exact ⟨start, inst, rfl, decoded⟩
+  | succ index ih =>
+    cases steps with
+    | zero => exact False.elim (Nat.not_lt_zero _ earlier)
+    | succ steps =>
+      cases decoded : fetchInst fetch start.pc with
+      | none => simp [RV32Leaf.run, RV32Leaf.step, decoded] at ran
+      | some inst =>
+        rw [run_next decoded] at ran ⊢
+        exact ih ran (Nat.lt_of_succ_lt_succ earlier)
+
+theorem prefix_loaded {pc : UInt32} {bytes : List UInt8} {fetch : Fetch} {steps index : Nat}
+    {start final : State} {data : Bytes} (loaded : Loaded fetch pc bytes)
+    (ran : RV32Memory.run (image pc bytes) (fun _ => false) steps ⟨start, data⟩ = some ⟨final, data⟩)
+    (earlier : index < steps) (allowed : Writable) :
+    ∃ middle inst, RV32Memory.run fetch allowed index ⟨start, data⟩ = some ⟨middle, data⟩ ∧
+      fetchInst (image pc bytes) middle.pc = some inst ∧ fetchInst fetch middle.pc = some inst := by
+  obtain ⟨middle, inst, prefixRun, decoded⟩ := prefix_decode (denied_run ran) earlier
+  exact ⟨middle, inst, lift_run (run_ext (image_ext loaded) prefixRun) allowed data,
+    decoded, fetch_loaded loaded decoded⟩
+
 theorem Refines.loaded {pc entry : UInt32} {bytes : List UInt8} {result : (Reg → UInt32) → UInt32}
     (impl : Refines (image pc bytes) entry result) {fetch : Fetch} (loaded : Loaded fetch pc bytes) :
     Refines fetch entry result := by

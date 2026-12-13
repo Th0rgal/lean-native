@@ -115,6 +115,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.aligned_mask
   , ``LeanNative.RV32Scalar.BoundedImplements.abi
   , ``LeanNative.RV32Scalar.BoundedImplements.place
+  , ``LeanNative.RV32Scalar.prefix_loaded
+  , ``LeanNative.RV32Scalar.Placed.firstExit
   , ``LeanNative.RV32Scalar.Implements.loaded
   , ``LeanNative.RV32Scalar.fetch_loaded
   , ``LeanNative.RV32Scalar.Refines.bounded
@@ -139,6 +141,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Kernels.foldDown_correct
   , ``LeanNative.RV32Kernels.hashDown_correct
   , ``LeanNative.RV32Kernels.foldDown_placed
+  , ``LeanNative.RV32Kernels.foldDown_firstExit
+  , ``LeanNative.RV32Kernels.stub_wrong_result
   , ``LeanNative.RV32Kernels.alignment_boundary
   , ``LeanNative.RV32ByteCopy.destination_eq
   , ``LeanNative.RV32ByteCopy.frame

@@ -173,6 +173,36 @@ theorem BoundedImplements.place {pc : UInt32} {bytes : List UInt8} {source : UIn
     (fits : pc.toNat + bytes.length ≤ 2^32) : Placed compressed pc bytes source :=
   ⟨entry, widths, fits, image_loaded fits, impl, fun _ mapped => impl.abi compressed mapped⟩
 
+def FirstExit (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (source : UInt32 → UInt32 → UInt32) : Prop :=
+  ∃ bound : Nat, ∀ regs : Reg → UInt32, aligned compressed (regs 1) → image pc bytes (regs 1) = none →
+    ∃ steps : Nat, 0 < steps ∧ steps ≤ bound ∧ ∀ fetch, Loaded fetch pc bytes →
+      ∀ (allowed : Writable) (data : Bytes), ∃ final : State,
+        RV32Memory.run fetch allowed steps ⟨⟨pc, regs⟩, data⟩ = some ⟨final, data⟩ ∧
+        final.pc = regs 1 ∧ final.read 10 = source (regs 10) (regs 11) ∧
+        (∀ reg, temporary reg = false → final.read reg = (State.mk pc regs).read reg) ∧
+        ∀ index, index < steps → ∃ middle inst,
+          RV32Memory.run fetch allowed index ⟨⟨pc, regs⟩, data⟩ = some ⟨middle, data⟩ ∧
+          middle.pc ≠ regs 1 ∧ fetchInst (image pc bytes) middle.pc = some inst ∧
+          fetchInst fetch middle.pc = some inst
+
+theorem Placed.firstExit {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
+    {compressed : Bool} (placed : Placed compressed pc bytes source) : FirstExit compressed pc bytes source := by
+  obtain ⟨bound, runs⟩ := placed.execution.isolated
+  refine ⟨bound, fun regs link outside => ?_⟩
+  obtain ⟨steps, positive, limit, run⟩ := runs regs
+  refine ⟨steps, positive, limit, fun fetch mapped allowed data => ?_⟩
+  obtain ⟨final, ran, returned, answer, frame⟩ := run (fun _ => false) data
+  refine ⟨final, run_loaded mapped ran allowed, returned.trans (aligned_mask link), answer,
+    fun reg keep => ?_, fun index earlier => ?_⟩
+  · simp only [State.read, frame reg keep]
+  · obtain ⟨middle, inst, prefixRun, decoded, actual⟩ := prefix_loaded mapped ran earlier allowed
+    refine ⟨middle, inst, prefixRun, ?_, decoded, actual⟩
+    intro reached
+    rw [reached] at decoded
+    by_cases even : (regs 1).toNat % 2 = 0 <;>
+      simp [fetchInst, halfword, outside, even, guard, failure, Alternative.failure, Option.bind] at decoded
+
 theorem Implements.toBounded {pc : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
     (impl : Implements pc bytes source) : BoundedImplements pc bytes source :=
   ⟨Refines.bounded impl, fun _ mapped => (impl.loaded mapped).bounded⟩

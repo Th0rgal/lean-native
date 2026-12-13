@@ -183,14 +183,16 @@ def verify(directory, source, namespace, names, images, project):
                   f'{name}_validated.loaded fetch mapped\n#print axioms {namespace}.{name}_loaded\n'
                   f'theorem {name}_placed : LeanNative.RV32Scalar.Placed imageUsesRVC {name}PC {name}Bytes '
                   f'{target} := {name}_validated.place (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) '
-                  f'(by decide +kernel) (by decide +kernel)\n#print axioms {namespace}.{name}_placed\n')
+                  f'(by decide +kernel) (by decide +kernel)\n#print axioms {namespace}.{name}_placed\n'
+                  f'theorem {name}_firstExit : LeanNative.RV32Scalar.FirstExit imageUsesRVC {name}PC '
+                  f'{name}Bytes {target} := {name}_placed.firstExit\n#print axioms {namespace}.{name}_firstExit\n')
     proof += f'end {namespace}\n'
     report = subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT,
                             env=env, stdout=subprocess.PIPE)
     print(report.stdout, end='')
     report.check_returncode()
     for name in names:
-        for suffix in ('loaded', 'placed'):
+        for suffix in ('loaded', 'placed', 'firstExit'):
             expected = f"'{namespace}.{name}_{suffix}' depends on axioms: [propext, Quot.sound]"
             if expected not in report.stdout.splitlines():
                 raise ValueError(f'unexpected axiom report for {name}_{suffix}')
