@@ -2,6 +2,7 @@ import Lean
 import LeanNative.Proofs.RV32Leaf
 import LeanNative.Proofs.RV32Memory
 import LeanNative.Proofs.RV32Block
+import LeanNative.Proofs.RV32Scalar
 import LeanNative.Proofs.RV32Spill
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
@@ -103,6 +104,14 @@ open Lean Elab Command
 def pureKernelTheorems : List Name :=
   [ ``LeanNative.RV32Leaf.alu_return
   , ``LeanNative.RV32Block.validate
+  , ``LeanNative.RV32Scalar.compile_correct
+  , ``LeanNative.RV32Scalar.infer_correct
+  , ``LeanNative.RV32Scalar.source_correct
+  , ``LeanNative.RV32Kernels.mix_correct
+  , ``LeanNative.RV32Kernels.mix2_correct
+  , ``LeanNative.RV32Kernels.product_correct
+  , ``LeanNative.RV32Kernels.rejected_images
+  , ``LeanNative.RV32Kernels.wrong_operand
   , ``LeanNative.RV32Spill.validate
   , ``LeanNative.RV32Spill.spill_witness
   , ``LeanNative.RV32Spill.spill_mutants

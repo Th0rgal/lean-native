@@ -1,0 +1,68 @@
+# RV32 refinement graph
+
+At `68c5de6`, the longest compiler proofs start with an LNIR0 evaluation and end with execution in the project's LLVM subset. The neighboring repositories supply a second graph starting at selected linked bytes. Joining them requires identifying the emitted program, its target ABI and runtime, and its behavior after LLVM optimization and linking. The journal selector already has a shorter, direct proof from loaded bytes to a Lean function.
+
+## Source to LLVM at the audit revision
+
+| Edge | Implementation and evidence | Obligation at the next boundary |
+|---|---|---|
+| Lean definition → impure LCNF | `LeanNative/Driver/BuildExe.lean` uses `withElaboratedFile` and `classifyAndEmitSource` calls `ingestLocalImpureModule`. The inputs to the ingest proofs are compiler declarations. | Trust Lean elaboration, compilation to impure LCNF, and selection of the intended declaration and entry arguments. |
+| Impure LCNF → LNIR0 | `lowerImpureDecl` performs translation. In `Proofs/Ingest/IngestCert.lean`, `validateDecl_unique` and `ingest_validated_unique` establish uniqueness of the accepted output. `inc64_validates` and `inc64_tampered_op_rejected` exercise a concrete declaration. `loweredInc64_omni_sound` specifies its target computation. | Uniqueness alone supplies no source evaluation to transport. The semantic ingest theorem is on a separate PR. |
+| LNIR0 → optimized LNIR0 | `Proofs/Passes/PipelineRefines.lean` identifies the actual composition in `optimizeModule_fst`: InlineCases, UnboxScalarTuple, PerceusReuse, WordPeephole. `optimizeModule_refines` composes their module refinements given external rename/normalization properties, inline refinement and intermediate `LocalUnique`. `optimizeModule_refines_witness` discharges these for one module with an actual reuse. | Instantiate admission, external behavior and ownership on the application module. A successful driver invocation supplies no such derivation. |
+| Optimized declarations → modeled LLVM execution | `pipeline_lower_sim`, `pipeline_lower_sim_decl` and `pipeline_lower_sim_fn` in `Proofs/Lowering/PipeLower*.lean` compose the checked scalar fragment. `lower_sim_call_closed` handles checked calls. `ObjRel.pipeline_lower_sim_fn_obj_mem` gives a memory-related result for a checked object-function closure, with `ObjShims`, related arguments and heap, an allocation bound and observation/admission premises. | Establish the fragment check on the actual entry closure and provide a runtime implementing its oracle, representation, allocation and call assumptions at ILP32. |
+| LLVM AST → textual IR | `lowerModuleChecked_parse_pp` and `lowerDeclChecked_parse_pp` prove round trips through the project's parser. The file-taking `emit-llvm` branch in `Driver/Main.lean` calls `classifyAndEmitSource` in hybrid mode and `ExtAttrs.emitModuleLLVMExtAttr?`. The latter path includes target-specific ABI attributes. | Identify the classified cone and annotated text with the proved module. A parse round trip gives syntax equality within the local grammar. LLVM parsing, target layout and code generation introduce further semantics. |
+| IR → executable | Hosted `buildExecutableFromClassified` invokes clang, compiles runtime bitcode, can strip overridden stock C definitions, then links objects. `TargetArch` includes riscv64 and has no RV32 constructor. Unknown CLI architecture strings in `emit-llvm` fall back to the host default. Separately, `EmbeddedArch.riscv32imac` defines a triple and layout. `isFreestandingModule` checks headers, externs, internal call names and instructions. `isFreestandingModule_triple` projects the triple check. | The embedded predicate supplies neither an RV32 lowering simulation nor correctness of register allocation, instruction selection, relocation, startup or the linker. |
+
+### PR 228
+
+GitHub reported **open, draft, unmerged**, head `9e00ad2e8eea190a9215c242c30cc554b23fec0c`. The head implementation is ahead of the PR description's unchecked induction item. In `Proofs/Ingest/IngestSoundness.lean`, `ingest_sound` takes `FapLocalSim` and `FapExtSim`. In `IngestSoundFinal.lean`, `ingest_sound_final` removes those two premises. From `LCNFEval` it obtains target argument binding and `OmniEval` preserving the postcondition. It still requires `ProgInFragment`, `progSimFrag`, `ExtResultsConform`, `OracleAgree`, `ShimAgree`, successful ingestion and lowering, mangling injectivity and conforming inputs. Applying this to a firmware entry would require those witnesses and a matching target program. [PR 228](https://github.com/Th0rgal/lean-native/pull/228)
+
+## Reusable byte semantics at 1a85a36 (PRs 231 through 240)
+
+* `LeanNative.RV32Leaf.decode16`, `decode32`, `fetchInst`, `execute`, `step` and `run` implement a mixed-width instruction subset. `Loaded` binds bytes to the supplied fetch map. `RV32Leaf.validate` derives a two-instruction leaf return from a checked encoding and aligned, loaded code. `branch_step`, `signedBranch_step`, `equality_step` and `run_append` support larger paths.
+* `RV32Word.load_store` and `store_other` describe byte-level word updates. `RV32Spill.validate` checks a sequence of stack saves. `RV32Block.validate` takes a successful instruction check and stack permissions and proves the precise final PC, folded register updates and unchanged data for its assignment sequence. These are parameterized validators. The corresponding `Proofs/RV32*` witnesses and mutants exercise particular encodings.
+* `RV32Memory.run_frame` and `run_widen`, plus `mappedRun_frame` and `mappedRun_widen` for mapped reads, transport successful executions across frame or permission boundaries. They support composing checked slices. They require a successful run and do not establish termination, complete decoding or a relation from LLVM values to machine state.
+
+## LeanKey at 9a79bae
+
+| Evidence | Claim supported |
+|---|---|
+| Application proof | `verification/UpstreamRelease.lean: release_verified` derives a 5646-byte reply, agreement with upstream signing and successful upstream verification under its release and oracle assumptions. Its reply is computed by `completeDemo` on a Lean buffer. |
+| Actual production of fixture bytes | `plugins/bao1x/offline/run.sh` invokes the neighboring `emit-llvm` on eleven Fast modules, rewrites symbol prefixes, removes triple/layout, and feeds the IR to clang-18 for rv32imac/ilp32. It links arena bitcode, internalizes and eliminates globals, compiles at O3, wraps memset and links `chain.elf` at entry `l_LeanKey_Fast_chainF___redArg`. `adapter.sh` adds assembly startup and C device, USB and journal objects. These edits, external tools and shims are trust boundaries. Symbol, relocation and stack-report checks are artifact checks. The legacy `scripts/build_rv32.sh` has a different BootSelfTest/wasm32 retargeting path. |
+| Linked-function proof | `scripts/validate_rv32_target.py` extracts `l_LeanKey_Fast_Journal_target` from the linked ELF, checking ELF32 RISC-V identity and executable segment mapping. `verification/RV32Target.lean: target_refines` proves that valid loaded SLTU/return bytes return `target (state.read 10) (state.read 11)` for arbitrary registers at an aligned PC. Extraction and mapping connect a particular artifact to the theorem's premises. |
+| Larger machine slices | `verification/RV32Complete.lean` proves `LeanKey.Machine.Frame.refusal`, `dispatch` and `handoff`. The positive handoff reaches `finishPC`, preserves the specified ABI and represented arena, and proves conformance for a **Lean call to** `Fast.finishDemo` on the resulting registers. Its premises include layout, permissions, stack separation, representation, pointer and coherence. Continuing the actual machine from that PC through the entire signer and device release is a separate execution obligation. |
+| Execution tests | `record.py` runs selected records with Unicorn. `layout.py` checks startup and adapter paths with hooks. `live_rv32.py` pins ELF and payload hashes and provides synthetic USB, button, crypto and media behavior. QEMU harnesses exercise linked programs. Agreement on fixtures and known answers gives regression evidence for those paths and environments. |
+
+## Sail and the last edge
+
+The pinned compiler's `verification/sail-riscv-bridge/SailRiscvBridge/Bisimulation.lean` contains substantive RV64 results, including `rv64_xlen_params`, `riscvDivU64Spec_bisim_sail` and `rv64PtWalkSv39_bisim_sail`. Their width and machine configuration matter. LeanKey separately checks generated RV32D sources and a pinned Sail library in `scripts/check_sail_values.sh`, extracts a fragment, and checks `verification/SailValues.lean`. Examples include `clw_fields`, `clw_expansion`, `mul_high`, `jal_effect`, `signed_effect` and `return_effect`. For example, `jal_effect` abstracts the jump action as a parameter.
+
+The missing compositional edge is a state relation under which each supported byte fetch, decode and step of `RV32Memory.run` agrees with the configured Sail machine, including memory permissions, faults, control transfers and platform effects, followed by iteration over the linked entry's execution. Field equalities, value lemmas and instruction effects discharge pieces of that obligation. Neither the RV64 bridge nor an emulator trace supplies the RV32 run theorem. Startup mapping, interrupts, MMIO and device behavior would also need explicit platform assumptions to carry a Sail result to a board.
+
+The audit above is a source and PR-head inspection, not a replay of every cited result.
+
+## Direct validation path
+
+```text
+kernel definition -----------------> automatic all-input expression equality
+      |                                                  |
+      | untrusted emit-llvm / clang / lld                 |
+      v                                                  v
+linked ELF -> extracted RX symbol -> inferImage -> source_correct -> RV32Memory.run
+                   trusted binding     |                               |
+                                  RV32Block.validate              Sail gap
+```
+
+The [scalar checker](../SPEC_CARDS/RV32_SCALAR.md) bypasses the compiler-pass
+proof obligations for accepted symbols. It does not erase those gaps from the
+general pipeline. An incorrect optimization can cause rejection; it cannot
+justify the separate kernel equality to the named source definition.
+
+Next edges, in dependency order: branch path splitting with path-dependent
+step counts; bounded loops and induction over remaining work; memory effects and
+alias conditions for byte kernels; stack spills and composed calls; immutable
+data and relocation; external contracts. Measure coverage on independent word
+kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.
+The application supplies the cryptographic and policy specifications, not
+per-function machine traversals. The physical SCE image, the older software
+ELF regression proofs and these new scalar ELFs are three distinct artifacts.

@@ -1,0 +1,52 @@
+# Scalar translation validation
+
+**Input.** A named `UInt32 → UInt32 → UInt32` Lean definition and an isolated
+linked function image at its entry PC. The input arguments are a0 and a1.
+The source is trusted project code, not an untrusted Lean plugin or tactic.
+
+**Guarantee.** `RV32Scalar.compile_correct` proves a validated expression for
+arbitrary decoded straight-line blocks. `source_correct` connects a successful
+`inferImage` and an all-register-file equation to `Implements` for the actual
+Lean definition. `rv32_scalar` reconstructs the expression and proves both
+obligations. Inference alone does not certify the source. No compiler pass
+preservation premise is used. Each kernel proof fixes a positive instruction
+count independent of input, quantifies over all data memories and writable
+policies, returns to `ra & ~1` with a0 equal to the source result, leaves data
+unchanged and preserves every register except x5-7, x10-17 and x28-31.
+
+**Admission.** `scan` uses the existing mixed-width decoder. Only checked ALU
+assignments to caller temporaries and a final `jalr x0,ra,0` or `c.jr ra` are
+admitted. The symbol extent must end at this return without wrapping. Loads,
+spills, calls and branches are not admitted. The arithmetic proof handles
+definitional equality, congruence and selected commutations, not arbitrary
+algebraic equivalence. Failure is inconclusive, never acceptance.
+
+**Reproduce.** Lean 4.36, Linux, LLVM/Clang/LLD 18. From the repository root:
+
+```sh
+LEAN_NUM_THREADS=2 lake build lean-native LeanNative.Proofs.AxiomAudit
+lake env python3 scripts/check_rv32_scalar.py --elf-out kernels.elf
+```
+
+For another standalone file `Example.lean` defining `Example.blend` use
+`lake env python3 scripts/check_rv32_scalar.py --source Example.lean --namespace Example blend`.
+Use simple alphanumeric identifiers. The driver compiles the original source
+with `emit-llvm --arch riscv64`, then retargets the IR to RV32IM/ILP32 with
+Clang. This is not a native RV32 frontend or an assertion of layout equivalence.
+The script checks file-backed RX segment mapping, symbol extent and bytes,
+recompiles the source into a fresh Lean module, runs the same tactic for each
+name and checks printed axiom dependencies. Default mode also compares with
+the committed images. `--write` refreshes these only after proof success.
+
+**Negative evidence.** `rejected_images` covers a broken opcode, s0 clobber,
+bad return, truncation and trailing data. `wrong_operand` changes the shift
+from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
+
+**Boundary.** The proof is about the extracted bytes in `image`, not ELF
+parsing, loading, arbitrary surrounding mappings, Sail or silicon. Trust the
+Lean kernel and source interpretation, extraction and symbol binding, immutable
+instruction fetch, correct ISA implementation and platform setup. Hardware
+needs the used extensions (M for `product`, C for compressed code), executable
+memory and a suitably aligned return address (four bytes on RV32IM without C).
+The model does not fetch at the return target, model faults, interruptions,
+timing or enforce a hardware ABI. See the [dependency graph](../docs/rv32-refinement-graph.md).
