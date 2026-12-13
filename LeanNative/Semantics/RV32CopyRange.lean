@@ -20,15 +20,21 @@ theorem addr_nat {base : UInt32} {offset len : Nat}
   rw [addr, UInt32.toNat_add, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (show offset < 2 ^ 32 by omega),
     Nat.mod_eq_of_lt (by omega)]
 
-structure Prefix (initial current : Bytes) (src dst : UInt32) (count : Nat) : Prop where
-  copied : ∀ index : Nat, index < count → current (addr dst index) = initial (addr src index)
+structure MappedPrefix (initial current : Bytes) (dst : UInt32) (count : Nat)
+    (expected : Nat → UInt8) : Prop where
+  copied : ∀ index : Nat, index < count → current (addr dst index) = expected index
   frame : ∀ index : UInt32, index.toNat < dst.toNat ∨ dst.toNat + count ≤ index.toNat →
     current index = initial index
 
-variable {initial current : Bytes} {src dst : UInt32} {count len : Nat}
+abbrev Prefix (initial current : Bytes) (src dst : UInt32) (count : Nat) :=
+  MappedPrefix initial current dst count (fun index => initial (addr src index))
 
-theorem zero : Prefix initial initial src dst 0 :=
+variable {initial current : Bytes} {src dst : UInt32} {count len : Nat} {expected : Nat → UInt8}
+
+theorem MappedPrefix.empty : MappedPrefix initial initial dst 0 expected :=
   ⟨fun _ impossible => by omega, fun _ _ => rfl⟩
+
+theorem zero : Prefix initial initial src dst 0 := MappedPrefix.empty
 
 theorem Prefix.source (inv : Prefix initial current src dst count)
     (bounds : Bounds src dst len) (more : count < len) :
@@ -38,19 +44,19 @@ theorem Prefix.source (inv : Prefix initial current src dst count)
   have separate := bounds.disjoint
   omega
 
-theorem Prefix.next (inv : Prefix initial current src dst count)
-    (bounds : Bounds src dst len) (more : count < len) :
-    Prefix initial (put current (addr dst count) (current (addr src count))) src dst (count + 1) := by
-  have target := addr_nat bounds.dstEnd more
+theorem MappedPrefix.extend (inv : MappedPrefix initial current dst count expected)
+    (bound : dst.toNat + len ≤ 2 ^ 32) (more : count < len) :
+    MappedPrefix initial (put current (addr dst count) (expected count)) dst (count + 1) expected := by
+  have target := addr_nat bound more
   constructor
   · intro index inside
     by_cases last : index = count
     · subst index
-      simpa [put] using inv.source bounds more
+      simp [put]
     · have earlier : index < count := by omega
       have distinct : addr dst index ≠ addr dst count := by
         intro same
-        have position := addr_nat bounds.dstEnd (Nat.lt_trans earlier more)
+        have position := addr_nat bound (Nat.lt_trans earlier more)
         rw [same] at position
         omega
       simpa [put, distinct] using inv.copied index earlier
@@ -61,6 +67,12 @@ theorem Prefix.next (inv : Prefix initial current src dst count)
       omega
     rw [put, ite_eq_right distinct]
     exact inv.frame index (by omega)
+
+theorem Prefix.next (inv : Prefix initial current src dst count)
+    (bounds : Bounds src dst len) (more : count < len) :
+    Prefix initial (put current (addr dst count) (current (addr src count))) src dst (count + 1) := by
+  rw [inv.source bounds more]
+  exact inv.extend bounds.dstEnd more
 
 def cursor (pc : UInt32) : Nat → UInt32
   | 0 => pc

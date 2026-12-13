@@ -1,7 +1,7 @@
 # RV32 byte transfer
 
 - repo: `Th0rgal/lean-native`
-- sync_commit (reviewed baseline): `e56118efa03bce537069fbe5b33674eb17441cbe`
+- sync_commit (reviewed baseline): `726ee3dfcada6ee987e726cb37d4e32093a39319`
 - covered_files: `LeanNative/Semantics/RV32{ByteCopy,Permissions,PermissionsLocality,CopyRange,CopyLoaded,CopyDenied,Buffers}.lean`,
   `LeanNative/Proofs/RV32{ByteCopy,Buffers,BufferImages,BufferMutants}.lean`,
   `LeanNative/Tests/RV32Buffers.lean`, `scripts/check_rv32_{scalar,buffers}.py`, `scripts/rv32_flat_buffers.ll`
@@ -67,7 +67,7 @@ Run `python3 -B scripts/check_rv32_buffers.py --mutations`, then
 compiler and proof dependencies, emits LLVM from `LeanNative/Tests/RV32Buffers.lean`,
 links the fixture adapter with Clang/LLD 18 LTO for RV32IM and compares the
 checked symbol images to `LeanNative/Proofs/RV32BufferImages.lean`. `--write`
-refreshes them only after kernel checking. `--no-build` skips turbo-lean but
+refreshes them only after kernel checking. `--no-build` skips the Lake build but
 still elaborates the source afresh. CI checks both the four-argument symbols
 (unused proof arguments) and their two-argument `___redArg` entries. For each,
 Lean must prove rejection of changed load base, store offset and return register;

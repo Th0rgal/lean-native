@@ -6,6 +6,7 @@ import LeanNative.Proofs.RV32Scalar
 import LeanNative.Proofs.RV32ByteCopy
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
+import LeanNative.Proofs.RV32XorMutants
 import LeanNative.Proofs.RV32Spill
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
@@ -177,6 +178,25 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Permissions.code_preserved
   , ``LeanNative.RV32Buffers.second_store_denied
   , ``LeanNative.RV32ReadLoaded.step_loaded
+  , ``LeanNative.RV32WriteLoaded.step_loaded
+  , ``LeanNative.RV32CopyRange.MappedPrefix.extend
+  , ``LeanNative.RV32Checksum.matches_correct
+  , ``LeanNative.RV32Transform.load_step
+  , ``LeanNative.RV32Transform.store_step
+  , ``LeanNative.RV32Transform.scan_correct
+  , ``LeanNative.RV32Xor.source_correct
+  , ``LeanNative.RV32Xor.xorOne_placed
+  , ``LeanNative.RV32Xor.xorTwo_placed
+  , ``LeanNative.RV32Xor.xorFour_placed
+  , ``LeanNative.RV32Xor.xorEight_placed
+  , ``LeanNative.RV32Xor.xorOne___redArg_placed
+  , ``LeanNative.RV32Xor.xorTwo___redArg_placed
+  , ``LeanNative.RV32Xor.xorFour___redArg_placed
+  , ``LeanNative.RV32Xor.xorEight___redArg_placed
+  , ``LeanNative.RV32Xor.concrete
+  , ``LeanNative.RV32Xor.one_runs
+  , ``LeanNative.RV32Xor.or_not_xor
+  , ``LeanNative.RV32Xor.wrong_source
   , ``LeanNative.RV32Checksum.eval_append
   , ``LeanNative.RV32Checksum.covers_correct
   , ``LeanNative.RV32Checksum.Tracks.write

@@ -26,14 +26,14 @@ private theorem insert_perm (index : Nat) (indices : List Nat) :
     · exact List.Perm.refl _
     · exact (ih.cons head).trans (.swap _ _ _)
 
-def covers (indices : List Nat) (count : Nat) : Bool :=
-  decide (indices.foldr insertOffset [] = List.range count)
+def matchesOffsets (indices expected : List Nat) : Bool :=
+  decide (indices.foldr insertOffset [] = expected)
 
-theorem covers_correct (read : Nat → UInt32) {indices : List Nat} {count : Nat}
-    (checked : covers indices count = true) :
-    evalOffsets read indices = evalOffsets read (List.range count) := by
-  have sorted : indices.foldr insertOffset [] = List.range count := of_decide_eq_true checked
-  have perm : indices.Perm (List.range count) := by
+theorem matches_correct (read : Nat → UInt32) {indices expected : List Nat}
+    (checked : matchesOffsets indices expected = true) :
+    evalOffsets read indices = evalOffsets read expected := by
+  have sorted : indices.foldr insertOffset [] = expected := of_decide_eq_true checked
+  have perm : indices.Perm expected := by
     rw [← sorted]
     clear sorted checked
     induction indices with
@@ -43,5 +43,11 @@ theorem covers_correct (read : Nat → UInt32) {indices : List Nat} {count : Nat
   apply (perm.map read).foldl_eq'
   intro first _ second _ acc
   rw [UInt32.xor_assoc, UInt32.xor_assoc, UInt32.xor_comm first second]
+
+def covers (indices : List Nat) (count : Nat) : Bool := matchesOffsets indices (List.range count)
+
+theorem covers_correct (read : Nat → UInt32) {indices : List Nat} {count : Nat}
+    (checked : covers indices count = true) :
+    evalOffsets read indices = evalOffsets read (List.range count) := matches_correct read checked
 
 end LeanNative.RV32Checksum

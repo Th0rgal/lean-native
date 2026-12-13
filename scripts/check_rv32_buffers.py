@@ -35,11 +35,13 @@ COPY = Suite('RV32Buffers', {'copyOne': 1, 'copyTwo': 2, 'copyFour': 4}, 'rv32_b
              ROOT / 'LeanNative/Proofs/RV32BufferImages.lean')
 CHECKSUM = Suite('RV32Checksum', {'checksumOne': 1, 'checksumTwo': 2, 'checksumFour': 4, 'checksumEight': 8},
                  'rv32_checksum', ROOT / 'LeanNative/Proofs/RV32ChecksumImages.lean')
+XOR = Suite('RV32Xor', {'xorOne': 1, 'xorTwo': 2, 'xorFour': 4, 'xorEight': 8},
+            'rv32_xor', ROOT / 'LeanNative/Proofs/RV32XorImages.lean')
 
 
 def build(directory, suite):
     ir, elf = directory / 'buffers.ll', directory / 'buffers.elf'
-    subprocess.run([ROOT / '.lake/build/bin/lean-native', 'emit-llvm', suite.source,
+    subprocess.run(['lake', 'env', ROOT / '.lake/build/bin/lean-native', 'emit-llvm', suite.source,
                     '--arch', 'riscv64', '-o', ir], cwd=ROOT, check=True)
     names = [symbol_name(suite.namespace, name) for name in suite.entries]
     subprocess.run(['clang-18', '--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32',
@@ -59,13 +61,22 @@ def check_mutations(elf, suite, lean, env):
     module = 'LeanNative.Proofs.' + suite.module
     proofs = [f'import {module}', f'namespace {suite.namespace}']
     operand = ('storeOffset', 4, 0x80) if suite == COPY else ('loadOffset', 2, 0x10)
+    mutations = 0
     for entry, name in suite.entries.items():
         symbol, = [row['Symbol'] for row in report['Symbols']
                    if row['Symbol']['Name']['Name'] == symbol_name(suite.namespace, entry)]
         start = text['Offset'] + symbol['Value'] - text['Address']
-        for label, offset, mask in [('loadBase', 1, 0x80), operand,
+        extra = []
+        if suite == XOR:
+            extra = [('xorOperand', 10, 0x10), ('storeOffset', 12, 0x80), ('storeBase', 13, 0x80)]
+        if suite == CHECKSUM and suite.kernels[name] > 1:
+            xor = next(offset for offset in range(0, symbol['Size'], 4)
+                       if int.from_bytes(data[start + offset:start + offset + 4], 'little') & 0xfe00707f == 0x4033)
+            extra = [('xorToOr', xor + 1, 0x20), ('xorOperand', xor + 2, 0x10)]
+        for label, offset, mask in [('loadBase', 1, 0x80), operand, *extra,
                                     ('returnBase', symbol['Size'] - 3, 0x80)]:
             changed = bytearray(data)
+            mutations += 1
             changed[start + offset] ^= mask
             mutant.write_bytes(changed)
             image = extract_definitions(mutant, [entry], suite.namespace)
@@ -85,7 +96,7 @@ def check_mutations(elf, suite, lean, env):
             raise
     else:
         raise ValueError('accepted incompatible ELF flags')
-    print(f'Kernel rejected {3 * len(suite.entries)} instruction mutations; extractor rejected RV32E flags')
+    print(f'Kernel rejected {mutations} instruction mutations; extractor rejected RV32E flags')
 
 
 def verify(elf, suite, lean, env):
@@ -97,7 +108,7 @@ def verify(elf, suite, lean, env):
     for entry, name in suite.entries.items():
         args = f'{entry}PC {entry}Bytes {suite.kernels[name] - 1} _root_.{suite.namespace}.{name}'
         proof += (f'theorem {entry}_placed : Placed {args} := by\n'
-                  f'  {suite.tactic} {name}\n\n')
+                  f'  {suite.tactic} _root_.{suite.namespace}.{name}\n\n')
         roots.append(f'``{suite.namespace}.{entry}_placed')
         if suite == COPY and entry == name:
             proof += f'theorem {name}_correct : Implements {args} := {name}_placed.implements\n\n'
@@ -129,11 +140,13 @@ if __name__ == '__main__':
     parser.add_argument('--write', action='store_true')
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--mutations', action='store_true')
-    parser.add_argument('--checksum', action='store_true')
+    suites = parser.add_mutually_exclusive_group()
+    suites.add_argument('--checksum', action='store_true')
+    suites.add_argument('--xor', action='store_true')
     args = parser.parse_args()
-    suite = CHECKSUM if args.checksum else COPY
+    suite = XOR if args.xor else CHECKSUM if args.checksum else COPY
     if not args.no_build:
-        subprocess.run(['turbo-lean', 'build', 'LeanNative.Proofs.' + suite.module, 'lean-native'],
+        subprocess.run(['lake', 'build', 'LeanNative.Proofs.' + suite.module, 'lean-native'],
                        cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory() as temp:
         elf = build(Path(temp), suite)

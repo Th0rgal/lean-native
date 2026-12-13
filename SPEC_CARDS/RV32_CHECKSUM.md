@@ -7,7 +7,7 @@
   `scripts/check_rv32_buffers.py`, `scripts/rv32_flat_buffers.ll`
 
 **Replay.** Run `python3 -B scripts/check_rv32_buffers.py --checksum --mutations`
-and `lake build LeanNative.Proofs.AxiomAudit`. The former runs turbo-lean, the
+and `lake build LeanNative.Proofs.AxiomAudit`. The former runs Lake to resolve dependencies and link the driver, the
 production `emit-llvm --arch riscv64` path, Clang/LLD 18 RV32IM LTO with the
 test adapter, extraction and fresh source elaboration. The latter replays the
 committed literal images without LLVM. `--write` refreshes the images after

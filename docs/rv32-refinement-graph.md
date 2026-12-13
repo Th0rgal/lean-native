@@ -85,8 +85,14 @@ For read-only [XOR checksums](../SPEC_CARDS/RV32_CHECKSUM.md), `RV32ReadLoaded.s
 and `RV32Checksum.Tracks.write` connect interleaved byte reads and XORs to symbolic
 offset lists. `covers_correct` removes operand-order and association dependence;
 `scan_correct` and `source_correct` lift this to the actual Lean definition and
-the exact loaded RV32IM symbol. The next memory boundary is a computed result
-stored into a distinct buffer, rather than a copy or a scalar return.
+the exact loaded RV32IM symbol.
+
+For [computed byte stores](../SPEC_CARDS/RV32_XOR.md), `MappedPrefix.extend`
+supplies the same frame rule to copies and computed results. `RV32Transform.scan_correct`
+combines register tracking, validated loads and stores, and ordered destination
+updates for a plan of XOR expressions. `RV32Xor.source_correct` instantiates the
+plan for an in-place destination and disjoint source. Still missing: memory loops,
+more general aliasing, and permission-failure characterization for computed stores.
 
 `counted_source_correct` covers tail-recursive UInt32 folds compiled into
 zero-guarded countdown loops. `counted_run` uses induction on the remaining
