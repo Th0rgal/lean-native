@@ -24,7 +24,7 @@ current registers. `Reaches` requires successful execution for exactly the
 given number of steps and a postcondition on the final state. The client must
 prove both feasible outcomes, the return PC, result and register preservation.
 `run_append` joins successful paths at the exact intermediate state. The model
-supports BLTU/BGEU, BEQ/BNE and C.BEQZ/C.BNEZ (signed PC-relative displacement,
+supports BLT/BGE, BLTU/BGEU, BEQ/BNE and C.BEQZ/C.BNEZ (signed PC-relative displacement,
 two-byte fallthrough for compressed branches, four otherwise), C.MV,
 LUI, ADDI, C.J, non-hint C.ADDI, C.SUB, C.XOR, C.OR and C.AND. LUI uses
 the same immediate-add semantics with x0 as its source. These additions do not broaden
@@ -98,9 +98,13 @@ rejects zero extension, a four-byte advance, wrong register bank, wrong quadrant
 and confusion with the unsupported arithmetic shift. This extends `advance`,
 not the six-byte shape accepted by `validate`.
 
+`signedBranch_step` checks BLT/BGE using signed two’s-complement 32-bit operands.
+The byte witnesses cover the signed minimum and maximum, equality, backwards
+displacement, and mutations to both unsigned comparisons.
+
 **Word arithmetic.** Register shifts use only the low five count bits.
 `MUL` takes the low word, `MULHU` the high word of the unsigned product.
-`XORI` sign-extends the immediate and is available for paths and blocks.
+`XORI` and `ORI` sign-extend their 12-bit immediates for paths and blocks.
 `arithmetic_witness` and `arithmetic_mutants` distinguish product halves,
 signedness, masked counts, logical shifts and unsupported encoding neighbors.
 The model does not detect ISA extensions or establish their availability.

@@ -50,6 +50,7 @@ inductive Inst where
   | jr (src : Reg)
   | candi (dst : Reg) (imm : UInt32)
   | jal (dst : Reg) (offset : UInt32)
+  | signedBranch (onLess : Bool) (src1 src2 : Reg) (offset : UInt32)
   deriving DecidableEq, Repr
 
 def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by decide)⟩
@@ -67,6 +68,7 @@ def decode32 (word : Nat) : Option Inst := do
     return .immediate (regAt word 7) 0 upper
   if (opcode = 19 ∨ opcode = 103) ∧ word < 2 ^ 32 then
     let imm := UInt32.ofNat (word / 2 ^ 20 % 2048) - (if word / 2 ^ 31 = 1 then 2048 else 0)
+    if opcode = 19 ∧ funct3 = 6 then return .aluImm .or (regAt word 7) (regAt word 15) imm
     if opcode = 19 ∧ funct3 = 4 then return .aluImm .xor (regAt word 7) (regAt word 15) imm
     if opcode = 19 ∧ (funct3 = 3 ∨ funct3 = 7) then
       return .aluImm (if funct3 = 3 then .sltu else .and) (regAt word 7) (regAt word 15) imm
@@ -80,10 +82,11 @@ def decode32 (word : Nat) : Option Inst := do
     return .jal (regAt word 7) (offset - (if word / 2 ^ 31 = 1 then 0x100000 else 0))
   if word % 128 = 99 then
     let kind := word / 4096 % 8
-    guard (word < 2 ^ 32 ∧ (kind = 0 ∨ kind = 1 ∨ kind = 6 ∨ kind = 7))
+    guard (word < 2 ^ 32 ∧ (kind = 0 ∨ kind = 1 ∨ 4 ≤ kind))
     let offset := word / 256 % 16 * 2 + word / 2 ^ 25 % 64 * 32 + word / 128 % 2 * 2048
     let signed := UInt32.ofNat offset - (if word / 2 ^ 31 = 1 then 4096 else 0)
     if kind < 2 then return .equality false (kind == 0) (regAt word 15) (regAt word 20) signed
+    if kind < 6 then return .signedBranch (kind == 4) (regAt word 15) (regAt word 20) signed
     return .branch (kind == 6) (regAt word 15) (regAt word 20) signed
   guard (word % 128 = 51)
   let op ← match word / 2 ^ 25, word / 2 ^ 12 % 8 with
@@ -196,6 +199,9 @@ def execute (state : State) (inst : Inst) : State :=
   | .equality compressed onEqual src1 src2 offset =>
     let taken := decide (state.read src1 = state.read src2) == onEqual
     { state with pc := state.pc + (if taken then offset else if compressed then 2 else 4) }
+  | .signedBranch onLess src1 src2 offset =>
+    let taken := decide ((state.read src1).toInt32 < (state.read src2).toInt32) == onLess
+    { state with pc := state.pc + (if taken then offset else 4) }
   | .branch onLess src1 src2 offset =>
     let taken := decide (state.read src1 < state.read src2) == onLess
     { state with pc := state.pc + (if taken then offset else 4) }
@@ -227,6 +233,15 @@ theorem branch_step {fetch : Fetch} {state : State} {fuel : Nat} {post : State �
     (onLess : Bool) (src1 src2 : Reg) (offset : UInt32) (less : Bool)
     (decoded : fetchInst fetch state.pc = some (.branch onLess src1 src2 offset))
     (cmp : decide (state.read src1 < state.read src2) = less)
+    (rest : Reaches fetch fuel { state with pc := state.pc + (if less == onLess then offset else 4) } post) :
+    Reaches fetch (fuel + 1) state post := by
+  apply advance _ decoded
+  simpa only [execute, cmp] using rest
+
+theorem signedBranch_step {fetch : Fetch} {state : State} {fuel : Nat} {post : State → Prop}
+    (onLess : Bool) (src1 src2 : Reg) (offset : UInt32) (less : Bool)
+    (decoded : fetchInst fetch state.pc = some (.signedBranch onLess src1 src2 offset))
+    (cmp : decide ((state.read src1).toInt32 < (state.read src2).toInt32) = less)
     (rest : Reaches fetch fuel { state with pc := state.pc + (if less == onLess then offset else 4) } post) :
     Reaches fetch (fuel + 1) state post := by
   apply advance _ decoded

@@ -142,6 +142,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Memory.store_mutant
   , ``LeanNative.RV32Leaf.run_next
   , ``LeanNative.RV32Leaf.advance
+  , ``LeanNative.RV32Leaf.ori_witness
+  , ``LeanNative.RV32Leaf.ori_mutants
+  , ``LeanNative.RV32Leaf.signedBranch_witness
+  , ``LeanNative.RV32Leaf.signedBranch_mutants
+  , ``LeanNative.RV32Leaf.signedBranch_step
   , ``LeanNative.RV32Leaf.branch_step
   , ``LeanNative.RV32Leaf.equality_step
   , ``LeanNative.RV32Leaf.run_append
