@@ -37,12 +37,16 @@ to declarations by `DeclInFragment d := d.safe ∧ d.value = .code c ∧ InFragm
 | `let _ := .erased` | always | `letLit (.imm 0)` |
 | `oproj i x`, `uproj i x`, `sproj n off x` | `sproj` destination type is a word scalar | `letOp (.projObj / .projScalar)` |
 | `ctor c args` | object-typed result. `Bool.false/true` gives `.word .i8`. Nullary gives `.imm cidx` | `letLit` / `alloc` (with zero scalar padding) |
-| `reset n x`, `reuse x c u args` | every `reset` token is used only by `reuse`/`dec`/`del` (`ResetDisciplined`, see §4) | `letOp .copy` + `reuse` |
+| `reset n x`, `reuse x c u args` | every `reset` token is used only by `reuse`/`dec` (`ResetDisciplined`, see §4) | `letOp .copy` + `reuse` |
 | `box ty x`, `unbox x`, `isShared x` | word scalar types | `letOp .box/.unbox/.isShared` or 64-bit `alloc`/`projScalar 0` |
 | `fap f args` | `f` is one of the `matchScalarPrimOp?` intrinsics, a local declaration, a `matchRuntimeShimFap?` runtime function, a callee in the `CalleeInfo` table, or a nullary constant | `letOp` (prims) or `call` |
-| `inc x n`, `dec x n`, `del x` | always (`check`/`persistent`/`objs?` flags are ignored, as ingest does) | `rcInc` / `rcDec` |
+| `inc x n`, `dec x n` | always (`check`/`persistent`/`objs?` flags are ignored, as ingest does) | `rcInc` / `rcDec` |
 | `oset`, `uset`, `sset` (word types), `setTag` | always | `call lean_native_rt_ctor_set*` |
 | `cases`, `jp`, `jmp`, `return`, `unreach` | always | same constructor |
+
+**Current boundary.** The original proposal included `del x`. Ingest now rejects it before inlining,
+and the validator rejects the former `rcDec x 1` image. Hybrid compilation keeps the
+whole declaration in stock C.
 
 **Phase 2 (excluded in phase 1)**: `pap f args` and `fvar f args` with `args ≠ []`. These would reuse
 `Wave1Specs.ClosureApplySpec` and `allocClosure`. `InFragment` is a strict sub-predicate of "ingest returns
@@ -74,8 +78,9 @@ that running `c` hits no UB, terminates, and every reachable `(v, h')` has `valW
   functions on `BitVec` (`(UInt64.ofBitVec a + UInt64.ofBitVec b).toBitVec`, `UInt64.decLt` gives `.word .i8 0/1`,
   `UInt64.div x 0 = 0`, shift amounts taken mod width, and so on). Agreement with `evalPrimOp` is a *lemma*
   to prove, not a definition. This keeps `reject_definitional_lowering_tautology` satisfied.
-- **Heap**: `ctor` uses `heapAlloc` (nullary gives `.imm cidx`, Bool gives `.word .i8`). `inc`/`dec`/`del` use
-  `heapRcInc`/`heapRcDec`. `oset`/`uset`/`sset`/`setTag` use `Wave1Specs.heapObjSet`/`heapScalarSet`/`heapTagSet`.
+- **Heap**: `ctor` uses `heapAlloc` (nullary gives `.imm cidx`, Bool gives `.word .i8`). `inc` and `dec` use
+  `heapRcInc` and `heapRcDec`. On a constructor, `del` frees only the shell and leaves the fields alone.
+  `oset`/`uset`/`sset`/`setTag` use `Wave1Specs.heapObjSet`/`heapScalarSet`/`heapTagSet`.
 - **`reset`/`reuse` follow `EmitC.emitReset`/`emitReuse`**: `reset n x` releases the `n` object fields if
   `x` is exclusive (`rc = 1`) and binds the token to `x`. Otherwise it decrements `x` and binds `.imm 0`.
   `reuse tok c args` allocates when `tok` is a scalar and rewrites in place otherwise.
@@ -135,7 +140,7 @@ Lean releases children at `reset` (`lean_ctor_release`), but ingest lowers `rese
 The proposal is `HeapRel P` with lemmas that every in-fragment instruction preserves it. The one
 instruction that can observe the gap is `isShared`/`cases` on a released child, and `ResetDisciplined`
 excludes it. If this proves too costly, there are two non-weakening alternatives, and Thomas picks one:
-**(a)** narrow `ResetDisciplined` to "no instruction between `reset` and its `reuse`/`del` reads or
+**(a)** narrow `ResetDisciplined` to "no instruction between `reset` and its `reuse` reads or
 decrements a child of the token". **(b)** Change ingest to lower `reset` faithfully, as an `isShared` guard
 plus explicit child `rcDec`s, in a separate mechanical PR.
 

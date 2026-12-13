@@ -9,7 +9,7 @@ Tests:
    with `PhiNode` attachment and `PP.ppModule` / `parseModule` roundtrip.
 2. `OmniEval` heap reference counting (`heapAlloc`, `heapRcInc`, `heapRcDec` deep chain without false UB,
    and `heapReuse` exclusive `rc == 1` in-place vs shared `rc > 1` fresh allocation vs self-alias/dangling rejection).
-3. Direct 1-to-1 `LCNF → LNIR0` lowering (`sampleImpureAddOneLCNF`).
+3. LCNF lowering and validation distinguish ordinary decrement from shallow deletion.
 4. `twins` detector (detects twin declarations and `"kept for"` / `"legacy"` / `"deprecated"` comments).
 5. Line-locked `TRUSTED.md` gate (detects unlisted `unsafe`/`bv_decide`/`@[inline, extern]` markers and line-count drift).
 -/
@@ -80,6 +80,34 @@ def sumLoopLNIR0 : LNIR0.Decl := {
   match heapRcDec h3 n3 1 with
   | some hFinal => hFinal.cells.isEmpty
   | none => false
+
+-- Keep both variables bound and the symbol identical so only the operation changes.
+private def rcFixture (shallow : Bool) : Lean.Compiler.LCNF.Decl .impure :=
+  let x : Lean.FVarId := ⟨`x⟩
+  let y : Lean.FVarId := ⟨`y⟩
+  let ty := Lean.mkConst `Nat
+  let k : Lean.Compiler.LCNF.Code .impure := .return y
+  { name := `rcExample
+    levelParams := []
+    type := .forallE `x ty (.forallE `y ty ty .default) .default
+    params := #[{ fvarId := x, binderName := `x, type := ty, borrow := false },
+                { fvarId := y, binderName := `y, type := ty, borrow := false }]
+    safe := true
+    value := .code (if shallow then .del x k else .dec x 1 true false none k)
+    recursive := false
+    inlineAttr? := none }
+
+#guard match lowerImpureDecl (rcFixture true) with
+  | .error msg => msg == "unsupported LCNF del: requires shallow constructor deletion"
+  | .ok _ => false
+
+-- The real decrement image doubles as a forged translation of the shallow deletion.
+#guard Id.run do
+  let src := rcFixture false
+  let .ok d := lowerImpureDecl src | return false
+  let .rcDec 0 1 (.ret 1) := d.body | return false
+  return LeanNative.Proofs.Ingest.validateDecl src d &&
+    !LeanNative.Proofs.Ingest.validateDecl (rcFixture true) d
 
 -- 4. `twins` detector positive & negative pins
 #guard (findTwinPairs [("LeanNative.Foo.eval", "A.lean", 1), ("LeanNative.Foo.parse", "A.lean", 5)]).isEmpty
