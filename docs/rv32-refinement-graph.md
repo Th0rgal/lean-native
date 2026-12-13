@@ -159,6 +159,15 @@ Both `Placed.uset` and this inlined variant use `put_set` to connect one
 flat-memory update to a Lean array and its frame. Neither entry proof covers
 loops containing reordered operations or arbitrary allocation layouts.
 
+`RV32ForwardBytes.Kernel.forward_represents` supplies the source side for
+ascending copies. Its obligations are the source recursion equation and
+the effect of an in-bounds byte step on a projected array. For arbitrary
+starting index and bounded ranges, the final array is represented by
+`forward` on flat memory. Reads see prior writes even when ranges overlap;
+this is not snapshot copy. `forward_frame` preserves addresses outside the
+visited destinations. The next edge must show that the peeled machine loop
+implements `forward`, not assume that LLVM preserved the source recursion.
+
 Next edges, in dependency order: joins and nested decisions;
 alias-safe schedules and more general byte kernels;
 general spills and argument reshuffling; immutable
