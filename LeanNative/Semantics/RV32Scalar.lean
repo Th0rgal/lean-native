@@ -121,6 +121,20 @@ private theorem frame (regs : Reg → UInt32) (word : UInt32 → UInt32)
     rw [List.foldl_cons, ih _ rest]
     simp [update, different]
 
+def blockRegs (block : List Assignment) (regs : Reg → UInt32) (reg : Reg) : UInt32 :=
+  (block.foldl symbolic Expr.input reg).eval regs
+
+theorem scalar_block {fetch : Fetch} {pc : UInt32} {block : List Assignment}
+    (code : RV32Block.check fetch pc block = true) (valid : block.all scalar = true)
+    (regs : Reg → UInt32) (allowed : Writable) (data : Bytes) :
+    RV32Memory.run fetch allowed block.length ⟨⟨pc, regs⟩, data⟩ =
+      some ⟨⟨finish pc block, blockRegs block regs⟩, data⟩ ∧
+      ∀ reg, temporary reg = false → blockRegs block regs reg = regs reg := by
+  let word := fun offset => RV32Word.load data (regs 2 + offset)
+  have eq : block.foldl (update word) regs = blockRegs block regs := fold_sound regs word Expr.input valid
+  rw [← eq]
+  exact ⟨RV32Block.validate code (permits valid allowed (regs 2)) data, frame regs word valid⟩
+
 def Refines (fetch : Fetch) (pc : UInt32) (result : (Reg → UInt32) → UInt32) : Prop :=
   ∃ steps : Nat, 0 < steps ∧ ∀ (regs : Reg → UInt32) (allowed : Writable) (data : Bytes),
     ∃ final : State, RV32Memory.run fetch allowed steps ⟨⟨pc, regs⟩, data⟩ = some ⟨final, data⟩ ∧

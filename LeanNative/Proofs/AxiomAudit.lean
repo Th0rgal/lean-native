@@ -114,6 +114,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.Implements.toBounded
   , ``LeanNative.RV32Scalar.branch_correct
   , ``LeanNative.RV32Scalar.branch_source_correct
+  , ``LeanNative.RV32Scalar.scalar_block
+  , ``LeanNative.RV32Scalar.run_loaded
+  , ``LeanNative.RV32Scalar.Bounded.loaded
+  , ``LeanNative.RV32Scalar.Bounded.prepend
+  , ``LeanNative.RV32Scalar.decision_correct
+  , ``LeanNative.RV32Scalar.prefix_source_correct
+  , ``LeanNative.RV32Kernels.cappedSum_correct
+  , ``LeanNative.RV32Kernels.mixedMax_correct
   , ``LeanNative.RV32Kernels.minimum_correct
   , ``LeanNative.RV32Kernels.maximum_correct
   , ``LeanNative.RV32Kernels.difference_correct

@@ -64,7 +64,11 @@ combines their executions with path-dependent step counts. `Refines.loaded`
 transfers each leaf to the surrounding fetch map. Minimum and maximum use a
 shared return; absolute difference uses separate arithmetic and return paths.
 
-Next edges, in dependency order: branching after a computed prefix and joins;
+`Bounded.prepend` and `prefix_source_correct` handle computed predicates and
+operands, including a copied temporary, modular addition and XOR in `mixedMax`.
+`Bounded.loaded` transfers the whole bounded execution into surrounding code.
+
+Next edges, in dependency order: joins and nested decisions;
 bounded loops and induction over remaining work; memory effects and
 alias conditions for byte kernels; stack spills and composed calls; immutable
 data and relocation; external contracts. Measure coverage on independent word

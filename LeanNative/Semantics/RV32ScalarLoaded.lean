@@ -83,6 +83,12 @@ theorem fetch_loaded {pc entry : UInt32} {bytes : List UInt8} {fetch : Fetch} {i
     (loaded : Loaded fetch pc bytes) (found : fetchInst (image pc bytes) entry = some inst) :
     fetchInst fetch entry = some inst := inst_ext (image_ext loaded) found
 
+theorem run_loaded {pc : UInt32} {bytes : List UInt8} {fetch : Fetch} {steps : Nat}
+    {start final : State} {data : Bytes} (loaded : Loaded fetch pc bytes)
+    (ran : RV32Memory.run (image pc bytes) (fun _ => false) steps ⟨start, data⟩ = some ⟨final, data⟩)
+    (allowed : Writable) : RV32Memory.run fetch allowed steps ⟨start, data⟩ = some ⟨final, data⟩ :=
+  lift_run (run_ext (image_ext loaded) (denied_run ran)) allowed data
+
 theorem Refines.loaded {pc entry : UInt32} {bytes : List UInt8} {result : (Reg → UInt32) → UInt32}
     (impl : Refines (image pc bytes) entry result) {fetch : Fetch} (loaded : Loaded fetch pc bytes) :
     Refines fetch entry result := by
@@ -90,7 +96,7 @@ theorem Refines.loaded {pc entry : UInt32} {bytes : List UInt8} {result : (Reg �
   refine ⟨steps, positive, ?_⟩
   intro regs allowed data
   obtain ⟨final, ran, post⟩ := runs regs (fun _ => false) data
-  exact ⟨final, lift_run (run_ext (image_ext loaded) (denied_run ran)) allowed data, post⟩
+  exact ⟨final, run_loaded loaded ran allowed, post⟩
 
 theorem Implements.loaded {pc : UInt32} {bytes : List UInt8} {fn : UInt32 → UInt32 → UInt32}
     (impl : Implements pc bytes fn) {fetch : Fetch} (loaded : Loaded fetch pc bytes) :

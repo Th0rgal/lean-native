@@ -42,32 +42,41 @@ elab "rv32_scalar" : tactic => withMainContext do
       | exact UInt32.or_comm _ _
       | rv32_congr)))
 
+private theorem minimum_strict (left right : UInt32) :
+    min left right = if left < right then left else right := by
+  simp only [UInt32.min_def, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
+  split <;> split <;> first | rfl | (apply UInt32.toNat_inj.mp; omega)
+
 elab "rv32_branch" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
   unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
   let #[pc, bytes, source] := target.getAppArgs | throwError "missing branch arguments"
-  let answer ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferDecision) pc bytes)
+  let pre ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferPrefix) pc bytes)
+  unless pre.isAppOfArity ``Option.some 2 do throwError "unsupported branch prefix"
+  let block ← withTransparency .all <| reduce pre.appArg!
+  let entry := mkApp2 (mkConst ``RV32Block.finish) pc block
+  let answer ← withTransparency .all <| whnf (mkApp3 (mkConst ``inferDecision) pc bytes entry)
   unless answer.isAppOfArity ``Option.some 2 do throwError "unsupported branch or successor"
   let decision ← withTransparency .all <| reduce answer.appArg!
-  replaceMainGoal (← goal.apply (mkApp4 (mkConst ``branch_source_correct) pc bytes source decision))
+  let valid ← withTransparency .all <| whnf (mkApp4 (mkConst ``checkPrefix) pc bytes block decision)
+  unless valid.isConstOf ``Bool.true do throwError "invalid branch extent or prefix ABI violation"
+  replaceMainGoal (← goal.apply (mkApp5 (mkConst ``prefix_source_correct) pc bytes source block decision))
   let some name := source.getAppFn.constName? | throwError "expected a named source definition"
   let fn := mkIdent name
   evalTactic (← `(tactic| first | rfl | decide +kernel))
-  evalTactic (← `(tactic| (intro regs; simp [$fn:ident, Decision.eval, testBranch,
+  evalTactic (← `(tactic| (intro regs; simp [$fn:ident, Decision.eval, testBranch, blockRegs, symbolic,
     LeanNative.RV32Leaf.State.read, LeanNative.RV32Scalar.Expr.eval, LeanNative.RV32Leaf.Op.eval,
-    UInt32.min_def, UInt32.max_def, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
+    minimum_strict, UInt32.max_def, UInt32.add_comm, UInt32.xor_comm]
+    <;> first | rfl | simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
     <;> (repeat' split) <;> first | rfl | (apply UInt32.toNat_inj.mp; omega) | omega)))
 
 elab "rv32_validate" : tactic => withMainContext do
   let target ← instantiateMVars (← getMainTarget)
   unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
   let #[pc, bytes, _] := target.getAppArgs | throwError "missing validation arguments"
-  let fetch := mkApp2 (mkConst ``image) pc bytes
-  let firstInst ← withTransparency .all <| whnf (mkApp2 (mkConst ``RV32Leaf.fetchInst) fetch pc)
-  unless firstInst.isAppOfArity ``Option.some 2 do throwError "invalid entry instruction"
-  let inst ← withTransparency .all <| whnf firstInst.appArg!
-  if inst.isAppOf ``RV32Leaf.Inst.branch then evalTactic (← `(tactic| rv32_branch))
+  let pre ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferPrefix) pc bytes)
+  if pre.isAppOfArity ``Option.some 2 then evalTactic (← `(tactic| rv32_branch))
   else evalTactic (← `(tactic| (apply Implements.toBounded; rv32_scalar)))
 
 end LeanNative.RV32Scalar

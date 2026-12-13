@@ -27,7 +27,7 @@ definitional equality, congruence and selected commutations, not arbitrary
 algebraic equivalence. Failure is inconclusive, never acceptance.
 
 **Control flow.** `rv32_validate` proves `BoundedImplements` for straight-line
-leaves or an initial unsigned BLTU/BGEU with two straight-line successors.
+leaves or an unsigned BLTU/BGEU with a scalar prefix and two straight-line successors.
 `branch_correct` composes bounded runs with a uniform bound of one plus the
 larger successor bound. The positive step count can depend on registers, not
 on data or permissions. This is not a constant-time guarantee. The result
@@ -35,8 +35,11 @@ includes both unconditional isolated execution and execution in any loaded
 mapping. `branch_source_correct` checks the decoded predicate, both paths,
 and the all-input equation to the named definition. The scanner can propose
 a decision but cannot certify it. The target must be the fall-through return
-or the first instruction after it; the taken return ends the symbol. No
-arbitrary prefix, loop, join into another block or nested decision is admitted.
+or the first instruction after it; the taken return ends the symbol.
+`Bounded.prepend` composes any validated register-only block with a bounded
+continuation. `prefix_source_correct` checks that block and both paths against
+one image and evaluates the decision in the symbolic post-prefix registers.
+No loop, join into another block or nested decision is admitted.
 
 **Reproduce.** Lean 4.36, Linux, LLVM/Clang/LLD 18. From the repository root:
 
@@ -66,9 +69,9 @@ from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
 `rejected_branches` checks out-of-image control flow, a corrupt second return,
 trailing bytes and a skipped path. `wrong_direction` reverses the minimum
 predicate with a legal BGEU and demonstrates a different result on (1,2).
-The linked mutation suite first validates all six symbols, then changes a
+The linked mutation suite first validates all eight symbols, then changes a
 multiply operand, return, branch direction, target, saved register, symbol
-size and physical load address independently. A timeout is a test failure.
+size, prefix destination and physical load address independently. A timeout is a test failure.
 These integration tests exercise the extraction and proof driver; they are
 not a proof of ELF parsing.
 

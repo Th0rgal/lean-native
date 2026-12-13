@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "LeanNative/Tests/RV32Kernels.lean"
 OUTPUT = ROOT / "LeanNative/Proofs/RV32Images.lean"
-NAMES = ("mix", "mix2", "product", "minimum", "maximum", "difference")
+NAMES = ("mix", "mix2", "product", "minimum", "maximum", "difference", "cappedSum", "mixedMax")
 NAMESPACE = "LeanNative.RV32Kernels"
 
 

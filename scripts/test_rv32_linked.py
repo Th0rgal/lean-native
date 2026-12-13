@@ -1,4 +1,4 @@
-"""Mutate the actual six-kernel linked ELF; reject unrelated tool failures."""
+"""Mutate the linked kernel ELF; reject unrelated tool failures."""
 
 import argparse
 import json
@@ -37,6 +37,7 @@ def mutations(elf):
     product, entry = locate('product')
     mix, _ = locate('mix')
     minimum, _ = locate('minimum')
+    mixed, _ = locate('mixedMax')
     invalid = 'unsupported RV32 leaf or ABI violation'
     yield 'wrong multiply operand', patch((product, 0x02a58533, 0x02a50533)), 'unsolved goals'
     yield 'jump replacing return', patch((product + 4, 0x8067, 0x6f)), invalid
@@ -45,6 +46,7 @@ def mutations(elf):
     yield 'clobber s0, preserve result', patch(
         (mix, 0x00a5c5b3, 0x00a5c433), (mix + 4, 0x00759593, 0x00741593)), invalid
     yield 'extent past return', patch((entry + 8, 8, 12)), invalid
+    yield 'prefix clobbers s0', patch((mixed, 0x00050613, 0x00050413)), 'prefix ABI violation'
     phoff, = struct.unpack_from('<I', data, 28)
     stride, count = struct.unpack_from('<HH', data, 42)
     for index in range(count):

@@ -13,6 +13,8 @@ theorem product_correct : Implements productPC productBytes product := by rv32_s
 theorem minimum_correct : BoundedImplements minimumPC minimumBytes minimum := by rv32_validate
 theorem maximum_correct : BoundedImplements maximumPC maximumBytes maximum := by rv32_validate
 theorem difference_correct : BoundedImplements differencePC differenceBytes difference := by rv32_validate
+theorem cappedSum_correct : BoundedImplements cappedSumPC cappedSumBytes cappedSum := by rv32_validate
+theorem mixedMax_correct : BoundedImplements mixedMaxPC mixedMaxBytes mixedMax := by rv32_validate
 
 theorem rejected_branches :
     inferDecision minimumPC (minimumBytes.set 1 0x68) = none ∧
