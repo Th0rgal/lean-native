@@ -16,7 +16,7 @@ def State.write (state : State) (dst : Reg) (value : UInt32) : State :=
   { state with regs := fun reg => if reg ≠ 0 ∧ reg = dst then value else state.regs reg }
 
 inductive Op where
-  | add | sub | sltu | xor | or | and
+  | add | sub | sltu | xor | or | and | sll | srl | mul | mulhu
   deriving DecidableEq, Repr
 
 def Op.eval (op : Op) (left right : UInt32) : UInt32 :=
@@ -27,6 +27,10 @@ def Op.eval (op : Op) (left right : UInt32) : UInt32 :=
   | .xor => left ^^^ right
   | .or => left ||| right
   | .and => left &&& right
+  | .sll => left <<< (right &&& 31)
+  | .srl => left >>> (right &&& 31)
+  | .mul => left * right
+  | .mulhu => UInt32.ofNat (left.toNat * right.toNat / 2 ^ 32)
 
 inductive Inst where
   | alu (op : Op) (dst src1 src2 : Reg)
@@ -62,6 +66,7 @@ def decode32 (word : Nat) : Option Inst := do
     return .immediate (regAt word 7) 0 upper
   if (opcode = 19 ∨ opcode = 103) ∧ word < 2 ^ 32 then
     let imm := UInt32.ofNat (word / 2 ^ 20 % 2048) - (if word / 2 ^ 31 = 1 then 2048 else 0)
+    if opcode = 19 ∧ funct3 = 4 then return .aluImm .xor (regAt word 7) (regAt word 15) imm
     if opcode = 19 ∧ (funct3 = 3 ∨ funct3 = 7) then
       return .aluImm (if funct3 = 3 then .sltu else .and) (regAt word 7) (regAt word 15) imm
     guard (funct3 = 0)
@@ -77,6 +82,10 @@ def decode32 (word : Nat) : Option Inst := do
   guard (word % 128 = 51)
   let op ← match word / 2 ^ 25, word / 2 ^ 12 % 8 with
     | 0, 0 => some Op.add
+    | 0, 1 => some Op.sll
+    | 0, 5 => some Op.srl
+    | 1, 0 => some Op.mul
+    | 1, 3 => some Op.mulhu
     | 32, 0 => some Op.sub
     | 0, 3 => some Op.sltu
     | 0, 4 => some Op.xor

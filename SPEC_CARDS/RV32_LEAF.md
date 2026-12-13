@@ -7,7 +7,8 @@ register operation in `a0`, preserve every other register, and return via `ra`?
 for a concrete `Code`, an aligned PC and `Loaded` byte facts. It derives
 `Returns` by fetching two instructions from an arbitrary immutable byte map,
 decoding their fields and running the register/PC transitions. The supported
-shape is an RV32I `ADD`, `SUB`, `SLTU`, `XOR`, `OR` or `AND` into x10 followed
+shape is an RV32I `ADD`, `SUB`, `SLTU`, `XOR`, `OR`, `AND`, `SLL`, `SRL` or
+an RV32M `MUL` or `MULHU` (where supported by the target) into x10 followed
 by Zca `C.JR x1`. The returned PC has bit zero cleared. Unsupported instructions
 or missing bytes yield no transition, not a successful no-op. No data memory
 or stack access is present in this fragment.
@@ -85,6 +86,13 @@ including a zero mask and sign extension of a six-bit immediate. `candi_mutants`
 rejects zero extension, a four-byte advance, wrong register bank, wrong quadrant
 and confusion with the unsupported arithmetic shift. This extends `advance`,
 not the six-byte shape accepted by `validate`.
+
+**Word arithmetic.** Register shifts use only the low five count bits.
+`MUL` takes the low word, `MULHU` the high word of the unsigned product.
+`XORI` sign-extends the immediate and is available for paths and blocks.
+`arithmetic_witness` and `arithmetic_mutants` distinguish product halves,
+signedness, masked counts, logical shifts and unsupported encoding neighbors.
+The model does not detect ISA extensions or establish their availability.
 
 **Stack reloads.** `RV32Block.validate` accepts `LW` with base x2 as well
 as `C.LWSP`. Both require alignment and access to all four bytes, including

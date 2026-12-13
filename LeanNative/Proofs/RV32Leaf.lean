@@ -221,4 +221,22 @@ theorem candi_mutants :
     decode16 0x8804 = none ∧ decode16 0x8405 = none ∧
     decode16 0x8805 ≠ some (.candi 0 1) := by decide +kernel
 
+private def arithmetic (bytes : List UInt8) (left right : UInt32) : Option (UInt32 × UInt32) :=
+  let regs := fun reg : Reg => if reg = 8 then left else if reg = 9 then right else 0
+  (step (fun addr => bytes[addr.toNat]?) ⟨0, regs⟩).map fun final => (final.pc, final.read 10)
+
+theorem arithmetic_witness :
+    arithmetic [0x33, 0x05, 0x94, 0x02] 0xffffffff 0xffffffff = some (4, 1) ∧
+    arithmetic [0x33, 0x35, 0x94, 0x02] 0xffffffff 0xffffffff = some (4, 0xfffffffe) ∧
+    arithmetic [0x33, 0x15, 0x94, 0x00] 3 63 = some (4, 0x80000000) ∧
+    arithmetic [0x33, 0x55, 0x94, 0x00] 0x80000001 33 = some (4, 0x40000000) ∧
+    arithmetic [0x13, 0x45, 0xf4, 0xff] 0x0800 0 = some (4, 0xfffff7ff) := by decide +kernel
+
+theorem arithmetic_mutants :
+    arithmetic [0x33, 0x35, 0x94, 0x02] 0x80000000 2 ≠ some (4, 0xffffffff) ∧
+    arithmetic [0x33, 0x55, 0x94, 0x00] 0x80000000 32 ≠ some (4, 0) ∧
+    arithmetic [0x33, 0x15, 0x94, 0x02] 1 1 = none ∧
+    arithmetic [0x33, 0x55, 0x94, 0x40] 1 1 = none ∧
+    decode32 0x102943533 = none ∧ decode32 0xfff44567 = none := by decide +kernel
+
 end LeanNative.RV32Leaf
