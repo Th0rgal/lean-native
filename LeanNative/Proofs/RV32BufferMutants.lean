@@ -107,6 +107,14 @@ theorem rejected_images :
     checkImage 0xfffffffc copyOneBytes 0 = false ∧
     checkImage 2 copyOneBytes 0 = false := by decide +kernel
 
+theorem second_store_denied :
+    RV32Permissions.run (image copyTwoPC copyTwoBytes) (fun _ => true) (· == 0x200) 5
+      (pair copyTwoPC) = none := by
+  have bounds : Bounds ((pair copyTwoPC).cpu.read 11) ((pair copyTwoPC).cpu.read 10) 2 := by
+    constructor <;> decide +kernel
+  apply (copyTwo_placed.failure _ copyTwo_correct.1 (pair copyTwoPC) rfl bounds _ _).mpr
+  exact ⟨1, by decide, Or.inr (by decide +kernel)⟩
+
 private def surrounding := image copyOnePC (copyOneBytes ++ [0x13, 0, 0, 0])
 
 private def backedSample : Machine :=

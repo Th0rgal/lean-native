@@ -1,4 +1,6 @@
 import LeanNative.Semantics.RV32CopyLoaded
+import LeanNative.Semantics.RV32CopyDenied
+import LeanNative.Semantics.RV32PermissionsLocality
 
 set_option autoImplicit false
 
@@ -59,7 +61,7 @@ theorem source_correct {last : Nat} {fn : Kernel last} {pc : UInt32} {bytes : Li
   obtain ⟨final, ran, link, target, saved, copied⟩ :=
     copy_separate code bounds (fun index ok => access index (Nat.le_of_lt_succ ok))
   refine ⟨final, ran, link, target, saved, (spec dst src hd hs).1, ?_, ⟨fitsSrc, ?_⟩, copied, fun backed =>
-    code_preserved code bounds (fun index ok => access index (Nat.le_of_lt_succ ok)) backed ran⟩
+    RV32Permissions.code_preserved backed ran⟩
   · obtain ⟨size, values⟩ := spec dst src hd hs
     rw [target]
     refine ⟨by rw [size]; exact fitsDst, ?_⟩
@@ -83,13 +85,20 @@ structure Placed (pc : UInt32) (bytes : List UInt8) (last : Nat) (fn : Kernel la
   fits : pc.toNat + bytes.length ≤ 2^32
   widths : widthCheck false bytes = true
   implements : Implements pc bytes last fn
+  failure : ∀ fetch, Loaded fetch pc bytes → ∀ start : Machine, start.cpu.pc = pc →
+    Bounds (start.cpu.read 11) (start.cpu.read 10) (last + 1) → ∀ readable writable,
+      RV32Permissions.run fetch readable writable ((last + 1) * 2 + 1) start = none ↔
+        ∃ index < last + 1, RV32CopyDenied.Denied start readable writable index
 
 theorem placed_correct {last : Nat} {fn : Kernel last} {pc : UInt32} {bytes : List UInt8}
     (spec : Copies last fn) (valid : checkImage pc bytes last = true) : Placed pc bytes last fn := by
   have execution := source_correct spec valid
   simp only [checkImage, Bool.and_eq_true, decide_eq_true_eq] at valid
-  obtain ⟨⟨⟨entry, extent, fits⟩, widths⟩, _⟩ := valid
-  exact ⟨spec, entry, extent, fits, widths, execution⟩
+  obtain ⟨⟨⟨entry, extent, fits⟩, widths⟩, checked⟩ := valid
+  refine ⟨spec, entry, extent, fits, widths, execution, ?_⟩
+  intro fetch mapped start initial bounds readable writable
+  subst pc
+  exact RV32CopyDenied.copy_failure (checkCopy_loaded mapped checked) bounds
 
 theorem Implements.protected_run {pc : UInt32} {bytes : List UInt8} {last : Nat} {fn : Kernel last}
     (verified : Implements pc bytes last fn) {fetch : Fetch} (mapped : Loaded fetch pc bytes)

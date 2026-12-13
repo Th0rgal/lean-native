@@ -2,7 +2,7 @@
 
 - repo: `Th0rgal/lean-native`
 - sync_commit (reviewed baseline): `e56118efa03bce537069fbe5b33674eb17441cbe`
-- covered_files: `LeanNative/Semantics/RV32{ByteCopy,Permissions,CopyRange,CopyLoaded,Buffers}.lean`,
+- covered_files: `LeanNative/Semantics/RV32{ByteCopy,Permissions,PermissionsLocality,CopyRange,CopyLoaded,CopyDenied,Buffers}.lean`,
   `LeanNative/Proofs/RV32{ByteCopy,Buffers,BufferImages,BufferMutants}.lean`,
   `LeanNative/Tests/RV32Buffers.lean`, `scripts/check_rv32_{scalar,buffers}.py`, `scripts/rv32_flat_buffers.ll`
 
@@ -86,6 +86,18 @@ decoder priority. `Implements` also provides an isolated loading witness.
 too large to coexist on RV32. Only the execution guarantee requires a realizable
 caller. `suffix_clobber` and `partial_prefix` distinguish the second byte on
 two-byte arrays while the first byte matches.
+
+`Placed.failure` characterizes modeled failure on any loaded mapping with
+disjoint nonwrapping prefix ranges: the run returns `none` exactly when a
+source read or destination write is denied. `RV32CopyDenied.first_denied`
+identifies the first such index, proves the preceding prefix and frame, and
+distinguishes a denied load from a successful load followed by a denied store.
+Earlier stores can already have occurred. There is no rollback or claim about
+physical trap delivery. `second_store_denied` applies the result to the linked
+two-byte copy. `RV32Permissions.run_frame`, `run_widen` and `code_preserved`
+apply to any successful run, including stack and word transfers: nonwritable
+bytes are unchanged and widening permissions reproduces the same run. Code
+preservation still requires the mapped bytes to remain nonwritable.
 
 The caller supplies disjoint, nonwrapping flat byte regions representing the
 entire arrays, with destination in a0 and source in a1. Only the copied prefix

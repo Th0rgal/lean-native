@@ -166,6 +166,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32CopyRange.copy_mutants
   , ``LeanNative.RV32CopyRange.range_edges
   , ``LeanNative.RV32CopyRange.checkCopy_loaded
+  , ``LeanNative.RV32CopyDenied.first_denied
+  , ``LeanNative.RV32CopyDenied.copy_failure
+  , ``LeanNative.RV32Permissions.run_frame
+  , ``LeanNative.RV32Permissions.run_widen
+  , ``LeanNative.RV32Permissions.code_preserved
+  , ``LeanNative.RV32Buffers.second_store_denied
   , ``LeanNative.RV32Buffers.source_correct
   , ``LeanNative.RV32Buffers.placed_correct
   , ``LeanNative.RV32Buffers.copyOne_placed
