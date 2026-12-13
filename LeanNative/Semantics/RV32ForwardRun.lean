@@ -34,22 +34,22 @@ theorem Range.next (range : Range base src dst index len bits readable writable)
   rw [UInt32.le_iff_toNat_le, UInt32.toNat_add, UInt32.toNat_one, Nat.mod_eq_of_lt (by omega)] at lo
   rw [UInt32.le_iff_toNat_le]; omega
 
-theorem body_run (checked : checkBody code pc bits = true)
-    (cursor : Cursor regs base src dst index len bias) (data : Bytes)
+theorem iterate_forward {exit : UInt32} {cost : Nat} (invariant : UInt32 → (Reg → UInt32) → Prop)
+    (step : ∀ pos state memory, invariant pos state → pos < len →
+      Range base src dst pos len bits readable writable →
+      ∃ nextRegs, RV32Permissions.run code readable writable cost ⟨⟨pc, state⟩, memory⟩ =
+        some ⟨⟨if pos + 1 = len then exit else pc, nextRegs⟩,
+          put memory (base + (dst + pos)) (memory (base + (src + pos)))⟩ ∧ invariant (pos + 1) nextRegs)
+    (cursor : invariant index regs) (data : Bytes)
     (range : Range base src dst index len bits readable writable) (more : index < len) :
-    ∃ finalRegs, RV32Permissions.run code readable writable (12 * (len.toNat - index.toNat))
-      ⟨⟨pc, regs⟩, data⟩ = some ⟨⟨pc + 42, finalRegs⟩,
-        forward data base src dst index (len.toNat - index.toNat)⟩ ∧ Preserved regs finalRegs := by
+    ∃ finalRegs, RV32Permissions.run code readable writable (cost * (len.toNat - index.toNat))
+      ⟨⟨pc, regs⟩, data⟩ = some ⟨⟨exit, finalRegs⟩,
+        forward data base src dst index (len.toNat - index.toNat)⟩ ∧ invariant len finalRegs := by
   generalize remaining : len.toNat - index.toNat = count
   induction count generalizing regs data index with
   | zero => exfalso; rw [UInt32.lt_iff_toNat_lt] at more; omega
   | succ count ih =>
-    obtain ⟨hs, hd⟩ := range.bounds more
-    obtain ⟨read, writeOK⟩ := range.access index (UInt32.le_refl _) more
-    have ran := body_step checked cursor data hs hd read writeOK
-    have kept : ∀ address value, Preserved regs (advance regs address value) := by
-      intro address value reg tmp counter byte
-      simp [advance, tmp, counter, byte]
+    obtain ⟨out, ran, kept⟩ := step index regs data cursor more range
     have limit := len.toNat_lt
     have below := UInt32.lt_iff_toNat_lt.mp more
     have next : (index + 1).toNat = index.toNat + 1 := by
@@ -60,16 +60,35 @@ theorem body_run (checked : checkBody code pc bits = true)
       have eq := congrArg UInt32.toNat last
       have done : count = 0 := by omega
       subst count
-      exact ⟨_, ran, kept _ _⟩
+      rw [last] at kept
+      exact ⟨_, ran, kept⟩
     · rw [ite_eq_right last] at ran
       have different := mt UInt32.toNat_inj.mp last
       have continues : index + 1 < len := by rw [UInt32.lt_iff_toNat_lt]; omega
       rw [RV32Permissions.run_append ran]
-      obtain ⟨out, result, frame⟩ := ih (cursor.advance_cursor (base + (dst + index))
-        (data (base + (src + index)))) (put data (base + (dst + index)) (data (base + (src + index))))
+      exact ih kept (put data (base + (dst + index)) (data (base + (src + index))))
         (range.next more) continues (by omega)
-      exact ⟨out, result, fun reg tmp counter byte => (frame reg tmp counter byte).trans
-        (kept _ _ reg tmp counter byte)⟩
+
+theorem body_run (checked : checkBody code pc bits = true)
+    (cursor : Cursor regs base src dst index len bias) (data : Bytes)
+    (range : Range base src dst index len bits readable writable) (more : index < len) :
+    ∃ finalRegs, RV32Permissions.run code readable writable (12 * (len.toNat - index.toNat))
+      ⟨⟨pc, regs⟩, data⟩ = some ⟨⟨pc + 42, finalRegs⟩,
+        forward data base src dst index (len.toNat - index.toNat)⟩ ∧ Preserved regs finalRegs := by
+  suffices result : ∃ finalRegs, RV32Permissions.run code readable writable (12 * (len.toNat - index.toNat))
+      ⟨⟨pc, regs⟩, data⟩ = some ⟨⟨pc + 42, finalRegs⟩,
+        forward data base src dst index (len.toNat - index.toNat)⟩ ∧
+      Cursor finalRegs base src dst len len bias ∧ Preserved regs finalRegs by
+    obtain ⟨out, ran, _, kept⟩ := result
+    exact ⟨out, ran, kept⟩
+  refine iterate_forward (fun pos state => Cursor state base src dst pos len bias ∧ Preserved regs state)
+    ?_ ⟨cursor, fun _ _ _ _ => rfl⟩ data range more
+  intro pos state memory current below bounds
+  obtain ⟨hs, hd⟩ := bounds.bounds below
+  obtain ⟨read, writeOK⟩ := bounds.access pos (UInt32.le_refl _) below
+  refine ⟨_, body_step checked current.1 memory hs hd read writeOK, current.1.advance_cursor _ _, ?_⟩
+  intro reg tmp counter byte
+  simp [advance, tmp, counter, byte, current.2 reg tmp counter byte]
 
 theorem body_return (checked : checkBody code pc bits = true)
     (cursor : Cursor regs base src dst index len bias) (data : Bytes)

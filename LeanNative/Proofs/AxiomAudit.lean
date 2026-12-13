@@ -19,6 +19,7 @@ import LeanNative.Semantics.RV32ArenaSource
 import LeanNative.Semantics.RV32ArenaLookup
 import LeanNative.Semantics.RV32ArenaUpdate
 import LeanNative.Semantics.RV32ForwardEntry
+import LeanNative.Semantics.RV32ForwardPair
 import LeanNative.Semantics.RV32ArenaRecurrence
 import LeanNative.Semantics.RV32RangeReject
 import LeanNative.Proofs.RV32LoopWrappers
@@ -335,6 +336,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ForwardBytes.body_step
   , ``LeanNative.RV32ForwardBytes.Range.bounds
   , ``LeanNative.RV32ForwardBytes.Range.next
+  , ``LeanNative.RV32ForwardBytes.iterate_forward
+  , ``LeanNative.RV32ForwardBytes.pair_step
+  , ``LeanNative.RV32ForwardBytes.pair_run
   , ``LeanNative.RV32ForwardBytes.body_run
   , ``LeanNative.RV32ForwardBytes.body_return
   , ``LeanNative.RV32ForwardBytes.Kernel.loaded_suffix

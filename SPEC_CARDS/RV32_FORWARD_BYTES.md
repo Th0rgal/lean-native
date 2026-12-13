@@ -27,6 +27,16 @@ except possibly x5, x6 and x11 through x17. The final memory represents the
 source result and equals `forward` everywhere. `forward_frame` gives the
 outside-destination frame. Instruction counts are not cycle measurements.
 
+**Reuse.** `iterate_forward` factors out the induction. Each schedule must
+prove one exact machine iteration, including the back edge or exit, byte
+effect and invariant preservation. `body_run` instantiates it for the
+shifted cursor above. `pair_run` instantiates it for independent source
+and destination offsets and a source-end sentinel, with 11 instructions
+per byte. Only x12 through x15 may change in this second body. Its entry
+requires `PairCursor`; it stops before the exit jump. This is not a second
+ABI-entry theorem. `scripts/check_arena_copy.py` in the signer checkout
+replays the second body and rejects 36 mutations of fetched bytes.
+
 **Evidence.** Build `lake build LeanNative.Proofs.AxiomAudit` and run
 `python3 -B scripts/check_arena_lookup.py` in the sibling signer checkout.
 The application supplies the source equations and linked bytes. Flipping bit
