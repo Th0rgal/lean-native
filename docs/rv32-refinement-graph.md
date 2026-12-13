@@ -1,5 +1,14 @@
 # RV32 refinement graph
 
+## Checked arena with paired RV32 registers
+
+`RV32PairSource.Recurrence.represents` connects descending `USize` copy and
+XOR on one mutable array to `RV32WriteLoop.stores`, including overlap.
+Separately, `RV32PairWindow.loaded_run` and `indices` validate the index
+calculation in first and steady iterations. The missing edge is execution
+from ABI entry through the ordered memory operations and loop to return.
+See the [paired arena spec card](../SPEC_CARDS/RV32_PAIR_ARENA.md).
+
 At `68c5de6`, the longest compiler proofs start with an LNIR0 evaluation and end with execution in the project's LLVM subset. The neighboring repositories supply a second graph starting at selected linked bytes. Joining them requires identifying the emitted program, its target ABI and runtime, and its behavior after LLVM optimization and linking. The journal selector already has a shorter, direct proof from loaded bytes to a Lean function.
 
 ## Source to LLVM at the audit revision

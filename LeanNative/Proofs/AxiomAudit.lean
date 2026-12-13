@@ -21,6 +21,8 @@ import LeanNative.Semantics.RV32ArenaUpdate
 import LeanNative.Semantics.RV32ForwardEntry
 import LeanNative.Semantics.RV32PairEntry
 import LeanNative.Semantics.RV32PairIndex
+import LeanNative.Semantics.RV32PairWindow
+import LeanNative.Semantics.RV32PairSource
 import LeanNative.Semantics.RV32CheckedStores
 import LeanNative.Semantics.RV32StoreQuad
 import LeanNative.Proofs.RV32PacketImages
@@ -363,6 +365,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32PairIndex.decrement
   , ``LeanNative.RV32PairIndex.guard_test
   , ``LeanNative.RV32PairIndex.iteration_index
+  , ``LeanNative.RV32PairWindow.checked_run
+  , ``LeanNative.RV32PairWindow.indices
+  , ``LeanNative.RV32PairWindow.loaded_run
+  , ``LeanNative.RV32PairSource.Recurrence.represents
   , ``LeanNative.RV32CheckedStores.Kernel.apply_represents
   , ``LeanNative.RV32CheckedStores.Kernel.stream_represents
   , ``LeanNative.RV32CheckedStores.Policy.frame
@@ -1545,7 +1551,8 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32ArenaViews).isPrefixOf name || (`LeanNative.RV32ArenaGuard).isPrefixOf name ||
       (`LeanNative.RV32ForwardBytes).isPrefixOf name ||
       (`LeanNative.RV32RangeGuard).isPrefixOf name ||
-      (`LeanNative.RV32PairIndex).isPrefixOf name ||
+      (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
+      (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32CheckedStores).isPrefixOf name ||
       (`LeanNative.RV32StoreTrace).isPrefixOf name ||
       (`LeanNative.RV32Packet).isPrefixOf name
