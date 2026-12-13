@@ -23,7 +23,24 @@ theorem block_witness (regs : Reg → UInt32) (data : Bytes) (top : regs 2 = 16)
   rw [ran]
   simp [program, finish, width, State.read, update, value, Op.eval, top]
 
+private def shifts : Fetch := fun addr =>
+  ([0x13, 0x15, 0x84, 0x01, 0x93, 0x55, 0x85, 0x00] : List UInt8)[addr.toNat]?
+
+theorem shift_witness (regs : Reg → UInt32) (data : Bytes) (allowed : Writable) :
+    (RV32Memory.run shifts allowed 2 ⟨⟨0, regs⟩, data⟩).map
+      (fun final => (final.cpu.pc, final.cpu.read 11, final.data)) =
+      some ((8 : UInt32), (regs 8 <<< (24 : UInt32)) >>> (8 : UInt32), data) := by
+  let block : List Assignment := [⟨10, .shiftWord true 8 24⟩, ⟨11, .shiftWord false 10 8⟩]
+  have ran := validate (regs := regs) (allowed := allowed)
+    (by decide +kernel : check shifts 0 block = true) (by simp [block, Permits]) data
+  change (RV32Memory.run shifts _ block.length _).map _ = _
+  rw [ran]
+  rfl
+
 theorem block_mutants :
+    check shifts 0 [⟨10, .shiftWord true 10 24⟩] = false ∧
+    check shifts 4 [⟨11, .shiftWord true 10 8⟩] = false ∧
+    check shifts 4 [⟨11, .shiftWord false 10 7⟩] = false ∧
     check (fun addr => ([0x13, 0x06, 0x96, 0xf7] : List UInt8)[addr.toNat]?) 0
       [⟨12, .addWord 12 0xffffff79⟩] = true ∧
     check (fun addr => ([0x13, 0x06, 0x96, 0xf7] : List UInt8)[addr.toNat]?) 0

@@ -12,6 +12,7 @@ inductive Action where
   | addWord (src : Reg) (imm : UInt32)
   | addi (imm : UInt32)
   | shift (left : Bool) (amount : Fin 32)
+  | shiftWord (left : Bool) (src : Reg) (amount : Fin 32)
   | reload (offset : UInt32)
 
 structure Assignment where
@@ -19,7 +20,7 @@ structure Assignment where
   action : Action
 
 def width : Action → UInt32
-  | .binary false .. | .immediate .. | .addWord .. => 4
+  | .binary false .. | .immediate .. | .addWord .. | .shiftWord .. => 4
   | _ => 2
 
 def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
@@ -31,6 +32,8 @@ def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
   | .addWord src imm => decide (fetchInst fetch pc = some (.immediate dst src imm))
   | .addi imm => decide (fetchInst fetch pc = some (.addi dst imm))
   | .shift left amount => decide (fetchInst fetch pc = some (.cshift left dst amount))
+  | .shiftWord true src amount => decide (fetchInst fetch pc = some (.slli dst src amount))
+  | .shiftWord false src amount => decide (fetchInst fetch pc = some (.srli dst src amount))
   | .reload offset => decide (fetchInst fetch pc = none ∧ storeAt fetch pc = none ∧
       stackAt fetch pc = some ⟨false, dst, offset⟩)
 
@@ -54,6 +57,8 @@ def value (word : UInt32 → UInt32) (regs : Reg → UInt32) (assign : Assignmen
   | .shift left amount =>
     if left then read assign.dst <<< UInt32.ofNat amount.val
     else read assign.dst >>> UInt32.ofNat amount.val
+  | .shiftWord left src amount =>
+    if left then read src <<< UInt32.ofNat amount.val else read src >>> UInt32.ofNat amount.val
   | .reload offset => word offset
 
 def update (word : UInt32 → UInt32) (regs : Reg → UInt32) (assign : Assignment) (reg : Reg) :=
@@ -88,6 +93,9 @@ theorem validate {fetch : Fetch} {allowed : Writable} {pc : UInt32} {regs : Reg 
       cases action with
       | binary short op left right =>
         cases short <;> simp [matchesAt] at head <;>
+          simp [RV32Memory.step, RV32Leaf.step, head.2] <;> rfl
+      | shiftWord left src amount =>
+        cases left <;> simp [matchesAt] at head <;>
           simp [RV32Memory.step, RV32Leaf.step, head.2] <;> rfl
       | reload offset =>
         simp [matchesAt] at head

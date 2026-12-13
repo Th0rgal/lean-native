@@ -103,6 +103,7 @@ def pureKernelTheorems : List Name :=
   [ ``LeanNative.RV32Leaf.alu_return
   , ``LeanNative.RV32Block.validate
   , ``LeanNative.RV32Block.block_witness
+  , ``LeanNative.RV32Block.shift_witness
   , ``LeanNative.RV32Block.block_mutants
   , ``LeanNative.RV32Memory.lift_run
   , ``LeanNative.RV32Memory.load_next

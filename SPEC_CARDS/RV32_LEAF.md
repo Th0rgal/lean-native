@@ -87,7 +87,9 @@ against immutable fetch at the actual mixed-width PCs. It rejects writes to
 initial register files and byte memories meeting these checks, running exactly
 the list length produces the assignment fold, the computed end PC and unchanged
 data. Register zero reads as zero and ignores writes. `block_witness` reloads
-a word, increments it and XORs another register. `block_mutants` rejects a
+a word, increments it and XORs another register. `shift_witness` composes
+full-width SLLI and SRLI with distinct source and destination registers.
+`block_mutants` rejects the wrong shift source, direction or amount, a
 changed stack offset, a truncated instruction, a stack pointer update and a
 missing permission. The caller must separately prove that the fold implements
 the intended source expression. No stores, branches or calls in this fragment.
