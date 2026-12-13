@@ -24,10 +24,22 @@ The load returns the zero-extended byte and leaves memory unchanged. The store
 returns the base and changes only the indexed byte. Fetch and data are separate.
 This does not prove a compiler's argument marshalling or alias discipline.
 
+**Outcomes.** `Placed.failure` characterizes `none` on valid inputs exactly
+by denial of the required read or write. The proof uses complementary
+permission maps: a successful run under both would use only register
+instructions, contradicting the byte effect on two constant memories.
+`uget_outcome` and `uset_outcome` expose the exact register result including
+scratch registers. On denied stores the represented updated array describes
+only a hypothetical write, not a returned machine. `source_rejected` and
+`index_rejected` distinguish a guard rejection from permission denial.
+No fault handler or trap guarantee follows from `none`.
+
 **Replay.** `lake build LeanNative.Proofs.AxiomAudit` checks the generic
 theorems. With sibling `verity-signer` and `lean-native` checkouts, run
 `python3 -B ../verity-signer/scripts/check_arena_runtime.py` for two concrete
-linked placements, mutation checks and a semantic refutation. That standalone
+linked placements, last-byte access, denial, mutation checks and semantic
+refutations of both missing high-word checks. The arena symbol is absolute;
+its storage comes from the memory model, not an allocated ELF segment. That standalone
 test link is not a deployed or LTO-inlined helper. The ELF extractor, loader,
 hardware, traps and ISA correspondence are outside the claim.
 
