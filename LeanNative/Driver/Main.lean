@@ -1,4 +1,5 @@
 import LeanNative
+import LeanNative.Driver.Telemetry
 
 namespace LeanNative.Driver
 
@@ -206,10 +207,12 @@ def runMain (args : List String) : IO UInt32 := do
       let optFlag := findFlagVal rest "--opt" "-O3"
       let ltoMode := findFlagVal rest "--lto" "off"
       let recPath := findFlagVal rest "--backend-receipt" ""
+      let start ← IO.monoMsNow
       let (_, _, recp) ← buildExecutable srcPath outBin mode TargetArch.hostDefault optFlag ltoMode
       if !recPath.isEmpty then
         IO.FS.writeFile recPath (recp.toJson ++ "\n")
       IO.println recp.toJson
+      Telemetry.emit recp ((← IO.monoMsNow) - start)
       return 0
     | "optimize" :: rest =>
       let some srcPath := positionalInput? rest
