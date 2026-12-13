@@ -80,6 +80,12 @@ missing final byte prevents completion.
 The branch fixture skips or executes an increment before returning. It checks
 both directions, a reversed condition and a negative displacement.
 
+**Zca C.ANDI.** `candi_witness` checks in-place masking in x8 through x15,
+including a zero mask and sign extension of a six-bit immediate. `candi_mutants`
+rejects zero extension, a four-byte advance, wrong register bank, wrong quadrant
+and confusion with the unsupported arithmetic shift. This extends `advance`,
+not the six-byte shape accepted by `validate`.
+
 **RV32I SRLI.** `srli_fields` covers the five-bit shift amount and register
 fields. `srli_invalid` checks SRAI, a reserved upper bit, an oversized input
 and distinguishes SLLI from SRLI. In `srli_witness`, fetching `13 d4 04 01` at PC

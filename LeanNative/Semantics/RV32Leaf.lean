@@ -44,6 +44,7 @@ inductive Inst where
   | branch (onLess : Bool) (src1 src2 : Reg) (offset : UInt32)
   | equality (compressed onEqual : Bool) (src1 src2 : Reg) (offset : UInt32)
   | jr (src : Reg)
+  | candi (dst : Reg) (imm : UInt32)
   deriving DecidableEq, Repr
 
 def regAt (bits shift : Nat) : Reg := ⟨bits / 2 ^ shift % 32, Nat.mod_lt _ (by decide)⟩
@@ -102,6 +103,9 @@ def decode16 (half : Nat) : Option Inst := do
     let offset := UInt32.ofNat (low + mid + half / 256 % 2 * 1024)
     return .jump (offset - (if half / 4096 % 2 = 1 then 2048 else 0))
   let kind := half / 8192
+  if kind = 4 ∧ half / 1024 % 4 = 2 ∧ half % 4 = 1 then
+    let imm := UInt32.ofNat (half / 4 % 32) - (if half / 4096 % 2 = 1 then 32 else 0)
+    return .candi (regAt (8 + half / 128 % 8) 0) imm
   if (kind = 0 ∨ kind = 2 ∨ kind = 3) ∧ half % 4 = 1 then
     if kind = 3 ∧ src = 2 then
       let low := half / 64 % 2 * 16 + half / 4 % 2 * 32 + half / 32 % 2 * 64
@@ -170,6 +174,8 @@ def execute (state : State) (inst : Inst) : State :=
     { state.write dst value with pc := state.pc + 2 }
   | .aluImm op dst src imm =>
     { state.write dst (op.eval (state.read src) imm) with pc := state.pc + 4 }
+  | .candi dst imm =>
+    { state.write dst (state.read dst &&& imm) with pc := state.pc + 2 }
   | .jump offset => { state with pc := state.pc + offset }
   | .equality compressed onEqual src1 src2 offset =>
     let taken := decide (state.read src1 = state.read src2) == onEqual

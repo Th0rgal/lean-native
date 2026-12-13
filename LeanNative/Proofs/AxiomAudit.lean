@@ -167,6 +167,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Leaf.caddi16sp_boundaries
   , ``LeanNative.RV32Leaf.caddi16sp_fields
   , ``LeanNative.RV32Leaf.caddi16sp_reserved_zero
+  , ``LeanNative.RV32Leaf.candi_witness
+  , ``LeanNative.RV32Leaf.candi_mutants
   , ``LeanNative.RV32Leaf.caddi16sp_field_mutants
   , ``LeanNative.RV32Leaf.caddi16sp_witness
   , ``LeanNative.RV32Leaf.caddi16sp_mutant

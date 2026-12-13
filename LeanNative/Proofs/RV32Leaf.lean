@@ -209,4 +209,16 @@ theorem immediate_mutants :
     observeSrli [0x13, 0xf4, 0x04, 0x80] ≠ some (0x104, 0x800, 0x8001abcd, 0) ∧
     decode32 0xfff4b467 = none ∧ decode32 0x1fff4b413 = none := by decide +kernel
 
+theorem candi_witness :
+    decode16 0x8bfd = some (.candi 15 31) ∧
+    observeSrli [0x05, 0x88] = some (0x102, 1, 0x8001abcd, 0) ∧
+    observeSrli [0x81, 0x98] = some (0x102, 7, 0x8001abc0, 0) ∧
+    observeSrli [0x81, 0x88] = some (0x102, 7, 0, 0) := by decide +kernel
+
+theorem candi_mutants :
+    observeSrli [0x81, 0x98] ≠ some (0x102, 7, 0, 0) ∧
+    observeSrli [0x05, 0x88] ≠ some (0x104, 1, 0x8001abcd, 0) ∧
+    decode16 0x8804 = none ∧ decode16 0x8405 = none ∧
+    decode16 0x8805 ≠ some (.candi 0 1) := by decide +kernel
+
 end LeanNative.RV32Leaf
