@@ -1,4 +1,4 @@
-import LeanNative.Semantics.RV32Memory
+import LeanNative.Semantics.RV32MemoryLocality
 
 set_option autoImplicit false
 
@@ -126,5 +126,17 @@ theorem compact_mutants :
     (readOnlyWord (fun _ => some 0) (fun _ => false) 33).isNone = true ∧
     (compactAt (fun _ => some 0x40) 1).isNone = true ∧
     (compactAt (fun addr => ([0x08, 0xc1] : List UInt8)[addr.toNat]?) 0).isNone = true := by decide +kernel
+
+/-- The extra writable byte changes neither the store nor the adjacent sentinel. -/
+theorem widen_store_witness :
+    ∃ final, run image (· == 31) 1 initial = some final ∧
+      run image (fun p => decide (p = 31 ∨ p = 32)) 1 initial = some final ∧
+      final.data 31 = 52 ∧ final.data 32 = initial.data 32 := by
+  refine ⟨_, rfl, run_widen (a := (· == 31)) (fun p h => by simp_all) rfl, rfl, rfl⟩
+
+/-- Extending RAM away from the table succeeds; granting its last byte breaks the read. -/
+theorem mapped_widen_boundary :
+    (mappedRun compactImage table (· == 36) 2 initial).map (·.cpu.pc) = some 0x80001234 ∧
+    (mappedRun compactImage table (· == 35) 2 initial).isNone = true := by decide +kernel
 
 end LeanNative.RV32Memory

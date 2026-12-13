@@ -136,6 +136,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Memory.compact_jump
   , ``LeanNative.RV32Memory.compact_fields
   , ``LeanNative.RV32Memory.compact_mutants
+  , ``LeanNative.RV32Memory.run_frame
+  , ``LeanNative.RV32Memory.mappedRun_frame
+  , ``LeanNative.RV32Memory.run_widen
+  , ``LeanNative.RV32Memory.mappedRun_widen
+  , ``LeanNative.RV32Memory.widen_store_witness
+  , ``LeanNative.RV32Memory.mapped_widen_boundary
   , ``LeanNative.RV32Memory.write_frame
   , ``LeanNative.RV32Memory.store_witness
   , ``LeanNative.RV32Memory.store_denied
