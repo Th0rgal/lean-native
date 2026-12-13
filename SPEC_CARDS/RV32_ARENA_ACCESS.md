@@ -40,3 +40,13 @@ memory and registers outside a0 to a2 and return to the masked link. No
 invalid-pointer behavior is claimed. `scripts/check_arena_lookup.py` in the
 signer checkout instantiates the theorem on a linked Lean definition and
 checks a changed fallback with data access disabled.
+
+**Flagging store.** `checkUpdate` checks a 64-byte mixed-width schedule,
+including both stores, the immediate marker and the in-range flag offset.
+`update_correct` needs the represented array, base in a0 and write permission
+only at the selected target. In ten steps it stores the low byte of a2 at
+the offset in a1 if in range, otherwise the marker at the flag. The result
+represents `update`; every other memory address and all registers except a1
+and a3 are unchanged. The masked link is the final PC. This is not a claim
+that the flag is reserved, sticky or checked by the caller. The same replay
+also checks an adjacent-byte redirection on the out-of-range path.

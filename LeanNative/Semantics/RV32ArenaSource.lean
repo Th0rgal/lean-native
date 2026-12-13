@@ -34,6 +34,25 @@ theorem Placed.uget (placed : Placed pc bytes base bits false) (loaded : Loaded 
   rw [pos, ← Option.some.inj byte]
   rfl
 
+theorem put_set (initial : Represents data base arena) (index : Nat) (value : UInt8)
+    (inside : index < arena.size) :
+    Represents (put data (addr base index) value) base (arena.set index value inside) ∧
+      ∀ address, address ≠ addr base index → put data (addr base index) value address = data address := by
+  have size : (arena.set index value inside).size = arena.size := by
+    simp only [ByteArray.size, ByteArray.data_set, Array.size_set]
+  refine ⟨⟨by rw [size]; exact initial.fits, fun other bound => ?_⟩, fun address different => ?_⟩
+  · rw [size] at bound
+    rw [ByteArray.data_set, Array.getElem?_set]
+    by_cases same : index = other
+    · subst other; simp [put]
+    have different : addr base other ≠ addr base index := by
+      intro eq
+      have conflict := congrArg UInt32.toNat eq
+      rw [addr_nat initial.fits inside, addr_nat initial.fits bound] at conflict
+      omega
+    rw [ite_eq_right same, initial.byte other bound, put, ite_eq_right different]
+  · simp [put, different]
+
 theorem Placed.uset (placed : Placed pc bytes base bits true) (loaded : Loaded fetch pc bytes)
     (initial : Represents data base arena) (extent : arena.size = 2^bits.val)
     (index : USize) (inside : index.toNat < arena.size) (ptr : regs 10 = base)
@@ -48,19 +67,6 @@ theorem Placed.uset (placed : Placed pc bytes base bits true) (loaded : Loaded f
   change Represents (put data (base + regs 11) (regs 13).toUInt8) base
     (arena.set index.toNat (regs 13).toUInt8 inside) ∧ _
   rw [pos]
-  have size : (arena.set index.toNat (regs 13).toUInt8 inside).size = arena.size := by
-    simp only [ByteArray.size, ByteArray.data_set, Array.size_set]
-  refine ⟨⟨by rw [size]; exact initial.fits, fun other bound => ?_⟩, fun address different => ?_⟩
-  · rw [size] at bound
-    rw [ByteArray.data_set, Array.getElem?_set]
-    by_cases same : index.toNat = other
-    · subst other; simp [put]
-    have different : addr base other ≠ addr base index.toNat := by
-      intro eq
-      have conflict := congrArg UInt32.toNat eq
-      rw [addr_nat initial.fits inside, addr_nat initial.fits bound] at conflict
-      omega
-    rw [ite_eq_right same, initial.byte other bound, put, ite_eq_right different]
-  · simp [put, different]
+  exact put_set initial index.toNat (regs 13).toUInt8 inside
 
 end LeanNative.RV32ArenaGuard
