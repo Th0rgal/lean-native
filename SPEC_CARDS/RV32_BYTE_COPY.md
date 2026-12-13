@@ -53,3 +53,41 @@ input only generates fixtures. Neither C semantics nor Lean source lowering
 is assumed or proved. ELF extraction and actual loading remain trusted.
 `copy_mutants` checks wrong offsets, premature pointer reuse, wrong return
 and truncation; `range_edges` covers overlap and address-space boundaries.
+
+## Lean ByteArray to linked bytes
+
+Run `lake env python3 -B scripts/check_rv32_buffers.py`, then
+`lake build LeanNative.Proofs.AxiomAudit`. The first command builds the
+compiler and proof dependencies, emits LLVM from `LeanNative/Tests/RV32Buffers.lean`,
+links the fixture adapter with Clang/LLD 18 LTO for RV32IM and compares the
+checked symbol images to `LeanNative/Proofs/RV32BufferImages.lean`. `--write`
+refreshes them only after kernel checking. The second command replays the
+committed proofs and semantic counterexamples without invoking LLVM.
+
+`RV32Buffers.source_correct` quantifies over any `Kernel last` with a proof
+of `Copies last fn` and a successful `checkImage`. `rv32_buffer` proves both
+for unrolled `ByteArray.get`/`set` prefixes of 1, 2 and 4 bytes. `Copies`
+is a source-only equation on sizes and optional array elements, not a
+machine-execution premise. The checker requires a four-byte aligned, full-word,
+nonwrapping image ending exactly at return. `checkCopy_loaded` transports
+the checks to any surrounding fetch map containing those bytes, preserving
+decoder priority. `Implements` also provides an isolated loading witness.
+
+The caller supplies disjoint, nonwrapping flat byte regions representing the
+entire arrays, with destination in a0 and source in a1. Only the copied prefix
+must be readable at source and writable at destination. All other incoming
+registers are arbitrary. The final destination represents the named Lean result,
+including its original length and unchanged suffix. The source remains represented.
+The theorem also retains the frame, masked return, exact step count and conditional
+code preservation above. `wrong_definition` and `wrong_store` refute `Implements`
+itself on a concrete nonempty input, even when the shifted store is permitted.
+
+This is a dedicated freestanding ABI, **not** Lean heap-object or reference-count
+compatibility. The destination must be available for in-place update. Sizes and
+bounds proofs are logical inputs, not checked by the machine. The test-only
+`scripts/rv32_flat_buffers.ll` treats boxed constants as offsets and lowers
+the array calls to raw memory. Never link it into a managed runtime. The
+adapter, RV64 IR retargeting, LTO and linker need not be correct for the
+theorem: the final symbol bytes are checked independently. Source/module identity,
+ELF extraction, actual loading, platform permissions and ISA fidelity remain
+boundaries. This does not yet cover dynamic lengths, loops or the signer.

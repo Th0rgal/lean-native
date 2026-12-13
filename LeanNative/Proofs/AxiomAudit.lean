@@ -4,6 +4,7 @@ import LeanNative.Proofs.RV32Memory
 import LeanNative.Proofs.RV32Block
 import LeanNative.Proofs.RV32Scalar
 import LeanNative.Proofs.RV32ByteCopy
+import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32Spill
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
@@ -160,6 +161,15 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32CopyRange.copy_two_checked
   , ``LeanNative.RV32CopyRange.copy_mutants
   , ``LeanNative.RV32CopyRange.range_edges
+  , ``LeanNative.RV32CopyRange.checkCopy_loaded
+  , ``LeanNative.RV32Buffers.source_correct
+  , ``LeanNative.RV32Buffers.copyOne_correct
+  , ``LeanNative.RV32Buffers.copyTwo_correct
+  , ``LeanNative.RV32Buffers.copyFour_correct
+  , ``LeanNative.RV32Buffers.wrong_source
+  , ``LeanNative.RV32Buffers.wrong_store
+  , ``LeanNative.RV32Buffers.wrong_definition
+  , ``LeanNative.RV32Buffers.rejected_images
   , ``LeanNative.RV32Kernels.minimum_correct
   , ``LeanNative.RV32Kernels.maximum_correct
   , ``LeanNative.RV32Kernels.difference_correct

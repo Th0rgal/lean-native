@@ -104,6 +104,10 @@ private theorem image_ext {pc : UInt32} {bytes : List UInt8} {fetch : Fetch}
   rw [UInt32.ofNat_toNat, UInt32.add_comm, UInt32.sub_add_cancel] at h
   exact h
 
+theorem halfword_loaded {pc entry : UInt32} {bytes : List UInt8} {fetch : Fetch} {value : Nat}
+    (loaded : Loaded fetch pc bytes) (found : halfword (image pc bytes) entry = some value) :
+    halfword fetch entry = some value := halfword_ext (image_ext loaded) found
+
 theorem fetch_loaded {pc entry : UInt32} {bytes : List UInt8} {fetch : Fetch} {inst : Inst}
     (loaded : Loaded fetch pc bytes) (found : fetchInst (image pc bytes) entry = some inst) :
     fetchInst fetch entry = some inst := inst_ext (image_ext loaded) found

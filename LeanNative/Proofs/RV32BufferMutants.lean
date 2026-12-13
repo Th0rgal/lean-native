@@ -1,0 +1,60 @@
+import LeanNative.Proofs.RV32BufferImages
+
+set_option autoImplicit false
+
+namespace LeanNative.RV32Buffers
+
+open RV32Leaf RV32Memory RV32CopyRange RV32Scalar
+
+private def sample : Machine :=
+  ⟨⟨copyOnePC, fun reg => if reg = 11 then 0x100 else 0x200⟩,
+    fun address => if address = 0x100 then 0x52 else 0⟩
+
+private def writes (address : UInt32) := address == 0x200 || address == 0x201
+
+private theorem observed {bytes : List UInt8} {fn : Kernel 0}
+    (verified : Implements copyOnePC bytes 0 fn) :
+    (RV32Permissions.run (image copyOnePC bytes) (· == 0x100) writes 3 sample).map
+      (fun state => state.data 0x200) =
+      (fn ⟨#[0]⟩ ⟨#[0x52]⟩ (by decide) (by decide)).data[0]? := by
+  have dst : Represents sample.data (sample.cpu.read 10) ⟨#[0]⟩ := by
+    refine ⟨by decide, ?_⟩
+    intro index small
+    change index < 1 at small
+    have : index = 0 := by omega
+    subst index
+    rfl
+  have src : Represents sample.data (sample.cpu.read 11) ⟨#[0x52]⟩ := by
+    refine ⟨by decide, ?_⟩
+    intro index small
+    change index < 1 at small
+    have : index = 0 := by omega
+    subst index
+    rfl
+  obtain ⟨final, ran, _, target, _, size, output, _⟩ :=
+    verified.2 _ verified.1 sample rfl (· == 0x100) writes _ _ (by decide) (by decide)
+      dst src (by unfold Separate; decide) (by intro index small; cases Nat.eq_zero_of_le_zero small; decide)
+  rw [target] at output
+  rw [show 3 = (0 + 1) * 2 + 1 from rfl, ran, Option.map_some]
+  exact (output.byte 0 (by rw [size]; decide)).symm
+
+theorem wrong_store : ¬ Implements copyOnePC (copyOneBytes.set 4 0xa3) 0 copyOne := by
+  intro claimed
+  have mismatch := observed claimed
+  revert mismatch
+  decide +kernel
+
+theorem wrong_definition : ¬ Implements copyOnePC copyOneBytes 0 (fun dst _ _ _ => dst) := by
+  intro claimed
+  have mismatch := observed claimed
+  revert mismatch
+  decide +kernel
+
+theorem rejected_images :
+    checkImage copyTwoPC (copyTwoBytes.set 10 5) 1 = false ∧
+    checkImage copyFourPC (copyFourBytes.set 33 0) 3 = false ∧
+    checkImage copyOnePC (copyOneBytes ++ [0, 0, 0, 0]) 0 = false ∧
+    checkImage 0xfffffffc copyOneBytes 0 = false ∧
+    checkImage 2 copyOneBytes 0 = false := by decide +kernel
+
+end LeanNative.RV32Buffers
