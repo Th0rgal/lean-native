@@ -8,6 +8,9 @@ namespace LeanNative.RV32WriteLoop
 
 open RV32Leaf RV32Scalar RV32Memory
 
+private def xorReversed (pc : UInt32) (bytes : List UInt8) : Bool :=
+  decide (fetchInst (image pc bytes) (pc + 32) = some (.alu .xor 11 14 16))
+
 def bodyCheck (pc : UInt32) (bytes : List UInt8) (isXor : Bool) : Bool :=
   let code := image pc bytes
   decide (fetchInst code (pc + 12) = some (.alu .add 14 12 11)) &&
@@ -16,7 +19,8 @@ def bodyCheck (pc : UInt32) (bytes : List UInt8) (isXor : Bool) : Bool :=
     decide (fetchInst code (pc + 20) = some (.alu .add 15 13 11)) &&
     RV32ReadLoaded.check code (pc + 24) ⟨15, 16, 0⟩ &&
     decide (fetchInst code (pc + 28) = some (.immediate 17 11 0xffffffff) ∧
-      fetchInst code (pc + 32) = some (.alu .xor 11 16 14)) &&
+      fetchInst code (pc + 32) = some (.alu .xor 11
+        (if xorReversed pc bytes then 14 else 16) (if xorReversed pc bytes then 16 else 14))) &&
     RV32WriteLoaded.check code (pc + 36) ⟨15, 11, 0⟩ &&
     decide (fetchInst code (pc + 40) = some (.immediate 11 17 0) ∧
       fetchInst code (pc + 44) = some (.equality false false 17 0 0xffffffe0))
@@ -33,6 +37,8 @@ theorem iteration {pc : UInt32} {bytes : List UInt8} {isXor : Bool}
   cases isXor <;>
     simp [bodyCheck, RV32ReadLoaded.check, RV32WriteLoaded.check] at checked <;>
     simp at readDst
+  case' true =>
+    cases order : xorReversed pc bytes <;> simp [order] at checked
   all_goals
     obtain ⟨initial, middle, move, back⟩ := checked
     simp [*, bodySteps, RV32Permissions.run, RV32Permissions.step, RV32Leaf.step,

@@ -68,7 +68,13 @@ theorem or_not_xor : ¬ Executes xorBytesPC (xorBytesBytes.set 33 0x65) xorBytes
   change some (0 : UInt8) = some (final.data 0xffffffff) at byte
   exact (by decide : (0 : UInt8) ≠ 1) (Option.some.inj (byte.trans actual))
 
+theorem reversed_xor : Placed xorBytesPC ((xorBytesBytes.set 34 7).set 35 1)
+    xorBytesComm true (steps true) 52 := by
+  rv32_write_loop xorBytesComm
+
 theorem rejected_images :
+    checkImage xorBytesPC (xorBytesBytes.set 34 0xe7) = false ∧
+    checkImage xorBytesPC ((xorBytesBytes.set 34 8).set 35 1) = false ∧
     checkImage copyBytesPC (copyBytesBytes.modify 25 (· ^^^ 128)) = false ∧
     checkImage xorBytesPC (xorBytesBytes.modify 21 (· ^^^ 128)) = false ∧
     checkImage xorBytesPC (xorBytesBytes.modify 26 (· ^^^ 1)) = false ∧
@@ -109,12 +115,12 @@ private def pairRegs (reg : Reg) : UInt32 :=
   if reg = 10 then 0x100 else if reg = 11 then 2 else if reg = 12 then 0x200 else 0x400
 
 theorem partial_xor {fetch : Fetch} (mapped : Loaded fetch xorBytesPC xorBytesBytes) :
-    let run := RV32Permissions.run fetch (fun _ => true) (fun address => address == 0x101)
+    let run := RV32Permissions.run fetch (fun _ => true) (fun address => decide (address = 0x101))
     let start : Machine := ⟨⟨xorBytesPC, pairRegs⟩, ones⟩
     (run 12 start).map (fun middle => (middle.data 0x100, middle.data 0x101)) = some (1, 0) ∧
       run (steps true 2) start = none := by
   obtain ⟨_, ran, _⟩ := partial_run mapped (by decide +kernel) pairRegs ones (by decide) 1 (by decide)
-    (readable := fun _ => true) (writable := fun address => address == 0x101) (by
+    (readable := fun _ => true) (writable := fun address => decide (address = 0x101)) (by
       intro index inside low
       change index < 2 at inside
       change 1 ≤ index at low
@@ -123,7 +129,7 @@ theorem partial_xor {fetch : Fetch} (mapped : Loaded fetch xorBytesPC xorBytesBy
       exact ⟨rfl, rfl, fun _ => rfl⟩)
   constructor
   · exact (congrArg (Option.map (fun middle : Machine => (middle.data 0x100, middle.data 0x101))) ran).trans rfl
-  · apply (xorBytes_placed.failure mapped pairRegs ones (fun _ => true) (fun address => address == 0x101)).mpr
+  · apply (xorBytes_placed.failure mapped pairRegs ones (fun _ => true) (fun address => decide (address = 0x101))).mpr
     intro access
     exact Bool.false_ne_true (access 0 (by decide)).2.1
 

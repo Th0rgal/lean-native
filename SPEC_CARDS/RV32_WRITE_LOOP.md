@@ -39,14 +39,19 @@ python3 -B scripts/check_rv32_buffers.py --no-build --write-loop --mutations
 ```
 
 `emit-llvm` plus the test flat-buffer and index adapters, RV32IM LTO and LLD
-produce ELF SHA-256 `d84032e91bc7acd9cc57f22cee10eac8c61c1c921986b5275329b8bd6e252adf`.
+produced the four-entry ELF `d84032e91bc7acd9cc57f22cee10eac8c61c1c921986b5275329b8bd6e252adf`.
+Adding `xorBytesComm` relocates both copy entries. The six-entry SHA-256 is
+`a7d68f30975e962fb3c2dfc3473a644056e5a80d701f1705a6c546647b2c4521`.
 The replay pins that digest and checks both ordinary and reduced entries.
-It targets every instruction in each symbol and rejects 64 instruction
+It targets every instruction in each symbol and rejects 100 instruction
 mutations and incompatible RV32E metadata. `xor_not_copy` refutes a false copy
 claim by executing the XOR image with one byte at each address-space extreme.
 `or_not_xor` refutes the execution claim for an OR substitution. With two
 consistent views of the same memory, `overlap_excluded` shows descending
 copy returning a first byte of 2 where the source semantics requires 1.
+Both XOR sources bind the source byte first and emit the same XOR operand
+order. `reversed_xor` checks the other register order on a modified image,
+not an additional compiler output. Duplicate operands fail validation.
 
 **Failure.** `Placed.failure` characterizes failure at the full instruction
 budget on any loaded mapping, even without array representations. Failure

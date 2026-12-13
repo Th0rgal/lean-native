@@ -84,59 +84,77 @@ private def proveRecurrence (name : Name) : TacticM Unit := do
     LeanNative.RV32Scalar.Expr.eval, LeanNative.RV32Leaf.Op.eval, UInt32.xor_comm, UInt32.add_comm]
     <;> first | rfl | (congr 1 <;> rv32_normalize))))
 
-private def loopHeadName (name : Name) : MetaM (Option Name) := do
-  let some value := (← getConstInfo name).value? | return none
-  lambdaTelescope value fun _ body => do
-    let some head := body.getAppFn.constName? | return none
-    if ← isRecursiveDefinition head then return some head
+private def loopWrapper? (source : Lean.Expr) : MetaM (Option (Array Name × Lean.Expr)) := do
+  let word := mkConst ``UInt32
+  withLocalDeclD `acc word fun acc => withLocalDeclD `count word fun count => do
+    let mut body := mkApp2 source acc count
+    let mut wrappers := #[]
+    repeat
+      let some head := body.getAppFn.constName? | return none
+      if ← isRecursiveDefinition head then
+        if wrappers.isEmpty then return none
+        unless body.getAppNumArgs ≥ 2 do throwError "recursive helper needs two loop arguments"
+        let core := body.stripArgsN 2
+        if core.containsFVar acc.fvarId! || core.containsFVar count.fvarId! then
+          throwError "recursive helper parameters must be independent of the loop inputs"
+        unless ← isDefEq (← inferType core) (← inferType source) do
+          throwError "recursive helper must specialize to UInt32 → UInt32 → UInt32"
+        return some (wrappers, core)
+      if wrappers.contains head then return none
+      let some next ← unfoldDefinition? body | return none
+      wrappers := wrappers.push head
+      body := (← zetaReduce next).consumeMData
     return none
 
-private def provePrefixedLoop (pc bytes source pre : Lean.Expr) (name core : Name) : TacticM Unit := do
+private def provePrefixedLoop (pc bytes source pre core : Lean.Expr) (wrappers : Array Name) : TacticM Unit := do
   let answer ← withTransparency .all <| whnf (mkApp3 (mkConst ``inferLoopBody) pc bytes pre)
   unless answer.isAppOfArity ``Option.some 2 do throwError "unsupported loop body after preheader"
   let block ← withTransparency .all <| reduce answer.appArg!
   let valid ← withTransparency .all <| whnf (mkApp4 (mkConst ``checkLoopPrefix) pc bytes pre block)
   unless valid.isConstOf ``Bool.true do throwError "invalid loop preheader, layout or ABI violation"
   let goal ← getMainGoal
-  replaceMainGoal (← goal.apply (mkApp6 (mkConst ``prefixed_counted_correct) pc bytes source
-    (mkConst core) pre block))
-  let fn := mkIdent name
+  replaceMainGoal (← goal.apply (mkApp6 (mkConst ``prefixed_counted_correct) pc bytes source core pre block))
+  let fns := wrappers.map mkIdent
   evalTactic (← `(tactic| first | rfl | decide +kernel))
-  evalTactic (← `(tactic| (intro regs; rw [$fn:ident]; simp only [blockRegs, symbolic,
+  evalTactic (← `(tactic| (intro regs; simp only [$[$fns:ident],*, blockRegs, symbolic,
     LeanNative.RV32Scalar.Expr.eval, LeanNative.RV32Leaf.Op.eval, List.foldl_cons, List.foldl_nil,
     ↓reduceIte] <;> first | rfl | (congr 1 <;> rv32_normalize))))
-  proveRecurrence core
+  proveRecurrence core.getAppFn.constName!
 
-elab "rv32_counted" : tactic => withMainContext do
-  let goal ← getMainGoal
-  let target ← instantiateMVars (← goal.getType)
-  unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
-  let #[pc, bytes, source] := target.getAppArgs | throwError "missing loop arguments"
+private def proveLoop? (pc bytes source : Lean.Expr) : TacticM Bool := do
+  if let some (wrappers, core) ← loopWrapper? source then
+    let setup ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferPreheader) pc bytes)
+    unless setup.isAppOfArity ``Option.some 2 do throwError "recursive wrapper requires a validated loop"
+    let pre ← withTransparency .all <| reduce setup.appArg!
+    provePrefixedLoop pc bytes source pre core wrappers
+    return true
   let answer ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferCounted) pc bytes)
-  unless answer.isAppOfArity ``Option.some 2 do throwError "unsupported loop body"
+  unless answer.isAppOfArity ``Option.some 2 do return false
   let block ← withTransparency .all <| reduce answer.appArg!
   let dec ← withTransparency .all <| whnf (mkApp (mkConst ``decrements) block)
   unless dec.isConstOf ``Bool.true do throwError "loop counter does not decrement"
   let valid ← withTransparency .all <| whnf (mkApp3 (mkConst ``checkCounted) pc bytes block)
   unless valid.isConstOf ``Bool.true do throwError "invalid loop layout or ABI violation"
+  let goal ← getMainGoal
   replaceMainGoal (← goal.apply (mkApp4 (mkConst ``counted_source_correct) pc bytes source block))
   let some name := source.getAppFn.constName? | throwError "expected a named source definition"
   evalTactic (← `(tactic| first | rfl | decide +kernel))
   proveRecurrence name
+  return true
+
+elab "rv32_counted" : tactic => withMainContext do
+  let target ← instantiateMVars (← getMainTarget)
+  unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
+  let #[pc, bytes, source] := target.getAppArgs | throwError "missing loop arguments"
+  unless ← proveLoop? pc bytes source do throwError "unsupported loop body"
 
 elab "rv32_validate" : tactic => withMainContext do
   let target ← instantiateMVars (← getMainTarget)
   unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
   let #[pc, bytes, source] := target.getAppArgs | throwError "missing validation arguments"
-  let loop ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferCounted) pc bytes)
-  if loop.isAppOfArity ``Option.some 2 then return ← evalTactic (← `(tactic| rv32_counted))
+  if ← proveLoop? pc bytes source then return
   if let some name := source.getAppFn.constName? then
     if ← isRecursiveDefinition name then throwError "recursive source requires a validated loop"
-    if let some core ← loopHeadName name then
-      let setup ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferPreheader) pc bytes)
-      unless setup.isAppOfArity ``Option.some 2 do throwError "recursive wrapper requires a validated loop"
-      let block ← withTransparency .all <| reduce setup.appArg!
-      return ← provePrefixedLoop pc bytes source block name core
   let pre ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferPrefix) pc bytes)
   if pre.isAppOfArity ``Option.some 2 then evalTactic (← `(tactic| rv32_branch))
   else evalTactic (← `(tactic| (apply Implements.toBounded; rv32_scalar)))

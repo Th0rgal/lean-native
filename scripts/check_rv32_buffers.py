@@ -40,9 +40,9 @@ XOR = Suite('RV32Xor', {'xorOne': 1, 'xorTwo': 2, 'xorFour': 4, 'xorEight': 8},
             'rv32_xor', ROOT / 'LeanNative/Proofs/RV32XorImages.lean')
 FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None, 'mulBytes': None, 'commutedSum': None},
              'rv32_fold_bytes', ROOT / 'LeanNative/Proofs/RV32FoldBytesImages.lean')
-WRITE_LOOP = Suite('RV32WriteLoop', {'copyBytes': None, 'xorBytes': None},
+WRITE_LOOP = Suite('RV32WriteLoop', {'copyBytes': None, 'xorBytes': None, 'xorBytesComm': None},
                    'rv32_write_loop', ROOT / 'LeanNative/Proofs/RV32WriteLoopImages.lean')
-WRITE_SHA256 = 'd84032e91bc7acd9cc57f22cee10eac8c61c1c921986b5275329b8bd6e252adf'
+WRITE_SHA256 = 'a7d68f30975e962fb3c2dfc3473a644056e5a80d701f1705a6c546647b2c4521'
 
 
 def build(directory, suite):
@@ -99,7 +99,7 @@ def check_mutations(elf, suite, lean, env):
                        ('storeOffset', store, 128), ('storeBase', store + 1, 128),
                        ('storeValue', store + 2, 16), ('restore', store + 5, 128),
                        ('back', store + 9, 1), ('returnBase', store + 13, 128)]
-            if name == 'xorBytes':
+            if name in ('xorBytes', 'xorBytesComm'):
                 changes.extend([('targetPointer', 21, 128), ('targetRead', 25, 128),
                                 ('targetReadBase', 26, 1), ('targetReadOffset', 26, 16),
                                 ('counter', 30, 16), ('xorToOr', 33, 32)])

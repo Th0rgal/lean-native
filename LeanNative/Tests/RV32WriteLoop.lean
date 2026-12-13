@@ -34,4 +34,18 @@ def xorBytes (dst : ByteArray) (count : UInt32) (src : @& ByteArray)
 termination_by count.toNat
 decreasing_by exact previous more
 
+def xorBytesComm (dst : ByteArray) (count : UInt32) (src : @& ByteArray)
+    (hd : count.toNat ≤ dst.size) (hs : count.toNat ≤ src.size) : ByteArray :=
+  if more : count = 0 then dst else
+    let index := count - 1
+    have d : index.toNat < dst.size := Nat.lt_of_lt_of_le (previous more) hd
+    have s : index.toNat < src.size := Nat.lt_of_lt_of_le (previous more) hs
+    let source := src.get index.toNat s
+    let next := dst.set index.toNat (dst.get index.toNat d ^^^ source) d
+    xorBytesComm next index src (by
+      simp only [next, ByteArray.size, ByteArray.data_set, Array.size_set]
+      exact Nat.le_of_lt d) (Nat.le_of_lt s)
+termination_by count.toNat
+decreasing_by exact previous more
+
 end LeanNative.RV32WriteLoop

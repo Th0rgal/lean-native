@@ -94,12 +94,16 @@ wall-clock bound or support for arbitrary recursion, calls or memory loops.
 
 **Loop setup.** `prefixed_counted_correct` checks a scalar preheader and
 the countdown body in the same image. `rv32_validate` finds the recursive
-callee of a direct Lean wrapper, proves the setup equation on both arguments,
+callee through Lean aliases, let bindings and nested wrappers, proves the setup equation on both arguments,
 and checks the recurrence independently. `Bounded.prepend` runs the setup
 once, including when the transformed count is zero. `seededFold` adds 17
 to the accumulator; `boundedHash` XORs it with 42 and masks the count to
 eight bits. `wrong_seed` refutes the original specification for a valid
 mutated preheader using first-exit uniqueness, not just validator rejection.
+`RV32LoopWrappers` reuses the linked loop images to test source dispatch,
+including a fixed helper parameter. Helper parameters depending on either
+loop input are rejected. These are additional source equivalences, not
+claims that a fresh compilation of each wrapper emits the same bytes.
 
 **Reproduce.** Lean 4.36, Linux, LLVM/Clang/LLD 18. From the repository root:
 

@@ -14,6 +14,7 @@ import LeanNative.Proofs.RV32WriteSource
 import LeanNative.Semantics.RV32WriteSetup
 import LeanNative.Proofs.RV32WriteLoopMutants
 import LeanNative.Proofs.RV32WriteDenied
+import LeanNative.Proofs.RV32LoopWrappers
 import LeanNative.Proofs.RV32CallStack
 import LeanNative.Proofs.RV32NestedStack
 import LeanNative.Proofs.RV32Spill
@@ -270,6 +271,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32WriteLoop.Recurrence.result
   , ``LeanNative.RV32WriteLoop.copy_recurrence
   , ``LeanNative.RV32WriteLoop.xor_recurrence
+  , ``LeanNative.RV32WriteLoop.xor_comm_recurrence
+  , ``LeanNative.RV32WriteLoop.xorBytesComm_placed
+  , ``LeanNative.RV32WriteLoop.xorBytesComm___redArg_placed
+  , ``LeanNative.RV32WriteLoop.reversed_xor
   , ``LeanNative.RV32WriteLoop.store_correct
   , ``LeanNative.RV32WriteLoop.stores_correct
   , ``LeanNative.RV32WriteLoop.stores_frame
@@ -291,6 +296,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32WriteLoop.xor_not_copy
   , ``LeanNative.RV32WriteLoop.Placed.prefix_execution
   , ``LeanNative.RV32WriteLoop.boundary_prefix
+  , ``LeanNative.RV32LoopWrappers.direct_ok
+  , ``LeanNative.RV32LoopWrappers.fixed_ok
+  , ``LeanNative.RV32LoopWrappers.seeded_ok
+  , ``LeanNative.RV32LoopWrappers.nested_ok
+  , ``LeanNative.RV32LoopWrappers.alias_ok
   , ``LeanNative.RV32WriteLoop.or_not_xor
   , ``LeanNative.RV32WriteLoop.rejected_images
   , ``LeanNative.RV32WriteLoop.zero_no_access
@@ -1424,6 +1434,12 @@ def bvDecideTheorems : List Name :=
 elab "#verify_lean_native_axioms" : command => do
   let env ← getEnv
   let mut seen : List Name := []
+  let writeRoots := pureKernelTheorems.filter fun name =>
+    (`LeanNative.RV32WriteLoop).isPrefixOf name || (`LeanNative.RV32WriteDenied).isPrefixOf name
+  if writeRoots.isEmpty then throwError "[AxiomAudit] missing RV32 dynamic write roots"
+  let writeViolations := auditExecutableCone env writeRoots
+  unless writeViolations.isEmpty do
+    throwError "[AxiomAudit] dynamic write cone rejected {renderConeViolations writeViolations}"
   for thm in pureKernelTheorems do
     if seen.contains thm then
       throwError "[AxiomAudit] duplicate theorem {thm}"
@@ -1432,6 +1448,8 @@ elab "#verify_lean_native_axioms" : command => do
       throwError "[AxiomAudit] missing theorem {thm}"
     let axs ← liftCoreM <| Lean.collectAxioms thm
     for ax in axs do
+      if writeRoots.contains thm && ![``propext, ``Quot.sound].contains ax then
+        throwError "[AxiomAudit] dynamic write theorem {thm} depends on {ax}"
       if !allowedPureAxioms.contains ax then
         throwError "[AxiomAudit] pure-kernel theorem {thm} depends on non-standard axiom {ax}"
   for thm in bvDecideTheorems do
