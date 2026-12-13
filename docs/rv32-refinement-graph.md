@@ -111,8 +111,10 @@ two-module replay verifies both `tagged` and `adjusted` from linked bytes.
 `RV32Call.nested_correct` lifts the frame proof to finite direct-call chains
 over a common mapping, with an explicit stack bound and preservation outside
 the stack. The three-module `--nested` replay checks both two-hop paths and
-the protected-stack fixture. This is bounded return, not first exit for a
-whole call graph; shared backing requires non-writable executable bytes.
+the protected-stack fixture. `Nested.firstExit` proves the first exit from
+the union of sections for an external link; `Nested.unique` excludes different
+source results under a feasible stack and link. Shared backing requires
+non-writable executable bytes.
 
 Next edges, in dependency order: joins and nested decisions;
 loop invariants with memory effects and

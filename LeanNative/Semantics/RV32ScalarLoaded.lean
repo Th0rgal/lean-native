@@ -46,10 +46,10 @@ theorem image_loaded {pc : UInt32} {bytes : List UInt8} (fits : pc.toNat + bytes
   have index_eq : (UInt32.ofNat index).toNat = index := UInt32.toNat_ofNat_of_lt size
   rwa [index_eq]
 
-private abbrev Extends (src dst : Fetch) :=
+abbrev Extends (src dst : Fetch) :=
   ∀ addr b, src addr = some b → dst addr = some b
 
-private theorem halfword_ext {src dst : Fetch} (ext : Extends src dst) {pc : UInt32} {n : Nat}
+theorem halfword_ext {src dst : Fetch} (ext : Extends src dst) {pc : UInt32} {n : Nat}
     (h : halfword src pc = some n) : halfword dst pc = some n := by
   cases a : src pc <;> cases b : src (pc + 1) <;> simp [halfword, a, b] at h
   simp [halfword, ext _ _ a, ext _ _ b, h]
@@ -97,7 +97,7 @@ private theorem denied_run {fetch : Fetch} {fuel : Nat} {s t : Machine}
     cases next : RV32Leaf.step fetch s.cpu <;> simp [next] at ran
     simpa [RV32Leaf.run, next] using ih ran
 
-private theorem image_ext {pc : UInt32} {bytes : List UInt8} {fetch : Fetch}
+theorem image_ext {pc : UInt32} {bytes : List UInt8} {fetch : Fetch}
     (loaded : Loaded fetch pc bytes) : Extends (image pc bytes) fetch := by
   intro addr byte found
   have h := loaded_byte loaded (i := (addr - pc).toNat) found

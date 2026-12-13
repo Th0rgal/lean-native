@@ -45,11 +45,21 @@ a writable stack slot aliasing the epilogue. Without that premise, fetch
 and data are separate and no unified-memory claim follows. `protected_nested`
 exhibits both the premise and a successful run with only two accessible words.
 
+**First exit.** `Nested.firstExit` additionally requires the incoming link
+outside the union of all certified sections. It runs on the isolated overlay
+and uses `RV32Permissions.run_extends` to transport every step to any joint
+mapping. `Within.earliest` rules out an earlier exit, even if the surrounding
+mapping contains extra executable bytes. `Nested.unique` proves equality of
+any two certified source functions for the same entry, sections and depth,
+given an aligned external link and sufficient aligned stack. `access_all`
+constructs the aligned-word access witness for that proof. `wrong_source`
+uses uniqueness to refute `lowered` as a specification for `bumped` bytes.
+
 **Inputs and limits.** The incoming link is word aligned; sp is 16-byte aligned
 with at least 16 bytes below it. The saved word must be readable and writable.
 Instruction fetch is separate from data; `protected_call` exhibits a nonempty
 shared code backing with only the saved word accessible as data. The generic
-caller guarantee is bounded execution, not first exit of the whole call graph.
+one-edge `Implements` guarantee alone is bounded execution, not first exit.
 Each edge covers a direct scalar call with unchanged arguments and one ADDI
 result adjustment, not arbitrary frames, indirect calls, other spills, interrupts or
 managed objects. Source interpretation, Lean kernel, host symbol extraction,

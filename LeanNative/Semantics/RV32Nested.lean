@@ -158,4 +158,73 @@ theorem nested_correct {pc sections depth fn} (chain : Chain pc sections depth f
   exact ⟨final, result, widened, returned, value, saved, memory,
     fun backed => RV32Permissions.code_preserved backed widened⟩
 
+theorem Mapped.extends_overlay {fetch : Fetch} {sections : Sections} (mapped : Mapped fetch sections) :
+    Extends (overlay sections) fetch := by
+  induction sections with
+  | nil => intro addr byte found; cases found
+  | cons piece rest ih =>
+    obtain ⟨pc, bytes⟩ := piece
+    intro addr byte found
+    cases first : image pc bytes addr with
+    | none => exact ih mapped.2 addr byte (by simpa [overlay, first] using found)
+    | some value =>
+      have same : value = byte := by simpa [overlay, first] using found
+      subst value
+      exact image_ext mapped.1 addr byte first
+
+theorem Nested.firstExit {pc sections depth fn} (verified : Nested pc sections depth fn) :
+    ∃ bound : Nat, ∀ regs : Reg → UInt32, aligned false (regs 1) → overlay sections (regs 1) = none →
+      (regs 2).toNat % 16 = 0 → 16 * depth ≤ (regs 2).toNat →
+      ∃ steps, 7 * depth < steps ∧ steps ≤ bound ∧ ∀ fetch, Mapped fetch sections →
+        ∀ (data : Bytes) (readable writable : Writable),
+        Access (fun addr => readable addr && writable addr) depth (regs 2) →
+        ∃ (final : State) (result : Bytes),
+          RV32Permissions.run fetch readable writable steps ⟨⟨pc, regs⟩, data⟩ = some ⟨final, result⟩ ∧
+          final.pc = regs 1 ∧ final.read 10 = fn (regs 10) (regs 11) ∧
+          (∀ reg, temporary reg = false → final.read reg = (State.mk pc regs).read reg) ∧
+          Framed depth (regs 2) data result ∧
+          (RV32CopyRange.CodeBacked fetch writable data → RV32CopyRange.CodeBacked fetch writable result) ∧
+          overlay sections final.pc = none ∧
+          RV32Permissions.Within (overlay sections) fetch readable writable steps ⟨⟨pc, regs⟩, data⟩ := by
+  obtain ⟨bound, runs⟩ := verified.execution _ verified.witness
+  refine ⟨bound, fun regs link outside alignment room => ?_⟩
+  obtain ⟨steps, positive, limit, run⟩ := runs regs link alignment room
+  refine ⟨steps, positive, limit, fun fetch mapped data readable writable access => ?_⟩
+  obtain ⟨final, result, ran, returned, value, saved, memory, _⟩ := run data readable writable access
+  obtain ⟨actual, trace⟩ := RV32Permissions.run_extends mapped.extends_overlay ran
+  exact ⟨final, result, actual, returned, value, saved, memory,
+    fun backed => RV32Permissions.code_preserved backed actual, returned.symm ▸ outside, trace⟩
+
+theorem access_all {count : Nat} {base : UInt32} (alignedStack : base.toNat % 16 = 0)
+    (room : 16 * count ≤ base.toNat) : Access (fun _ => true && true) count base := by
+  induction count generalizing base with
+  | zero => trivial
+  | succ count ih =>
+    obtain ⟨step, alignedChild, top⟩ := slot_bounds alignedStack (by omega)
+    refine ⟨?_, ih alignedChild (by omega)⟩
+    simp [wordAllowed]
+    omega
+
+theorem Nested.unique {pc sections depth left right} (first : Nested pc sections depth left)
+    (second : Nested pc sections depth right) {link sp : UInt32}
+    (alignedLink : aligned false link) (outside : overlay sections link = none)
+    (alignment : sp.toNat % 16 = 0) (room : 16 * depth ≤ sp.toNat) : left = right := by
+  funext arg other
+  let regs : Reg → UInt32 := fun reg =>
+    if reg = 1 then link else if reg = 2 then sp else if reg = 10 then arg else other
+  have access := access_all alignment room
+  obtain ⟨_, runLeft⟩ := first.firstExit
+  obtain ⟨_, runRight⟩ := second.firstExit
+  obtain ⟨steps, _, _, execLeft⟩ := runLeft regs alignedLink outside alignment room
+  obtain ⟨count, _, _, execRight⟩ := runRight regs alignedLink outside alignment room
+  obtain ⟨_, _, ranLeft, _, valueLeft, _, _, _, exitLeft, traceLeft⟩ :=
+    execLeft _ first.witness (fun _ => 0) (fun _ => true) (fun _ => true) access
+  obtain ⟨_, _, ranRight, _, valueRight, _, _, _, exitRight, traceRight⟩ :=
+    execRight _ second.witness (fun _ => 0) (fun _ => true) (fun _ => true) access
+  have same := Nat.le_antisymm (traceLeft.earliest ranRight exitRight) (traceRight.earliest ranLeft exitLeft)
+  subst count
+  rw [ranLeft] at ranRight
+  cases ranRight
+  exact valueLeft.symm.trans valueRight
+
 end LeanNative.RV32Call

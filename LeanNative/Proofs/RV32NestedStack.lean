@@ -36,4 +36,12 @@ theorem inner_spill_denied :
 theorem misdirected_call : RV32Call.check bumpedPC bumpedBytes adjustedPC
     (adjustment bumpedPC bumpedBytes) = false := by decide +kernel
 
+theorem wrong_source : ¬ Nested bumpedPC bumpedSections 2 _root_.LeanNative.RV32Nested.lowered := by
+  intro wrong
+  have same := bumped_correct.unique wrong (link := 0x400) (sp := 0x1000)
+    (by unfold RV32Scalar.aligned; decide) (by decide +kernel) (by decide) (by decide)
+  have clash := congrFun (congrFun same 0) 0
+  revert clash
+  decide +kernel
+
 end LeanNative.RV32NestedImages
