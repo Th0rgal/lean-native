@@ -31,6 +31,16 @@ memory frame, register, code and first-exit guarantees. At zero count no
 data bytes are required. `boundary_prefix` instantiates the linked XOR at
 destination `0xffffffff` with two-byte Lean arrays and one writable byte.
 
+**One backing allocation.** `Placed.arena_execution` starts from one
+nonwrapping represented array and two disjoint, bounded offset ranges.
+It returns a representation of the entire array after splicing in the Lean
+result. `Recurrence.arena_result` specifies size and each byte directly from
+the original array. `arena_xor` uses the linked XOR on six bytes ending at
+`0xffffffff`, with only two writable bytes. `empty_end_view` covers the
+zero-length one-past-end pointer wrapping to zero. The machine still takes
+two interior pointers in a0 and a2, not a checked arena base plus offsets.
+These proofs do not cover a runtime pointer check, index conversion or trap.
+
 **Reproduce.** Lean 4.36 and LLVM 18, from the repository root:
 
 ```sh

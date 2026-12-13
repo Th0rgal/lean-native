@@ -133,7 +133,13 @@ stores. `bodyCheck` implies `BodyStep` by `iteration`, not by assumption.
 `run_isolated` inducts over the register count. `source_correct` uses
 `RV32Permissions.run_loaded` to transfer execution to a loaded image.
 `run_agrees` transfers restricted runs including failure; `write_failure`
-characterizes access denial and `partial_run` tracks already committed stores. See
+characterizes access denial and `partial_run` tracks already committed stores.
+`Placed.prefix_execution` removes unused suffix mapping requirements.
+`RV32ArenaViews.extract_represents` and `separate_intervals` instantiate the
+loaded execution theorem on two views of one allocation. `splice_represents`
+reconstructs that allocation in `Placed.arena_execution`; `Recurrence.arena_result`
+states the size and each byte without referring to machine execution. These
+are interior-pointer kernels, not a proof of checked base-plus-index access. See
 [the dynamic write contract](../SPEC_CARDS/RV32_WRITE_LOOP.md).
 
 Next edges, in dependency order: joins and nested decisions;

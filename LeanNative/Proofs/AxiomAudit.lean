@@ -14,6 +14,7 @@ import LeanNative.Proofs.RV32WriteSource
 import LeanNative.Semantics.RV32WriteSetup
 import LeanNative.Proofs.RV32WriteLoopMutants
 import LeanNative.Proofs.RV32WriteDenied
+import LeanNative.Proofs.RV32ArenaImages
 import LeanNative.Proofs.RV32LoopWrappers
 import LeanNative.Proofs.RV32CallStack
 import LeanNative.Proofs.RV32NestedStack
@@ -295,6 +296,21 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32WriteLoop.xorBytes___redArg_placed
   , ``LeanNative.RV32WriteLoop.xor_not_copy
   , ``LeanNative.RV32WriteLoop.Placed.prefix_execution
+  , ``LeanNative.RV32ArenaViews.extract_size
+  , ``LeanNative.RV32ArenaViews.extract_byte
+  , ``LeanNative.RV32ArenaViews.extract_represents
+  , ``LeanNative.RV32ArenaViews.extract_prefix
+  , ``LeanNative.RV32ArenaViews.separate_intervals
+  , ``LeanNative.RV32ArenaViews.extract_bounds
+  , ``LeanNative.RV32ArenaViews.extract_frame
+  , ``LeanNative.RV32ArenaViews.splice_size
+  , ``LeanNative.RV32ArenaViews.splice_byte
+  , ``LeanNative.RV32ArenaViews.addr_offset
+  , ``LeanNative.RV32ArenaViews.splice_represents
+  , ``LeanNative.RV32WriteLoop.Recurrence.arena_result
+  , ``LeanNative.RV32WriteLoop.Placed.arena_execution
+  , ``LeanNative.RV32WriteLoop.arena_xor
+  , ``LeanNative.RV32WriteLoop.empty_end_view
   , ``LeanNative.RV32WriteLoop.boundary_prefix
   , ``LeanNative.RV32LoopWrappers.direct_ok
   , ``LeanNative.RV32LoopWrappers.fixed_ok
@@ -1435,7 +1451,8 @@ elab "#verify_lean_native_axioms" : command => do
   let env ← getEnv
   let mut seen : List Name := []
   let writeRoots := pureKernelTheorems.filter fun name =>
-    (`LeanNative.RV32WriteLoop).isPrefixOf name || (`LeanNative.RV32WriteDenied).isPrefixOf name
+    (`LeanNative.RV32WriteLoop).isPrefixOf name || (`LeanNative.RV32WriteDenied).isPrefixOf name ||
+      (`LeanNative.RV32ArenaViews).isPrefixOf name
   if writeRoots.isEmpty then throwError "[AxiomAudit] missing RV32 dynamic write roots"
   let writeViolations := auditExecutableCone env writeRoots
   unless writeViolations.isEmpty do
