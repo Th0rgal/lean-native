@@ -66,6 +66,13 @@ including the exact updated byte map. `word_mutants` checks the negative
 offset boundary, truncated fetch, wrong width, denied bytes and misalignment.
 Rejection models an unsupported transition, not a proof of trap behavior.
 
+`RV32Spill.validate` checks a sequence of full-width SW instructions with
+base x2 against an ordered list of source registers and offsets. Executing
+the list leaves registers unchanged and writes the exact ordered fold of
+four-byte stores. It does not assume or guarantee disjoint slots. The
+two-store witness checks the final memory; mutants change the source,
+offset, final fetch byte or a permission in the second word.
+
 **Witness and counterexamples.** `LeanNative/Proofs/RV32Leaf.lean` checks
 `33 b5 a5 00 82 80` with x10 = `0xffffffff` and x11 = 4. Reversing the
 operands changes the result. A link-writing jump fails validation and a
