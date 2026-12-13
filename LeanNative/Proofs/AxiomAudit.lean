@@ -181,6 +181,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Buffers.second_store_denied
   , ``LeanNative.RV32ReadLoaded.step_loaded
   , ``LeanNative.RV32WriteLoaded.step_loaded
+  , ``LeanNative.RV32Permissions.step_loaded
+  , ``LeanNative.RV32Permissions.run_loaded
+  , ``LeanNative.RV32Permissions.firstExit
+  , ``LeanNative.RV32Permissions.FirstExit.earliest
+  , ``LeanNative.RV32Permissions.FirstExit.unique
+  , ``LeanNative.RV32Checksum.internal_link
+  , ``LeanNative.RV32Checksum.Placed.firstExit
+  , ``LeanNative.RV32Xor.Placed.firstExit
   , ``LeanNative.RV32CopyRange.MappedPrefix.extend
   , ``LeanNative.RV32Checksum.matches_correct
   , ``LeanNative.RV32Transform.load_step

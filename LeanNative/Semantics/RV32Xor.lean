@@ -87,4 +87,25 @@ theorem source_correct {last : Nat} {fn : Kernel last} {pc : UInt32} {bytes : Li
     rw [memory.frame _ (by rw [addr_nat fitsSrc inside]; omega)]
     exact source.byte index inside
 
+theorem Placed.firstExit {last : Nat} {fn : Kernel last} {pc : UInt32} {bytes : List UInt8}
+    (placed : Placed pc bytes last fn) {fetch : Fetch} (mapped : Loaded fetch pc bytes)
+    {start : Machine} (pos : start.cpu.pc = pc) (link : aligned false (start.cpu.read 1))
+    (external : image pc bytes (start.cpu.read 1) = none) {readable writable : Writable}
+    {dst src : ByteArray} (hd : last < dst.size) (hs : last < src.size)
+    (target : Represents start.data (start.cpu.read 10) dst) (source : Represents start.data (start.cpu.read 11) src)
+    (apart : Separate dst src (start.cpu.read 10) (start.cpu.read 11)) (access : Access start readable writable last) :
+    ∃ final, RV32Permissions.FirstExit fetch pc bytes readable writable ((last + 1) * 4 + 1) start final ∧
+      final.cpu.read 10 = start.cpu.read 10 ∧
+      (∀ reg, temporary reg = false → final.cpu.read reg = start.cpu.read reg) ∧
+      Represents final.data (final.cpu.read 10) (fn dst src hd hs) ∧
+      Represents final.data (start.cpu.read 11) src ∧
+      (∀ address : UInt32, address.toNat < (start.cpu.read 10).toNat ∨
+        (start.cpu.read 10).toNat + (last + 1) ≤ address.toNat → final.data address = start.data address) ∧
+      (CodeBacked fetch writable start.data → CodeBacked fetch writable final.data) := by
+  obtain ⟨final, ran, ret, pointer, saved, output, preserved, frame, _⟩ := placed.execution _ placed.witness
+    start pos link readable writable dst src hd hs target source apart access
+  have exit := RV32Permissions.firstExit mapped ran ret external
+  exact ⟨final, exit, pointer, saved, output, preserved, frame, fun backed =>
+    RV32Permissions.code_preserved backed exit.1⟩
+
 end LeanNative.RV32Xor

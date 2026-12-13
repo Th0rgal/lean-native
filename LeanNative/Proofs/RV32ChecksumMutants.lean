@@ -21,6 +21,14 @@ theorem two_runs : Returns (image checksumTwoPC checksumTwoBytes) readable (fun 
   · intro index small
     rcases (by omega : index = 0 ∨ index = 1) with rfl | rfl <;> decide +kernel
 
+theorem internal_link : ¬ ∃ final, RV32Permissions.FirstExit (image checksumTwoPC checksumTwoBytes)
+    checksumTwoPC checksumTwoBytes readable (fun _ => false) 4
+    ⟨⟨checksumTwoPC, fun reg => if reg = 10 then 0x100 else checksumTwoPC + 4⟩, memory⟩ final := by
+  rintro ⟨final, _, ret, outside, _⟩
+  rw [ret] at outside
+  revert outside
+  decide +kernel
+
 theorem duplicate_read : ¬ Returns (image checksumTwoPC (checksumTwoBytes.set 6 0x05))
     readable (fun _ => false) initial initial memory 4 (checksumTwo src (by decide)) := by
   rintro ⟨final, ran, _, value, _⟩

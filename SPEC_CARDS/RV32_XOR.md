@@ -32,8 +32,13 @@ be used again. The copy and transform proofs share `MappedPrefix.extend`.
 `or_not_xor` refutes the OR mutant on concrete inputs 3 and 5; `wrong_source`
 refutes the identity function. CI also checks 48 linked instruction mutations.
 
-**Limits.** This is fixed-step execution, not first external exit or a theorem
-about denied accesses. It does not cover overlapping arrays, managed Lean
+**Return boundary.** `Placed.firstExit` additionally requires an external link.
+`RV32Permissions.run_loaded` transports every isolated step to the larger map,
+including memory effects. `FirstExit.earliest` and `FirstExit.unique` establish
+minimality and uniqueness of the exit and its machine state.
+
+**Limits.** There is no theorem about denied accesses here. The proof does
+not cover overlapping arrays, managed Lean
 objects, reference counting, boxed entry points, loops, compressed instructions,
 or calls. The flat adapter is test-only. Trust remains in source interpretation,
 the kernel, symbol extraction and loading, permission enforcement and fidelity

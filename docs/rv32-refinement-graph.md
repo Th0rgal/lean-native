@@ -91,7 +91,10 @@ For [computed byte stores](../SPEC_CARDS/RV32_XOR.md), `MappedPrefix.extend`
 supplies the same frame rule to copies and computed results. `RV32Transform.scan_correct`
 combines register tracking, validated loads and stores, and ordered destination
 updates for a plan of XOR expressions. `RV32Xor.source_correct` instantiates the
-plan for an in-place destination and disjoint source. Still missing: memory loops,
+plan for an in-place destination and disjoint source. `RV32Permissions.run_loaded`
+transfers successful isolated executions including memory effects, yielding
+`RV32Checksum.Placed.firstExit` and `RV32Xor.Placed.firstExit` for external links.
+Still missing: memory loops,
 more general aliasing, and permission-failure characterization for computed stores.
 
 `counted_source_correct` covers tail-recursive UInt32 folds compiled into

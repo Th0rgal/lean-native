@@ -37,7 +37,14 @@ terminal `jalr x0, ra, 0`. Its exact length rule intentionally rejects padding.
 suffix. `duplicate_read` refutes the execution postcondition for a changed
 second offset: the program returns zero rather than six. `rejected` checks
 operand, operator, repeated offset and pointer clobber. The script requires
-kernel proofs of rejection for three mutations per linked entry.
+kernel proofs of rejection for three mutations per linked entry, plus an
+interior XOR-to-OR and operand change for every multi-byte entry.
+
+**Return boundary.** With the additional requirement that the link lies
+outside the symbol, `Placed.firstExit` proves the first external PC is the
+link. Every prior step agrees with the isolated image. `internal_link` rules
+out this stronger claim when the link is the second instruction. The weaker
+fixed-step `Placed.execution` does not require an external link.
 
 **Boundary.** The [flat-buffer ABI](RV32_BYTE_COPY.md) applies, with an added
 zero-extension shim. This is not a proof of managed arrays, heap layout,

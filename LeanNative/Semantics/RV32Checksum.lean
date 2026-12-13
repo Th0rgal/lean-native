@@ -1,6 +1,7 @@
 import LeanNative.Semantics.RV32Buffers
 import LeanNative.Semantics.RV32ReadLoaded
 import LeanNative.Semantics.RV32ChecksumOffsets
+import LeanNative.Semantics.RV32MemoryLoaded
 
 set_option autoImplicit false
 
@@ -183,5 +184,17 @@ theorem source_correct {last : Nat} {fn : Kernel last} (spec : Sums last fn)
     simp [byte, represents.byte index (by omega)]
   rw [spec, show (last + 1) * 2 = last * 2 + 1 + 1 by omega]
   exact scan_correct mapped (Tracks.start initial _) input link checked
+
+theorem Placed.firstExit {last : Nat} {fn : Kernel last} (placed : Placed base bytes last fn)
+    (mapped : Loaded fetch base bytes) (start : initial.pc = base)
+    (link : aligned false (initial.read 1)) (external : image base bytes (initial.read 1) = none)
+    {src : ByteArray} (hs : last < src.size) (represents : RV32Buffers.Represents data (initial.read 10) src)
+    (access : ∀ index ≤ last, readable (RV32CopyRange.addr (initial.read 10) index) = true) :
+    ∃ final : State, RV32Permissions.FirstExit fetch base bytes readable writable ((last + 1) * 2)
+      ⟨initial, data⟩ ⟨final, data⟩ ∧ final.read 10 = fn src hs ∧
+      ∀ reg, temporary reg = false → final.read reg = initial.read reg := by
+  obtain ⟨final, ran, ret, value, saved⟩ := placed.execution _ placed.witness initial start link
+    data readable writable src hs represents access
+  exact ⟨final, RV32Permissions.firstExit mapped ran ret external, value, saved⟩
 
 end LeanNative.RV32Checksum
