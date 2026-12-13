@@ -68,6 +68,10 @@ shared return; absolute difference uses separate arithmetic and return paths.
 operands, including a copied temporary, modular addition and XOR in `mixedMax`.
 `Bounded.loaded` transfers the whole bounded execution into surrounding code.
 
+The [byte-transfer checker](../SPEC_CARDS/RV32_BYTE_COPY.md) establishes the
+two-step `RV32ByteCopy.infer_correct` rule, including denied accesses. It
+does not yet connect a compiled array function to its source semantics.
+
 Next edges, in dependency order: joins and nested decisions;
 bounded loops and induction over remaining work; memory effects and
 alias conditions for byte kernels; stack spills and composed calls; immutable
