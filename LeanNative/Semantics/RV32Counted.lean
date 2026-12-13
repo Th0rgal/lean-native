@@ -36,13 +36,23 @@ def countedCode (fetch : Fetch) (pc : UInt32) (block : List Assignment) : Bool :
       fetchInst fetch back = some (.equality (shortBranch fetch back) false 11 0 (body - back)) ∧
       (fetchInst fetch exit = some (.jalr 0 1 0) ∨ fetchInst fetch exit = some (.jr 1)))
 
+private def stripCounterCopies : Expr → Expr
+  | .binary .add src (.literal 0) => stripCounterCopies src
+  | expr => expr
+
+private theorem stripCounterCopies_eval (expr : Expr) (regs : Reg → UInt32) :
+    (stripCounterCopies expr).eval regs = expr.eval regs := by
+  fun_induction stripCounterCopies expr <;>
+    simp_all only [Expr.eval, Op.eval, UInt32.add_zero]
+
 def decrements (block : List Assignment) : Bool :=
-  decide (block.foldl symbolic Expr.input 11 = .binary .add (.input 11) (.literal 0xffffffff))
+  decide (stripCounterCopies (block.foldl symbolic Expr.input 11) =
+    .binary .add (.input 11) (.literal 0xffffffff))
 
 theorem decrements_correct {block : List Assignment} (checked : decrements block = true)
     (regs : Reg → UInt32) : blockRegs block regs 11 = regs 11 - 1 := by
   unfold blockRegs
-  rw [of_decide_eq_true checked, UInt32.sub_eq_add_neg]
+  rw [← stripCounterCopies_eval, of_decide_eq_true checked, UInt32.sub_eq_add_neg]
   rfl
 
 def checkCounted (pc : UInt32) (bytes : List UInt8) (block : List Assignment) : Bool :=

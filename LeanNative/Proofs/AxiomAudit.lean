@@ -122,6 +122,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.FirstExit.unique
   , ``LeanNative.RV32Kernels.reversed_minimum
   , ``LeanNative.RV32Kernels.loop_extent
+  , ``LeanNative.RV32Kernels.rerouted_correct
+  , ``LeanNative.RV32Kernels.rejects_mutations
   , ``LeanNative.RV32Scalar.Implements.loaded
   , ``LeanNative.RV32Scalar.fetch_loaded
   , ``LeanNative.RV32Scalar.Refines.bounded

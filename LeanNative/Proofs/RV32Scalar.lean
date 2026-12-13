@@ -95,4 +95,22 @@ theorem wrong_operand :
     (inferImage mixPC (mixBytes.set 6 0x65)).map (fun expr => expr.eval (fun reg => if reg = 10 then 1 else 0))
       = some 65 ∧ mix 1 0 ≠ 65 := by decide +kernel
 
+def reroutedPC : UInt32 := 0x20000
+def rerouted : List UInt8 := [
+  0x63, 0x8c, 0x05, 0x00, 0x33, 0xc5, 0xa5, 0x00, 0x93, 0x82, 0xf5, 0xff,
+  0x13, 0x05, 0x75, 0x00, 0x93, 0x85, 0x02, 0x00, 0xe3, 0x98, 0x05, 0xfe,
+  0x67, 0x80, 0x00, 0x00]
+
+def minusTwo := rerouted.set 10 0xe5
+def plusOneCopy := rerouted.set 18 0x12
+
+theorem rerouted_correct : BoundedImplements reroutedPC rerouted foldDown := by rv32_validate
+
+theorem rejects_mutations :
+    (inferCounted reroutedPC rerouted).map (checkCounted reroutedPC rerouted) = some true ∧
+    (inferCounted reroutedPC minusTwo).map (countedCode (image reroutedPC minusTwo) reroutedPC) = some true ∧
+    (inferCounted reroutedPC minusTwo).map decrements = some false ∧
+    (inferCounted reroutedPC minusTwo).map (checkCounted reroutedPC minusTwo) = some false ∧
+    (inferCounted reroutedPC plusOneCopy).map decrements = some false := by decide +kernel
+
 end LeanNative.RV32Kernels

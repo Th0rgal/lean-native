@@ -61,7 +61,11 @@ a BEQZ on a1 to the return, a scalar body, BNEZ on a1 back
 to the body, then `jalr x0,ra,0` or `c.jr ra`. Either branch can independently
 use its compressed form. `checkCounted` validates both destinations,
 the complete extent, the register frame and the symbolic final counter
-expression a1 + 0xffffffff. `decrements_correct` turns that check into the
+expression a1 + 0xffffffff after removing trailing add-zero register copies.
+`rerouted_correct` exercises a linked RV32IM assembly regression (not a new
+compiler output): the decrement travels through t0 before returning to a1.
+`rejects_mutations` checks a decrement by two and a non-identity copy.
+`decrements_correct` turns that check into the
 modular decrement equation. The tactic unfolds the named source once to
 prove the identity at zero and the nonzero recurrence for arbitrary registers.
 These are source equations, not assumed properties of a machine run.
