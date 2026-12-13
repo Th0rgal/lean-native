@@ -86,6 +86,12 @@ rejects zero extension, a four-byte advance, wrong register bank, wrong quadrant
 and confusion with the unsupported arithmetic shift. This extends `advance`,
 not the six-byte shape accepted by `validate`.
 
+**Stack reloads.** `RV32Block.validate` accepts `LW` with base x2 as well
+as `C.LWSP`. Both require alignment and access to all four bytes, including
+when a full-width load discards its result in x0. `mixed_reloads` checks a
+word beyond the compressed range followed by a compressed load and XOR.
+`reload_mutants` rejects width, offset, base, store and permission errors.
+
 **RV32I SRLI.** `srli_fields` covers the five-bit shift amount and register
 fields. `srli_invalid` checks SRAI, a reserved upper bit, an oversized input
 and distinguishes SLLI from SRLI. In `srli_witness`, fetching `13 d4 04 01` at PC

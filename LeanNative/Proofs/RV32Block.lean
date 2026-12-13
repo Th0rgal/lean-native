@@ -52,4 +52,31 @@ theorem block_mutants :
   simp only [program, Permits]
   decide +kernel
 
+private def mixed : Fetch := fun addr =>
+  ([0x03, 0x25, 0xc1, 0x13, 0xb2, 0x45, 0x2d, 0x8d] : List UInt8)[addr.toNat]?
+
+private def reloads : List Assignment :=
+  [⟨10, .reloadWord 316⟩, ⟨11, .reload 12⟩, ⟨10, .binary true .xor 10 11⟩]
+
+theorem mixed_reloads (regs : Reg → UInt32) (data : Bytes) (top : regs 2 = 16) :
+    (RV32Memory.run mixed (fun _ => true) 3 ⟨⟨0, regs⟩, data⟩).map
+      (fun final => (final.cpu.pc, final.cpu.read 10, final.data)) =
+      some (8, RV32Word.load data 332 ^^^ RV32Word.load data 28, data) := by
+  have ran := validate (regs := regs) (allowed := fun _ => true)
+    (by decide +kernel : check mixed 0 reloads = true)
+    (by rw [top]; simp only [reloads, Permits]; decide +kernel) data
+  change (RV32Memory.run mixed _ reloads.length _).map _ = _
+  rw [ran]
+  simp [reloads, finish, width, State.read, update, value, Op.eval, top]
+
+theorem reload_mutants :
+    check mixed 0 [⟨10, .reload 316⟩] = false ∧
+    check mixed 0 [⟨10, .reloadWord 60⟩] = false ∧
+    check (fun addr => if addr = 2 then some 0xc2 else mixed addr) 0 reloads = false ∧
+    check (fun addr => if addr = 0 then some 0x23 else mixed addr) 0 reloads = false ∧
+    ¬ Permits (fun addr => decide (addr ≠ 335)) 16 reloads ∧
+    ¬ Permits (fun _ => true) 17 reloads := by
+  simp only [reloads, Permits]
+  decide +kernel
+
 end LeanNative.RV32Block

@@ -14,13 +14,14 @@ inductive Action where
   | shift (left : Bool) (amount : Fin 32)
   | shiftWord (left : Bool) (src : Reg) (amount : Fin 32)
   | reload (offset : UInt32)
+  | reloadWord (offset : UInt32)
 
 structure Assignment where
   dst : Reg
   action : Action
 
 def width : Action → UInt32
-  | .binary false .. | .immediate .. | .addWord .. | .shiftWord .. => 4
+  | .binary false .. | .immediate .. | .addWord .. | .shiftWord .. | .reloadWord .. => 4
   | _ => 2
 
 def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
@@ -36,6 +37,8 @@ def matchesAt (fetch : Fetch) (pc : UInt32) (assign : Assignment) : Bool :=
   | .shiftWord false src amount => decide (fetchInst fetch pc = some (.srli dst src amount))
   | .reload offset => decide (fetchInst fetch pc = none ∧ storeAt fetch pc = none ∧
       stackAt fetch pc = some ⟨false, dst, offset⟩)
+  | .reloadWord offset => decide (fetchInst fetch pc = none ∧ storeAt fetch pc = none ∧
+      stackAt fetch pc = none ∧ loadAt fetch pc = none ∧ wordAt fetch pc = some ⟨false, 2, dst, offset⟩)
 
 def check (fetch : Fetch) : UInt32 → List Assignment → Bool
   | _, [] => true
@@ -44,7 +47,7 @@ def check (fetch : Fetch) : UInt32 → List Assignment → Bool
 def Permits (allowed : Writable) (sp : UInt32) : List Assignment → Prop
   | [] => True
   | assign :: rest => (match assign.action with
-      | .reload offset => wordAllowed allowed (sp + offset) = true
+      | .reload offset | .reloadWord offset => wordAllowed allowed (sp + offset) = true
       | _ => True) ∧ Permits allowed sp rest
 
 def value (word : UInt32 → UInt32) (regs : Reg → UInt32) (assign : Assignment) : UInt32 :=
@@ -59,7 +62,7 @@ def value (word : UInt32 → UInt32) (regs : Reg → UInt32) (assign : Assignmen
     else read assign.dst >>> UInt32.ofNat amount.val
   | .shiftWord left src amount =>
     if left then read src <<< UInt32.ofNat amount.val else read src >>> UInt32.ofNat amount.val
-  | .reload offset => word offset
+  | .reload offset | .reloadWord offset => word offset
 
 def update (word : UInt32 → UInt32) (regs : Reg → UInt32) (assign : Assignment) (reg : Reg) :=
   if reg ≠ 0 ∧ reg = assign.dst then value word regs assign else regs reg
@@ -101,6 +104,12 @@ theorem validate {fetch : Fetch} {allowed : Writable} {pc : UInt32} {regs : Reg 
         simp [matchesAt] at head
         simp [RV32Memory.step, RV32Leaf.step, head.2.1, head.2.2.1, head.2.2.2,
           StackOp.address, State.read, show wordAllowed allowed (regs 2 + offset) = true from permit]
+        rfl
+      | reloadWord offset =>
+        simp [matchesAt] at head
+        obtain ⟨_, noReg, noStore, noStack, noByte, load⟩ := head
+        simp [RV32Memory.step, RV32Leaf.step, noReg, noStore, noStack, noByte, load,
+          WordOp.address, State.read, show wordAllowed allowed (regs 2 + offset) = true from permit]
         rfl
       | _ => simp [matchesAt] at head; simp [RV32Memory.step, RV32Leaf.step, head.2]; rfl
     rw [List.length_cons, RV32Memory.run, single]
