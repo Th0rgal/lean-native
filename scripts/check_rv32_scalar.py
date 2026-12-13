@@ -16,7 +16,7 @@ TOOLCHAIN = (ROOT / 'lean-toolchain').read_text().strip()
 SOURCE = "LeanNative/Tests/RV32Kernels.lean"
 OUTPUT = ROOT / "LeanNative/Proofs/RV32Images.lean"
 NAMES = ("mix", "mix2", "product", "minimum", "maximum", "difference", "cappedSum", "mixedMax",
-         "rotate", "maskedRotate", "reorder", "foldDown", "hashDown")
+         "rotate", "maskedRotate", "reorder", "foldDown", "hashDown", "seededFold", "boundedHash")
 NAMESPACE = "LeanNative.RV32Kernels"
 
 

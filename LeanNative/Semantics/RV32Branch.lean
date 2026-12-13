@@ -237,13 +237,15 @@ theorem decision_correct {base pc : UInt32} {bytes : List UInt8} {decision : Dec
   obtain ⟨⟨⟨decoded, yes⟩, no⟩, _⟩ := checked
   exact branch_correct decoded (compile_correct yes).bounded (compile_correct no).bounded
 
-def scanPrefix (fetch : Fetch) (pc : UInt32) : Nat → Option (List Assignment)
+def scanUntil (stop : Inst → Bool) (fetch : Fetch) (pc : UInt32) : Nat → Option (List Assignment)
   | 0 => none
   | fuel + 1 => do
     let inst ← fetchInst fetch pc
-    if let .branch .. := inst then return []
+    if stop inst then return []
     let assign ← assign? inst
-    return assign :: (← scanPrefix fetch (pc + width assign.action) fuel)
+    return assign :: (← scanUntil stop fetch (pc + width assign.action) fuel)
+
+def scanPrefix := scanUntil (fun inst => match inst with | .branch .. => true | _ => false)
 
 def inferPrefix (pc : UInt32) (bytes : List UInt8) := scanPrefix (image pc bytes) pc bytes.length
 

@@ -147,6 +147,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.counted_run
   , ``LeanNative.RV32Scalar.decrements_correct
   , ``LeanNative.RV32Scalar.counted_source_correct
+  , ``LeanNative.RV32Scalar.counted_bounded
+  , ``LeanNative.RV32Scalar.prefixed_counted_correct
+  , ``LeanNative.RV32Kernels.seededFold_correct
+  , ``LeanNative.RV32Kernels.boundedHash_correct
+  , ``LeanNative.RV32Kernels.wrong_seed
   , ``LeanNative.RV32Kernels.foldDown_correct
   , ``LeanNative.RV32Kernels.hashDown_correct
   , ``LeanNative.RV32Kernels.foldDown_placed

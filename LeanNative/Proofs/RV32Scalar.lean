@@ -20,6 +20,20 @@ theorem maskedRotate_correct : BoundedImplements maskedRotatePC maskedRotateByte
 theorem reorder_correct : BoundedImplements reorderPC reorderBytes reorder := by rv32_validate
 theorem foldDown_correct : BoundedImplements foldDownPC foldDownBytes foldDown := by rv32_validate
 theorem hashDown_correct : BoundedImplements hashDownPC hashDownBytes hashDown := by rv32_validate
+theorem seededFold_correct : BoundedImplements seededFoldPC seededFoldBytes seededFold := by rv32_validate
+theorem boundedHash_correct : BoundedImplements boundedHashPC boundedHashBytes boundedHash := by rv32_validate
+
+private def shiftedSeed (acc count : UInt32) := foldDown (acc + 18) count
+
+theorem wrong_seed : ¬ FirstExit false seededFoldPC (seededFoldBytes.set 2 0x25) seededFold := by
+  intro claimed
+  have actual : BoundedImplements seededFoldPC (seededFoldBytes.set 2 0x25) shiftedSeed := by rv32_validate
+  have placed : Placed false seededFoldPC (seededFoldBytes.set 2 0x25) shiftedSeed :=
+    actual.place (by unfold aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
+  have same := claimed.unique placed.firstExit placed.witness (link := 0x400)
+    (by unfold aligned; decide) (by decide +kernel)
+  have clash := congrFun (congrFun same 0) 0
+  simp [seededFold, shiftedSeed, foldDown] at clash
 
 theorem foldDown_placed : Placed imageUsesRVC foldDownPC foldDownBytes foldDown :=
   foldDown_correct.place (by unfold aligned; decide +kernel) (by decide +kernel) (by decide +kernel)

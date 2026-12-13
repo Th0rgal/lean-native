@@ -14,10 +14,18 @@ def scanCounted (fetch : Fetch) (pc : UInt32) : Nat → Option (List Assignment)
     let assign ← assign? inst
     return assign :: (← scanCounted fetch (pc + width assign.action) fuel)
 
-def inferCounted (pc : UInt32) (bytes : List UInt8) : Option (List Assignment) := do
-  let fetch := image pc bytes
+def inferCountedAt (fetch : Fetch) (pc : UInt32) (fuel : Nat) : Option (List Assignment) := do
   let .equality short true 11 0 _ ← fetchInst fetch pc | none
-  scanCounted fetch (pc + if short then 2 else 4) bytes.length
+  scanCounted fetch (pc + if short then 2 else 4) fuel
+
+def inferCounted (pc : UInt32) (bytes : List UInt8) := inferCountedAt (image pc bytes) pc bytes.length
+
+def inferPreheader (pc : UInt32) (bytes : List UInt8) :=
+  scanUntil (fun inst => match inst with | .equality _ true 11 0 _ => true | _ => false)
+    (image pc bytes) pc bytes.length
+
+def inferLoopBody (pc : UInt32) (bytes : List UInt8) (pre : List Assignment) :=
+  inferCountedAt (image pc bytes) (finish pc pre) bytes.length
 
 def shortBranch (fetch : Fetch) (pc : UInt32) : Bool :=
   match fetchInst fetch pc with
@@ -55,14 +63,20 @@ theorem decrements_correct {block : List Assignment} (checked : decrements block
   rw [← stripCounterCopies_eval, of_decide_eq_true checked, UInt32.sub_eq_add_neg]
   rfl
 
-def checkCounted (pc : UInt32) (bytes : List UInt8) (block : List Assignment) : Bool :=
+def checkCountedAt (pc : UInt32) (bytes : List UInt8) (entry : UInt32) (block : List Assignment) : Bool :=
   let fetch := image pc bytes
-  let back := finish (afterBranch fetch pc) block
+  let back := finish (afterBranch fetch entry) block
   let backWidth : Nat := if shortBranch fetch back then 2 else 4
   let retWidth : Nat := if fetchInst fetch (afterBranch fetch back) = some (.jr 1) then 2 else 4
-  countedCode fetch pc block && decrements block &&
+  countedCode fetch entry block && decrements block &&
     decide (pc.toNat + bytes.length ≤ 2 ^ 32 ∧
       back.toNat + backWidth + retWidth = pc.toNat + bytes.length)
+
+def checkCounted (pc : UInt32) (bytes : List UInt8) := checkCountedAt pc bytes pc
+
+def checkLoopPrefix (pc : UInt32) (bytes : List UInt8) (pre block : List Assignment) : Bool :=
+  RV32Block.check (image pc bytes) pc pre && pre.all scalar &&
+    checkCountedAt pc bytes (finish pc pre) block
 
 def loopHead (body exit count : UInt32) : UInt32 := if count = 0 then exit else body
 
@@ -136,19 +150,38 @@ theorem counted_run {fetch : Fetch} {pc : UInt32} {block : List Assignment}
     · rw [preserved 1 (by decide)]
     · rw [output, decrement, recurrence regs nonzero]
 
+theorem counted_bounded {pc entry : UInt32} {bytes : List UInt8} {source : UInt32 → UInt32 → UInt32}
+    {block : List Assignment} (checked : checkCountedAt pc bytes entry block = true)
+    (base : ∀ acc, source acc 0 = acc)
+    (recurrence : ∀ regs : Reg → UInt32, regs 11 ≠ 0 →
+      source (regs 10) (regs 11) = source (blockRegs block regs 10) (regs 11 - 1)) :
+    Bounded (image pc bytes) entry (fun regs => source (regs 10) (regs 11)) := by
+  refine ⟨(block.length + 1) * 2^32 + 2, fun regs =>
+    ⟨(block.length + 1) * (regs 11).toNat + 2, by omega, ?_, ?_⟩⟩
+  · exact Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.le_of_lt (regs 11).toNat_lt)) _
+  · simp only [checkCountedAt, Bool.and_eq_true] at checked
+    obtain ⟨⟨code, dec⟩, _⟩ := checked
+    exact counted_run code base (decrements_correct dec) recurrence regs
+
+theorem prefixed_counted_correct (pc : UInt32) (bytes : List UInt8)
+    (source loop : UInt32 → UInt32 → UInt32) (pre block : List Assignment)
+    (checked : checkLoopPrefix pc bytes pre block = true)
+    (init : ∀ regs, source (regs 10) (regs 11) = loop (blockRegs pre regs 10) (blockRegs pre regs 11))
+    (base : ∀ acc, loop acc 0 = acc)
+    (recurrence : ∀ regs : Reg → UInt32, regs 11 ≠ 0 →
+      loop (regs 10) (regs 11) = loop (blockRegs block regs 10) (regs 11 - 1)) :
+    BoundedImplements pc bytes source := by
+  simp only [checkLoopPrefix, Bool.and_eq_true] at checked
+  have isolated := (counted_bounded checked.2 base recurrence).prepend checked.1.1 checked.1.2
+  simp only [← init] at isolated
+  exact ⟨isolated, fun _ mapped => isolated.loaded mapped⟩
+
 theorem counted_source_correct (pc : UInt32) (bytes : List UInt8) (source : UInt32 → UInt32 → UInt32)
     (block : List Assignment) (checked : checkCounted pc bytes block = true)
     (base : ∀ acc, source acc 0 = acc)
     (recurrence : ∀ regs : Reg → UInt32, regs 11 ≠ 0 →
       source (regs 10) (regs 11) = source (blockRegs block regs 10) (regs 11 - 1)) :
-    BoundedImplements pc bytes source := by
-  have isolated : Bounded (image pc bytes) pc (fun regs => source (regs 10) (regs 11)) := by
-    refine ⟨(block.length + 1) * 2^32 + 2, fun regs =>
-      ⟨(block.length + 1) * (regs 11).toNat + 2, by omega, ?_, ?_⟩⟩
-    · exact Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.le_of_lt (regs 11).toNat_lt)) _
-    · simp only [checkCounted, Bool.and_eq_true] at checked
-      obtain ⟨⟨code, dec⟩, _⟩ := checked
-      exact counted_run code base (decrements_correct dec) recurrence regs
-  exact ⟨isolated, fun _ mapped => isolated.loaded mapped⟩
+    BoundedImplements pc bytes source :=
+  prefixed_counted_correct pc bytes source source [] block checked (fun _ => rfl) base recurrence
 
 end LeanNative.RV32Scalar

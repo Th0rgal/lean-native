@@ -39,4 +39,8 @@ def hashDown (acc count : UInt32) : UInt32 :=
 termination_by count.toNat
 decreasing_by exact decreases more
 
+def seededFold (acc count : UInt32) : UInt32 := foldDown (acc + 17) count
+
+def boundedHash (acc count : UInt32) : UInt32 := hashDown (acc ^^^ 42) (count &&& 255)
+
 end LeanNative.RV32Kernels

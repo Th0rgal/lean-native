@@ -58,7 +58,11 @@ def mutations(elf, compact=False):
     mixed, _ = locate('mixedMax')
     reorder, _ = locate('reorder')
     loop, loop_entry = locate('foldDown')
+    seed, _ = locate('seededFold')
+    masked, _ = locate('boundedHash')
+    yield 'wrong count mask', patch((masked, 0x0ff5f593, 0x07f5f593)), 'case init'
     if struct.unpack_from('<I', data, 36)[0] == 1:
+        yield 'compressed seed changed', patch((seed, 0xc5890545, 0xc5890549)), 'case init'
         invalid = 'invalid loop layout'
         yield 'compressed guard skips return', patch((loop, 0x8d2dc589, 0x8d2dc591)), invalid
         yield 'compressed wrong back edge', patch((loop + 8, 0x8082fded, 0x8082fde5)), invalid
@@ -66,6 +70,9 @@ def mutations(elf, compact=False):
         yield 'compressed increment', patch((loop + 4, 0x051d15fd, 0x051d0585)), 'loop counter does not decrement'
         yield 'compressed wrong update', patch((loop + 4, 0x051d15fd, 0x052115fd)), 'case recurrence.e_acc'
         return
+    yield 'seed changed', patch((seed, 0x01150513, 0x01250513)), 'case init'
+    yield 'preheader clobbers s0', patch((seed, 0x01150513, 0x01150413)), 'invalid loop preheader'
+    yield 'preheader guard removed', patch((seed + 4, 0x00058a63, 0x293)), 'recursive wrapper requires'
     yield 'loop guard skips return', patch((loop, 0x00058a63, 0x00058c63)), 'invalid loop layout'
     yield 'loop trailing instruction', patch((loop_entry + 8, 24, 28)), 'invalid loop layout'
     hashed, _ = locate('hashDown')

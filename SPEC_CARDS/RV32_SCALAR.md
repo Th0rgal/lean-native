@@ -74,6 +74,15 @@ exactly `2 + (k + 1) * count.toNat` instructions including guard and return.
 This covers zero and the full UInt32 range without unrolling. It is not a
 wall-clock bound or support for arbitrary recursion, calls or memory loops.
 
+**Loop setup.** `prefixed_counted_correct` checks a scalar preheader and
+the countdown body in the same image. `rv32_validate` finds the recursive
+callee of a direct Lean wrapper, proves the setup equation on both arguments,
+and checks the recurrence independently. `Bounded.prepend` runs the setup
+once, including when the transformed count is zero. `seededFold` adds 17
+to the accumulator; `boundedHash` XORs it with 42 and masks the count to
+eight bits. `wrong_seed` refutes the original specification for a valid
+mutated preheader using first-exit uniqueness, not just validator rejection.
+
 **Reproduce.** Lean 4.36, Linux, LLVM/Clang/LLD 18. From the repository root:
 
 ```sh
@@ -81,7 +90,7 @@ LEAN_NUM_THREADS=2 lake build lean-native LeanNative.Proofs.AxiomAudit
 lake env python3 scripts/check_rv32_scalar.py --elf-out kernels.elf
 lake env python3 -B scripts/test_rv32_linked.py kernels.elf
 lake env python3 scripts/check_rv32_scalar.py --march rv32imc --elf-out loops.elf \
-  mix mix2 product minimum maximum difference cappedSum mixedMax rotate maskedRotate reorder foldDown hashDown
+  mix mix2 product minimum maximum difference cappedSum mixedMax rotate maskedRotate reorder foldDown hashDown seededFold boundedHash
 lake env python3 -B scripts/test_rv32_linked.py loops.elf
 lake env python3 scripts/check_rv32_scalar.py --march rv32imc \
   --source LeanNative/Tests/RV32Compact.lean --namespace LeanNative.RV32Compact \
@@ -142,11 +151,12 @@ from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
 `rejected_branches` checks out-of-image control flow, a corrupt second return,
 trailing bytes and a skipped path. `wrong_direction` reverses the minimum
 predicate with a legal BGEU and demonstrates a different result on (1,2).
-The linked mutation suite first validates all thirteen symbols, then changes a
+The linked mutation suite first validates all fifteen symbols, then changes a
 multiply operand, return, branch direction, target, saved register, symbol
 size, reassociated constant, prefix destination and physical load address independently.
 It also corrupts the zero guard, back edge, decrement and accumulator update.
-The RVC build of the same thirteen kernels separately mutates both compressed
+Preheader mutations change the seed, mask or destination, or remove the guard.
+The RVC build of the same fifteen kernels separately mutates both compressed
 branches, the compressed return register, counter and accumulator.
 The loop-drop mutations replace recursion with a scalar or one branch. The
 driver rejects recursive sources lacking a recognized loop before simplification;

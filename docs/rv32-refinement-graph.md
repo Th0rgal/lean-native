@@ -96,13 +96,17 @@ updates for a plan of XOR expressions. `RV32Xor.source_correct` instantiates the
 plan for an in-place destination and disjoint source. `RV32Permissions.run_loaded`
 transfers successful isolated executions including memory effects, yielding
 `RV32Checksum.Placed.firstExit` and `RV32Xor.Placed.firstExit` for external links.
-Still missing: memory loops,
-more general aliasing, and permission-failure characterization for computed stores.
+`RV32Xor.xor_failure` characterizes permission failures for checked in-place
+XOR, including cases with earlier successful writes. Memory loops and more
+general aliasing remain open.
 
 `counted_source_correct` covers tail-recursive UInt32 folds compiled into
 zero-guarded countdown loops. `counted_run` uses induction on the remaining
 counter, not a per-iteration certificate. `foldDown` and `hashDown` exercise
 different arithmetic and different scheduling of the counter decrement.
+`prefixed_counted_correct` composes a validated scalar preheader with this
+loop body. `seededFold` and `boundedHash` exercise initialization of both
+the accumulator and the trip count in RV32IM and RV32IMC.
 
 For [direct calls](../SPEC_CARDS/RV32_CALL.md), `RV32Call.source_correct`
 composes a separately validated scalar callee's `Placed.firstExit` with a
