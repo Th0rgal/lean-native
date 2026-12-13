@@ -1,6 +1,4 @@
-import LeanNative.Semantics.RV32Buffers
-import LeanNative.Semantics.RV32ReadLoaded
-import LeanNative.Semantics.RV32MemoryLoaded
+import LeanNative.Semantics.RV32Checksum
 
 set_option autoImplicit false
 
@@ -109,9 +107,28 @@ private theorem stable (regs : Reg → UInt32) (value : UInt32) (reg : Reg)
   simp [updated, different 10 (by decide), different 11 (by decide), different 13 (by decide),
     different 14 (by decide)]
 
+def PrefixRep (data : Bytes) (base : UInt32) (src : ByteArray) : Nat → Prop
+  | 0 => True
+  | last + 1 => RV32Checksum.PrefixRep data base src last
+
+theorem prefixRep_iff {data : Bytes} {base : UInt32} {src : ByteArray} {count : Nat} :
+    PrefixRep data base src count ↔ base.toNat + count ≤ 2^32 ∧
+      ∀ index < count, src.data[index]? = some (data (addr base index)) := by
+  cases count with
+  | zero => simp [PrefixRep, Nat.le_of_lt base.toNat_lt]
+  | succ last =>
+    simp only [PrefixRep, Nat.lt_succ_iff]
+    exact ⟨fun rep => ⟨rep.fits, rep.byte⟩, fun rep => ⟨rep.1, rep.2⟩⟩
+
+theorem prefix_of_represents {data : Bytes} {base : UInt32} {src : ByteArray} {count : Nat}
+    (represented : Represents data base src) (fits : count ≤ src.size) : PrefixRep data base src count :=
+  prefixRep_iff.mpr ⟨Nat.le_trans (Nat.add_le_add_left fits _) represented.fits,
+    fun index inside => represented.byte index (Nat.lt_of_lt_of_le inside fits)⟩
+
 private theorem loop_run {fn : Kernel} (valid : checkImage pc bytes op = true) (spec : Recurrence fn op)
-    {data : Bytes} {src : ByteArray} {base : UInt32} (represented : Represents data base src)
+    {data : Bytes} {src : ByteArray} {base : UInt32}
     (regs : Reg → UInt32) (pointer : regs 12 = base - 1) (fits : (regs 11).toNat ≤ src.size)
+    (represented : ∀ index < (regs 11).toNat, src.data[index]? = some (data (addr base index)))
     (access : ∀ index < (regs 11).toNat, readable (addr base index) = true) :
     ∃ final : State, RV32Permissions.run (image pc bytes) readable writable (6 * (regs 11).toNat + 1)
       ⟨⟨headPC pc (regs 11), regs⟩, data⟩ = some ⟨final, data⟩ ∧ final.pc = regs 1 &&& 0xfffffffe ∧
@@ -133,14 +150,14 @@ private theorem loop_run {fn : Kernel} (valid : checkImage pc bytes op = true) (
     have address : regs 12 + regs 11 = addr base (regs 11 - 1).toNat := by
       rw [addr, UInt32.ofNat_toNat, pointer, UInt32.sub_eq_add_neg, UInt32.sub_eq_add_neg,
         UInt32.add_assoc, UInt32.add_comm (-(1 : UInt32))]
-    have byte := represented.byte _ inside
+    have byte := represented (regs 11 - 1).toNat (by omega)
     rw [Array.getElem?_eq_getElem (show (regs 11 - 1).toNat < src.data.size from inside), ← address] at byte
     have value : src.get (regs 11 - 1).toNat inside = data (regs 12 + regs 11) := Option.some.inj byte
     have permitted : readable (regs 12 + regs 11) = true := by rw [address]; exact access _ (by omega)
     let after := updated regs (data (regs 12 + regs 11)).toUInt32 op
     have smaller : (after 11).toNat = count := prev
     obtain ⟨final, ran, link, answer, frame⟩ := ih after pointer (Nat.le_of_lt inside)
-      (fun index ok => access index (by omega)) smaller
+      (fun index ok => represented index (by omega)) (fun index ok => access index (by omega)) smaller
     refine ⟨final, ?_, link, ?_, fun reg keep => (frame reg keep).trans (stable regs _ reg keep)⟩
     · rw [headPC, ite_eq_right nonzero, Nat.mul_succ, show 6 * count + 6 + 1 = 6 + (6 * count + 1) by omega,
         RV32Permissions.run_append (iteration valid regs data permitted)]
@@ -152,7 +169,7 @@ def steps (count : UInt32) : Nat := if count = 0 then 2 else 6 * count.toNat + 3
 
 private theorem run_isolated {fn : Kernel} (valid : checkImage pc bytes op = true) (spec : Recurrence fn op)
     {data : Bytes} {src : ByteArray} (regs : Reg → UInt32) (fits : (regs 11).toNat ≤ src.size)
-    (represented : Represents data (regs 12) src)
+    (represented : PrefixRep data (regs 12) src (regs 11).toNat)
     (access : ∀ index < (regs 11).toNat, readable (addr (regs 12) index) = true) :
     ∃ final : State, RV32Permissions.run (image pc bytes) readable writable (steps (regs 11))
       ⟨⟨pc, regs⟩, data⟩ = some ⟨final, data⟩ ∧ final.pc = regs 1 &&& 0xfffffffe ∧
@@ -168,8 +185,8 @@ private theorem run_isolated {fn : Kernel} (valid : checkImage pc bytes op = tru
     · simp [State.read, zero, spec.1]
   let adjusted := fun reg : Reg => if reg ≠ 0 ∧ reg = 12 then regs 12 + 0xffffffff else regs reg
   have pointer : adjusted 12 = regs 12 - 1 := by rw [UInt32.sub_eq_add_neg]; rfl
-  obtain ⟨final, ran, link, value, saved⟩ := loop_run (writable := writable) valid spec represented
-    adjusted pointer fits access
+  obtain ⟨final, ran, link, value, saved⟩ := loop_run (writable := writable) valid spec
+    adjusted pointer fits (prefixRep_iff.mp represented).2 access
   refine ⟨final, ?_, link, value, ?_⟩
   · rw [steps, ite_eq_right zero, next (state := ⟨⟨pc, regs⟩, data⟩) guard]
     simp [execute, State.read, zero]
@@ -188,8 +205,12 @@ structure Placed (pc : UInt32) (bytes : List UInt8) (fn : Kernel) : Prop where
   fits : pc.toNat + bytes.length ≤ 2^32
   widths : widthCheck false bytes = true
   witness : Loaded (image pc bytes) pc bytes
+  failure : ∀ {fetch : Fetch}, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
+    (readable writable : Writable),
+    RV32Permissions.run fetch readable writable (steps (regs 11)) ⟨⟨pc, regs⟩, data⟩ = none ↔
+      ∃ index < (regs 11).toNat, readable (addr (regs 12) index) = false
   execution : ∀ fetch, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
-    (src : ByteArray) (fits : (regs 11).toNat ≤ src.size), Represents data (regs 12) src →
+    (src : ByteArray) (fits : (regs 11).toNat ≤ src.size), PrefixRep data (regs 12) src (regs 11).toNat →
     aligned false (regs 1) → ∀ (readable writable : Writable),
     (∀ index < (regs 11).toNat, readable (addr (regs 12) index) = true) →
     ∃ final : State, RV32Permissions.run fetch readable writable (steps (regs 11)) ⟨⟨pc, regs⟩, data⟩ =
@@ -198,35 +219,16 @@ structure Placed (pc : UInt32) (bytes : List UInt8) (fn : Kernel) : Prop where
       (image pc bytes (regs 1) = none → RV32Permissions.FirstExit fetch pc bytes readable writable
         (steps (regs 11)) ⟨⟨pc, regs⟩, data⟩ ⟨final, data⟩)
 
-theorem source_correct {fn : Kernel} (valid : checkImage pc bytes op = true)
-    (widths : widthCheck false bytes = true) (spec : Recurrence fn op) : Placed pc bytes fn := by
-  have layout := valid
-  simp only [checkImage, Bool.and_eq_true, decide_eq_true_eq] at layout
-  obtain ⟨⟨⟨entry, extent, fits, _⟩, _⟩, _⟩ := layout
-  refine ⟨entry, extent, fits, widths, image_loaded fits, ?_⟩
-  intro fetch mapped regs data src size represented link readable writable access
-  obtain ⟨final, ran, ret, value, saved⟩ := run_isolated (writable := writable) valid spec regs size represented access
-  have returned := ret.trans (aligned_mask link)
-  exact ⟨final, (RV32Permissions.run_loaded mapped ran).1, returned, value, saved,
-    fun outside => RV32Permissions.firstExit mapped ran returned outside⟩
-
-theorem validate {fn : Kernel}
-    (valid : checkImage pc bytes ((inferOp pc bytes).getD .add) = true)
-    (widths : widthCheck false bytes = true)
-    (spec : Recurrence fn ((inferOp pc bytes).getD .add)) : Placed pc bytes fn :=
-  source_correct valid widths spec
-
 theorem Placed.unique {left right : Kernel} (first : Placed pc bytes left) (second : Placed pc bytes right)
-    (acc count : UInt32) (src : ByteArray) (fits : count.toNat ≤ src.size) (size : src.size ≤ 2^32) :
+    (acc count : UInt32) (src : ByteArray) (fits : count.toNat ≤ src.size) :
     left acc count src fits = right acc count src fits := by
   let regs := fun reg : Reg => if reg = 10 then acc else if reg = 11 then count else (0 : UInt32)
   let data : Bytes := fun address => src.data[address.toNat]?.getD 0
-  have represented : Represents data 0 src := by
-    refine ⟨by simpa using size, fun index inside => ?_⟩
-    have small : index < UInt32.size := Nat.lt_of_lt_of_le inside size
-    change index < 4294967296 at small
+  have represented : PrefixRep data 0 src count.toNat := by
+    refine prefixRep_iff.mpr ⟨by simpa using Nat.le_of_lt count.toNat_lt, fun index inside => ?_⟩
+    have small : index < 4294967296 := Nat.lt_trans inside count.toNat_lt
     simp [data, addr, Nat.mod_eq_of_lt small, Array.getElem?_eq_getElem
-      (show index < src.data.size from inside)]
+      (show index < src.data.size from Nat.lt_of_lt_of_le inside fits)]
   have alignedLink : aligned false (regs 1) := by change aligned false 0; unfold aligned; decide
   obtain ⟨_, ranLeft, _, resultLeft, _⟩ := first.execution _ first.witness regs data src fits represented
     alignedLink (fun _ => true) (fun _ => false) (fun _ _ => rfl)
@@ -316,5 +318,24 @@ theorem fold_failure {fetch : Fetch} (mapped : Loaded fetch pc bytes)
   simp [execute, State.read, zero]
   rw [next (state := ⟨⟨pc + 4, regs⟩, data⟩) (fetch_loaded mapped bias)]
   simpa [execute, State.write, State.read, adjusted, UInt32.add_assoc] using result
+
+theorem source_correct {fn : Kernel} (valid : checkImage pc bytes op = true)
+    (widths : widthCheck false bytes = true) (spec : Recurrence fn op) : Placed pc bytes fn := by
+  have layout := valid
+  simp only [checkImage, Bool.and_eq_true, decide_eq_true_eq] at layout
+  obtain ⟨⟨⟨entry, extent, fits, _⟩, _⟩, _⟩ := layout
+  refine ⟨entry, extent, fits, widths, image_loaded fits,
+    fun mapped regs data _ _ => fold_failure mapped valid regs data, ?_⟩
+  intro fetch mapped regs data src size represented link readable writable access
+  obtain ⟨final, ran, ret, value, saved⟩ := run_isolated (writable := writable) valid spec regs size represented access
+  have returned := ret.trans (aligned_mask link)
+  exact ⟨final, (RV32Permissions.run_loaded mapped ran).1, returned, value, saved,
+    fun outside => RV32Permissions.firstExit mapped ran returned outside⟩
+
+theorem validate {fn : Kernel}
+    (valid : checkImage pc bytes ((inferOp pc bytes).getD .add) = true)
+    (widths : widthCheck false bytes = true)
+    (spec : Recurrence fn ((inferOp pc bytes).getD .add)) : Placed pc bytes fn :=
+  source_correct valid widths spec
 
 end LeanNative.RV32FoldBytes

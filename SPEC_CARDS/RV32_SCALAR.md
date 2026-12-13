@@ -74,6 +74,9 @@ compiler output): the decrement travels through t0 before returning to a1.
 modular decrement equation. The tactic unfolds the named source once to
 prove the identity at zero and the nonzero recurrence for arbitrary registers.
 These are source equations, not assumed properties of a machine run.
+`stripCounterCopies_eval` justifies removing additions of zero on either
+side of a counter copy, including copies before the decrement. The checker
+still requires the normalized final counter to be the original count minus one.
 `counted_run` proves by induction that a body of k assignments executes in
 exactly `2 + (k + 1) * count.toNat` instructions including guard and return.
 This covers zero and the full UInt32 range without unrolling. It is not a

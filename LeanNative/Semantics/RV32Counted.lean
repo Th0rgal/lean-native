@@ -46,12 +46,14 @@ def countedCode (fetch : Fetch) (pc : UInt32) (block : List Assignment) : Bool :
 
 private def stripCounterCopies : Expr → Expr
   | .binary .add src (.literal 0) => stripCounterCopies src
+  | .binary .add (.literal 0) src => stripCounterCopies src
+  | .binary .add src rhs => .binary .add (stripCounterCopies src) rhs
   | expr => expr
 
 private theorem stripCounterCopies_eval (expr : Expr) (regs : Reg → UInt32) :
     (stripCounterCopies expr).eval regs = expr.eval regs := by
   fun_induction stripCounterCopies expr <;>
-    simp_all only [Expr.eval, Op.eval, UInt32.add_zero]
+    simp_all only [Expr.eval, Op.eval, UInt32.add_zero, UInt32.zero_add]
 
 def decrements (block : List Assignment) : Bool :=
   decide (stripCounterCopies (block.foldl symbolic Expr.input 11) =

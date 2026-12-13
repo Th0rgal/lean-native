@@ -25,8 +25,9 @@ infers the ALU operation and checks all three premises, including the operation
 itself. The tactic also tries commutativity of UInt32 addition and multiplication
 when LLVM reverses the source operands. There is no proof input per iteration.
 For every loaded mapping, aligned
-return link, accumulator a0, count a1 and represented nonwrapping flat array
-at a2, the count must fit the array and only its prefix must be readable.
+return link, accumulator a0 and count a1, the count must fit the source array.
+Only the count-sized prefix at a2 must be represented, nonwrapping and readable.
+Zero requires no mapped data. The last read may be at `0xffffffff`.
 The machine returns the Lean result in a0, preserves all data and non-temporary
 registers and takes two steps for zero, otherwise `6 * count + 3`. For a link
 outside the image this is the first exit. These are instructions, not cycles.
@@ -35,13 +36,13 @@ outside the image this is the first exit. These are instructions, not cycles.
 minus one modulo 2³²; the effective load address is the original base plus
 the decremented index. Induction on the count justifies descending reads and
 the back edge. Only the checked nine-instruction schedule is supported.
-`Placed.unique` compares executions on a constructed representation. Hence
+`Placed.unique` constructs just that prefix, without bounding the unused tail. Hence
 `xor_not_sum` refutes a valid XOR substitution on input `(1, 1, #[1])`, even
 though both operations are supported. `zero_no_read` and `denied_second_read`
 exercise empty and partially readable prefixes. CI also checks 80 structural
 mutations and rejects RV32E metadata.
 
-**Failure.** `fold_failure` proves that at the exact step budget a loaded,
+**Failure.** `fold_failure`, exposed by `Placed.failure`, proves that at the exact step budget a loaded,
 checked image fails iff some address in the count-sized prefix is unreadable.
 This holds for arbitrary register contents, memory and write permissions,
 even without source equations or a represented array. Addresses in this
