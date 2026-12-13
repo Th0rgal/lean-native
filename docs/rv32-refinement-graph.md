@@ -182,6 +182,13 @@ application combines both checks on one link. Separately, `RV32PairIndex`
 proves arithmetic for 64-bit indices held in two RV32 registers, including
 carry, borrow and guarded address calculation. These arithmetic facts do
 not by themselves check an instruction window.
+
+`RV32CheckedStores.Kernel.stream_represents` relates arbitrary ordered
+sequences of checked byte requests on a projected Lean buffer to flat memory.
+Each invalid request writes the configured marker at a valid flag offset.
+`Policy.frame` excludes only the resolved targets. A later valid request
+can overwrite the flag. `bigEndian` is one four-request instance with
+modular UInt32 offsets. This is a source theorem, not an instruction validator.
 For descending disjoint copies and XOR, `ArenaRecurrence.eq_arenaResult`
 connects single-array source recursion to `Placed.arena_execution` through
 the two-buffer result. It does not impose disjointness on ascending copies.
