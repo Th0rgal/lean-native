@@ -19,6 +19,8 @@ import LeanNative.Semantics.RV32ArenaSource
 import LeanNative.Semantics.RV32ArenaLookup
 import LeanNative.Semantics.RV32ArenaUpdate
 import LeanNative.Semantics.RV32ForwardEntry
+import LeanNative.Semantics.RV32ArenaRecurrence
+import LeanNative.Semantics.RV32RangeReject
 import LeanNative.Proofs.RV32LoopWrappers
 import LeanNative.Proofs.RV32CallStack
 import LeanNative.Proofs.RV32NestedStack
@@ -345,6 +347,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ForwardBytes.empty_return
   , ``LeanNative.RV32ForwardBytes.entry_run
   , ``LeanNative.RV32ForwardBytes.Kernel.loaded_entry
+  , ``LeanNative.RV32WriteLoop.arenaUpdate_size
+  , ``LeanNative.RV32WriteLoop.ArenaRecurrence.result
+  , ``LeanNative.RV32WriteLoop.ArenaRecurrence.frame
+  , ``LeanNative.RV32WriteLoop.ArenaRecurrence.eq_arenaResult
+  , ``LeanNative.RV32RangeGuard.accepts_iff
+  , ``LeanNative.RV32RangeGuard.guard_run
+  , ``LeanNative.RV32RangeGuard.reject_run
+  , ``LeanNative.RV32RangeGuard.empty_run
   , ``LeanNative.RV32WriteLoop.boundary_prefix
   , ``LeanNative.RV32LoopWrappers.direct_ok
   , ``LeanNative.RV32LoopWrappers.fixed_ok
@@ -1487,7 +1497,8 @@ elab "#verify_lean_native_axioms" : command => do
   let writeRoots := pureKernelTheorems.filter fun name =>
     (`LeanNative.RV32WriteLoop).isPrefixOf name || (`LeanNative.RV32WriteDenied).isPrefixOf name ||
       (`LeanNative.RV32ArenaViews).isPrefixOf name || (`LeanNative.RV32ArenaGuard).isPrefixOf name ||
-      (`LeanNative.RV32ForwardBytes).isPrefixOf name
+      (`LeanNative.RV32ForwardBytes).isPrefixOf name ||
+      (`LeanNative.RV32RangeGuard).isPrefixOf name
   if writeRoots.isEmpty then throwError "[AxiomAudit] missing RV32 dynamic write roots"
   let writeViolations := auditExecutableCone env writeRoots
   unless writeViolations.isEmpty do

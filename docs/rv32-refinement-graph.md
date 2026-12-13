@@ -172,6 +172,14 @@ implements `forward`. `stage_run` and `peel_run` handle the first byte;
 proof begins at the symbol entry, not at an assumed loop invariant. This
 does not validate the outer caller's range checks or off-path error code.
 
+`RV32RangeGuard.accepts_iff` separately proves that the subtraction-based
+guard checks both natural sums without wrapping. `guard_run` establishes
+the exact dispatch state. [Checked early exits](../SPEC_CARDS/RV32_RANGE_GUARD.md)
+cover rejected inputs and accepted empty ranges, not the inlined nonempty loop.
+For descending disjoint copies and XOR, `ArenaRecurrence.eq_arenaResult`
+connects single-array source recursion to `Placed.arena_execution` through
+the two-buffer result. It does not impose disjointness on ascending copies.
+
 Next edges, in dependency order: joins and nested decisions;
 alias-safe schedules and more general byte kernels;
 general spills and argument reshuffling; immutable
