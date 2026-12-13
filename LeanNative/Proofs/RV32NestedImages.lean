@@ -53,6 +53,13 @@ theorem mix_placed : Placed false mixPC mixBytes _root_.LeanNative.RV32Kernels.m
   · decide +kernel
   · decide +kernel
 
+theorem mix2_placed : Placed false mix2PC mix2Bytes _root_.LeanNative.RV32Kernels.mix2 := by
+  apply BoundedImplements.place
+  · rv32_validate
+  · unfold aligned; decide +kernel
+  · decide +kernel
+  · decide +kernel
+
 theorem tagged_correct : RV32Call.Implements taggedPC taggedBytes mixPC mixBytes
     _root_.LeanNative.RV32Calls.tagged := by
   apply RV32Call.validate mix_placed
@@ -82,13 +89,6 @@ theorem tagged_wrong_result : ¬ ∀ left right, _root_.LeanNative.RV32Calls.tag
   have wrong := same 0 0
   revert wrong
   decide +kernel
-
-theorem mix2_placed : Placed false mix2PC mix2Bytes _root_.LeanNative.RV32Kernels.mix2 := by
-  apply BoundedImplements.place
-  · rv32_validate
-  · unfold aligned; decide +kernel
-  · decide +kernel
-  · decide +kernel
 
 theorem adjusted_correct : RV32Call.Implements adjustedPC adjustedBytes mix2PC mix2Bytes
     _root_.LeanNative.RV32Calls.adjusted := by

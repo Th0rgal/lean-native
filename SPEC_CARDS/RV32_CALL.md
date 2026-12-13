@@ -8,18 +8,26 @@
 
 **Replay.** Run `python3 -B scripts/check_rv32_calls.py` with the pinned Lean and
 Clang, LLD and LLVM 18. Then `lake build LeanNative.Proofs.AxiomAudit` replays
-the committed images and protected-stack witness. Initial linked ELF SHA-256:
-`358c06898eb29d88d69284c4151418ecac3b32233c50c728ecb0c96cb874db6c`.
+the committed images and protected-stack witness. Linked ELF SHA-256:
+`772f5f21bb7e2cf79f3812428d7d5b2bb3185b84425bb0c593dd28b9d93fe090`.
 Add `--nested` to compile three separate modules and replay the two-hop paths
 `bumped → tagged → mix` and `lowered → adjusted → mix2` (ELF SHA-256
-`4e9f2e38173e65d46c488f8ba75fd1197af07afb2165c4b042b8749b63d01c39`).
+`f76269167928bd28139f5554b4be93f38521a3d44f5af0d4d17102670e249863`).
+The earlier package-alias builds at `1758d18` had hashes `358c0689…` and
+`4e9f2e38…` respectively; removing aliases changed ELF metadata, not the
+certified entry addresses or instruction bytes. `--nested --mutations`
+also re-extracts and rejects six modified instructions per caller from
+copies of the linked ELF, including both levels of the call chains.
 
 **Source to bytes.** `emit-llvm --arch riscv64` compiles the caller and kernel
-modules separately. Clang retargets both to RV32IM ILP32. LLD `--defsym` binds
-the package-prefixed imports to the exported kernel symbols. The validator
-does not assume those bindings or relaxation are correct: it checks each
+modules separately. Before emitting LLVM, the driver freshly elaborates the
+import closure and runs the compiler in an isolated directory with that
+closure as `build/olean`. This avoids Lake's cached test imports and package
+aliases. Clang retargets to RV32IM ILP32. The validator does not assume
+LLD symbol resolution or relaxation is correct: it checks each
 resolved JAL destination and proves each callee against its own source.
-Fresh elaboration checks both module identities. The driver accepts the named
+The replay script checks module identities; cached `AxiomAudit` alone does
+not rerun the source-origin guard. The driver accepts the named
 caller/callee pairing as a hint and derives the adjustment from the bytes.
 
 **Claim.** For any `Placed false` scalar callee and any caller satisfying the

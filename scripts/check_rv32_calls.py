@@ -2,11 +2,13 @@
 
 import argparse
 from hashlib import sha256
+import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, extract_definitions, fresh_source, source_guard, symbol_name
+from check_rv32_scalar import ROOT, TOOLCHAIN, extract_definitions, fresh_source, source_guard, symbol_name
 
 
 NESTED = 'LeanNative.RV32Nested'
@@ -21,28 +23,57 @@ def source(namespace):
     return 'LeanNative/Tests/' + namespace.split('.')[-1] + '.lean'
 
 
-def link(directory, nested=False):
+def link(directory, env, nested=False):
+    (directory / 'build').mkdir()
+    (directory / 'build/olean').symlink_to(directory / 'fresh')
     modules = []
     namespaces = [CALLS, KERNELS]
     if nested:
         namespaces.insert(0, NESTED)
     for namespace in namespaces:
         ir = directory / (namespace + '.ll')
-        subprocess.run(['lake', 'env', ROOT / '.lake/build/bin/lean-native', 'emit-llvm',
-                        source(namespace), '--arch', 'riscv64', '-o', ir], cwd=ROOT, check=True)
+        subprocess.run([ROOT / '.lake/build/bin/lean-native', 'emit-llvm', ROOT / source(namespace),
+                        '--arch', 'riscv64', '-o', ir], cwd=directory, env=env, check=True)
         modules.append(ir)
     callers = [symbol_name(namespaces[0], name) for name in (OUTER if nested else PAIRS)]
-    targets = [symbol_name(KERNELS, name) for name in PAIRS.values()]
-    if nested:
-        targets.extend(symbol_name(CALLS, name) for name in OUTER.values())
-    aliases = [f'-Wl,--defsym=lp_lean_x2dnative_{symbol[2:]}={symbol}' for symbol in targets]
     elf = directory / 'calls.elf'
     subprocess.run(['clang-18', '--target=riscv32-unknown-elf', '-march=rv32im', '-mabi=ilp32',
                     '-O2', '-ffunction-sections', '-nostdlib', '-fuse-ld=lld-18',
                     '-Wl,--gc-sections,-Ttext=0x20000,-e,' + callers[0],
-                    *['-Wl,-u,' + symbol for symbol in callers[1:]], *aliases, *modules, '-o', elf],
+                    *['-Wl,-u,' + symbol for symbol in callers[1:]], *modules, '-o', elf],
                    cwd=ROOT, check=True)
     return elf
+
+
+def check_mutations(elf, lean, env, nested):
+    report, = json.loads(subprocess.check_output([
+        'llvm-readobj-18', '--elf-output-style=JSON', '--sections', '--symbols', elf]))
+    text, = [row['Section'] for row in report['Sections'] if row['Section']['Name']['Name'] == '.text']
+    original = elf.read_bytes()
+    mutant = elf.with_name('mutant.elf')
+    proofs = ['import LeanNative.Semantics.RV32Call', 'namespace LeanNative.RV32Call']
+    groups = [(CALLS, PAIRS, KERNELS)]
+    if nested:
+        groups.append((NESTED, OUTER, CALLS))
+    count = 0
+    for namespace, pairs, targets in groups:
+        for name, child in pairs.items():
+            symbol, = [row['Symbol'] for row in report['Symbols']
+                       if row['Symbol']['Name']['Name'] == symbol_name(namespace, name)]
+            start = text['Offset'] + symbol['Value'] - text['Address']
+            proofs.extend([f'namespace {name}', extract_definitions(elf, [child], targets)])
+            for offset, mask in [(2, 16), (5, 2), (10, 32), (18, 64), (22, 16), (25, 128)]:
+                changed = bytearray(original)
+                changed[start + offset] ^= mask
+                mutant.write_bytes(changed)
+                proofs.extend([f'namespace mutation{offset}', extract_definitions(mutant, [name], namespace),
+                               f'example : check {name}PC {name}Bytes {child}PC (adjustment {name}PC '
+                               f'{name}Bytes) = false := by decide +kernel', f'end mutation{offset}'])
+                count += 1
+            proofs.append(f'end {name}')
+    proofs.append('end LeanNative.RV32Call')
+    subprocess.run([*lean, '--stdin'], env=env, input='\n'.join(proofs), text=True, cwd=ROOT, check=True)
+    print(f'Kernel rejected {count} linked call mutations')
 
 
 def chain_proof(path):
@@ -71,12 +102,11 @@ theorem {entry}_correct : RV32Call.Nested {entry}PC {entry}Sections {len(path) -
 '''
 
 
-def verify(elf, nested=False):
+def verify(elf, lean, env, nested=False):
     snapshot = elf.read_bytes()
-    groups = [(CALLS, PAIRS), (KERNELS, PAIRS.values())]
+    groups = [(CALLS, PAIRS), (KERNELS, list(dict.fromkeys(PAIRS.values())))]
     if nested:
         groups.insert(0, (NESTED, OUTER))
-    lean, env = fresh_source(elf.parent, source(groups[0][0]), ROOT)
     semantics, tests = ('RV32Nested', 'RV32Nested') if nested else ('RV32Call', 'RV32Calls')
     imports = (f'import LeanNative.Semantics.{semantics}\nimport LeanNative.Proofs.RV32ScalarTactic\n'
                f'import LeanNative.Tests.{tests}\n')
@@ -91,7 +121,7 @@ def verify(elf, nested=False):
     if nested:
         body += f'open {scope}.RV32Nested\n\n'
     roots = []
-    for caller, leaf in PAIRS.items():
+    for leaf in dict.fromkeys(PAIRS.values()):
         body += f'''theorem {leaf}_placed : Placed false {leaf}PC {leaf}Bytes _root_.{KERNELS}.{leaf} := by
   apply BoundedImplements.place
   · rv32_validate
@@ -99,7 +129,9 @@ def verify(elf, nested=False):
   · decide +kernel
   · decide +kernel
 
-theorem {caller}_correct : RV32Call.Implements {caller}PC {caller}Bytes {leaf}PC {leaf}Bytes
+'''
+    for caller, leaf in PAIRS.items():
+        body += f'''theorem {caller}_correct : RV32Call.Implements {caller}PC {caller}Bytes {leaf}PC {leaf}Bytes
     _root_.{CALLS}.{caller} := by
   apply RV32Call.validate {leaf}_placed
   · decide +kernel
@@ -148,15 +180,21 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--nested', action='store_true')
+    parser.add_argument('--mutations', action='store_true')
     parser.add_argument('--write', action='store_true')
     args = parser.parse_args()
     if args.nested:
         OUTPUT = OUTPUT.with_name('RV32NestedImages.lean')
     if not args.no_build:
         subprocess.run(['lake', 'build', 'LeanNative.Semantics.RV32Nested', 'LeanNative.Proofs.RV32ScalarTactic',
-                        'LeanNative.Tests.RV32Nested', 'lean-native'], cwd=ROOT, check=True)
+                        'lean-native'], cwd=ROOT, env=dict(os.environ, ELAN_TOOLCHAIN=TOOLCHAIN), check=True)
     with tempfile.TemporaryDirectory() as temp:
-        generated = verify(link(Path(temp), args.nested), args.nested)
+        directory = Path(temp).resolve()
+        lean, env = fresh_source(directory, source(NESTED if args.nested else CALLS), ROOT)
+        elf = link(directory, env, args.nested)
+        generated = verify(elf, lean, env, args.nested)
+        if args.mutations:
+            check_mutations(elf, lean, env, args.nested)
         if args.write:
             OUTPUT.write_text(generated)
         elif OUTPUT.read_text() != generated:
