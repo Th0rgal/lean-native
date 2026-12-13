@@ -1,4 +1,5 @@
 import LeanNative.Proofs.RV32WriteLoopImages
+import LeanNative.Semantics.RV32WritePrefix
 
 set_option autoImplicit false
 
@@ -20,6 +21,25 @@ private theorem single (base : UInt32) : Represents ones base ⟨#[1]⟩ := by
   have : index = 0 := by omega
   subst index
   rfl
+
+theorem boundary_prefix {fetch : Fetch} (loaded : Loaded fetch xorBytesPC xorBytesBytes) :
+    ∃ final : Machine, RV32Permissions.run fetch (fun address => decide (address = 0 ∨ address = 0xffffffff))
+      (fun address => decide (address = 0xffffffff)) (steps true 1) ⟨⟨xorBytesPC, regs 1⟩, ones⟩ = some final ∧
+      final.data 0xffffffff = 0 ∧ final.data 0 = 1 := by
+  have first (base : UInt32) (suffix : UInt8) : RV32FoldBytes.PrefixRep ones base ⟨#[1, suffix]⟩ 1 := by
+    refine RV32FoldBytes.prefixRep_iff.mpr ⟨base.toNat_lt, fun index inside => ?_⟩
+    have : index = 0 := by omega
+    subst index
+    rfl
+  obtain ⟨final, ran, _, _, _, output, source, _⟩ := xorBytes_placed.prefix_execution loaded (regs 1) ones
+    ⟨#[1, 23]⟩ ⟨#[1, 42]⟩ (by decide) (by decide) (first _ _) (first _ _) (by decide) (by rfl)
+    (fun address => decide (address = 0 ∨ address = 0xffffffff)) (fun address => decide (address = 0xffffffff))
+    (by intro index inside; change index < 1 at inside; have : index = 0 := by omega
+        subst index; exact ⟨rfl, rfl, fun _ => rfl⟩)
+  have byte := (RV32FoldBytes.prefixRep_iff.mp output).2 0 (by decide)
+  rw [(xor_recurrence.result _ _ _ _ _).2] at byte
+  exact ⟨final, ran, (Option.some.inj byte).symm,
+    (Option.some.inj ((RV32FoldBytes.prefixRep_iff.mp source).2 0 (by decide))).symm⟩
 
 theorem xor_not_copy : ¬ Executes xorBytesPC xorBytesBytes copyBytes false (steps true) := by
   intro claim

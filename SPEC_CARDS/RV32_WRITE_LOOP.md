@@ -24,6 +24,13 @@ nonwritable executable memory remains backed. An external link gives first exit.
 Zero executes two instructions with no data access. Nonzero copy takes `7n + 4`
 instructions and XOR `9n + 4`; neither is a cycle or constant-time claim.
 
+**Partial mappings.** `Placed.prefix_execution` needs representation and
+separation only for the two count-byte prefixes, not the unused tails. It
+relates the output prefix to the original unsliced Lean call and retains the
+memory frame, register, code and first-exit guarantees. At zero count no
+data bytes are required. `boundary_prefix` instantiates the linked XOR at
+destination `0xffffffff` with two-byte Lean arrays and one writable byte.
+
 **Reproduce.** Lean 4.36 and LLVM 18, from the repository root:
 
 ```sh

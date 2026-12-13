@@ -289,6 +289,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32WriteLoop.copyBytes___redArg_placed
   , ``LeanNative.RV32WriteLoop.xorBytes___redArg_placed
   , ``LeanNative.RV32WriteLoop.xor_not_copy
+  , ``LeanNative.RV32WriteLoop.Placed.prefix_execution
+  , ``LeanNative.RV32WriteLoop.boundary_prefix
   , ``LeanNative.RV32WriteLoop.or_not_xor
   , ``LeanNative.RV32WriteLoop.rejected_images
   , ``LeanNative.RV32WriteLoop.zero_no_access
