@@ -165,8 +165,12 @@ the effect of an in-bounds byte step on a projected array. For arbitrary
 starting index and bounded ranges, the final array is represented by
 `forward` on flat memory. Reads see prior writes even when ranges overlap;
 this is not snapshot copy. `forward_frame` preserves addresses outside the
-visited destinations. The next edge must show that the peeled machine loop
-implements `forward`, not assume that LLVM preserved the source recursion.
+visited destinations. `RV32ForwardBytes.Kernel.loaded_entry` now proves
+the [peeled mixed-width schedule](../SPEC_CARDS/RV32_FORWARD_BYTES.md)
+implements `forward`. `stage_run` and `peel_run` handle the first byte;
+`setup_run` establishes the shifted cursor used by `body_run`. The machine
+proof begins at the symbol entry, not at an assumed loop invariant. This
+does not validate the outer caller's range checks or off-path error code.
 
 Next edges, in dependency order: joins and nested decisions;
 alias-safe schedules and more general byte kernels;

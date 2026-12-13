@@ -18,7 +18,7 @@ import LeanNative.Proofs.RV32ArenaImages
 import LeanNative.Semantics.RV32ArenaSource
 import LeanNative.Semantics.RV32ArenaLookup
 import LeanNative.Semantics.RV32ArenaUpdate
-import LeanNative.Semantics.RV32ForwardBytes
+import LeanNative.Semantics.RV32ForwardEntry
 import LeanNative.Proofs.RV32LoopWrappers
 import LeanNative.Proofs.RV32CallStack
 import LeanNative.Proofs.RV32NestedStack
@@ -328,6 +328,23 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ForwardBytes.forward_frame
   , ``LeanNative.RV32ForwardBytes.Kernel.step_represents
   , ``LeanNative.RV32ForwardBytes.Kernel.forward_represents
+  , ``LeanNative.RV32ForwardBytes.Cursor.advance_cursor
+  , ``LeanNative.RV32ForwardBytes.shift_zero
+  , ``LeanNative.RV32ForwardBytes.body_step
+  , ``LeanNative.RV32ForwardBytes.Range.bounds
+  , ``LeanNative.RV32ForwardBytes.Range.next
+  , ``LeanNative.RV32ForwardBytes.body_run
+  , ``LeanNative.RV32ForwardBytes.body_return
+  , ``LeanNative.RV32ForwardBytes.Kernel.loaded_suffix
+  , ``LeanNative.RV32ForwardBytes.stage_run
+  , ``LeanNative.RV32ForwardBytes.peel_run
+  , ``LeanNative.RV32ForwardBytes.prepared_cursor
+  , ``LeanNative.RV32ForwardBytes.prepared_frame
+  , ``LeanNative.RV32ForwardBytes.setup_run
+  , ``LeanNative.RV32ForwardBytes.short_return
+  , ``LeanNative.RV32ForwardBytes.empty_return
+  , ``LeanNative.RV32ForwardBytes.entry_run
+  , ``LeanNative.RV32ForwardBytes.Kernel.loaded_entry
   , ``LeanNative.RV32WriteLoop.boundary_prefix
   , ``LeanNative.RV32LoopWrappers.direct_ok
   , ``LeanNative.RV32LoopWrappers.fixed_ok
