@@ -43,6 +43,8 @@ FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None, 'mulBytes': N
 WRITE_LOOP = Suite('RV32WriteLoop', {'copyBytes': None, 'xorBytes': None, 'xorBytesComm': None},
                    'rv32_write_loop', ROOT / 'LeanNative/Proofs/RV32WriteLoopImages.lean')
 WRITE_SHA256 = 'a7d68f30975e962fb3c2dfc3473a644056e5a80d701f1705a6c546647b2c4521'
+PACKET = Suite('RV32Packet', {'header': None}, 'decide +kernel', ROOT / 'LeanNative/Proofs/RV32PacketImages.lean')
+PACKET_SHA256 = '0d5b3f3db797dcbbb44ec0d0301890b97649d28ecab883dad9916db9a9ee5de2'
 
 
 def build(directory, suite):
@@ -88,6 +90,9 @@ def check_mutations(elf, suite, lean, env):
             store = locate(0x707f, 0x23)
             extra.extend([('storeOffset', store, 0x80), ('storeBase', store + 1, 0x80)])
         changes = [('loadBase', 1, 0x80), operand, *extra, ('returnBase', symbol['Size'] - 3, 0x80)]
+        if suite == PACKET:
+            changes = [('xorToOr', 1, 32), ('channel', 2, 16), ('firstOffset', 4, 128),
+                       ('shift', 10, 16), ('secondOffset', 12, 128), ('returnBase', 17, 128)]
         if suite == FOLD:
             changes = [('guard', 1, 1), ('bias', 6, 16), ('pointer', 10, 16), ('loadBase', 13, 128),
                        ('loadOffset', 14, 16), ('counter', 18, 16), ('operand', 22, 16),
@@ -113,7 +118,7 @@ def check_mutations(elf, suite, lean, env):
             changed[start + offset] ^= mask
             mutant.write_bytes(changed)
             image = extract_definitions(mutant, [entry], suite.namespace)
-            parameter = ('' if suite == WRITE_LOOP else
+            parameter = ('' if suite in (WRITE_LOOP, PACKET) else
                          f'((inferOp {entry}PC {entry}Bytes).getD .add)' if suite == FOLD
                          else str(suite.kernels[name] - 1))
             proofs.extend([f'namespace {label}_{entry}', image,
@@ -140,10 +145,16 @@ def verify(elf, suite, lean, env):
     print('ELF SHA256', sha256(snapshot).hexdigest(), flush=True)
     if suite == WRITE_LOOP and sha256(snapshot).hexdigest() != WRITE_SHA256:
         raise ValueError('write-loop ELF differs from the pinned artifact')
+    if suite == PACKET and sha256(snapshot).hexdigest() != PACKET_SHA256:
+        raise ValueError('packet ELF differs from the pinned artifact')
     proof = extract(elf, suite.entries, 'LeanNative.Proofs.' + suite.module, suite.namespace)
     proof += f'\nnamespace {suite.namespace}\n\nexample : imageUsesRVC = false := by decide +kernel\n\n'
     roots = []
     for entry, name in suite.entries.items():
+        if suite == PACKET:
+            proof += f'theorem {entry}_placed : checkImage {entry}PC {entry}Bytes = true := by {suite.tactic}\n\n'
+            roots.append(f'{suite.namespace}.{entry}_placed')
+            continue
         length = suite.kernels[name]
         index = '' if length is None else f'{length - 1} '
         args = f'{entry}PC {entry}Bytes {index}_root_.{suite.namespace}.{name}'
@@ -160,6 +171,8 @@ def verify(elf, suite, lean, env):
         roots.append('LeanNative.RV32WriteLoop.Placed.prefix_execution')
         roots.append('LeanNative.RV32WriteLoop.Recurrence.arena_result')
         roots.append('LeanNative.RV32WriteLoop.Placed.arena_execution')
+    if suite == PACKET:
+        roots.append(f'{suite.namespace}.header_correct')
     audit = axiom_guard(roots)
     imports, body = proof.split('\n', 1)
     guard = source_guard(suite.source, suite.namespace, suite.kernels)
@@ -183,8 +196,9 @@ if __name__ == '__main__':
     suites.add_argument('--xor', action='store_true')
     suites.add_argument('--fold', action='store_true')
     suites.add_argument('--write-loop', action='store_true')
+    suites.add_argument('--packet', action='store_true')
     args = parser.parse_args()
-    suite = (WRITE_LOOP if args.write_loop else FOLD if args.fold else XOR if args.xor
+    suite = (PACKET if args.packet else WRITE_LOOP if args.write_loop else FOLD if args.fold else XOR if args.xor
              else CHECKSUM if args.checksum else COPY)
     if not args.no_build:
         subprocess.run(['lake', 'build', 'LeanNative.Proofs.AxiomCone', 'LeanNative.Proofs.' + suite.module, 'lean-native'],

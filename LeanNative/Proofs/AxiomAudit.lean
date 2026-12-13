@@ -22,6 +22,8 @@ import LeanNative.Semantics.RV32ForwardEntry
 import LeanNative.Semantics.RV32PairEntry
 import LeanNative.Semantics.RV32PairIndex
 import LeanNative.Semantics.RV32CheckedStores
+import LeanNative.Semantics.RV32StoreQuad
+import LeanNative.Proofs.RV32PacketImages
 import LeanNative.Semantics.RV32ArenaRecurrence
 import LeanNative.Semantics.RV32RangeReject
 import LeanNative.Proofs.RV32LoopWrappers
@@ -358,6 +360,21 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32CheckedStores.Kernel.apply_represents
   , ``LeanNative.RV32CheckedStores.Kernel.stream_represents
   , ``LeanNative.RV32CheckedStores.Policy.frame
+  , ``LeanNative.RV32StoreTrace.read_eval
+  , ``LeanNative.RV32StoreTrace.assign_step
+  , ``LeanNative.RV32StoreTrace.symbolic_frame
+  , ``LeanNative.RV32StoreTrace.scan_sound
+  , ``LeanNative.RV32StoreTrace.loaded_trace
+  , ``LeanNative.RV32StoreTrace.pointer_eval
+  , ``LeanNative.RV32StoreTrace.Lane.test_holds
+  , ``LeanNative.RV32StoreTrace.Lane.resolve_effect
+  , ``LeanNative.RV32StoreTrace.Lane.apply_effect
+  , ``LeanNative.RV32StoreTrace.bigEndian_requests
+  , ``LeanNative.RV32StoreTrace.Quad.loaded
+  , ``LeanNative.RV32StoreTrace.loaded_fields
+  , ``LeanNative.RV32Packet.header_correct
+  , ``LeanNative.RV32Packet.header_placed
+  , ``LeanNative.RV32Packet.header___redArg_placed
   , ``LeanNative.RV32ForwardBytes.body_run
   , ``LeanNative.RV32ForwardBytes.body_return
   , ``LeanNative.RV32ForwardBytes.Kernel.loaded_suffix
@@ -1523,7 +1540,9 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32ForwardBytes).isPrefixOf name ||
       (`LeanNative.RV32RangeGuard).isPrefixOf name ||
       (`LeanNative.RV32PairIndex).isPrefixOf name ||
-      (`LeanNative.RV32CheckedStores).isPrefixOf name
+      (`LeanNative.RV32CheckedStores).isPrefixOf name ||
+      (`LeanNative.RV32StoreTrace).isPrefixOf name ||
+      (`LeanNative.RV32Packet).isPrefixOf name
   if writeRoots.isEmpty then throwError "[AxiomAudit] missing RV32 dynamic write roots"
   let writeViolations := auditExecutableCone env writeRoots
   unless writeViolations.isEmpty do

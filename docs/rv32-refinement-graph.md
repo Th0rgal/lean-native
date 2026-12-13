@@ -189,6 +189,13 @@ Each invalid request writes the configured marker at a valid flag offset.
 `Policy.frame` excludes only the resolved targets. A later valid request
 can overwrite the flag. `bigEndian` is one four-request instance with
 modular UInt32 offsets. This is a source theorem, not an instruction validator.
+
+`RV32StoreTrace.loaded_trace` [reconstructs guarded store traces](../SPEC_CARDS/RV32_STORE_TRACE.md)
+from linked bytes, not a per-address schedule. `Quad.loaded` checks every
+outcome of four independent bounds tests and an ABI base comparison.
+`loaded_fields` uses the same scanner for two arbitrary sparse stores in
+the independent `RV32Packet.header` example. The scanner derives the return
+expression, ordered effects and comparisons, preserving non-temporary registers.
 For descending disjoint copies and XOR, `ArenaRecurrence.eq_arenaResult`
 connects single-array source recursion to `Placed.arena_execution` through
 the two-buffer result. It does not impose disjointness on ascending copies.
