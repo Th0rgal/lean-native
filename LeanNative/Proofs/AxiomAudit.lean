@@ -109,6 +109,16 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.source_correct
   , ``LeanNative.RV32Scalar.Refines.loaded
   , ``LeanNative.RV32Scalar.Implements.loaded
+  , ``LeanNative.RV32Scalar.fetch_loaded
+  , ``LeanNative.RV32Scalar.Refines.bounded
+  , ``LeanNative.RV32Scalar.Implements.toBounded
+  , ``LeanNative.RV32Scalar.branch_correct
+  , ``LeanNative.RV32Scalar.branch_source_correct
+  , ``LeanNative.RV32Kernels.minimum_correct
+  , ``LeanNative.RV32Kernels.maximum_correct
+  , ``LeanNative.RV32Kernels.difference_correct
+  , ``LeanNative.RV32Kernels.wrong_direction
+  , ``LeanNative.RV32Kernels.rejected_branches
   , ``LeanNative.RV32Kernels.mix_correct
   , ``LeanNative.RV32Kernels.mix2_correct
   , ``LeanNative.RV32Kernels.product_correct

@@ -10,6 +10,20 @@ open RV32Scalar
 theorem mix_correct : Implements mixPC mixBytes mix := by rv32_scalar
 theorem mix2_correct : Implements mix2PC mix2Bytes mix2 := by rv32_scalar
 theorem product_correct : Implements productPC productBytes product := by rv32_scalar
+theorem minimum_correct : BoundedImplements minimumPC minimumBytes minimum := by rv32_validate
+theorem maximum_correct : BoundedImplements maximumPC maximumBytes maximum := by rv32_validate
+theorem difference_correct : BoundedImplements differencePC differenceBytes difference := by rv32_validate
+
+theorem rejected_branches :
+    inferDecision minimumPC (minimumBytes.set 1 0x68) = none ∧
+    inferDecision differencePC (differenceBytes.set 16 0) = none ∧
+    branchExtent minimumPC (minimumBytes ++ [0, 0]) 8 = false ∧
+    branchExtent differencePC differenceBytes 8 = false := by decide +kernel
+
+theorem wrong_direction :
+    (inferDecision minimumPC (minimumBytes.set 1 0x74)).map
+      (fun decision => decision.eval (fun reg => if reg = 10 then 1 else 2)) = some 2 ∧
+    minimum 1 2 ≠ 2 := by decide +kernel
 
 theorem rejected_images :
     inferImage mixPC (mixBytes.set 0 0) = none ∧

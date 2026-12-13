@@ -72,6 +72,17 @@ private theorem denied_run {fetch : Fetch} {fuel : Nat} {s t : Machine}
     cases next : RV32Leaf.step fetch s.cpu <;> simp [next] at ran
     simpa [RV32Leaf.run, next] using ih ran
 
+private theorem image_ext {pc : UInt32} {bytes : List UInt8} {fetch : Fetch}
+    (loaded : Loaded fetch pc bytes) : Extends (image pc bytes) fetch := by
+  intro addr byte found
+  have h := loaded_byte loaded (i := (addr - pc).toNat) found
+  rw [UInt32.ofNat_toNat, UInt32.add_comm, UInt32.sub_add_cancel] at h
+  exact h
+
+theorem fetch_loaded {pc entry : UInt32} {bytes : List UInt8} {fetch : Fetch} {inst : Inst}
+    (loaded : Loaded fetch pc bytes) (found : fetchInst (image pc bytes) entry = some inst) :
+    fetchInst fetch entry = some inst := inst_ext (image_ext loaded) found
+
 theorem Refines.loaded {pc entry : UInt32} {bytes : List UInt8} {result : (Reg → UInt32) → UInt32}
     (impl : Refines (image pc bytes) entry result) {fetch : Fetch} (loaded : Loaded fetch pc bytes) :
     Refines fetch entry result := by
@@ -79,12 +90,7 @@ theorem Refines.loaded {pc entry : UInt32} {bytes : List UInt8} {result : (Reg �
   refine ⟨steps, positive, ?_⟩
   intro regs allowed data
   obtain ⟨final, ran, post⟩ := runs regs (fun _ => false) data
-  have ext : Extends (image pc bytes) fetch := by
-    intro addr b found
-    have h := loaded_byte loaded (i := (addr - pc).toNat) found
-    rw [UInt32.ofNat_toNat, UInt32.add_comm, UInt32.sub_add_cancel] at h
-    exact h
-  exact ⟨final, lift_run (run_ext ext (denied_run ran)) allowed data, post⟩
+  exact ⟨final, lift_run (run_ext (image_ext loaded) (denied_run ran)) allowed data, post⟩
 
 theorem Implements.loaded {pc : UInt32} {bytes : List UInt8} {fn : UInt32 → UInt32 → UInt32}
     (impl : Implements pc bytes fn) {fetch : Fetch} (loaded : Loaded fetch pc bytes) :

@@ -9,7 +9,7 @@ arbitrary decoded straight-line blocks. `source_correct` connects a successful
 `inferImage` and an all-register-file equation to `Implements` for the actual
 Lean definition. `rv32_scalar` reconstructs the expression and proves both
 obligations. Inference alone does not certify the source. No compiler pass
-preservation premise is used. Each kernel proof fixes a positive instruction
+preservation premise is used. Each straight-line proof fixes a positive instruction
 count independent of input, quantifies over all data memories and writable
 policies, returns to `ra & ~1` with a0 equal to the source result, leaves data
 unchanged and preserves every register except x5-7, x10-17 and x28-31.
@@ -22,9 +22,21 @@ this argument to the function entry.
 **Admission.** `scan` uses the existing mixed-width decoder. Only checked ALU
 assignments to caller temporaries and a final `jalr x0,ra,0` or `c.jr ra` are
 admitted. The symbol extent must end at this return without wrapping. Loads,
-spills, calls and branches are not admitted. The arithmetic proof handles
+spills and calls are not admitted. The arithmetic proof handles
 definitional equality, congruence and selected commutations, not arbitrary
 algebraic equivalence. Failure is inconclusive, never acceptance.
+
+**Control flow.** `rv32_validate` proves `BoundedImplements` for straight-line
+leaves or an initial unsigned BLTU/BGEU with two straight-line successors.
+`branch_correct` composes bounded runs with a uniform bound of one plus the
+larger successor bound. The positive step count can depend on registers, not
+on data or permissions. This is not a constant-time guarantee. The result
+includes both unconditional isolated execution and execution in any loaded
+mapping. `branch_source_correct` checks the decoded predicate, both paths,
+and the all-input equation to the named definition. The scanner can propose
+a decision but cannot certify it. The target must be the fall-through return
+or the first instruction after it; the taken return ends the symbol. No
+arbitrary prefix, loop, join into another block or nested decision is admitted.
 
 **Reproduce.** Lean 4.36, Linux, LLVM/Clang/LLD 18. From the repository root:
 
@@ -50,6 +62,9 @@ run the compiler or establish build provenance.
 **Negative evidence.** `rejected_images` covers a broken opcode, s0 clobber,
 bad return, truncation and trailing data. `wrong_operand` changes the shift
 from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
+`rejected_branches` checks out-of-image control flow, a corrupt second return,
+trailing bytes and a skipped path. `wrong_direction` reverses the minimum
+predicate with a legal BGEU and demonstrates a different result on (1,2).
 
 **Boundary.** The proof requires `RV32Leaf.Loaded` for the extracted bytes.
 It does not establish ELF parsing, actual loading, Sail or silicon. Trust the

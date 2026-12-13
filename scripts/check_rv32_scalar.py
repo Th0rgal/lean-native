@@ -14,7 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "LeanNative/Tests/RV32Kernels.lean"
 OUTPUT = ROOT / "LeanNative/Proofs/RV32Images.lean"
-NAMES = ("mix", "mix2", "product")
+NAMES = ("mix", "mix2", "product", "minimum", "maximum", "difference")
 NAMESPACE = "LeanNative.RV32Kernels"
 
 
@@ -99,12 +99,12 @@ def verify(directory, source, namespace, names, images, project):
     subprocess.run([*lean, '-o', output, source], cwd=project, env=env, check=True)
     proof = 'import LeanNative.Proofs.RV32ScalarTactic\n' + images + f'\nnamespace {namespace}\n'
     for name in names:
-        proof += (f'theorem {name}_validated : LeanNative.RV32Scalar.Implements {name}PC {name}Bytes '
-                  f'{name} := by rv32_scalar\n'
+        proof += (f'theorem {name}_validated : LeanNative.RV32Scalar.BoundedImplements {name}PC {name}Bytes '
+                  f'{name} := by rv32_validate\n'
                   f'theorem {name}_loaded (fetch : LeanNative.RV32Leaf.Fetch) '
                   f'(mapped : LeanNative.RV32Leaf.Loaded fetch {name}PC {name}Bytes) : '
-                  f'LeanNative.RV32Scalar.Refines fetch {name}PC (fun regs => {name} (regs 10) (regs 11)) := '
-                  f'{name}_validated.loaded mapped\n#print axioms {namespace}.{name}_loaded\n')
+                  f'LeanNative.RV32Scalar.Bounded fetch {name}PC (fun regs => {name} (regs 10) (regs 11)) := '
+                  f'{name}_validated.loaded fetch mapped\n#print axioms {namespace}.{name}_loaded\n')
     proof += f'end {namespace}\n'
     report = subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT,
                             env=env, stdout=subprocess.PIPE)

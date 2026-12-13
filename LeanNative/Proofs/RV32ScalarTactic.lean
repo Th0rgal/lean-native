@@ -1,5 +1,5 @@
 import Lean
-import LeanNative.Semantics.RV32ScalarLoaded
+import LeanNative.Semantics.RV32Branch
 
 set_option autoImplicit false
 
@@ -36,5 +36,26 @@ elab "rv32_scalar" : tactic => withMainContext do
       | exact UInt32.and_comm _ _
       | exact UInt32.or_comm _ _
       | congr 1)))
+
+elab "rv32_branch" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let target ← instantiateMVars (← goal.getType)
+  unless target.isAppOfArity ``BoundedImplements 3 do throwError "expected BoundedImplements"
+  let #[pc, bytes, source] := target.getAppArgs | throwError "missing branch arguments"
+  let answer ← withTransparency .all <| whnf (mkApp2 (mkConst ``inferDecision) pc bytes)
+  unless answer.isAppOfArity ``Option.some 2 do throwError "unsupported branch or successor"
+  let decision ← withTransparency .all <| reduce answer.appArg!
+  replaceMainGoal (← goal.apply (mkApp4 (mkConst ``branch_source_correct) pc bytes source decision))
+  let some name := source.getAppFn.constName? | throwError "expected a named source definition"
+  let fn := mkIdent name
+  evalTactic (← `(tactic| first | rfl | decide +kernel))
+  evalTactic (← `(tactic| (intro regs; simp [$fn:ident, Decision.eval, testBranch,
+    LeanNative.RV32Leaf.State.read, LeanNative.RV32Scalar.Expr.eval, LeanNative.RV32Leaf.Op.eval,
+    UInt32.min_def, UInt32.max_def, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
+    <;> (repeat' split) <;> first | rfl | (apply UInt32.toNat_inj.mp; omega) | omega)))
+
+macro "rv32_validate" : tactic => `(tactic| first
+  | (apply Implements.toBounded; rv32_scalar)
+  | rv32_branch)
 
 end LeanNative.RV32Scalar

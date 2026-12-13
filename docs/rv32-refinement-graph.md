@@ -58,8 +58,14 @@ proof obligations for accepted symbols. It does not erase those gaps from the
 general pipeline. An incorrect optimization can cause rejection; it cannot
 justify the separate kernel equality to the named source definition.
 
-Next edges, in dependency order: branch path splitting with path-dependent
-step counts; bounded loops and induction over remaining work; memory effects and
+`RV32Scalar.branch_source_correct` extends this path to an unsigned entry
+branch. `checkDecision` rechecks both inferred expressions, and `branch_correct`
+combines their executions with path-dependent step counts. `Refines.loaded`
+transfers each leaf to the surrounding fetch map. Minimum and maximum use a
+shared return; absolute difference uses separate arithmetic and return paths.
+
+Next edges, in dependency order: branching after a computed prefix and joins;
+bounded loops and induction over remaining work; memory effects and
 alias conditions for byte kernels; stack spills and composed calls; immutable
 data and relocation; external contracts. Measure coverage on independent word
 kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.
