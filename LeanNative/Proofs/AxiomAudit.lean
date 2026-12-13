@@ -147,6 +147,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ByteCopy.decode_pair
   , ``LeanNative.RV32ByteCopy.reject_pair
   , ``LeanNative.RV32ByteCopy.alias_pair
+  , ``LeanNative.RV32CopyRange.run_prefix
+  , ``LeanNative.RV32CopyRange.copy_correct
+  , ``LeanNative.RV32CopyRange.copy_two_checked
+  , ``LeanNative.RV32CopyRange.copy_mutants
+  , ``LeanNative.RV32CopyRange.range_edges
   , ``LeanNative.RV32Kernels.minimum_correct
   , ``LeanNative.RV32Kernels.maximum_correct
   , ``LeanNative.RV32Kernels.difference_correct

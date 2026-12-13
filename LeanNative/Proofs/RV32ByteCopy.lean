@@ -1,4 +1,4 @@
-import LeanNative.Semantics.RV32ByteCopy
+import LeanNative.Semantics.RV32CopyRange
 import LeanNative.Semantics.RV32Scalar
 
 set_option autoImplicit false
@@ -29,3 +29,26 @@ theorem alias_pair (regs : RV32Leaf.Reg → UInt32) (data : Bytes) (allowed : Wr
     RV32Leaf.State.read] using infer_correct allowed ⟨⟨0, regs⟩, data⟩ decoded
 
 end LeanNative.RV32ByteCopy
+
+namespace LeanNative.RV32CopyRange
+
+open RV32Scalar
+
+private def copyTwo : List UInt8 := [0x03, 0xc6, 0x05, 0, 0x23, 0, 0xc5, 0,
+  0x83, 0xc5, 0x15, 0, 0xa3, 0, 0xb5, 0, 0x67, 0x80, 0, 0]
+
+theorem copy_two_checked : checkCopy (image 0x20000 copyTwo) 0x20000 2 = true := by decide +kernel
+
+theorem copy_mutants :
+    checkCopy (image 0 (copyTwo.set 10 5)) 0 2 = false ∧
+    checkCopy (image 0 (copyTwo.set 12 0x23)) 0 2 = false ∧
+    checkCopy (image 0 (copyTwo.set 17 0)) 0 2 = false ∧
+    checkCopy (image 0 ((copyTwo.set 0 0x83).set 1 0xc5 |>.set 6 0xb5)) 0 2 = false ∧
+    checkCopy (image 0 (copyTwo.take 19)) 0 2 = false := by decide +kernel
+
+theorem range_edges : Bounds 0xfffffffe 0 2 ∧ ¬Bounds 0 1 2 ∧ ¬Bounds 0 0xffffffff 2 := by
+  refine ⟨⟨by decide, by decide, by decide⟩, fun overlap => ?_, fun wrap => ?_⟩
+  · exact (by decide : ¬(UInt32.toNat 0 + 2 ≤ UInt32.toNat 1 ∨ UInt32.toNat 1 + 2 ≤ UInt32.toNat 0)) overlap.disjoint
+  · exact (by decide : ¬(UInt32.toNat 0xffffffff + 2 ≤ 2 ^ 32)) wrap.dstEnd
+
+end LeanNative.RV32CopyRange
