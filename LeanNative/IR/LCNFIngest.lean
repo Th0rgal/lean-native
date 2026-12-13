@@ -23,7 +23,7 @@ Deterministic, fuel-bounded (zero `partial`) 1-to-1 lowering from upstream
   (toolchain `@[extern]` callees through `lean_native_rt_*` shims, project FFI directly);
   a nullary non-extern callee is a C data global or once-cell, read through the
   `__lnir_const_<sym>` wrapper recorded in `Module.constReads`
-- `Code.{inc,dec,del}` → `LNIR0.Code.{rcInc,rcDec}`
+- `Code.{inc,dec}` → `LNIR0.Code.{rcInc,rcDec}`; `Code.del` requires stock C
 - `Code.cases` → `LNIR0.Code.cases`
 - `Code.{jp,jmp}` → `LNIR0.Code.{jp,jmp}`
 - `Code.{return,unreach}` → `LNIR0.Code.{ret,unreachable}`
@@ -385,11 +385,11 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
         | .error s!"unbound dec variable {repr fv}"
       let (k', ctx') ← lowerImpureCode fuel ctx k
       .ok (.rcDec vid n k', ctx')
-    | .del fv k => do
-      let some (vid, _) := ctx.lookupVar? fv
-        | .error s!"unbound del variable {repr fv}"
-      let (k', ctx') ← lowerImpureCode fuel ctx k
-      .ok (.rcDec vid 1 k', ctx')
+    | .del .. =>
+      -- Reset has transferred ownership of the fields. Unlike `lean_del_object`,
+      -- `rcDec` can release those fields again. Keep the whole declaration in C.
+      -- Reject before inlining so callers cannot inherit an invalid decrement.
+      .error "unsupported LCNF del: requires shallow constructor deletion"
     | .jp funDecl k =>
       match funDecl with
       | .mk jpFv _ params _ jpBody => do
