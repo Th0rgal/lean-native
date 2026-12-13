@@ -2,7 +2,7 @@
 
 - repo: `Th0rgal/lean-native`
 - sync_commit (compiler and machine baseline): `726ee3dfcada6ee987e726cb37d4e32093a39319`
-- covered_files: `LeanNative/Semantics/RV32{CopyRange,ChecksumOffsets,WriteLoaded,Transform,Xor}.lean`,
+- covered_files: `LeanNative/Semantics/RV32{CopyRange,ChecksumOffsets,WriteLoaded,Transform,Xor,XorDenied}.lean`,
   `LeanNative/Proofs/RV32Xor{,Images,Mutants}.lean`, `LeanNative/Tests/RV32Xor.lean`,
   `scripts/check_rv32_buffers.py`, `scripts/rv32_flat_buffers.ll`
 
@@ -42,8 +42,14 @@ reading an already overwritten byte from their valid controls.
 including memory effects. `FirstExit.earliest` and `FirstExit.unique` establish
 minimality and uniqueness of the exit and its machine state.
 
-**Limits.** There is no theorem about denied accesses here. The proof does
-not cover overlapping arrays, managed Lean
+**Failure.** `xor_failure` proves that a checked image loaded at the entry
+fails at its full execution budget iff any required source read, destination
+read or destination write is denied. This permission equivalence does not need
+separation or a byte-array representation. It is not a rollback guarantee:
+`partial_write_before_denial` observes the first changed byte before a denied
+second store. The model returns `none`, not an architectural trap record.
+
+**Limits.** Functional correctness does not cover overlapping arrays, managed Lean
 objects, reference counting, boxed entry points, loops, compressed instructions,
 or calls. The flat adapter is test-only. Trust remains in source interpretation,
 the kernel, symbol extraction and loading, permission enforcement and fidelity

@@ -225,6 +225,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Checksum.internal_link
   , ``LeanNative.RV32Checksum.Placed.firstExit
   , ``LeanNative.RV32Xor.Placed.firstExit
+  , ``LeanNative.RV32Xor.xor_failure
+  , ``LeanNative.RV32Xor.partial_write_before_denial
   , ``LeanNative.RV32CopyRange.MappedPrefix.extend
   , ``LeanNative.RV32Checksum.matches_correct
   , ``LeanNative.RV32Transform.load_step

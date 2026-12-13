@@ -1,4 +1,5 @@
 import LeanNative.Proofs.RV32XorImages
+import LeanNative.Semantics.RV32XorDenied
 
 set_option autoImplicit false
 
@@ -61,6 +62,20 @@ private def pair : Machine :=
     fun address => (surrounding address).getD (
       if address = 0x100 then 3 else if address = 0x101 then 0xa5 else if address = 0x102 then 0x77
       else if address = 0x200 then 5 else if address = 0x201 then 0x3c else 0x88)⟩
+
+theorem partial_write_before_denial :
+    let onlyFirst : Writable := (· == 0x100)
+    (RV32Permissions.run surrounding reads onlyFirst 7 pair).map
+      (fun state => (state.data 0x100, state.data 0x101)) = some (6, 0xa5) ∧
+    RV32Permissions.run surrounding reads onlyFirst 8 pair = none ∧
+    RV32Permissions.run surrounding reads onlyFirst 9 pair = none := by
+  refine ⟨by decide +kernel, by decide +kernel, ?_⟩
+  have loaded : Loaded surrounding xorTwoPC xorTwoBytes := by
+    simp only [xorTwoBytes, Loaded]
+    decide +kernel
+  apply (xor_failure (last := 1) (start := pair) loaded rfl (by decide +kernel)).mpr
+  intro permitted
+  exact Bool.false_ne_true (permitted 1 (by decide)).2.2
 
 theorem protected_two :
     RV32CopyRange.CodeBacked surrounding writes pair.data ∧
