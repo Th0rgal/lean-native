@@ -131,11 +131,13 @@ Dynamic writes: `RV32WriteLoop.Recurrence.result` specifies all output bytes;
 `stores_correct` and `stores_frame` connect separated buffers to descending
 stores. `bodyCheck` implies `BodyStep` by `iteration`, not by assumption.
 `run_isolated` inducts over the register count. `source_correct` uses
-`RV32Permissions.run_loaded` to transfer execution to a loaded image. See
+`RV32Permissions.run_loaded` to transfer execution to a loaded image.
+`run_agrees` transfers restricted runs including failure; `write_failure`
+characterizes access denial and `partial_run` tracks already committed stores. See
 [the dynamic write contract](../SPEC_CARDS/RV32_WRITE_LOOP.md).
 
 Next edges, in dependency order: joins and nested decisions;
-partial-write failure traces, alias-safe schedules and more general byte kernels;
+alias-safe schedules and more general byte kernels;
 general spills and argument reshuffling; immutable
 data and relocation; external contracts. Measure coverage on independent word
 kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.

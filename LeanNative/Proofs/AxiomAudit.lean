@@ -269,6 +269,11 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32WriteLoop.setup_run
   , ``LeanNative.RV32WriteLoop.finish_run
   , ``LeanNative.RV32WriteLoop.iteration
+  , ``LeanNative.RV32Permissions.step_agrees
+  , ``LeanNative.RV32Permissions.run_agrees
+  , ``LeanNative.RV32WriteLoop.write_failure
+  , ``LeanNative.RV32WriteLoop.partial_run
+  , ``LeanNative.RV32WriteLoop.partial_xor
   , ``LeanNative.RV32WriteLoop.run_isolated
   , ``LeanNative.RV32WriteLoop.source_correct
   , ``LeanNative.RV32WriteLoop.copyBytes_placed

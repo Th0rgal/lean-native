@@ -31,7 +31,7 @@ def BodyStep (pc : UInt32) (bytes : List UInt8) (isXor : Bool) : Prop :=
 
 variable {pc : UInt32} {bytes : List UInt8} {isXor : Bool} {readable writable : Writable}
 
-private theorem biased {base pointer : UInt32} (eq : pointer = base - 1) (count : UInt32) :
+theorem biased {base pointer : UInt32} (eq : pointer = base - 1) (count : UInt32) :
     pointer + count = addr base (count - 1).toNat := by
   rw [addr, UInt32.ofNat_toNat, eq, UInt32.sub_eq_add_neg, UInt32.sub_eq_add_neg,
     UInt32.add_assoc, UInt32.add_comm (-(1 : UInt32))]

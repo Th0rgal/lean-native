@@ -34,8 +34,19 @@ Both ordinary and reduced entries are checked. The replay rejects 56 instruction
 mutations and incompatible RV32E metadata. `xor_not_copy` refutes a false copy
 claim by executing the XOR image with one byte at each address-space extreme.
 
+**Failure.** `Placed.failure` characterizes failure at the full instruction
+budget on any loaded mapping, even without array representations. Failure
+occurs iff a required permission is absent at a modular prefix address.
+`RV32Permissions.run_agrees` transfers both success and failure under arbitrary
+permissions when the isolated run succeeds with unrestricted permissions.
+`partial_run` gives the exact intermediate data and remaining count after
+any number of permitted iterations, requiring no permissions for later ones.
+`partial_xor` exhibits the second byte already modified after 12 instructions
+even though the first byte is not writable and the full run fails. `none` is
+not a rollback guarantee.
+
 **Limits.** This does not verify general Lean heap management, overlapping
-buffers, rollback or permission failure behavior. The extracted symbol bytes
+buffer semantics, trap handlers or rollback. The extracted symbol bytes
 are checked, not the extractor, ELF loader, ISA implementation or device.
 The frontend must identify the intended source definitions. Compiler and linker
 correctness are not premises for accepted symbol executions.

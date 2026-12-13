@@ -1,16 +1,10 @@
-import LeanNative.Semantics.RV32WriteBody
-import LeanNative.Semantics.RV32MemoryLoaded
+import LeanNative.Semantics.RV32WriteFailure
 
 set_option autoImplicit false
 
 namespace LeanNative.RV32WriteLoop
 
 open RV32Leaf RV32Scalar RV32Memory RV32CopyRange RV32Buffers
-
-def mode (bytes : List UInt8) : Bool := bytes.length == 52
-
-def checkImage (pc : UInt32) (bytes : List UInt8) : Bool :=
-  setupCheck pc bytes (mode bytes) && widthCheck false bytes && bodyCheck pc bytes (mode bytes)
 
 structure Placed (pc : UInt32) (bytes : List UInt8) (fn : Kernel) : Prop where
   entry : aligned false pc
@@ -19,6 +13,9 @@ structure Placed (pc : UInt32) (bytes : List UInt8) (fn : Kernel) : Prop where
   widths : widthCheck false bytes = true
   witness : Loaded (image pc bytes) pc bytes
   source : Recurrence fn (mode bytes)
+  failure : ∀ {fetch : Fetch}, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
+    (readable writable : Writable), RV32Permissions.run fetch readable writable (steps (mode bytes) (regs 11))
+      ⟨⟨pc, regs⟩, data⟩ = none ↔ ¬ Access (mode bytes) readable writable (regs 10) (regs 12) (regs 11).toNat
   execution : ∀ fetch, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) (data : Bytes)
     (dst src : ByteArray) (hd : (regs 11).toNat ≤ dst.size) (hs : (regs 11).toNat ≤ src.size),
     Represents data (regs 10) dst → Represents data (regs 12) src → Separate dst src (regs 10) (regs 12) →
@@ -34,11 +31,13 @@ structure Placed (pc : UInt32) (bytes : List UInt8) (fn : Kernel) : Prop where
 
 theorem source_correct {pc : UInt32} {bytes : List UInt8} {fn : Kernel}
     (valid : checkImage pc bytes = true) (spec : Recurrence fn (mode bytes)) : Placed pc bytes fn := by
-  simp only [checkImage, Bool.and_eq_true] at valid
-  obtain ⟨⟨setup, widths⟩, checked⟩ := valid
+  have layoutCheck := valid
+  simp only [checkImage, Bool.and_eq_true] at layoutCheck
+  obtain ⟨⟨setup, widths⟩, checked⟩ := layoutCheck
   have layout := of_decide_eq_true setup
   obtain ⟨entry, extent, fits, _⟩ := layout
-  refine ⟨entry, extent, fits, widths, image_loaded fits, spec, ?_⟩
+  refine ⟨entry, extent, fits, widths, image_loaded fits, spec,
+    fun mapped regs data _ _ => write_failure mapped valid regs data, ?_⟩
   intro fetch mapped regs data dst src hd hs toDst fromSrc apart link readable writable access
   obtain ⟨final, ran, ret, value, saved⟩ := run_isolated setup (iteration checked) regs data access
   have loaded := (RV32Permissions.run_loaded mapped ran).1
