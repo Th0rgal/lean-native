@@ -131,6 +131,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Kernels.rotate_correct
   , ``LeanNative.RV32Kernels.maskedRotate_correct
   , ``LeanNative.RV32Kernels.reorder_correct
+  , ``LeanNative.RV32Scalar.return_run
   , ``LeanNative.RV32Scalar.counted_run
   , ``LeanNative.RV32Scalar.decrements_correct
   , ``LeanNative.RV32Scalar.counted_source_correct

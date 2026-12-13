@@ -57,8 +57,9 @@ one image and evaluates the decision in the symbolic post-prefix registers.
 This branch rule does not handle joins into other blocks or nested decisions.
 
 **Counted recursion.** `counted_source_correct` accepts a separate loop shape:
-an uncompressed BEQZ on a1 to the return, a scalar body, BNEZ on a1 back
-to the body, then `jalr x0,ra,0`. `checkCounted` validates both destinations,
+a BEQZ on a1 to the return, a scalar body, BNEZ on a1 back
+to the body, then `jalr x0,ra,0` or `c.jr ra`. Either branch can independently
+use its compressed form. `checkCounted` validates both destinations,
 the complete extent, the register frame and the symbolic final counter
 expression a1 + 0xffffffff. `decrements_correct` turns that check into the
 modular decrement equation. The tactic unfolds the named source once to
@@ -75,6 +76,9 @@ wall-clock bound or support for arbitrary recursion, calls or memory loops.
 LEAN_NUM_THREADS=2 lake build lean-native LeanNative.Proofs.AxiomAudit
 lake env python3 scripts/check_rv32_scalar.py --elf-out kernels.elf
 lake env python3 -B scripts/test_rv32_linked.py kernels.elf
+lake env python3 scripts/check_rv32_scalar.py --march rv32imc --elf-out loops.elf \
+  mix mix2 product minimum maximum difference cappedSum mixedMax rotate maskedRotate reorder foldDown hashDown
+lake env python3 -B scripts/test_rv32_linked.py loops.elf
 lake env python3 scripts/check_rv32_scalar.py --march rv32imc \
   --source LeanNative/Tests/RV32Compact.lean --namespace LeanNative.RV32Compact \
   tag page nibble alignDown second shift subtract twice --elf-out compact.elf
@@ -114,6 +118,8 @@ The linked mutation suite first validates all thirteen symbols, then changes a
 multiply operand, return, branch direction, target, saved register, symbol
 size, reassociated constant, prefix destination and physical load address independently.
 It also corrupts the zero guard, back edge, decrement and accumulator update.
+The RVC build of the same thirteen kernels separately mutates both compressed
+branches, the compressed return register, counter and accumulator.
 Timeouts and recursion-limit failures fail the test. Both masked and unmasked variable rotates must
 match the optimized negated shift count for all inputs, including counts ≥ 32.
 These integration tests exercise the extraction and proof driver; they are

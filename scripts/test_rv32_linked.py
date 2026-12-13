@@ -58,6 +58,14 @@ def mutations(elf, compact=False):
     mixed, _ = locate('mixedMax')
     reorder, _ = locate('reorder')
     loop, _ = locate('foldDown')
+    if struct.unpack_from('<I', data, 36)[0] == 1:
+        invalid = 'invalid loop layout'
+        yield 'compressed guard skips return', patch((loop, 0x8d2dc589, 0x8d2dc591)), invalid
+        yield 'compressed wrong back edge', patch((loop + 8, 0x8082fded, 0x8082fde5)), invalid
+        yield 'compressed wrong return', patch((loop + 8, 0x8082fded, 0x8102fded)), invalid
+        yield 'compressed increment', patch((loop + 4, 0x051d15fd, 0x051d0585)), 'loop counter does not decrement'
+        yield 'compressed wrong update', patch((loop + 4, 0x051d15fd, 0x052115fd)), 'case recurrence.e_acc'
+        return
     yield 'loop guard skips return', patch((loop, 0x00058a63, 0x00058c63)), 'invalid loop layout'
     yield 'loop back edge skips XOR', patch((loop + 16, 0xfe059ae3, 0xfe059ce3)), 'invalid loop layout'
     yield 'counter increments', patch((loop + 8, 0xfff58593, 0x00158593)), 'loop counter does not decrement'
