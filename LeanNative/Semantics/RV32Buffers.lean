@@ -76,4 +76,35 @@ theorem source_correct {last : Nat} {fn : Kernel last} {pc : UInt32} {bytes : Li
     rw [copied.frame _ (by rw [addr_nat fitsSrc inside]; omega)]
     exact fromSrc.byte index inside
 
+theorem Implements.protected_run {pc : UInt32} {bytes : List UInt8} {last : Nat} {fn : Kernel last}
+    (verified : Implements pc bytes last fn) {fetch : Fetch} (mapped : Loaded fetch pc bytes)
+    (start : Machine) (entry : start.cpu.pc = pc) (link : aligned false (start.cpu.read 1))
+    (readable writable : Writable) (backed : CodeBacked fetch writable start.data)
+    (dst src : ByteArray) (hd : last < dst.size) (hs : last < src.size)
+    (toDst : Represents start.data (start.cpu.read 10) dst)
+    (fromSrc : Represents start.data (start.cpu.read 11) src)
+    (apart : Separate dst src (start.cpu.read 10) (start.cpu.read 11))
+    (access : ∀ index, index ≤ last → readable (addr (start.cpu.read 11) index) = true ∧
+      writable (addr (start.cpu.read 10) index) = true) :
+    ∃ final : Machine, RV32Permissions.run fetch readable writable ((last + 1) * 2 + 1) start = some final ∧
+      final.cpu.pc = start.cpu.read 1 ∧ final.cpu.read 10 = start.cpu.read 10 ∧
+      (∀ reg, temporary reg = false → final.cpu.read reg = start.cpu.read reg) ∧
+      (fn dst src hd hs).size = dst.size ∧
+      Represents final.data (final.cpu.read 10) (fn dst src hd hs) ∧
+      Represents final.data (start.cpu.read 11) src ∧
+      Prefix start.data final.data (start.cpu.read 11) (start.cpu.read 10) (last + 1) ∧
+      CodeBacked fetch writable final.data ∧
+      ∀ index, index ≤ last → fetch (addr (start.cpu.read 10) index) = none := by
+  obtain ⟨final, ran, ret, target, saved, size, output, source, frame, preserve⟩ :=
+    verified.2 fetch mapped start entry readable writable dst src hd hs toDst fromSrc apart access
+  refine ⟨final, ran, ret.trans (aligned_mask link), target, saved, size, output, source, frame,
+    preserve backed, ?_⟩
+  intro index inside
+  cases found : fetch (addr (start.cpu.read 10) index) with
+  | none => rfl
+  | some byte =>
+    have denied := (backed _ byte found).1
+    rw [(access index inside).2] at denied
+    contradiction
+
 end LeanNative.RV32Buffers

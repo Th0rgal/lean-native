@@ -82,6 +82,15 @@ The theorem also retains the frame, masked return, exact step count and conditio
 code preservation above. `wrong_definition` and `wrong_store` refute `Implements`
 itself on a concrete nonempty input, even when the shifted store is permitted.
 
+For code-protected use, specialize `Implements.protected_run`, not just the
+masked-return model. It requires a four-byte aligned link and `CodeBacked`
+for the entire supplied fetch map at entry. It proves exact return, continued
+code backing, and absence of every written address from that map. Include
+caller and sibling code in the map to protect them. `protected_example`
+instantiates these premises on the linked one-byte function with an extra
+instruction at the return address, a read-only source and write-only output.
+It does not prove execution of that caller instruction or MPU configuration.
+
 This is a dedicated freestanding ABI, **not** Lean heap-object or reference-count
 compatibility. The destination must be available for in-place update. Sizes and
 bounds proofs are logical inputs, not checked by the machine. The test-only

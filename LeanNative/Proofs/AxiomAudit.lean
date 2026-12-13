@@ -163,6 +163,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32CopyRange.range_edges
   , ``LeanNative.RV32CopyRange.checkCopy_loaded
   , ``LeanNative.RV32Buffers.source_correct
+  , ``LeanNative.RV32Buffers.Implements.protected_run
+  , ``LeanNative.RV32Buffers.protected_example
   , ``LeanNative.RV32Buffers.copyOne_correct
   , ``LeanNative.RV32Buffers.copyTwo_correct
   , ``LeanNative.RV32Buffers.copyFour_correct

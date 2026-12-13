@@ -57,4 +57,44 @@ theorem rejected_images :
     checkImage 0xfffffffc copyOneBytes 0 = false ∧
     checkImage 2 copyOneBytes 0 = false := by decide +kernel
 
+private def surrounding := image copyOnePC (copyOneBytes ++ [0x13, 0, 0, 0])
+
+private def backedSample : Machine :=
+  ⟨⟨copyOnePC, fun reg => if reg = 1 then 0x2000c else sample.cpu.regs reg⟩,
+    fun address => (surrounding address).getD (sample.data address)⟩
+
+theorem protected_example :
+    ∃ final : Machine, RV32Permissions.run surrounding (· == 0x100) writes 3
+      backedSample = some final ∧ final.data 0x200 = 0x52 ∧ final.cpu.pc = 0x2000c ∧
+      CodeBacked surrounding writes final.data := by
+  have loaded : Loaded surrounding copyOnePC copyOneBytes := by
+    simp only [copyOneBytes, Loaded]
+    decide +kernel
+  have backed : CodeBacked surrounding writes backedSample.data := by
+    intro address byte mapped
+    constructor
+    · by_cases first : address = 0x200
+      · subst address; contradiction
+      by_cases second : address = 0x201
+      · subst address; contradiction
+      simp [writes, first, second]
+    · simp [backedSample, mapped]
+  have dst : Represents backedSample.data (backedSample.cpu.read 10) ⟨#[0]⟩ := by
+    refine ⟨by decide, ?_⟩
+    intro index small
+    change index < 1 at small
+    cases Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ small)
+    rfl
+  have src : Represents backedSample.data (backedSample.cpu.read 11) ⟨#[0x52]⟩ := by
+    refine ⟨by decide, ?_⟩
+    intro index small
+    change index < 1 at small
+    cases Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ small)
+    rfl
+  obtain ⟨final, ran, ret, _, _, _, _, _, copied, preserved, _⟩ :=
+    copyOne_correct.protected_run loaded backedSample rfl (by unfold aligned; decide)
+      (· == 0x100) writes backed _ _ (by decide) (by decide) dst src (by unfold Separate; decide)
+      (by intro index small; cases Nat.eq_zero_of_le_zero small; decide)
+  exact ⟨final, ran, copied.copied 0 (by decide), ret, preserved⟩
+
 end LeanNative.RV32Buffers
