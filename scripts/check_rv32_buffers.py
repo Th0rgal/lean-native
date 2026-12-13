@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, extract, extract_definitions, fresh_source, source_guard, symbol_name
+from check_rv32_scalar import ROOT, axiom_guard, extract, extract_definitions, fresh_source, source_guard, symbol_name
 
 
 @dataclass(frozen=True)
@@ -114,20 +114,11 @@ def verify(elf, suite, lean, env):
         args = f'{entry}PC {entry}Bytes {suite.kernels[name] - 1} _root_.{suite.namespace}.{name}'
         proof += (f'theorem {entry}_placed : Placed {args} := by\n'
                   f'  {suite.tactic} _root_.{suite.namespace}.{name}\n\n')
-        roots.append(f'``{suite.namespace}.{entry}_placed')
+        roots.append(f'{suite.namespace}.{entry}_placed')
         if suite == COPY and entry == name:
             proof += f'theorem {name}_correct : Implements {args} := {name}_placed.implements\n\n'
     proof += f'end {suite.namespace}\n'
-    audit = '''
-open Lean Elab Command in
-run_cmd do
-  for root in [ROOTS] do
-    let deps ← liftCoreM <| Lean.collectAxioms root
-    for dep in deps do
-      unless [``propext, ``Quot.sound].contains dep do
-        throwError "unexpected axiom {dep} in {root}"
-    logInfo m!"{root}: {deps}"
-'''.replace('ROOTS', ', '.join(roots))
+    audit = axiom_guard(roots)
     imports, body = proof.split('\n', 1)
     guard = source_guard(suite.source, suite.namespace, suite.kernels)
     result = subprocess.run([*lean, '--stdin'], env=env,

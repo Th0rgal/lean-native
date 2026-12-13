@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, TOOLCHAIN, fresh_source, source_guard, verify
+from check_rv32_scalar import ROOT, TOOLCHAIN, axiom_guard, fresh_source, source_guard, verify
 
 
 def verify_mix(project):
@@ -40,6 +40,12 @@ def check(project, definitions, body, expected=None):
 
 
 if __name__ == '__main__':
+    probe = 'import Lean\ndef choiceProbe : Nat := Classical.choice (inferInstance : Nonempty Nat)\n'
+    rejection = subprocess.run(['lean', '-j2', '--stdin'], input=probe + axiom_guard(['choiceProbe']),
+                               text=True, cwd=ROOT, env=dict(os.environ, ELAN_TOOLCHAIN=TOOLCHAIN),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+    if rejection.returncode != 1 or 'unexpected axiom Classical.choice in choiceProbe' not in rejection.stdout:
+        raise RuntimeError(f'axiom guard did not reject choice: {rejection.stdout}')
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory) / 'linked'
         (Path(directory) / 'actual').mkdir()

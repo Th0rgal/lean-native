@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, extract, symbol_name
+from check_rv32_scalar import ROOT, axiom_guard, extract, symbol_name
 
 
 def check(length, directory):
@@ -20,7 +20,7 @@ def check(length, directory):
                     '-x', 'c', '-', '-o', elf], input=code, text=True, check=True)
     snapshot = elf.read_bytes()
     images = extract(elf, [name], 'LeanNative.Semantics.RV32CopyRange', namespace)
-    proof = images + f'''
+    proof = 'import Lean\n' + images + f'''
 namespace {namespace}
 open LeanNative LeanNative.RV32CopyRange LeanNative.RV32Scalar
 example : imageUsesRVC = false ∧ {name}Bytes.length = 8 * {length} + 4 := by decide +kernel
@@ -41,16 +41,14 @@ theorem {name}_correct (regs : RV32Leaf.Reg → UInt32) (data : RV32Memory.Bytes
     copy_separate (start := ⟨⟨{name}PC, regs⟩, data⟩) checked bounds access
   exact ⟨final, ran, link, dst, saved, copied, fun backed =>
     code_preserved (start := ⟨⟨{name}PC, regs⟩, data⟩) checked bounds access backed ran⟩
-#print axioms {name}_correct
 end {namespace}
-'''
+''' + axiom_guard([f'{namespace}.{name}_correct'])
     report = subprocess.run(['lean', '-j2', '-DwarningAsError=true', '--stdin'], input=proof,
                             text=True, cwd=ROOT, stdout=subprocess.PIPE)
     print(name, sha256(snapshot).hexdigest(), report.stdout, flush=True)
     report.check_returncode()
-    expected = f"'{namespace}.{name}_correct' depends on axioms: [propext, Quot.sound]"
-    if expected not in report.stdout.splitlines() or elf.read_bytes() != snapshot:
-        raise ValueError('copy audit or snapshot mismatch')
+    if elf.read_bytes() != snapshot:
+        raise ValueError('copy snapshot mismatch')
 
 
 if __name__ == '__main__':

@@ -105,7 +105,9 @@ with `emit-llvm --arch riscv64`, then retargets the IR to RV32IM/ILP32 with
 Clang. This is not a native RV32 frontend or an assertion of layout equivalence.
 The script checks file-backed RX segment mapping, symbol extent and bytes,
 recompiles the source into a fresh Lean module, runs the same tactic for each
-name and checks printed axiom dependencies. Default mode also compares with
+name and uses `Lean.collectAxioms` to reject dependencies other than `propext`
+and `Quot.sound` during elaboration. The same guard runs for call, buffer and
+copy fixtures. Default mode also compares with
 the committed images. `--write` refreshes these only after proof success.
 To validate an existing executable, use `--linked-elf kernels.elf mix mix2 product`.
 `--project` selects a different root for the named source. This mode checks a

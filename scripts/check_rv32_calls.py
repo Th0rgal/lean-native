@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, TOOLCHAIN, extract_definitions, fresh_source, source_guard, symbol_name
+from check_rv32_scalar import ROOT, TOOLCHAIN, axiom_guard, extract_definitions, fresh_source, source_guard, symbol_name
 
 
 NESTED = 'LeanNative.RV32Nested'
@@ -162,14 +162,11 @@ theorem {caller}_wrong_result : ¬ ∀ left right, _root_.{CALLS}.{caller} left 
             body += chain_proof([(NESTED, name), (CALLS, caller), (KERNELS, PAIRS[caller])])
             roots.append(f'{scope}.{name}_correct')
     body += f'end {scope}\n'
-    audit = ''.join(f'#print axioms {root}\n' for root in roots)
+    audit = axiom_guard(roots)
     result = subprocess.run([*lean, '--stdin'], input=imports + guard + body + audit,
                             cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(result.stdout, end='')
     result.check_returncode()
-    for root in roots:
-        if f"'{root}' depends on axioms: [propext, Quot.sound]" not in result.stdout.splitlines():
-            raise ValueError(f'call audit mismatch: {root}')
     if snapshot != elf.read_bytes():
         raise ValueError('ELF changed during proof generation')
     print('ELF SHA256', sha256(snapshot).hexdigest())

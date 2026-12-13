@@ -9,10 +9,13 @@
 **Replay.** Run `python3 -B scripts/check_rv32_calls.py` with the pinned Lean and
 Clang, LLD and LLVM 18. Then `lake build LeanNative.Proofs.AxiomAudit` replays
 the committed images and protected-stack witness. Linked ELF SHA-256:
-`772f5f21bb7e2cf79f3812428d7d5b2bb3185b84425bb0c593dd28b9d93fe090`.
+`390c693fffb7337c2f851b45ea31fb258cb62aab76672b46c45cdb49be5ed728`.
 Add `--nested` to compile three separate modules and replay the two-hop paths
 `bumped → tagged → mix` and `lowered → adjusted → mix2` (ELF SHA-256
-`f76269167928bd28139f5554b4be93f38521a3d44f5af0d4d17102670e249863`).
+`045d756c9373507f31256c29f5d3c3993cf13b52b54906c164ff6f243ec36722`).
+These hashes are for the kernel module at `50b2abd`. Before adding the loop
+wrappers, `87f1654` produced `772f5f21…` and `f7626916…` with the same
+certified entry addresses and instruction bytes.
 The earlier package-alias builds at `1758d18` had hashes `358c0689…` and
 `4e9f2e38…` respectively; removing aliases changed ELF metadata, not the
 certified entry addresses or instruction bytes. `--nested --mutations`

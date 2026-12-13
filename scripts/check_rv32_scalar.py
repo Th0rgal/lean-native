@@ -176,6 +176,22 @@ run_cmd do
 '''
 
 
+def axiom_guard(roots):
+    targets = ', '.join(f'``{name}' for name in roots)
+    if not targets:
+        raise ValueError('empty RV32 proof audit')
+    return '''
+open Lean Elab Command in
+run_cmd do
+  for root in [ROOTS] do
+    let deps ← liftCoreM <| Lean.collectAxioms root
+    for dep in deps do
+      unless [``propext, ``Quot.sound].contains dep do
+        throwError "unexpected axiom {dep} in {root}"
+    logInfo m!"{root}: {deps}"
+'''.replace('ROOTS', targets)
+
+
 def verify(directory, source, namespace, names, images, project):
     lean, env = fresh_source(directory, source, project)
     proof = 'import LeanNative.Proofs.RV32ScalarTactic\n' + images + source_guard(source, namespace, names)
@@ -187,22 +203,19 @@ def verify(directory, source, namespace, names, images, project):
                   f'theorem {name}_loaded (fetch : LeanNative.RV32Leaf.Fetch) '
                   f'(mapped : LeanNative.RV32Leaf.Loaded fetch {name}PC {name}Bytes) : '
                   f'LeanNative.RV32Scalar.Bounded fetch {name}PC (fun regs => {target} (regs 10) (regs 11)) := '
-                  f'{name}_validated.loaded fetch mapped\n#print axioms {namespace}.{name}_loaded\n'
+                  f'{name}_validated.loaded fetch mapped\n'
                   f'theorem {name}_placed : LeanNative.RV32Scalar.Placed imageUsesRVC {name}PC {name}Bytes '
                   f'{target} := {name}_validated.place (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) '
-                  f'(by decide +kernel) (by decide +kernel)\n#print axioms {namespace}.{name}_placed\n'
+                  f'(by decide +kernel) (by decide +kernel)\n'
                   f'theorem {name}_firstExit : LeanNative.RV32Scalar.FirstExit imageUsesRVC {name}PC '
-                  f'{name}Bytes {target} := {name}_placed.firstExit\n#print axioms {namespace}.{name}_firstExit\n')
+                  f'{name}Bytes {target} := {name}_placed.firstExit\n')
     proof += f'end {namespace}\n'
+    proof += axiom_guard(f'{namespace}.{name}_{suffix}' for name in names
+                         for suffix in ('loaded', 'placed', 'firstExit'))
     report = subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT,
                             env=env, stdout=subprocess.PIPE)
     print(report.stdout, end='')
     report.check_returncode()
-    for name in names:
-        for suffix in ('loaded', 'placed', 'firstExit'):
-            expected = f"'{namespace}.{name}_{suffix}' depends on axioms: [propext, Quot.sound]"
-            if expected not in report.stdout.splitlines():
-                raise ValueError(f'unexpected axiom report for {name}_{suffix}')
 
 
 if __name__ == "__main__":
