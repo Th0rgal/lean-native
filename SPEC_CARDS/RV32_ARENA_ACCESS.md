@@ -1,0 +1,32 @@
+# RV32IM checked arena byte access
+
+**Claim.** `RV32ArenaGuard.validate_correct` turns a successful `checkImage`
+on linked bytes into `Placed`. The check recognizes a 48-byte noncompressed
+schedule, either reading or writing a byte in a nonwrapping power-of-two
+region. The caller supplies the expected base, size exponent and operation.
+The two address materializations must both add to that base. No source or
+target execution postcondition is an input to the validator.
+
+**ABI.** a0 is the exact base, a1 and a2 are the low and high halves of the
+unsigned index, and a3 supplies the store byte. `index_test` relates OR of
+the high word and shifted low word to a natural-number bound. A wrong base
+reaches offset 44 in three instructions. A matching base but out-of-range
+index reaches it in six. Both preserve memory with arbitrary data permissions.
+The checked final word is `0xc0001073`; execution stops *before* that word.
+No exception, reset or handler behavior follows.
+
+**Success.** On any loaded mapping, an in-range access with the corresponding
+permission executes eleven instructions, returning to the link with bit zero
+cleared. `returned` specifies every register. `Placed.uget` and `Placed.uset`
+specialize the exact execution result to a represented Lean `ByteArray` of
+the expected size and a `USize` whose natural value equals the register pair.
+The load returns the zero-extended byte and leaves memory unchanged. The store
+returns the base and changes only the indexed byte. Fetch and data are separate.
+This does not prove a compiler's argument marshalling or alias discipline.
+
+**Replay.** `lake build LeanNative.Proofs.AxiomAudit` checks the generic
+theorems. With sibling `verity-signer` and `lean-native` checkouts, run
+`python3 -B ../verity-signer/scripts/check_arena_runtime.py` for two concrete
+linked placements, mutation checks and a semantic refutation. That standalone
+test link is not a deployed or LTO-inlined helper. The ELF extractor, loader,
+hardware, traps and ISA correspondence are outside the claim.

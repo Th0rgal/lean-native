@@ -72,7 +72,8 @@ def extract_definitions(elf, names, namespace, *, byte_loader=False):
     symbols = [row["Symbol"] for row in report["Symbols"]]
     lines = [f"def imageUsesRVC : Bool := {str(alignment == 2).lower()}", ""]
     for name in names:
-        symbol, = [s for s in symbols if s["Name"]["Name"] == symbol_name(namespace, name)]
+        expected = name if namespace is None else symbol_name(namespace, name)
+        symbol, = [s for s in symbols if s["Name"]["Name"] == expected]
         pc, size = symbol["Value"], symbol["Size"]
         offset = pc - section["Address"]
         if (symbol["Type"]["Name"] != "Function" or symbol["Section"]["Value"] != section["Index"]

@@ -142,6 +142,14 @@ states the size and each byte without referring to machine execution. These
 are interior-pointer kernels, not a proof of checked base-plus-index access. See
 [the dynamic write contract](../SPEC_CARDS/RV32_WRITE_LOOP.md).
 
+Checked arena entry points are a separate edge. `RV32ArenaGuard.index_test`
+and `checked_run` prove the base and unsigned double-word bounds guard.
+`validate_correct` checks the remainder of two linked helper schedules;
+`Placed.uget` and `Placed.uset` recover Lean byte-array operations. See
+[the checked access contract](../SPEC_CARDS/RV32_ARENA_ACCESS.md). The
+interior-pointer loop and the checked helper proofs do not compose by
+substitution: the inlined caller's data flow still needs validation.
+
 Next edges, in dependency order: joins and nested decisions;
 alias-safe schedules and more general byte kernels;
 general spills and argument reshuffling; immutable
