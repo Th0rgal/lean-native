@@ -158,6 +158,10 @@ theorem scan_correct (loaded : Loaded fetch base bytes) (tracks : Tracks initial
         obtain ⟨⟨⟨decoded, scratch⟩, pointer, inside⟩, tail⟩ := valid
         exact ⟨_, load_step loaded tracks input decoded scratch pointer inside, tail⟩
 
+structure PrefixRep (data : Bytes) (pointer : UInt32) (src : ByteArray) (last : Nat) : Prop where
+  fits : pointer.toNat + (last + 1) ≤ 2^32
+  byte : ∀ index ≤ last, src.data[index]? = some (data (RV32CopyRange.addr pointer index))
+
 structure Placed (pc : UInt32) (code : List UInt8) (last : Nat) (fn : Kernel last) : Prop where
   sums : Sums last fn
   entry : pc.toNat % 4 = 0
@@ -165,9 +169,9 @@ structure Placed (pc : UInt32) (code : List UInt8) (last : Nat) (fn : Kernel las
   fits : pc.toNat + code.length ≤ 2^32
   widths : widthCheck false code = true
   witness : Loaded (image pc code) pc code
-  execution : ∀ fetch, Loaded fetch pc code → ∀ initial : State, initial.pc = pc →
+  prefixExecution : ∀ fetch, Loaded fetch pc code → ∀ initial : State, initial.pc = pc →
     aligned false (initial.read 1) → ∀ data readable writable src hs,
-      RV32Buffers.Represents data (initial.read 10) src →
+      PrefixRep data (initial.read 10) src last →
       (∀ index ≤ last, readable (RV32CopyRange.addr (initial.read 10) index) = true) →
       Returns fetch readable writable initial initial data ((last + 1) * 2) (fn src hs)
 
@@ -184,6 +188,15 @@ theorem source_correct {last : Nat} {fn : Kernel last} (spec : Sums last fn)
     simp [byte, represents.byte index (by omega)]
   rw [spec, show (last + 1) * 2 = last * 2 + 1 + 1 by omega]
   exact scan_correct mapped (Tracks.start initial _) input link checked
+
+theorem Placed.execution {last : Nat} {fn : Kernel last} (placed : Placed base bytes last fn)
+    (fetch : Fetch) (mapped : Loaded fetch base bytes) (initial : State) (start : initial.pc = base)
+    (link : aligned false (initial.read 1)) (data : Bytes) (readable writable : Writable)
+    (src : ByteArray) (hs : last < src.size) (represents : RV32Buffers.Represents data (initial.read 10) src)
+    (access : ∀ index ≤ last, readable (RV32CopyRange.addr (initial.read 10) index) = true) :
+    Returns fetch readable writable initial initial data ((last + 1) * 2) (fn src hs) := by
+  apply placed.prefixExecution fetch mapped initial start link data readable writable src hs _ access
+  exact ⟨by have fits := represents.fits; omega, fun index bound => represents.byte index (by omega)⟩
 
 theorem Placed.firstExit {last : Nat} {fn : Kernel last} (placed : Placed base bytes last fn)
     (mapped : Loaded fetch base bytes) (start : initial.pc = base)

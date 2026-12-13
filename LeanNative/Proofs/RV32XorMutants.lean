@@ -51,4 +51,76 @@ theorem wrong_source : ¬ Placed xorOnePC xorOneBytes 0 (fun dst _ _ _ => dst) :
   revert wrong
   decide +kernel
 
+private def surrounding := image xorTwoPC (xorTwoBytes ++ [0x13, 0, 0, 0])
+
+private def writes (address : UInt32) := address == 0x100 || address == 0x101
+private def reads (address : UInt32) := writes address || address == 0x200 || address == 0x201
+
+private def pair : Machine :=
+  ⟨⟨xorTwoPC, fun reg => if reg = 10 then 0x100 else if reg = 11 then 0x200 else 0x20024⟩,
+    fun address => (surrounding address).getD (
+      if address = 0x100 then 3 else if address = 0x101 then 0xa5 else if address = 0x102 then 0x77
+      else if address = 0x200 then 5 else if address = 0x201 then 0x3c else 0x88)⟩
+
+theorem protected_two :
+    RV32CopyRange.CodeBacked surrounding writes pair.data ∧
+    surrounding 0x20024 = some 0x13 ∧
+    reads 0x102 = false ∧ reads 0x202 = false ∧ writes 0x102 = false ∧ writes 0x202 = false ∧
+    ∃ final : Machine, RV32Permissions.FirstExit surrounding xorTwoPC xorTwoBytes reads writes 9 pair final ∧
+      final.cpu.pc = 0x20024 ∧ final.cpu.read 10 = 0x100 ∧
+      Represents final.data 0x100 ⟨#[6, 0x99, 0x77]⟩ ∧ Represents final.data 0x200 ⟨#[5, 0x3c, 0x88]⟩ ∧
+      final.data 0x102 = pair.data 0x102 ∧ final.data 0x202 = pair.data 0x202 ∧
+      RV32CopyRange.CodeBacked surrounding writes final.data := by
+  have loaded : Loaded surrounding xorTwoPC xorTwoBytes := by
+    simp only [xorTwoBytes, Loaded]
+    decide +kernel
+  have backed : RV32CopyRange.CodeBacked surrounding writes pair.data := by
+    intro address byte mapped
+    constructor
+    · by_cases first : address = 0x100
+      · subst address; contradiction
+      by_cases second : address = 0x101
+      · subst address; contradiction
+      simp [writes, first, second]
+    · simp [pair, mapped]
+  have dst : Represents pair.data (pair.cpu.read 10) ⟨#[3, 0xa5, 0x77]⟩ := by
+    refine ⟨by decide, ?_⟩
+    intro index small
+    change index < 3 at small
+    rcases (by omega : index = 0 ∨ index = 1 ∨ index = 2) with rfl | rfl | rfl <;> decide +kernel
+  have src : Represents pair.data (pair.cpu.read 11) ⟨#[5, 0x3c, 0x88]⟩ := by
+    refine ⟨by decide, ?_⟩
+    intro index small
+    change index < 3 at small
+    rcases (by omega : index = 0 ∨ index = 1 ∨ index = 2) with rfl | rfl | rfl <;> decide +kernel
+  have access : Access pair reads writes 1 := by
+    intro index small
+    rcases (by omega : index = 0 ∨ index = 1) with rfl | rfl <;> decide +kernel
+  obtain ⟨final, exit, pointer, _, output, source, frame, preserve⟩ :=
+    xorTwo_placed.firstExit loaded rfl (by unfold aligned; decide) (by decide +kernel)
+      (by decide) (by decide) dst src (by unfold Separate; decide) access
+  rw [pointer] at output
+  exact ⟨backed, by decide +kernel, rfl, rfl, rfl, rfl, final, exit, exit.2.1, pointer,
+    output, source, frame _ (by decide), frame _ (by decide), preserve backed⟩
+
+private def scans (code : List UInt8) (expected : RV32Transform.Plan) :=
+  RV32Transform.scan (image xorTwoPC code) 2 expected 8 xorTwoPC (fun _ => none) 0
+
+private def staleSource := ((xorTwoBytes.set 8 0xb3).set 9 0xc5).set 14 0xb5
+
+theorem stale_a1 :
+    scans ((xorTwoBytes.set 8 0xb3).set 14 0xd5) (plan 2) = true ∧
+    scans staleSource (plan 2) = false := by decide +kernel
+
+private def crossIndex (index : Nat) := [0, 2 + index]
+
+private def lateRead := ((xorTwoBytes.set 16 0x83).set 18 0x05).set 26 0xd5
+
+private def earlyRead := lateRead.take 12 ++ (lateRead.drop 16).take 4 ++
+  (lateRead.drop 12).take 4 ++ lateRead.drop 20
+
+theorem post_store_read :
+    scans earlyRead crossIndex = true ∧
+    scans lateRead crossIndex = false := by decide +kernel
+
 end LeanNative.RV32Xor

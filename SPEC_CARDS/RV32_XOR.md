@@ -30,7 +30,12 @@ Destination reads must not revisit stored bytes. Each store must use the next
 destination offset and the correct operand multiset; a clobbered pointer cannot
 be used again. The copy and transform proofs share `MappedPrefix.extend`.
 `or_not_xor` refutes the OR mutant on concrete inputs 3 and 5; `wrong_source`
-refutes the identity function. CI also checks 48 linked instruction mutations.
+refutes the identity function. CI also checks 56 linked instruction mutations,
+locating XOR and store opcodes before changing their operands. `swapped_spec`
+exercises reversed source operands. `protected_two` instantiates code backing
+at entry and exit, tight permissions, a mapped continuation and inaccessible
+suffixes. `stale_a1` and `post_store_read` distinguish pointer clobber and
+reading an already overwritten byte from their valid controls.
 
 **Return boundary.** `Placed.firstExit` additionally requires an external link.
 `RV32Permissions.run_loaded` transports every isolated step to the larger map,

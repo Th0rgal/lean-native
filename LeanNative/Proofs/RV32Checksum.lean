@@ -16,7 +16,11 @@ macro "rv32_checksum" fn:ident : tactic => `(tactic| (
     unfold $fn evalOffsets byte
     rw [List.range_succ_eq_map, List.map_cons, List.foldl_cons, UInt32.zero_xor]
     simp only [get_eq_getD]
-    rfl
+    first
+    | rfl
+    | simp only [List.range, List.range.loop, List.map_cons, List.map_nil,
+        List.foldl_cons, List.foldl_nil, Nat.reduceSucc]
+      ac_rfl
   · decide +kernel
 ))
 

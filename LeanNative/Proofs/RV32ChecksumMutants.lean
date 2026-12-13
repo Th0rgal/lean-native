@@ -1,4 +1,5 @@
 import LeanNative.Proofs.RV32ChecksumImages
+import LeanNative.Semantics.RV32ChecksumDenied
 
 set_option autoImplicit false
 
@@ -18,6 +19,15 @@ theorem two_runs : Returns (image checksumTwoPC checksumTwoBytes) readable (fun 
     intro index small
     change index < 3 at small
     rcases (by omega : index = 0 ∨ index = 1 ∨ index = 2) with rfl | rfl | rfl <;> decide +kernel
+  · intro index small
+    rcases (by omega : index = 0 ∨ index = 1) with rfl | rfl <;> decide +kernel
+
+theorem different_suffix : Returns (image checksumTwoPC checksumTwoBytes) readable (fun _ => false)
+    initial initial memory 4 (checksumTwo ⟨#[3, 5, 99]⟩ (by decide)) := by
+  apply checksumTwo_placed.prefixExecution _ checksumTwo_placed.witness initial rfl (by unfold aligned; decide)
+  · refine ⟨by decide, ?_⟩
+    intro index small
+    rcases (by omega : index = 0 ∨ index = 1) with rfl | rfl <;> decide +kernel
   · intro index small
     rcases (by omega : index = 0 ∨ index = 1) with rfl | rfl <;> decide +kernel
 
@@ -42,5 +52,19 @@ theorem rejected : checkImage checksumTwoPC (checksumTwoBytes.set 6 0x05) 1 = fa
     checkImage checksumTwoPC (checksumTwoBytes.set 9 0x65) 1 = false ∧
     checkImage checksumTwoPC (checksumTwoBytes.set 10 0x55) 1 = false ∧
     checkImage checksumTwoPC (checksumTwoBytes.set 0 0x03) 1 = false := by decide +kernel
+
+theorem missing_second : RV32Permissions.run (image checksumTwoPC checksumTwoBytes)
+    (· == 0x100) (fun _ => false) 4 ⟨initial, memory⟩ = none := by
+  apply (checksum_failure (last := 1) (start := ⟨initial, memory⟩)
+    checksumTwo_placed.witness rfl (by decide +kernel)).2
+  exact ⟨1, by decide, by decide⟩
+
+theorem duplicate_wrong : ¬ Sums 3 (fun src hs =>
+    ((src.get 0 (by omega)).toUInt32 ^^^ (src.get 1 (by omega)).toUInt32) ^^^
+    ((src.get 1 (by omega)).toUInt32 ^^^ (src.get 3 hs).toUInt32)) := by
+  intro claimed
+  have wrong := claimed ⟨#[0, 0, 1, 0]⟩ (by decide)
+  revert wrong
+  decide +kernel
 
 end LeanNative.RV32Checksum

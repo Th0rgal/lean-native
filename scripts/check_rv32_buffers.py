@@ -33,7 +33,8 @@ class Suite:
 
 COPY = Suite('RV32Buffers', {'copyOne': 1, 'copyTwo': 2, 'copyFour': 4}, 'rv32_buffer',
              ROOT / 'LeanNative/Proofs/RV32BufferImages.lean')
-CHECKSUM = Suite('RV32Checksum', {'checksumOne': 1, 'checksumTwo': 2, 'checksumFour': 4, 'checksumEight': 8},
+CHECKSUM = Suite('RV32Checksum', {'checksumOne': 1, 'checksumTwo': 2, 'checksumFour': 4, 'checksumEight': 8,
+                                 'balanced': 4, 'reversed': 8, 'shuffled': 8},
                  'rv32_checksum', ROOT / 'LeanNative/Proofs/RV32ChecksumImages.lean')
 XOR = Suite('RV32Xor', {'xorOne': 1, 'xorTwo': 2, 'xorFour': 4, 'xorEight': 8},
             'rv32_xor', ROOT / 'LeanNative/Proofs/RV32XorImages.lean')
@@ -67,12 +68,16 @@ def check_mutations(elf, suite, lean, env):
                    if row['Symbol']['Name']['Name'] == symbol_name(suite.namespace, entry)]
         start = text['Offset'] + symbol['Value'] - text['Address']
         extra = []
-        if suite == XOR:
-            extra = [('xorOperand', 10, 0x10), ('storeOffset', 12, 0x80), ('storeBase', 13, 0x80)]
-        if suite == CHECKSUM and suite.kernels[name] > 1:
-            xor = next(offset for offset in range(0, symbol['Size'], 4)
-                       if int.from_bytes(data[start + offset:start + offset + 4], 'little') & 0xfe00707f == 0x4033)
+        def locate(mask, value):
+            return next(offset for offset in range(0, symbol['Size'], 4)
+                        if int.from_bytes(data[start + offset:start + offset + 4], 'little') & mask == value)
+
+        if suite == XOR or (suite == CHECKSUM and suite.kernels[name] > 1):
+            xor = locate(0xfe00707f, 0x4033)
             extra = [('xorToOr', xor + 1, 0x20), ('xorOperand', xor + 2, 0x10)]
+        if suite == XOR:
+            store = locate(0x707f, 0x23)
+            extra.extend([('storeOffset', store, 0x80), ('storeBase', store + 1, 0x80)])
         for label, offset, mask in [('loadBase', 1, 0x80), operand, *extra,
                                     ('returnBase', symbol['Size'] - 3, 0x80)]:
             changed = bytearray(data)

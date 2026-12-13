@@ -1,8 +1,8 @@
 # Fixed-prefix byte XOR to RV32IM
 
 - repo: `Th0rgal/lean-native`
-- sync_commit (compiler and machine baseline): `d61727f460a20f9fb4a28b6948cee6f6f7d223a2`
-- covered_files: `LeanNative/Semantics/RV32{Checksum,ChecksumOffsets,ReadLoaded}.lean`,
+- sync_commit (compiler and machine baseline): `43b1cf9da3500d627d62680eb302293c0679967b`
+- covered_files: `LeanNative/Semantics/RV32{Checksum,ChecksumDenied,ChecksumOffsets,ReadLoaded}.lean`,
   `LeanNative/Proofs/RV32Checksum{,Images,Mutants}.lean`, `LeanNative/Tests/RV32Checksum.lean`,
   `scripts/check_rv32_buffers.py`, `scripts/rv32_flat_buffers.ll`
 
@@ -11,8 +11,10 @@ and `lake build LeanNative.Proofs.AxiomAudit`. The former runs Lake to resolve d
 production `emit-llvm --arch riscv64` path, Clang/LLD 18 RV32IM LTO with the
 test adapter, extraction and fresh source elaboration. The latter replays the
 committed literal images without LLVM. `--write` refreshes the images after
-proof success. The initial linked ELF SHA-256 is
+proof success. The initial eight-entry ELF SHA-256 was
 `b8c4d6844308c804e3ce225481290e95f0f95f04035ed641941f3cea668b02b8`.
+With balanced, reversed and shuffled definitions the fourteen-entry ELF is
+`84535491a7dfdcfe3d46d170559041be28a5ba892d80eb1fd2a568cec8569347`.
 The comparison binds selected symbol addresses and bytes, not the entire ELF.
 
 **Guarantee.** `RV32Checksum.source_correct` takes any `Kernel last` satisfying
@@ -24,11 +26,21 @@ containing the bytes. For a represented flat array at a0 with the prefix readabl
 and an aligned link, execution takes exactly twice the prefix length in modeled
 instructions. It returns the named Lean result in a0, preserves non-temporary
 registers and leaves the entire data map unchanged. No write permission is needed.
+`Placed.prefixExecution` requires representation only through the last input
+byte; `different_suffix` exercises a mismatched suffix. `Placed.execution`
+retains the full-array interface as a corollary.
+
+**Failure.** `checksum_failure` proves that a checked image under any loaded
+mapping returns `none` exactly when at least one requested byte is unreadable.
+It uses an indicator for each denied offset: successful reads cannot introduce
+that indicator, but the complete XOR plan includes it exactly once. This claim
+about the permission model needs no assumption about actual buffer contents.
 
 **Mechanism.** Each tracked register denotes an XOR of source offsets. A load
 requires the original base still in a0, a valid in-prefix displacement and all
 decoder-priority checks. The final load can overwrite a0. XOR concatenates
-offsets; the result must be a permutation of the exact prefix. This permits
+offsets; the result must be a permutation of the exact prefix. Source-side
+associative/commutative normalization also retains multiplicity. This permits
 interleaved loads and arithmetic and reassociation, not just a particular
 instruction ordering. The scanner accepts only full-width LBU, XOR and the
 terminal `jalr x0, ra, 0`. Its exact length rule intentionally rejects padding.

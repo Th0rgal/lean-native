@@ -85,7 +85,9 @@ For read-only [XOR checksums](../SPEC_CARDS/RV32_CHECKSUM.md), `RV32ReadLoaded.s
 and `RV32Checksum.Tracks.write` connect interleaved byte reads and XORs to symbolic
 offset lists. `covers_correct` removes operand-order and association dependence;
 `scan_correct` and `source_correct` lift this to the actual Lean definition and
-the exact loaded RV32IM symbol.
+the exact loaded RV32IM symbol. `Placed.prefixExecution` requires only the
+represented prefix. `checksum_failure` characterizes all denied checksum
+executions by unreadable offsets, independently of the payload.
 
 For [computed byte stores](../SPEC_CARDS/RV32_XOR.md), `MappedPrefix.extend`
 supplies the same frame rule to copies and computed results. `RV32Transform.scan_correct`

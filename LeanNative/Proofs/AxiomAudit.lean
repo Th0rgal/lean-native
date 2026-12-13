@@ -209,6 +209,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Transform.store_step
   , ``LeanNative.RV32Transform.scan_correct
   , ``LeanNative.RV32Xor.source_correct
+  , ``LeanNative.RV32Xor.swapped_spec
   , ``LeanNative.RV32Xor.xorOne_placed
   , ``LeanNative.RV32Xor.xorTwo_placed
   , ``LeanNative.RV32Xor.xorFour_placed
@@ -219,6 +220,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Xor.xorEight___redArg_placed
   , ``LeanNative.RV32Xor.concrete
   , ``LeanNative.RV32Xor.one_runs
+  , ``LeanNative.RV32Xor.protected_two
+  , ``LeanNative.RV32Xor.stale_a1
+  , ``LeanNative.RV32Xor.post_store_read
   , ``LeanNative.RV32Xor.or_not_xor
   , ``LeanNative.RV32Xor.wrong_source
   , ``LeanNative.RV32Checksum.eval_append
@@ -229,6 +233,17 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Checksum.return_step
   , ``LeanNative.RV32Checksum.scan_correct
   , ``LeanNative.RV32Checksum.source_correct
+  , ``LeanNative.RV32Checksum.Placed.execution
+  , ``LeanNative.RV32Checksum.checksum_failure
+  , ``LeanNative.RV32Checksum.missing_second
+  , ``LeanNative.RV32Checksum.duplicate_wrong
+  , ``LeanNative.RV32Checksum.different_suffix
+  , ``LeanNative.RV32Checksum.balanced_placed
+  , ``LeanNative.RV32Checksum.reversed_placed
+  , ``LeanNative.RV32Checksum.shuffled_placed
+  , ``LeanNative.RV32Checksum.balanced___redArg_placed
+  , ``LeanNative.RV32Checksum.reversed___redArg_placed
+  , ``LeanNative.RV32Checksum.shuffled___redArg_placed
   , ``LeanNative.RV32Checksum.coverage_order
   , ``LeanNative.RV32Checksum.checksumOne_placed
   , ``LeanNative.RV32Checksum.checksumTwo_placed
