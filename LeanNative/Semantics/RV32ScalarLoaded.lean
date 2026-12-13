@@ -1,0 +1,94 @@
+import LeanNative.Semantics.RV32Scalar
+
+set_option autoImplicit false
+
+namespace LeanNative.RV32Scalar
+
+open RV32Leaf RV32Memory
+
+private theorem loaded_byte {fetch : Fetch} {pc : UInt32} {bytes : List UInt8}
+    (loaded : Loaded fetch pc bytes) {i : Nat} {b : UInt8} (found : bytes[i]? = some b) :
+    fetch (pc + UInt32.ofNat i) = some b := by
+  induction bytes generalizing pc i with
+  | nil => simp at found
+  | cons head tail ih =>
+    cases i with
+    | zero => simp_all [Loaded]
+    | succ i =>
+      have h := ih loaded.2 (i := i) (by simpa using found)
+      rw [show pc + UInt32.ofNat (i + 1) = pc + 1 + UInt32.ofNat i by
+        rw [UInt32.ofNat_add, UInt32.add_comm (UInt32.ofNat i), UInt32.add_assoc]
+        rfl]
+      exact h
+
+private abbrev Extends (src dst : Fetch) :=
+  ∀ addr b, src addr = some b → dst addr = some b
+
+private theorem halfword_ext {src dst : Fetch} (ext : Extends src dst) {pc : UInt32} {n : Nat}
+    (h : halfword src pc = some n) : halfword dst pc = some n := by
+  cases a : src pc <;> cases b : src (pc + 1) <;> simp [halfword, a, b] at h
+  simp [halfword, ext _ _ a, ext _ _ b, h]
+
+private theorem inst_ext {src dst : Fetch} (ext : Extends src dst) {pc : UInt32} {inst : Inst}
+    (h : fetchInst src pc = some inst) : fetchInst dst pc = some inst := by
+  by_cases aligned : pc.toNat % 2 = 0
+  case neg => simp [fetchInst, aligned, guard, failure, Alternative.failure, Option.bind] at h
+  simp [fetchInst, aligned] at h ⊢
+  cases low : halfword src pc <;> simp [low] at h
+  rw [halfword_ext ext low]
+  simp only [Option.bind_some]
+  split at h
+  · rename_i full
+    cases high : halfword src (pc + 2) <;> simp [high] at h
+    simp [full, halfword_ext ext high, h]
+  · rename_i short
+    simp [short, h]
+
+private theorem run_ext {src dst : Fetch} (ext : Extends src dst) {fuel : Nat} {s t : State}
+    (ran : RV32Leaf.run src fuel s = some t) : RV32Leaf.run dst fuel s = some t := by
+  induction fuel generalizing s with
+  | zero => exact ran
+  | succ fuel ih =>
+    cases decoded : fetchInst src s.pc with
+    | none => simp [RV32Leaf.run, RV32Leaf.step, decoded] at ran
+    | some inst => exact (run_next (inst_ext ext decoded)).trans (ih ((run_next decoded).symm.trans ran))
+
+private theorem denied_step (fetch : Fetch) (s : Machine) :
+    RV32Memory.step fetch (fun _ => false) s =
+      (RV32Leaf.step fetch s.cpu).map (fun cpu => ⟨cpu, s.data⟩) := by
+  unfold RV32Memory.step
+  cases RV32Leaf.step fetch s.cpu <;> simp
+  cases storeAt fetch s.cpu.pc <;> simp [guard]
+  cases stackAt fetch s.cpu.pc <;> simp [wordAllowed]
+  cases loadAt fetch s.cpu.pc <;> simp
+
+private theorem denied_run {fetch : Fetch} {fuel : Nat} {s t : Machine}
+    (ran : RV32Memory.run fetch (fun _ => false) fuel s = some t) :
+    RV32Leaf.run fetch fuel s.cpu = some t.cpu := by
+  induction fuel generalizing s with
+  | zero => cases Option.some.inj ran; rfl
+  | succ fuel ih =>
+    rw [RV32Memory.run, denied_step] at ran
+    cases next : RV32Leaf.step fetch s.cpu <;> simp [next] at ran
+    simpa [RV32Leaf.run, next] using ih ran
+
+theorem Refines.loaded {pc entry : UInt32} {bytes : List UInt8} {result : (Reg → UInt32) → UInt32}
+    (impl : Refines (image pc bytes) entry result) {fetch : Fetch} (loaded : Loaded fetch pc bytes) :
+    Refines fetch entry result := by
+  obtain ⟨steps, positive, runs⟩ := impl
+  refine ⟨steps, positive, ?_⟩
+  intro regs allowed data
+  obtain ⟨final, ran, post⟩ := runs regs (fun _ => false) data
+  have ext : Extends (image pc bytes) fetch := by
+    intro addr b found
+    have h := loaded_byte loaded (i := (addr - pc).toNat) found
+    rw [UInt32.ofNat_toNat, UInt32.add_comm, UInt32.sub_add_cancel] at h
+    exact h
+  exact ⟨final, lift_run (run_ext ext (denied_run ran)) allowed data, post⟩
+
+theorem Implements.loaded {pc : UInt32} {bytes : List UInt8} {fn : UInt32 → UInt32 → UInt32}
+    (impl : Implements pc bytes fn) {fetch : Fetch} (loaded : Loaded fetch pc bytes) :
+    Refines fetch pc (fun regs => fn (regs 10) (regs 11)) :=
+  Refines.loaded impl loaded
+
+end LeanNative.RV32Scalar

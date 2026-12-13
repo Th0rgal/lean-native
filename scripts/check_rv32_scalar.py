@@ -25,8 +25,9 @@ def extract(elf, names, module, namespace):
     ]))
     header = report["ElfHeader"]
     if (report["FileSummary"]["Format"] != "elf32-littleriscv"
-            or header["Type"] != "Executable (0x2)" or header["Flags"]["Value"]):
-        raise ValueError("expected a linked little-endian RV32 soft-float ELF without RVC")
+            or header["Type"] != "Executable (0x2)" or header["Flags"]["Value"] not in (0, 1)):
+        raise ValueError("expected a linked little-endian RV32 soft-float ELF")
+    alignment = 2 if header["Flags"]["Value"] else 4
     sections = [row["Section"] for row in report["Sections"]]
     section, = [s for s in sections if s["Name"]["Name"] == ".text"]
     if section["Type"]["Name"] != "SHT_PROGBITS" or section["Flags"]["Value"] != 6:
@@ -44,18 +45,18 @@ def extract(elf, names, module, namespace):
         pc, size = symbol["Value"], symbol["Size"]
         offset = pc - section["Address"]
         if (symbol["Type"]["Name"] != "Function" or symbol["Section"]["Value"] != section["Index"]
-                or offset < 0 or offset + size > section["Size"] or not size or pc % 4 or size % 4):
+                or offset < 0 or offset + size > section["Size"] or not size or pc % alignment or size % alignment):
             raise ValueError(f"invalid .text function {name}")
         start = section["Offset"] + offset
-        segment, = [entry for entry in segments if entry[0] == 1 and
-                    entry[2] < pc + size and pc < entry[2] + entry[5]]
+        segment, = [entry for entry in segments if entry[0] == 1 and any(
+            base < pc + size and pc < base + entry[5] for base in entry[2:4])]
         _, file_offset, address, physical, file_size, mem_size, flags, _ = segment
         if (flags != 5 or physical != address or pc < address or file_size > mem_size or
                 pc + size > address + file_size or file_offset + pc - address != start or
                 file_offset + file_size > len(data) or address + mem_size > 2**32):
             raise ValueError(f'not uniquely file-backed in an RX load segment: {name}')
         code = data[start:start + size]
-        if len(code) != size or any(byte & 3 != 3 for byte in code[::4]):
+        if len(code) != size or (alignment == 4 and any(byte & 3 != 3 for byte in code[::4])):
             raise ValueError(f"invalid RV32 instruction bytes for {name}")
         values = ", ".join(f"0x{byte:02x}" for byte in code)
         lines.extend([f"def {name}Bytes : List UInt8 := [{values}]",
@@ -78,12 +79,9 @@ def generate(directory, names, source, namespace):
         *["-Wl,-u," + symbol_name(namespace, name) for name in names], ir, "-o", elf,
     ], check=True)
     subprocess.run(["llvm-objdump-18", "-d", elf], check=True)
-    print('ELF SHA256', sha256(elf.read_bytes()).hexdigest(), flush=True)
-    module = source[:-5].replace('/', '.')
-    return extract(elf, names, module, namespace)
 
 
-def verify(directory, source, namespace, names, images):
+def verify(directory, source, namespace, names, images, project):
     output = directory / Path(source).with_suffix('.olean')
     output.parent.mkdir(exist_ok=True, parents=True)
     library = ROOT / '.lake/build/lib/lean'
@@ -95,21 +93,25 @@ def verify(directory, source, namespace, names, images):
             if not target.exists() and sibling.stem != output.stem:
                 target.symlink_to(sibling)
     env = os.environ.copy()
-    env['LEAN_PATH'] = os.pathsep.join([str(directory), str(library),
+    env['LEAN_PATH'] = os.pathsep.join([str(directory), str(library), str(project / '.lake/build/lib/lean'),
                                        str(ROOT / '.lake/packages/lean-sys/.lake/build/lib/lean')])
     lean = ['lean', '-j2', '-DwarningAsError=true']
-    subprocess.run([*lean, '-o', output, source], cwd=ROOT, env=env, check=True)
+    subprocess.run([*lean, '-o', output, source], cwd=project, env=env, check=True)
     proof = 'import LeanNative.Proofs.RV32ScalarTactic\n' + images + f'\nnamespace {namespace}\n'
     for name in names:
         proof += (f'theorem {name}_validated : LeanNative.RV32Scalar.Implements {name}PC {name}Bytes '
-                  f'{name} := by rv32_scalar\n#print axioms {namespace}.{name}_validated\n')
+                  f'{name} := by rv32_scalar\n'
+                  f'theorem {name}_loaded (fetch : LeanNative.RV32Leaf.Fetch) '
+                  f'(mapped : LeanNative.RV32Leaf.Loaded fetch {name}PC {name}Bytes) : '
+                  f'LeanNative.RV32Scalar.Refines fetch {name}PC (fun regs => {name} (regs 10) (regs 11)) := '
+                  f'{name}_validated.loaded mapped\n#print axioms {namespace}.{name}_loaded\n')
     proof += f'end {namespace}\n'
     report = subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT,
                             env=env, stdout=subprocess.PIPE)
     print(report.stdout, end='')
     report.check_returncode()
     for name in names:
-        if f"'{namespace}.{name}_validated' depends on axioms: [propext, Quot.sound]" not in report.stdout.splitlines():
+        if f"'{namespace}.{name}_loaded' depends on axioms: [propext, Quot.sound]" not in report.stdout.splitlines():
             raise ValueError(f'unexpected axiom report for {name}')
 
 
@@ -117,11 +119,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true")
     parser.add_argument('--elf-out', type=Path, help='save a new ELF only after successful validation')
+    parser.add_argument('--linked-elf', type=Path, help='validate an existing ELF instead of compiling one')
+    parser.add_argument('--project', type=Path, default=ROOT, help='source root for an existing ELF')
     parser.add_argument('--source', default=SOURCE)
     parser.add_argument('--namespace', default=NAMESPACE)
     parser.add_argument('names', nargs='*')
     args = parser.parse_args()
-    fixture = args.source == SOURCE and args.namespace == NAMESPACE and not args.names
+    fixture = not args.linked_elf and args.source == SOURCE and args.namespace == NAMESPACE and not args.names
+    if args.project != ROOT and not args.linked_elf:
+        parser.error('--project requires --linked-elf')
     if not fixture and (args.write or not args.names):
         parser.error('custom sources require declaration names and cannot replace the fixture')
     identifier = r'[A-Za-z][A-Za-z0-9]*'
@@ -131,12 +137,22 @@ if __name__ == "__main__":
         parser.error('expected simple module, namespace and declaration names')
     names = args.names or NAMES
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
-        result = generate(Path(temp), names, args.source, args.namespace)
-        verify(Path(temp), args.source, args.namespace, names, result)
+        elf = Path(temp) / 'kernels.elf'
+        if args.linked_elf:
+            elf.write_bytes(args.linked_elf.read_bytes())
+        else:
+            generate(Path(temp), names, args.source, args.namespace)
+        snapshot = elf.read_bytes()
+        print('ELF SHA256', sha256(snapshot).hexdigest(), flush=True)
+        module = args.source[:-5].replace('/', '.')
+        result = extract(elf, names, module, args.namespace)
+        verify(Path(temp), args.source, args.namespace, names, result, args.project.resolve())
+        if elf.read_bytes() != snapshot:
+            raise SystemExit('ELF changed during proof generation')
         if args.write:
             OUTPUT.write_text(result)
         elif fixture and (not OUTPUT.exists() or OUTPUT.read_text() != result):
             raise SystemExit("RV32Images.lean differs. Regenerate with --write.")
         if args.elf_out:
             with args.elf_out.open('xb') as destination:
-                destination.write((Path(temp) / 'kernels.elf').read_bytes())
+                destination.write(snapshot)

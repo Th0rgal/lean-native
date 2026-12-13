@@ -107,6 +107,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.compile_correct
   , ``LeanNative.RV32Scalar.infer_correct
   , ``LeanNative.RV32Scalar.source_correct
+  , ``LeanNative.RV32Scalar.Refines.loaded
+  , ``LeanNative.RV32Scalar.Implements.loaded
   , ``LeanNative.RV32Kernels.mix_correct
   , ``LeanNative.RV32Kernels.mix2_correct
   , ``LeanNative.RV32Kernels.product_correct

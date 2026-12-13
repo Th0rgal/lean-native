@@ -13,6 +13,11 @@ preservation premise is used. Each kernel proof fixes a positive instruction
 count independent of input, quantifies over all data memories and writable
 policies, returns to `ra & ~1` with a0 equal to the source result, leaves data
 unchanged and preserves every register except x5-7, x10-17 and x28-31.
+`Refines.loaded` lifts this result to any surrounding instruction mapping
+containing the bytes, even for an entry inside the image. It specializes to
+denied data access to recover a register-only run, extends instruction fetch,
+then lifts back to arbitrary data permissions. `Implements.loaded` specializes
+this argument to the function entry.
 
 **Admission.** `scan` uses the existing mixed-width decoder. Only checked ALU
 assignments to caller temporaries and a final `jalr x0,ra,0` or `c.jr ra` are
@@ -37,13 +42,17 @@ The script checks file-backed RX segment mapping, symbol extent and bytes,
 recompiles the source into a fresh Lean module, runs the same tactic for each
 name and checks printed axiom dependencies. Default mode also compares with
 the committed images. `--write` refreshes these only after proof success.
+To validate an existing executable, use `--linked-elf kernels.elf mix mix2 product`.
+`--project` selects a different root for the named source. This mode checks a
+private snapshot, supports compressed instructions when flagged, and does not
+run the compiler or establish build provenance.
 
 **Negative evidence.** `rejected_images` covers a broken opcode, s0 clobber,
 bad return, truncation and trailing data. `wrong_operand` changes the shift
 from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
 
-**Boundary.** The proof is about the extracted bytes in `image`, not ELF
-parsing, loading, arbitrary surrounding mappings, Sail or silicon. Trust the
+**Boundary.** The proof requires `RV32Leaf.Loaded` for the extracted bytes.
+It does not establish ELF parsing, actual loading, Sail or silicon. Trust the
 Lean kernel and source interpretation, extraction and symbol binding, immutable
 instruction fetch, correct ISA implementation and platform setup. Hardware
 needs the used extensions (M for `product`, C for compressed code), executable

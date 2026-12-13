@@ -1,11 +1,16 @@
 import Lean
-import LeanNative.Semantics.RV32Scalar
+import LeanNative.Semantics.RV32ScalarLoaded
 
 set_option autoImplicit false
 
 namespace LeanNative.RV32Scalar
 
 open Lean Meta Elab Tactic
+
+private theorem unsigned_order (left right yes no : UInt32) :
+    (if left ≤ right then yes else no) = (if right < left then no else yes) := by
+  simp only [UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le]
+  split <;> split <;> first | rfl | omega
 
 elab "rv32_scalar" : tactic => withMainContext do
   let goal ← getMainGoal
@@ -22,7 +27,7 @@ elab "rv32_scalar" : tactic => withMainContext do
   let fn := mkIdent name
   evalTactic (← `(tactic| first | rfl | decide +kernel))
   evalTactic (← `(tactic| (intro regs; simp only [$fn:ident, LeanNative.RV32Scalar.Expr.eval,
-    LeanNative.RV32Leaf.Op.eval, Bool.false_eq_true, ↓reduceIte]
+    LeanNative.RV32Leaf.Op.eval, unsigned_order, Bool.false_eq_true, ↓reduceIte]
     <;> solve | repeat' first
       | rfl
       | exact UInt32.add_comm _ _
