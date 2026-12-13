@@ -7,6 +7,7 @@ import LeanNative.Proofs.RV32ByteCopy
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
+import LeanNative.Proofs.RV32CallStack
 import LeanNative.Proofs.RV32Spill
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
@@ -186,6 +187,19 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Permissions.firstExit
   , ``LeanNative.RV32Permissions.FirstExit.earliest
   , ``LeanNative.RV32Permissions.FirstExit.unique
+  , ``LeanNative.RV32Call.prologue
+  , ``LeanNative.RV32Call.slot_bounds
+  , ``LeanNative.RV32Call.epilogue
+  , ``LeanNative.RV32Call.contains_loaded
+  , ``LeanNative.RV32Call.source_correct
+  , ``LeanNative.RV32Call.validate
+  , ``LeanNative.RV32CallImages.mix_placed
+  , ``LeanNative.RV32CallImages.mix2_placed
+  , ``LeanNative.RV32CallImages.adjusted_correct
+  , ``LeanNative.RV32CallImages.tagged_correct
+  , ``LeanNative.RV32CallImages.adjusted_wrong_result
+  , ``LeanNative.RV32CallImages.tagged_wrong_result
+  , ``LeanNative.RV32CallImages.protected_call
   , ``LeanNative.RV32Checksum.internal_link
   , ``LeanNative.RV32Checksum.Placed.firstExit
   , ``LeanNative.RV32Xor.Placed.firstExit

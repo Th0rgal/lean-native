@@ -51,7 +51,7 @@ theorem run_loaded (mapped : Loaded fetch pc bytes)
     run fetch readable writable steps start = some final ∧
     Inside fetch pc bytes readable writable steps start := by
   induction steps generalizing start with
-  | zero => exact ⟨ran, fun _ impossible => by omega⟩
+  | zero => exact ⟨ran, fun _ impossible => False.elim (Nat.not_lt_zero _ impossible)⟩
   | succ steps ih =>
     rw [run] at ran
     cases first : step (image pc bytes) readable writable start with

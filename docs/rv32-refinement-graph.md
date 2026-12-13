@@ -102,9 +102,14 @@ zero-guarded countdown loops. `counted_run` uses induction on the remaining
 counter, not a per-iteration certificate. `foldDown` and `hashDown` exercise
 different arithmetic and different scheduling of the counter decrement.
 
+For [direct calls](../SPEC_CARDS/RV32_CALL.md), `RV32Call.source_correct`
+composes a separately validated scalar callee's `Placed.firstExit` with a
+checked caller frame, resolved JAL, immediate adjustment and reload. The same
+two-module replay verifies both `tagged` and `adjusted` from linked bytes.
+
 Next edges, in dependency order: joins and nested decisions;
 loop invariants with memory effects and
-alias conditions for byte kernels; stack spills and composed calls; immutable
+alias conditions for byte kernels; general spills and nested calls; immutable
 data and relocation; external contracts. Measure coverage on independent word
 kernels, byte copy/XOR/checksum, SHA-256, Keccak and finally the device workload.
 The application supplies the cryptographic and policy specifications, not

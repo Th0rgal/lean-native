@@ -250,6 +250,7 @@ jobs:
           python3 -B scripts/check_rv32_buffers.py --no-build --mutations
           python3 -B scripts/check_rv32_buffers.py --no-build --checksum --mutations
           python3 -B scripts/check_rv32_buffers.py --no-build --xor --mutations
+          python3 -B scripts/check_rv32_calls.py --no-build
 
       - name: Run TCB/twins/TRUSTED.md lint, self-tests, FastCheck, and BackendMode checks
         run: |
