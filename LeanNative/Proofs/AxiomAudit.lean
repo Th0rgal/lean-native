@@ -122,6 +122,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Scalar.prefix_source_correct
   , ``LeanNative.RV32Kernels.cappedSum_correct
   , ``LeanNative.RV32Kernels.mixedMax_correct
+  , ``LeanNative.RV32Kernels.rotate_correct
+  , ``LeanNative.RV32Kernels.maskedRotate_correct
+  , ``LeanNative.RV32Kernels.reorder_correct
   , ``LeanNative.RV32Kernels.minimum_correct
   , ``LeanNative.RV32Kernels.maximum_correct
   , ``LeanNative.RV32Kernels.difference_correct

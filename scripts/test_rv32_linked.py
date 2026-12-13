@@ -38,8 +38,10 @@ def mutations(elf):
     mix, _ = locate('mix')
     minimum, _ = locate('minimum')
     mixed, _ = locate('mixedMax')
+    reorder, _ = locate('reorder')
     invalid = 'unsupported RV32 leaf or ABI violation'
     yield 'wrong multiply operand', patch((product, 0x02a58533, 0x02a50533)), 'unsolved goals'
+    yield 'wrong reassociated constant', patch((reorder + 4, 0x01150513, 0x01250513)), 'unsolved goals'
     yield 'jump replacing return', patch((product + 4, 0x8067, 0x6f)), invalid
     yield 'reversed branch', patch((minimum, 0x00b56463, 0x00b57463)), 'omega could not prove'
     yield 'out-of-image target', patch((minimum, 0x00b56463, 0x00b56863)), 'unsupported branch'

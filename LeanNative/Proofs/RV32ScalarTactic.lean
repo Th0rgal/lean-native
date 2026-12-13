@@ -1,4 +1,5 @@
 import Lean
+import LeanNative.Proofs.RV32Normalize
 import LeanNative.Semantics.RV32Branch
 
 set_option autoImplicit false
@@ -33,7 +34,7 @@ elab "rv32_scalar" : tactic => withMainContext do
   evalTactic (← `(tactic| first | rfl | decide +kernel))
   evalTactic (← `(tactic| (intro regs; simp only [$fn:ident, LeanNative.RV32Scalar.Expr.eval,
     LeanNative.RV32Leaf.Op.eval, unsigned_order, Bool.false_eq_true, ↓reduceIte]
-    <;> solve | repeat' first
+    <;> first | rv32_normalize | solve | repeat' first
       | rfl
       | exact UInt32.add_comm _ _
       | exact UInt32.xor_comm _ _

@@ -23,7 +23,8 @@ this argument to the function entry.
 assignments to caller temporaries and a final `jalr x0,ra,0` or `c.jr ra` are
 admitted. The symbol extent must end at this return without wrapping. Loads,
 spills and calls are not admitted. The arithmetic proof handles
-definitional equality, congruence and selected commutations, not arbitrary
+definitional equality, congruence, associative/commutative normalization and
+variable shift counts modulo 32, not arbitrary
 algebraic equivalence. Failure is inconclusive, never acceptance.
 
 **Control flow.** `rv32_validate` proves `BoundedImplements` for straight-line
@@ -69,9 +70,11 @@ from 7 to 6: it is a valid instruction but computes 65 instead of 129 on (1,0).
 `rejected_branches` checks out-of-image control flow, a corrupt second return,
 trailing bytes and a skipped path. `wrong_direction` reverses the minimum
 predicate with a legal BGEU and demonstrates a different result on (1,2).
-The linked mutation suite first validates all eight symbols, then changes a
+The linked mutation suite first validates all eleven symbols, then changes a
 multiply operand, return, branch direction, target, saved register, symbol
-size, prefix destination and physical load address independently. A timeout is a test failure.
+size, reassociated constant, prefix destination and physical load address independently.
+A timeout is a test failure. Both masked and unmasked variable rotates must
+match the optimized negated shift count for all inputs, including counts ≥ 32.
 These integration tests exercise the extraction and proof driver; they are
 not a proof of ELF parsing.
 

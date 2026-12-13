@@ -16,4 +16,10 @@ def cappedSum (x y : UInt32) : UInt32 := min (x + 7) y
 
 def mixedMax (x y : UInt32) : UInt32 := max (x + y) (x ^^^ y)
 
+def rotate (x y : UInt32) : UInt32 := (x <<< y) ||| (x >>> (32 - y))
+
+def reorder (x y : UInt32) : UInt32 := (x + 17) + y
+
+def maskedRotate (x y : UInt32) : UInt32 := (x <<< (y &&& 31)) ||| (x >>> (32 - (y &&& 31)))
+
 end LeanNative.RV32Kernels
