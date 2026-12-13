@@ -34,6 +34,13 @@ though both operations are supported. `zero_no_read` and `denied_second_read`
 exercise empty and partially readable prefixes. CI also checks 40 structural
 mutations and rejects RV32E metadata.
 
+**Failure.** `fold_failure` proves that at the exact step budget a loaded,
+checked image fails iff some address in the count-sized prefix is unreadable.
+This holds for arbitrary register contents, memory and write permissions,
+even without source equations or a represented array. Addresses in this
+machine-only statement use modular arithmetic; it does not license wrapping
+arrays in the source theorem.
+
 **Boundary.** The fixture adapters represent indices as untagged offsets and
 make decrementing their reference counts a no-op. They are test-only, not a
 managed Lean runtime or a proof of object lifetime. The theorem checks the

@@ -231,6 +231,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Checksum.internal_link
   , ``LeanNative.RV32Checksum.Placed.firstExit
   , ``LeanNative.RV32FoldBytes.source_correct
+  , ``LeanNative.RV32FoldBytes.fold_failure
   , ``LeanNative.RV32FoldBytes.validate
   , ``LeanNative.RV32FoldBytes.Placed.unique
   , ``LeanNative.RV32FoldBytes.sumBytes_placed

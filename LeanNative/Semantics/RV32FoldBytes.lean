@@ -236,4 +236,85 @@ theorem Placed.unique {left right : Kernel} (first : Placed pc bytes left) (seco
   cases ranRight
   exact resultLeft.symm.trans resultRight
 
+private theorem denied {fetch : Fetch} (mapped : Loaded fetch pc bytes)
+    (valid : checkImage pc bytes op = true) (regs : Reg → UInt32) (data : Bytes)
+    (blocked : readable (regs 12 + regs 11) = false) :
+    RV32Permissions.run fetch readable writable 2 ⟨⟨pc + 8, regs⟩, data⟩ = none := by
+  simp only [checkImage, RV32ReadLoaded.check, Bool.and_eq_true, decide_eq_true_eq] at valid
+  obtain ⟨⟨⟨_, _, _, _, _, add⟩, nr, ns, nc, load⟩, _⟩ := valid
+  obtain ⟨sameReg, sameStore, sameStack, sameLoad⟩ :=
+    RV32CopyRange.decoders_loaded mapped (.inl ⟨_, load⟩)
+  let start : Machine := ⟨⟨pc + 8, regs⟩, data⟩
+  let pointer := execute start.cpu (.alu .add 13 12 11)
+  have pos : pointer.pc = pc + 12 := by simp [pointer, start, execute, UInt32.add_assoc]
+  have address : (Load.mk 13 13 0).address pointer = regs 12 + regs 11 := by
+    simp [pointer, start, execute, State.read, State.write, Load.address, Op.eval]
+  rw [next (state := start) (fetch_loaded mapped add)]
+  change RV32Permissions.run fetch readable writable 1 ⟨pointer, data⟩ = none
+  simp [RV32Permissions.run, RV32Permissions.step, RV32Leaf.step, pos, sameReg, sameStore,
+    sameStack, sameLoad, nr, ns, nc, load, address, blocked, guard]
+
+private theorem loop_failure {fetch : Fetch} (mapped : Loaded fetch pc bytes)
+    (valid : checkImage pc bytes op = true) {base : UInt32} (regs : Reg → UInt32) (data : Bytes)
+    (pointer : regs 12 = base - 1) :
+    RV32Permissions.run fetch readable writable (6 * (regs 11).toNat + 1)
+      ⟨⟨headPC pc (regs 11), regs⟩, data⟩ = none ↔
+      ∃ index < (regs 11).toNat, readable (addr base index) = false := by
+  generalize size : (regs 11).toNat = count
+  induction count generalizing regs with
+  | zero =>
+    have zero : regs 11 = 0 := UInt32.toNat_inj.mp size
+    rw [headPC, ite_eq_left zero, (RV32Permissions.run_loaded mapped
+      (finish_run (readable := readable) (writable := writable) valid regs data)).1]
+    simp
+  | succ count ih =>
+    have nonzero : regs 11 ≠ 0 := fun eq => Nat.noConfusion (show 0 = count + 1 by rw [← size, eq]; rfl)
+    have positive : 1 ≤ regs 11 := UInt32.le_iff_toNat_le.mpr (by change 1 ≤ (regs 11).toNat; omega)
+    have prev : (regs 11 - 1).toNat = count := by rw [UInt32.toNat_sub_of_le _ _ positive, size]; rfl
+    have address : regs 12 + regs 11 = addr base count := by
+      rw [← prev, addr, UInt32.ofNat_toNat, pointer, UInt32.sub_eq_add_neg, UInt32.sub_eq_add_neg,
+        UInt32.add_assoc, UInt32.add_comm (-(1 : UInt32))]
+    rw [headPC, ite_eq_right nonzero, Nat.mul_succ]
+    cases access : readable (regs 12 + regs 11) with
+    | false =>
+      have failed := denied (writable := writable) mapped valid regs data access
+      rw [show 6 * count + 6 + 1 = 2 + (6 * count + 5) by omega, RV32Permissions.failed_more failed]
+      exact iff_of_true rfl ⟨count, by omega, address ▸ access⟩
+    | true =>
+      have ran := (RV32Permissions.run_loaded mapped (iteration (writable := writable) valid regs data access)).1
+      rw [show 6 * count + 6 + 1 = 6 + (6 * count + 1) by omega, RV32Permissions.run_append ran]
+      let after := updated regs (data (regs 12 + regs 11)).toUInt32 op
+      refine (ih after pointer prev).trans ?_
+      constructor
+      · rintro ⟨index, inside, blocked⟩
+        exact ⟨index, by omega, blocked⟩
+      · rintro ⟨index, inside, blocked⟩
+        have different : index ≠ count := by
+          intro same
+          rw [same, ← address, access] at blocked
+          contradiction
+        exact ⟨index, by omega, blocked⟩
+
+theorem fold_failure {fetch : Fetch} (mapped : Loaded fetch pc bytes)
+    (valid : checkImage pc bytes op = true) (regs : Reg → UInt32) (data : Bytes) :
+    RV32Permissions.run fetch readable writable (steps (regs 11)) ⟨⟨pc, regs⟩, data⟩ = none ↔
+      ∃ index < (regs 11).toNat, readable (addr (regs 12) index) = false := by
+  have decoded := valid
+  simp only [checkImage, Bool.and_eq_true, decide_eq_true_eq] at decoded
+  obtain ⟨⟨⟨_, _, _, guard, bias, _⟩, _⟩, _⟩ := decoded
+  by_cases zero : regs 11 = 0
+  · rw [steps, ite_eq_left zero, next (state := ⟨⟨pc, regs⟩, data⟩) (fetch_loaded mapped guard)]
+    have ran := (RV32Permissions.run_loaded mapped
+      (finish_run (readable := readable) (writable := writable) valid regs data)).1
+    simp [execute, State.read, zero, ran]
+  let adjusted := fun reg : Reg => if reg ≠ 0 ∧ reg = 12 then regs 12 + 0xffffffff else regs reg
+  have pointer : adjusted 12 = regs 12 - 1 := by rw [UInt32.sub_eq_add_neg]; rfl
+  have result := loop_failure (readable := readable) (writable := writable) mapped valid adjusted data pointer
+  have nonzero : adjusted 11 ≠ 0 := zero
+  rw [headPC, ite_eq_right nonzero] at result
+  rw [steps, ite_eq_right zero, next (state := ⟨⟨pc, regs⟩, data⟩) (fetch_loaded mapped guard)]
+  simp [execute, State.read, zero]
+  rw [next (state := ⟨⟨pc + 4, regs⟩, data⟩) (fetch_loaded mapped bias)]
+  simpa [execute, State.write, State.read, adjusted, UInt32.add_assoc] using result
+
 end LeanNative.RV32FoldBytes
