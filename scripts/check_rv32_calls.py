@@ -125,6 +125,7 @@ theorem {caller}_wrong_result : ¬ ∀ left right, _root_.{CALLS}.{caller} left 
 
 '''
     if nested:
+        roots.extend(['LeanNative.RV32Call.Nested.firstExit', 'LeanNative.RV32Call.Nested.unique'])
         for name, caller in OUTER.items():
             body += chain_proof([(NESTED, name), (CALLS, caller), (KERNELS, PAIRS[caller])])
             roots.append(f'{scope}.{name}_correct')

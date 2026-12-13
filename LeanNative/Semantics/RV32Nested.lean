@@ -202,8 +202,9 @@ theorem access_all {count : Nat} {base : UInt32} (alignedStack : base.toNat % 16
   | succ count ih =>
     obtain ⟨step, alignedChild, top⟩ := slot_bounds alignedStack (by omega)
     refine ⟨?_, ih alignedChild (by omega)⟩
-    simp [wordAllowed]
-    omega
+    have alignedSlot : (slot base).toNat % 4 = 0 := by omega
+    rw [wordAllowed, alignedSlot]
+    rfl
 
 theorem Nested.unique {pc sections depth left right} (first : Nested pc sections depth left)
     (second : Nested pc sections depth right) {link sp : UInt32}
