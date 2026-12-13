@@ -102,7 +102,7 @@ def check_mutations(elf, suite, lean, env):
             if name in ('xorBytes', 'xorBytesComm'):
                 changes.extend([('targetPointer', 21, 128), ('targetRead', 25, 128),
                                 ('targetReadBase', 26, 1), ('targetReadOffset', 26, 16),
-                                ('counter', 30, 16), ('xorToOr', 33, 32)])
+                                ('counter', 30, 16), ('xorToOr', 33, 32), ('xorOperand', 34, 128)])
             else:
                 changes.extend([('targetPointer', 25, 128), ('counter', 22, 16)])
             if {offset // 4 for _, offset, _ in changes} != set(range(symbol['Size'] // 4)):

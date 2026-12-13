@@ -53,7 +53,7 @@ produced the four-entry ELF `d84032e91bc7acd9cc57f22cee10eac8c61c1c921986b527532
 Adding `xorBytesComm` relocates both copy entries. The six-entry SHA-256 is
 `a7d68f30975e962fb3c2dfc3473a644056e5a80d701f1705a6c546647b2c4521`.
 The replay pins that digest and checks both ordinary and reduced entries.
-It targets every instruction in each symbol and rejects 100 instruction
+It targets every instruction in each symbol and rejects 104 instruction
 mutations and incompatible RV32E metadata. `xor_not_copy` refutes a false copy
 claim by executing the XOR image with one byte at each address-space extreme.
 `or_not_xor` refutes the execution claim for an OR substitution. With two
@@ -62,6 +62,10 @@ copy returning a first byte of 2 where the source semantics requires 1.
 Both XOR sources bind the source byte first and emit the same XOR operand
 order. `reversed_xor` checks the other register order on a modified image,
 not an additional compiler output. Duplicate operands fail validation.
+The source recurrence tactic can also accept an unhoisted commuted XOR.
+That does not certify its different load order: the linked checker rejects
+the unsupported schedule. The replay now flips an XOR register operand in
+all four ordinary and reduced XOR entries in addition to the OR substitution.
 
 **Failure.** `Placed.failure` characterizes failure at the full instruction
 budget on any loaded mapping, even without array representations. Failure
