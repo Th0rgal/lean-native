@@ -132,6 +132,81 @@ The driver reads `~/.config/sandboxed-telemetry/config.json` first, then
 `token` and `mode` (`"off"` disables uploads). If neither file is available, it uses
 `SANDBOXED_TELEMETRY_URL`, `SANDBOXED_TELEMETRY_NAMESPACE` and `SANDBOXED_TELEMETRY_TOKEN`.
 
+## What is proven / what is trusted
+
+The pipeline proofs start with an `LNIR0` declaration and end with execution of
+the optimized, lowered function in the Lean `LLVMAst` interpreter. If the source
+run terminates with postcondition `Q` under `OmniEval`, the interpreter returns
+a value related to a source result satisfying `Q`, given sufficient fuel.
+Diverging or stuck source runs carry no such guarantee.
+
+Each theorem requires a successful fragment check, admissible ownership
+(`pipeOwnAdm`), an observation-closed postcondition (`ObsClosed`), and matching
+arguments. The external-call oracle must satisfy `ExtRename`, `ExtNorm`,
+`ExtOwnSig` and `ExternDet`.
+
+### Scalar code
+
+- [`pipeline_lower_sim`](LeanNative/Proofs/Lowering/PipeLower.lean) covers selected
+  declarations in a whole module. `pipeLowerOK` checks `pipeOwnOK` on the source,
+  then `callModOK` and successful `lowerModuleFrag` on the optimized module.
+  [`tCode`](LeanNative/Proofs/Lowering/LowerTree.lean) admits returns, word and
+  unit literals, supported scalar operations, simple guards, word-literal cases
+  without a default arm, and internal calls in a checked order.
+- [`pipeline_lower_sim_fn` and `pipeline_lower_sim_decl`](LeanNative/Proofs/Lowering/PipeLowerDecl.lean)
+  restrict lowering to the function's callee closure (`pipeLowerFnOK`) or an
+  explicitly supplied closed subset (`pipeLowerDeclOK`). This lets a function
+  qualify even when unrelated declarations fail the whole-module check.
+  In both `callWit_end_to_end` and `declWit_end_to_end`, the lowered `f 3`
+  returns `i64 6`.
+
+### Boxed objects, heap memory and reference counting
+
+[`pipeline_lower_sim_fn_obj` and `pipeline_lower_sim_fn_obj_mem`](LeanNative/Proofs/Lowering/ObjPipe.lean)
+compose `optimizeModule_modRefinesOn_own` with `lowerModuleChecked` on one
+declaration's optimized callee closure. `pipeLowerFnObjOK` requires a
+straight-line optimized body with no remaining user calls. Supported operations
+include projections, reference-count decrements and allocation.
+
+The proofs assume a runtime oracle satisfying `ObjShims`, a well-formed heap
+(`HInv`), matching byte memory (`HeapMemS`) and enough allocation space.
+The first theorem runs `execFn` from initialized memory. The second runs the
+entry block from any matching memory and relates the final heap to the final
+memory. [`swz_end_to_end`](LeanNative/Proofs/Lowering/ObjWitness.lean) applies
+the second theorem to JsonTape's `swarZeroByte___boxed` with the Lean runtime
+model `rtOracleC`. The wrapper reads a boxed word, decrements its reference
+count and returns a boxed mask marking the zero bytes.
+
+### Ingest from impure LCNF
+
+[`IngestCert`](LeanNative/Proofs/Ingest/IngestCert.lean) checks syntax.
+`validateDecl` compares the ingest result with a second traversal of the input.
+Alongside returns and reference-count operations, `normCode` handles supported
+forms of literals and erased values (`.lit`, `.erased`), projections (`.oproj`,
+`.uproj`, `.sproj`), `.isShared`, `.box`, `.unbox`, `.ctor`, applications
+(`.fvar`, `.fap`), updates (`.oset`, `.uset`, `.sset`, `.setTag`), `.cases` and
+join points (`.jp`, `.jmp`).
+
+**Uniqueness is conditional.** If `lowerImpureDecl` produces `d` and
+`validateDecl` accepts it, `ingest_validated_unique` proves that every declaration
+accepted for the same input and settings equals `d`. Running this check on every
+production CLI and CI run is still proposed. The theorem leaves the meaning of
+LCNF and the correctness of the shared lookup tables trusted.
+
+### Trust boundary
+
+[`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) checks the three scalar
+pipeline theorems above, both scalar examples, `ingest_validated_unique` and
+`rtOracle_shimOwn` against the pure-kernel allowlist (`propext`, `Classical.choice`,
+`Quot.sound`). The two object pipeline theorems and `swz_end_to_end` are outside
+that list.
+
+The proofs rely on the Lean kernel. Producing and running a native binary also
+requires trusting the Lean front end, LLVM IR printing, agreement between the
+interpreter and clang/LLVM, the assembler and linker, and the C runtime, shims
+and FFI implementations. Floating-point behavior and multithreaded reference
+counting fall outside these guarantees.
+
 ## Specification Cards & Trust Boundary
 
 - [`TRUSTED.md`](TRUSTED.md) — Line-locked manifest of every C file and every Lean file containing `unsafe` or `bv_decide`, checked by `lean-native lint`.
