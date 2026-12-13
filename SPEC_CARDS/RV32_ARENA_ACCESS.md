@@ -30,3 +30,13 @@ theorems. With sibling `verity-signer` and `lean-native` checkouts, run
 linked placements, mutation checks and a semantic refutation. That standalone
 test link is not a deployed or LTO-inlined helper. The ELF extractor, loader,
 hardware, traps and ISA correspondence are outside the claim.
+
+**Inlined lookup.** `checkLookup` separately checks a 32-byte mixed-width
+schedule with a UInt32 offset, shift-selected extent and compact immediate
+fallback. `lookup_correct` requires a represented array and matching base.
+It returns the indexed byte in eight steps with that byte readable, or the
+fallback in four steps with no data permissions required. Both paths preserve
+memory and registers outside a0 to a2 and return to the masked link. No
+invalid-pointer behavior is claimed. `scripts/check_arena_lookup.py` in the
+signer checkout instantiates the theorem on a linked Lean definition and
+checks a changed fallback with data access disabled.

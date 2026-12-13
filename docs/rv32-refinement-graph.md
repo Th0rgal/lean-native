@@ -150,6 +150,12 @@ and `checked_run` prove the base and unsigned double-word bounds guard.
 interior-pointer loop and the checked helper proofs do not compose by
 substitution: the inlined caller's data flow still needs validation.
 
+`RV32ArenaGuard.lookup_correct` handles the compressed, inlined checked
+lookup schedule directly. A represented power-of-two array, its base in a0
+and any UInt32 offset in a1 give the Lean `lookup` result, including fallback
+with no data permission outside the array. This does not yet cover the paired
+store, loops containing these operations or arbitrary allocation layouts.
+
 Next edges, in dependency order: joins and nested decisions;
 alias-safe schedules and more general byte kernels;
 general spills and argument reshuffling; immutable
