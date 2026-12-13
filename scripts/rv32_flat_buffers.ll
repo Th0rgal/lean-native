@@ -1,3 +1,6 @@
+target datalayout = "e-m:e-p:32:32-i64:64-n32-S128"
+target triple = "riscv32-unknown-unknown-elf"
+
 define ptr @lean_native_rt_box(i64 %index) alwaysinline {
   %offset = inttoptr i64 %index to ptr
   ret ptr %offset

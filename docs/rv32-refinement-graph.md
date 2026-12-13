@@ -73,8 +73,12 @@ register reads with an aligned caller return. These checks do not prove the
 ELF parser, ISA extension availability, or trap-free execution on silicon.
 
 The [byte-transfer checker](../SPEC_CARDS/RV32_BYTE_COPY.md) establishes the
-two-step `RV32ByteCopy.infer_correct` rule, including denied accesses. It
-does not yet connect a compiled array function to its source semantics.
+two-step `RV32ByteCopy.infer_correct` rule, including denied accesses.
+`RV32CopyRange.copy_separate` composes pairs through return under split permissions;
+`checkCopy_loaded` transports validation to surrounding code. `RV32Buffers.placed_correct`
+joins this execution to a named Lean `ByteArray` prefix copy via `Copies`, retaining
+the exact nonwrapping RV32IM extent. `Implements.protected_run` adds protected code
+and exact aligned return. These are flat pointers, not managed Lean objects.
 
 `counted_source_correct` covers tail-recursive UInt32 folds compiled into
 zero-guarded countdown loops. `counted_run` uses induction on the remaining

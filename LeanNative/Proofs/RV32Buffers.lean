@@ -19,7 +19,7 @@ macro "rv32_buffer_spec" fn:ident : tactic => `(tactic| (
 ))
 
 macro "rv32_buffer" fn:ident : tactic => `(tactic| (
-  apply source_correct
+  first | apply placed_correct | apply source_correct
   · rv32_buffer_spec $fn
   · decide +kernel
 ))

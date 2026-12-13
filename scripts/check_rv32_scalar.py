@@ -48,7 +48,7 @@ def load_table(data, byte_loader):
     return loads
 
 
-def extract(elf, names, module, namespace, *, byte_loader=False):
+def extract_definitions(elf, names, namespace, *, byte_loader=False):
     report, = json.loads(subprocess.check_output([
         "llvm-readobj-18", "--elf-output-style=JSON", "--file-headers",
         "--sections", "--symbols", elf,
@@ -67,8 +67,7 @@ def extract(elf, names, module, namespace, *, byte_loader=False):
     data = elf.read_bytes()
     segments = load_table(data, byte_loader)
     symbols = [row["Symbol"] for row in report["Symbols"]]
-    lines = [f"import {module}", "", f"namespace {namespace}", "",
-             f"def imageUsesRVC : Bool := {str(alignment == 2).lower()}", ""]
+    lines = [f"def imageUsesRVC : Bool := {str(alignment == 2).lower()}", ""]
     for name in names:
         symbol, = [s for s in symbols if s["Name"]["Name"] == symbol_name(namespace, name)]
         pc, size = symbol["Value"], symbol["Size"]
@@ -87,7 +86,12 @@ def extract(elf, names, module, namespace, *, byte_loader=False):
         values = ", ".join(f"0x{byte:02x}" for byte in code)
         lines.extend([f"def {name}Bytes : List UInt8 := [{values}]",
                       f"def {name}PC : UInt32 := 0x{pc:08x}", ""])
-    return "\n".join([*lines, f"end {namespace}", ""])
+    return "\n".join(lines)
+
+
+def extract(elf, names, module, namespace, *, byte_loader=False):
+    body = extract_definitions(elf, names, namespace, byte_loader=byte_loader)
+    return f'import {module}\n\nnamespace {namespace}\n\n{body}\nend {namespace}\n'
 
 
 def symbol_name(namespace, name):
@@ -107,7 +111,7 @@ def generate(directory, names, source, namespace, march='rv32im'):
     subprocess.run(["llvm-objdump-18", "-d", elf], check=True)
 
 
-def verify(directory, source, namespace, names, images, project):
+def fresh_source(directory, source, project):
     output = directory / Path(source).with_suffix('.olean')
     output.parent.mkdir(exist_ok=True, parents=True)
     library = ROOT / '.lake/build/lib/lean'
@@ -123,6 +127,11 @@ def verify(directory, source, namespace, names, images, project):
                                        str(ROOT / '.lake/packages/lean-sys/.lake/build/lib/lean')])
     lean = ['lean', '-j2', '-DwarningAsError=true']
     subprocess.run([*lean, '-o', output, source], cwd=project, env=env, check=True)
+    return lean, env
+
+
+def verify(directory, source, namespace, names, images, project):
+    lean, env = fresh_source(directory, source, project)
     proof = 'import LeanNative.Proofs.RV32ScalarTactic\n' + images + f'\nnamespace {namespace}\n'
     for name in names:
         proof += (f'theorem {name}_validated : LeanNative.RV32Scalar.BoundedImplements {name}PC {name}Bytes '

@@ -76,6 +76,21 @@ theorem source_correct {last : Nat} {fn : Kernel last} {pc : UInt32} {bytes : Li
     rw [copied.frame _ (by rw [addr_nat fitsSrc inside]; omega)]
     exact fromSrc.byte index inside
 
+structure Placed (pc : UInt32) (bytes : List UInt8) (last : Nat) (fn : Kernel last) : Prop where
+  copies : Copies last fn
+  entry : pc.toNat % 4 = 0
+  extent : bytes.length = (last + 1) * 8 + 4
+  fits : pc.toNat + bytes.length ≤ 2^32
+  widths : widthCheck false bytes = true
+  implements : Implements pc bytes last fn
+
+theorem placed_correct {last : Nat} {fn : Kernel last} {pc : UInt32} {bytes : List UInt8}
+    (spec : Copies last fn) (valid : checkImage pc bytes last = true) : Placed pc bytes last fn := by
+  have execution := source_correct spec valid
+  simp only [checkImage, Bool.and_eq_true, decide_eq_true_eq] at valid
+  obtain ⟨⟨⟨entry, extent, fits⟩, widths⟩, _⟩ := valid
+  exact ⟨spec, entry, extent, fits, widths, execution⟩
+
 theorem Implements.protected_run {pc : UInt32} {bytes : List UInt8} {last : Nat} {fn : Kernel last}
     (verified : Implements pc bytes last fn) {fetch : Fetch} (mapped : Loaded fetch pc bytes)
     (start : Machine) (entry : start.cpu.pc = pc) (link : aligned false (start.cpu.read 1))
