@@ -17,7 +17,7 @@ There is no LCNF semantics in the repository, so this is a **syntactic** certifi
 
 Not certified: the meaning of LCNF, whether the shared leaf tables or the normalizer itself
 describe Lean's/`EmitC`'s behaviour, and anything outside the supported subset (`return`; `let` of a
-uint literal or of a scalar primitive `fap`; `inc`/`dec`/`del`; `cases`). Validation is `false` outside the subset.
+uint literal or of a scalar primitive `fap`; `inc`/`dec`; `cases`). Validation is `false` outside the subset.
 -/
 
 namespace LeanNative.Proofs.Ingest
@@ -66,8 +66,7 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
       let (x, _) ← nLook c fv; let (t, nx, nj) ← normCode pkgPfx callees n J c r; some (tN 4 :: tN x :: tN k :: t, nx, nj)
     | .dec fv k _ _ _ r => do
       let (x, _) ← nLook c fv; let (t, nx, nj) ← normCode pkgPfx callees n J c r; some (tN 5 :: tN x :: tN k :: t, nx, nj)
-    | .del fv r => do
-      let (x, _) ← nLook c fv; let (t, nx, nj) ← normCode pkgPfx callees n J c r; some (tN 5 :: tN x :: tN 1 :: t, nx, nj)
+    | .del .. => none -- Shallow deletion has no LNIR0 encoding.
     | .let ld r => do
       let dstTy ← (classifyImpureType? ld.type).toOption
       let simple (ty : LNIRType) (hd : Nat → List Tok) : Option (List Tok × Nat × Nat) := do
