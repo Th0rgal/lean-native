@@ -10,6 +10,7 @@ import LeanNative.Proofs.RV32Gather
 import LeanNative.Proofs.RV32GatherDenied
 import LeanNative.Proofs.RV32RoleGuard
 import LeanNative.Proofs.RV32CompressedSave
+import LeanNative.Proofs.RV32BoundedPair
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
@@ -229,6 +230,9 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32RoleGuard.backward_entry
   , ``LeanNative.RV32RoleGuard.backward_rejections
   , ``LeanNative.RV32CompressedSave.scan_run
+  , ``LeanNative.RV32BoundedPair.checked_run
+  , ``LeanNative.RV32BoundedPair.relocated_pair
+  , ``LeanNative.RV32BoundedPair.relocated_pair_rejections
   , ``LeanNative.RV32CompressedSave.checked_run
   , ``LeanNative.RV32CompressedSave.checked_frame
   , ``LeanNative.RV32CompressedSave.compressed_save_witness
@@ -1627,6 +1631,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32RangeGuard).isPrefixOf name ||
       (`LeanNative.RV32RoleGuard).isPrefixOf name || (`LeanNative.RV32ShiftTail).isPrefixOf name ||
       (`LeanNative.RV32CompressedSave).isPrefixOf name ||
+      (`LeanNative.RV32BoundedPair).isPrefixOf name ||
       (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
       (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
