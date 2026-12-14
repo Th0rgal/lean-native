@@ -113,6 +113,13 @@ import RamFetch
 import LeanNative.Proofs.AxiomCone
 open Lean Elab Command LeanNative.RV32Sail LeanRV32D.RamEffect in
 run_cmd do
+  for feature in [``LeanRV32D.extension.Ext_Zicbop, ``LeanRV32D.extension.Ext_Zihintntl,
+      ``LeanRV32D.extension.Ext_Zihintpause] do
+    let original := mkApp (mkConst ``LeanRV32D.Functions.currentlyEnabled) (mkConst feature)
+    let projected := mkApp (mkConst ``decodeProfile) (mkConst feature)
+    let .ok true := Kernel.isDefEq (← getEnv) {} original projected
+      | throwError "decoder profile mismatch for {feature}"
+    logInfo m!"kernel equality for decoder feature: {feature}"
   let roots := [``ports, ``distinct, ``Runs.bind, ``Runs.deterministic, ``LeanNative.RV32Sail.read,
     ``LeanNative.RV32Sail.write, ``binary, ``alu_registers, ``immediate, ``complement,
     ``shifts, ``xor_chain, ``or_not_xor, ``dispatch_correct, ``actions_correct, ``linked,
@@ -125,7 +132,7 @@ run_cmd do
     ``writable_byte, ``writable_high_byte, ``rawRead, ``denied, ``round1, ``round2, ``round4,
     ``LeanRV32D.RamEffect.success, ``fetchRead, ``xorBytes, ``xorResponse,
     ``read_response, ``read_half, ``read_word, ``denied_high, ``wrong_kind, ``coherent_witness,
-    ``ram_decode_eq, ``ram_fetched_eq, ``FetchedResult.ram]
+    ``ram_decode_eq, ``split_return, ``ram_fetched_eq, ``FetchedResult.ram]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

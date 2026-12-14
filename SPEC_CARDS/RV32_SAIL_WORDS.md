@@ -68,9 +68,11 @@ model's own older toolchain is not the replay toolchain.
   scanned constructors and final JALR as a pure Sail computation. The replay
   discharges this by kernel reduction on all nine symbols. The decoder uses
   the first 19 ordered matches of generated `encdec_backwards` through SUB,
-  not a switch based on the expected action. `decodeProfile` assumes four
-  effect-free negative replies (Zicbop, Zihintntl, Zihintpause and Zicfilp);
-  other queries fail. The pinned register mapping has base E disabled.
+  not a switch based on the expected action. `decodeProfile` enables
+  Zicbop, Zihintntl and Zihintpause. The replay checks each closed query
+  by kernel definitional equality against generated `currentlyEnabled`.
+  Zicfilp remains assumed disabled; other queries fail. The pinned register
+  mapping has base E disabled. No general CSR correspondence follows.
   `Kernel.isDefEq` checks the two constructive register selectors and the
   whole parameterized prefix against the extracted original with ordinary
   comparisons. It does not check the extraction against a built full decoder.
@@ -123,8 +125,10 @@ model's own older toolchain is not the replay toolchain.
   Ziccif, otherwise a low halfword and, for full words, a high halfword
   resolved separately at PC+2. `ram_decode_eq` proves equality to `decodeAt`
   even on missing bytes. This is equality of interpreted results, not bus
-  traces. `Coherent` assumes a total resolver whose four physical bytes
-  at every virtual start agree with the static view, including absence.
+  traces. `Coherent` assumes a total resolver whose physical bytes agree
+  with the static view, including absence, for each aligned halfword and
+  each aligned word. `split_return` checks a return crossing virtual 4096
+  with noncontiguous physical halves and rejects a missing second half.
   `coherent_witness` uses periodic mirroring, not a proposed device mapping.
   The local scheduler supplies plain read flags and handles memory before
   `ClockRuns`; it does not execute generated `fetch_bytes`, translation,

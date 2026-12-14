@@ -1597,6 +1597,8 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
       (`LeanNative.RV32PairIteration).isPrefixOf name ||
       (`LeanNative.RV32Words).isPrefixOf name ||
+      name == ``LeanNative.RV32Memory.executableView_preserved ||
+      name == ``LeanNative.RV32Memory.liveRun_eq ||
       name == ``LeanNative.RV32Scalar.Bounded.firstExit ||
       name == ``LeanNative.RV32Scalar.FirstExitResult.agree ||
       (`LeanNative.RV32CheckedStores).isPrefixOf name ||

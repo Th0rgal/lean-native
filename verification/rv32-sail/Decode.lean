@@ -8,7 +8,8 @@ namespace LeanNative.RV32Sail
 open LeanRV32D LeanRV32D.Functions RV32Leaf RV32Scalar RV32Block RV32Words
 
 noncomputable def decodeProfile : extension → SailM Bool
-  | .Ext_Zicbop | .Ext_Zihintntl | .Ext_Zihintpause | .Ext_Zicfilp => pure false
+  | .Ext_Zicbop | .Ext_Zihintntl | .Ext_Zihintpause => pure true
+  | .Ext_Zicfilp => pure false
   | _ => throw Sail.Error.Exit
 
 noncomputable def decodeWords (tail : BitVec 32 → SailM instruction) : List UInt8 → SailM (List instruction)
