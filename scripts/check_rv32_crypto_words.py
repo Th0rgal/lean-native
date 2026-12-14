@@ -28,7 +28,7 @@ def replay(directory, sail_path=None):
     proof = 'import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32Words\n'
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
-        proof += 'import BareLinked\n'
+        proof += 'import ScheduledMemory\n'
     proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
@@ -97,6 +97,15 @@ theorem {name}_bare (walk : Walk) (guest : Guest) (fault : Fault) (device : RV32
   RV32Sail.Bare.linked {name}_validated (by decide +kernel) (by decide +kernel)
     (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
     (by decide +kernel) (by decide +kernel) walk guest fault device start
+open RV32Sail.Bare in
+theorem {name}_fetch_trace : ImageTraces {name}PC {name}Bytes := by
+  refine ⟨by decide +kernel, ?_⟩
+  intro walk guest fault device exception external
+  repeat' first
+    | exact True.intro
+    | refine ⟨wideTrace walk guest fault device exception external fixtureConfig _ _ _
+        (by unfold RV32Sail.Protected.Inside; decide +kernel) rfl rfl rfl
+        (by rw [RV32Sail.read_word]; rfl) rfl, ?_⟩
 '''
     proof += '''
 def wrongBytes := sumEightBytes.set 26 0x05
@@ -172,9 +181,18 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
         roots.extend(f'{name}_checked' for name in names)
         roots.extend(f'{name}_mem_read' for name in names)
         roots.extend(f'{name}_bare' for name in names)
+        roots.extend(f'{name}_fetch_trace' for name in names)
         roots.extend(['wrong_sail', 'wrong_decoded', 'wrong_fetched', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)
+    if sail_path:
+        proof += '''
+  let patched := [``LeanRV32D.Functions.legalize_trigger_privilege_modes, ``LeanRV32D.Functions.match_mcontrol6]
+  let reached := LeanNative.Proofs.coneViolations (← getEnv) (fun info =>
+    if patched.any (·.isPrefixOf info.name) then some "patched trigger" else none) 1000000 roots {} []
+  unless reached.isEmpty do
+    throwError "fixture trigger dependency: {LeanNative.Proofs.renderConeViolations reached}"
+'''
     subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT, env=env, check=True)
     if elf.read_bytes() != snapshot:
         raise ValueError('ELF changed during proof generation')

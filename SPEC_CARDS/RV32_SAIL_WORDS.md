@@ -266,12 +266,31 @@ model's own older toolchain is not the replay toolchain.
   originals in both modes. No multi-chunk execution, page walk, later PMP
   entry search, trap delivery, CSR initialization or installed platform
   configuration is proved.
+* Separately, `Bare.wideTrace` and `Bare.splitTrace` connect the projected
+  outer `fetch` to those memory transactions. `Scheduler.Runs` records
+  each actual effect and its dependent reply, not just a list of addresses.
+  The pinned Ziccif query returns true. Zca reads the C bit from the same
+  `misa` as translation, once during alignment and again in `isRVC`.
+  The aligned path reads PC seven times and requests four bytes at PC.
+  The split path reads PC nine times, keeping the start PC for the second
+  request at PC+2. `splitExample` backs both halves with four actual bytes
+  at 0x20002, not a callback returning a preselected instruction.
+* The nine `*_fetch_trace` proofs cover every four-byte group in each
+  nonempty linked symbol, including return. Each independent fetch yields
+  `F_Base` of the exact little-endian word from the symbol's flat image.
+  The selected Machine snapshot has C enabled; this is a fetch profile,
+  not a claim that the RV32IM execution proof uses that same profile.
+  These traces are not yet composed with `ClockRuns`. The default gate
+  extracts `fetch` with the RVFI handler abstracted; `--full-fetch` checks
+  the replugged projection against the imported original. Both check Zca,
+  Ziccif, alignment and `isRVC`. Patched-trigger exclusions cover the
+  generated fixture roots as well as the shared lemmas.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
   `propext` and `Quot.sound`. Rebuilding and resolving the generated modules,
   compatibility edits, extraction and model configuration remain trusted.
-  Byte grouping, constructor dispatch and scheduling are local. `ClockRuns` uses the
+  Byte grouping, constructor dispatch and scheduling in `ClockRuns` are local. It uses the
   active-hart PC fragments, not the whole step function, interrupt logic,
-  counters or general privilege checks. No full Sail fetch, decoder, trap handling,
+  counters or general privilege checks. No general Sail fetch, decoder, trap handling,
   memory, firmware or silicon claim follows.

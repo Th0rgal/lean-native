@@ -100,7 +100,7 @@ for filename, name, replacement in [
     start = text.index(marker) + len(marker)
     clauses.append(f'def {replacement} ' + text[start:text.index('\n\n', start)])
     if name in ('execute_JALR', 'isRVC'):
-        print(text[start-len(marker):text.index('\n\n', start)])
+        print(text[start-len(marker):text.index('\n\n', start)].replace('def isRVC ', 'def wordIsRVC '))
 print('''
 local instance {width : Nat} : BEq (BitVec width) := ⟨fun left right => left.toNat == right.toNat⟩
 local instance : BEq regidx := ⟨fun left right => match left, right with
@@ -112,7 +112,7 @@ run_cmd do
   let update := mkApp (mkConst ``updateProfile) (mkConst ``currentlyEnabled)
   let jalr := mkApp2 (mkConst ``jalrProfile) jump update
   let rvc := mkApp (mkConst ``rvcProfile) (mkConst ``currentlyEnabled)
-  for (original, strict) in [(``isRVC, rvc), (``jump_to, jump), (``update_elp_state, update), (``execute_JALR, jalr)] do
+  for (original, strict) in [(``wordIsRVC, rvc), (``jump_to, jump), (``update_elp_state, update), (``execute_JALR, jalr)] do
     let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst original) strict
       | throwError "kernel equality failed for {original}"
     logInfo m!"kernel equality with generated lookup: {original}"''')
@@ -255,15 +255,36 @@ echo "fetch_bytes reference: $reference"
 lean -DwarningAsError=true -o "$work/BareRead.olean" BareRead.lean
 lean -DwarningAsError=true -o "$work/BareMemory.olean" BareMemory.lean
 lean -DwarningAsError=true -o "$work/BareLinked.olean" BareLinked.lean
-sed "s/^import BareReference$/import $reference/" <<'END' | lean -DwarningAsError=true --stdin
-import BareLinked
-import BareReference
+extractor="$PWD/../../scripts/rv32_sail_scheduler.py"
+(cd "$model" && python3 -B "$extractor" > "$work/SchedulerSlice.lean")
+(cd "$work" && lean -DwarningAsError=true -o SchedulerSlice.olean SchedulerSlice.lean)
+rvfi=''
+if [[ $reference == BareReference ]]; then
+  (cd "$model" && python3 -B "$extractor" reference > "$work/SchedulerReference.lean")
+  (cd "$work" && lean -DwarningAsError=true -o SchedulerReference.olean SchedulerReference.lean)
+  reference=SchedulerReference
+else
+  rvfi=rvfi_fetch
+fi
+lean -DwarningAsError=true -o "$work/SchedulerTrace.olean" SchedulerTrace.lean
+lean -DwarningAsError=true -o "$work/ScheduledMemory.olean" ScheduledMemory.lean
+sed "s/^import SchedulerReference$/import $reference/;s/exception_context$/exception_context $rvfi/" <<'END' | lean -DwarningAsError=true --stdin
+import ScheduledMemory
+import SchedulerReference
 import LeanNative.Proofs.AxiomCone
+namespace LeanRV32D.Functions
+noncomputable def originalZca := currentlyEnabled .Ext_Zca
+noncomputable def originalZiccif := currentlyEnabled .Ext_Ziccif
+noncomputable def projectedRVC := Scheduler.isRVC Scheduler.zcaModel
+noncomputable def projectedFetch := Scheduler.fetch LeanNative.RV32Sail.Bare.original Scheduler.zcaModel Scheduler.ziccifModel exception_context
+end LeanRV32D.Functions
 def generatedRoute (address : BitVec 34) (width : Nat) :=
   LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
 open Lean Elab Command LeanNative.RV32Sail LeanRV32D.RamEffect LeanRV32D.Functions in
 run_cmd do
-  for (original, projected) in [(``BareFetch.originalS, ``BareFetch.enabledS),
+  for (original, projected) in [(``originalZca, ``Scheduler.zcaModel), (``originalZiccif, ``Scheduler.ziccifModel),
+      (``is_aligned_vaddr, ``Scheduler.is_aligned_vaddr), (``isRVC, ``projectedRVC),
+      (``LeanRV32D.Functions.fetch, ``projectedFetch), (``BareFetch.originalS, ``BareFetch.enabledS),
       (``effectivePrivilege, ``BareFetch.effectivePrivilege), (``satp_mode, ``BareFetch.satp_mode),
       (``is_svukte_qualified, ``BareFetch.is_svukte_qualified), (``translate_vs_stage, ``BareFetch.vsOriginal),
       (``translateAddr, ``BareFetch.addrOriginal), (``fetch_bytes, ``BareFetch.fetchOriginal)] do
@@ -330,7 +351,12 @@ run_cmd do
     ``BareFetch.machineReads, ``BareFetch.machineTranslation, ``BareFetch.machineFetch,
     ``BareFetch.lowerReads, ``BareFetch.lowerFetch, ``BareFetch.tailSuccess, ``Bare.append, ``Bare.through,
     ``Bare.route_reads, ``Bare.memory, ``Bare.done_of_eq, ``Bare.tail, ``Bare.consume_reads,
-    ``Bare.missing_misa, ``Bare.transaction, ``Bare.bits_eq, ``Bare.windows, ``Bare.flat, ``Bare.linked]
+    ``Bare.missing_misa, ``Bare.transaction, ``Bare.bits_eq, ``Bare.windows, ``Bare.flat, ``Bare.linked,
+    ``Scheduler.zcaModel, ``Scheduler.ziccifModel, ``Scheduler.is_aligned_vaddr, ``Scheduler.isRVC,
+    ``Scheduler.fetch, ``Scheduler.Runs, ``Scheduler.via, ``Scheduler.reg, ``Scheduler.headReads,
+    ``Scheduler.valid, ``Scheduler.base, ``Scheduler.rvcBase, ``Scheduler.wide, ``Scheduler.split,
+    ``Scheduler.zcaRead, ``Scheduler.ziccifRead, ``Bare.resume, ``Bare.granule, ``Bare.wideTrace, ``Bare.splitTrace,
+    ``Bare.WordTraces, ``Bare.ImageTraces, ``Bare.splitExample]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
