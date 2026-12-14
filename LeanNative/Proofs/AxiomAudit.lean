@@ -12,6 +12,8 @@ import LeanNative.Proofs.RV32RoleGuard
 import LeanNative.Proofs.RV32CompressedSave
 import LeanNative.Proofs.RV32BoundedPair
 import LeanNative.Proofs.RV32MaxGuard
+import LeanNative.Semantics.RV32AffineInit
+import LeanNative.Proofs.RV32AffineMatch
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
@@ -233,6 +235,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32CompressedSave.scan_run
   , ``LeanNative.RV32BoundedPair.checked_run
   , ``LeanNative.RV32MaxGuard.checked_run
+  , ``LeanNative.RV32AffineInit.checked_run
+  , ``LeanNative.RV32AffineMatch.compare_run
+  , ``LeanNative.RV32AffineMatch.branch_run
+  , ``LeanNative.RV32AffineMatch.checked_run
+  , ``LeanNative.RV32AffineMatch.relocated_check
+  , ``LeanNative.RV32AffineMatch.relocated_rejections
   , ``LeanNative.RV32MaxGuard.relocated_guard
   , ``LeanNative.RV32MaxGuard.relocated_rejections
   , ``LeanNative.RV32BoundedPair.relocated_pair
@@ -1637,6 +1645,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32CompressedSave).isPrefixOf name ||
       (`LeanNative.RV32BoundedPair).isPrefixOf name ||
       (`LeanNative.RV32MaxGuard).isPrefixOf name ||
+      (`LeanNative.RV32AffineInit).isPrefixOf name || (`LeanNative.RV32AffineMatch).isPrefixOf name ||
       (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
       (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
