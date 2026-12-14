@@ -9,6 +9,7 @@ import LeanNative.Proofs.RV32ByteCopy
 import LeanNative.Proofs.RV32Gather
 import LeanNative.Proofs.RV32GatherDenied
 import LeanNative.Proofs.RV32RoleGuard
+import LeanNative.Proofs.RV32CompressedSave
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
@@ -227,6 +228,19 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32RoleGuard.entry_run
   , ``LeanNative.RV32RoleGuard.backward_entry
   , ``LeanNative.RV32RoleGuard.backward_rejections
+  , ``LeanNative.RV32CompressedSave.scan_run
+  , ``LeanNative.RV32CompressedSave.checked_run
+  , ``LeanNative.RV32CompressedSave.checked_frame
+  , ``LeanNative.RV32CompressedSave.compressed_save_witness
+  , ``LeanNative.RV32CompressedSave.reject_duplicate
+  , ``LeanNative.RV32CompressedSave.reject_unaligned
+  , ``LeanNative.RV32CompressedSave.reject_out_of_frame
+  , ``LeanNative.RV32CompressedSave.reject_wrong_src
+  , ``LeanNative.RV32CompressedSave.reject_shortened
+  , ``LeanNative.RV32CompressedSave.reject_pc_wrap
+  , ``LeanNative.RV32Spill.save_unwritten
+  , ``LeanNative.RV32Spill.save_frame
+  , ``LeanNative.RV32Spill.load_save
   , ``LeanNative.RV32CopyRange.copy_correct
   , ``LeanNative.RV32CopyRange.copy_two_checked
   , ``LeanNative.RV32CopyRange.copy_mutants
@@ -1612,6 +1626,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32ForwardBytes).isPrefixOf name ||
       (`LeanNative.RV32RangeGuard).isPrefixOf name ||
       (`LeanNative.RV32RoleGuard).isPrefixOf name || (`LeanNative.RV32ShiftTail).isPrefixOf name ||
+      (`LeanNative.RV32CompressedSave).isPrefixOf name ||
       (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
       (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
