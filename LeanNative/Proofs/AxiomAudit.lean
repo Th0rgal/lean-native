@@ -7,6 +7,7 @@ import LeanNative.Proofs.RV32Scalar
 import LeanNative.Proofs.RV32Words
 import LeanNative.Proofs.RV32ByteCopy
 import LeanNative.Proofs.RV32Gather
+import LeanNative.Proofs.RV32GatherDenied
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
@@ -216,6 +217,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Gather.reversed_pair
   , ``LeanNative.RV32Gather.last_use
   , ``LeanNative.RV32Gather.reject_mutants
+  , ``LeanNative.RV32Gather.first_denied
+  , ``LeanNative.RV32Gather.failure_iff
   , ``LeanNative.RV32CopyRange.copy_correct
   , ``LeanNative.RV32CopyRange.copy_two_checked
   , ``LeanNative.RV32CopyRange.copy_mutants
