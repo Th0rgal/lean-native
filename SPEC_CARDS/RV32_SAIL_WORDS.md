@@ -286,7 +286,7 @@ model's own older toolchain is not the replay toolchain.
   `F_Base` of the exact little-endian word from the symbol's flat image.
   The selected Machine snapshot has C enabled; this is a fetch profile,
   not a claim that the RV32IM execution proof uses that same profile.
-  These traces are not yet composed with `ClockRuns`. The default gate
+  `ImageTraces` alone does not compose with `ClockRuns`. The default gate
   extracts `fetch` with the RVFI handler abstracted; `--full-fetch` checks
   the replugged projection against the imported original. Both check Zca,
   Ziccif, alignment and `isRVC`. Patched-trigger exclusions cover the
@@ -310,6 +310,24 @@ model's own older toolchain is not the replay toolchain.
   composition rule for straight-line register kernels and aligned returns,
   not generated whole-machine `step`, platform CSR initialization, trap
   semantics, general mutable code memory or a claim about the deployed ELF.
+* `Bare.refineRun` lifts any successful `RV32Permissions.run` with
+  `Covered` at each reached pre-step PC to the same final PC and registers
+  in `Retires fixtureConfig`, with unchanged data. The C bit is set
+  (`misa = 0x4014112d`). `fetchBase` derives either one four-byte read or
+  two ordered halfword reads at PC modulo four equal to two, including
+  nonwrapping bounds in `[0x20000,0x21000)`. Both paths require a base
+  instruction tag. They do not execute compressed instructions.
+* `Covered` checks bytes, local decode, supported assignment or exact
+  return, and generated decoder-prefix agreement for every fallback. It
+  does not assume execution agreement. `rv32_sail_listing` checks these
+  static facts for a straight-line listing ending in `jalr x0,x1,0`.
+  `listedPrefix` derives coverage for every reached prefix, so
+  `refineListed` needs only a certificate, loaded bytes, length bound and
+  the local run. `splitCertificate` checks XOR and return at `0x20002`.
+  `Execution.dual` reuses the same local result for both configurations,
+  preserving the stricter four-byte return alignment. The `*_dual` roots
+  check all nine register kernels. Data access, mixed-width execution and
+  the combined signer's code mapping remain outside this subset.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

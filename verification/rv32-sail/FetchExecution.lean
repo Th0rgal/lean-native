@@ -17,17 +17,24 @@ def replies (memory : Physical) (pc : UInt32) :=
   header machineIM pc.toBitVec ++ dataTrace memory machineIM pc.toBitVec 4 ++
     [Scheduler.reg .misa machineIM.isa]
 
-inductive Retires (action : SailM FetchResult) (memory : Physical)
+def fetchReplies (config : Config) (memory : Physical) (pc : UInt32) :=
+  if profile config && pc.toNat % 4 == 2 then
+    header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 2 ++
+      [Scheduler.reg .misa config.isa, Scheduler.reg .PC pc.toBitVec, Scheduler.reg .PC pc.toBitVec] ++
+      dataTrace memory config (Sail.BitVec.addInt pc.toBitVec 2) 2
+  else header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 4 ++ [Scheduler.reg .misa config.isa]
+
+inductive Retires (config : Config) (action : SailM FetchResult) (memory : Physical)
     (tail : BitVec 32 → SailM instruction) : Nat → Machine → Machine → Prop where
-  | done {state} : Retires action memory tail 0 state state
+  | done {state} : Retires config action memory tail 0 state state
   | step {count state prepared executed next final word inst}
-      (read : Scheduler.Runs (replies memory state.cpu.pc) action (.F_Base word))
+      (read : Scheduler.Runs (fetchReplies config memory state.cpu.pc) action (.F_Base word))
       (decode : decodePrefix decodeProfile (tail word) word = pure inst)
       (preparePC : ClockRuns prepareWord state () prepared)
-      (execute : ClockRuns (executeDecoded (profile machineIM) inst) prepared RETIRE_SUCCESS executed)
+      (execute : ClockRuns (executeDecoded (profile config) inst) prepared RETIRE_SUCCESS executed)
       (tick : ClockRuns (tick_pc ()) executed () next)
-      (rest : Retires action memory tail count next final) :
-      Retires action memory tail (count + 1) state final
+      (rest : Retires config action memory tail count next final) :
+      Retires config action memory tail (count + 1) state final
 
 structure Handlers where
   walk : BareFetch.Walk
@@ -73,7 +80,7 @@ theorem runBlock (handlers : Handlers) (tail : BitVec 32 → SailM instruction)
     (valid : aligned false (block.foldl (update (fun _ => 0)) regs 1 &&& 0xfffffffe)) :
     let out := block.foldl (update (fun _ => 0)) regs
     let target := out 1 &&& 0xfffffffe
-    Retires handlers.fetch (physical code) tail (block.length + 1) ⟨⟨pc, regs⟩, pending⟩
+    Retires machineIM handlers.fetch (physical code) tail (block.length + 1) ⟨⟨pc, regs⟩, pending⟩
       ⟨⟨target, out⟩, target⟩ := by
   induction block generalizing pc regs pending bytes with
   | nil =>
@@ -106,7 +113,7 @@ def Execution (pc : UInt32) (bytes : List UInt8) (result : (Reg → UInt32) → 
     ∀ code, Loaded code pc bytes → ∀ (regs : Reg → UInt32) pending,
       aligned (profile machineIM) (regs 1 &&& 0xfffffffe) → ∃ out,
         let target := regs 1 &&& 0xfffffffe
-        (∀ (handlers : Handlers) tail, Retires handlers.fetch (physical code) tail (block.length + 1)
+        (∀ (handlers : Handlers) tail, Retires machineIM handlers.fetch (physical code) tail (block.length + 1)
           ⟨⟨pc, regs⟩, pending⟩ ⟨⟨target, out⟩, target⟩) ∧
         out 10 = result regs ∧ (∀ reg, temporary reg = false → out reg = regs reg) ∧
         ∀ allowed data, RV32Memory.run code allowed (block.length + 1) ⟨⟨pc, regs⟩, data⟩ =
@@ -146,10 +153,10 @@ theorem replyUnique {α : Type} {trace : List Scheduler.Reply} {action : SailM �
   | done => cases second; rfl
   | step _ ih => cases second; exact ih (by assumption)
 
-theorem Retires.deterministic {action : SailM FetchResult} {memory : Physical}
+theorem Retires.deterministic {config : Config} {action : SailM FetchResult} {memory : Physical}
     {tail : BitVec 32 → SailM instruction} {count : Nat} {initial left right : Machine}
-    (first : Retires action memory tail count initial left)
-    (second : Retires action memory tail count initial right) : left = right := by
+    (first : Retires config action memory tail count initial left)
+    (second : Retires config action memory tail count initial right) : left = right := by
   induction first generalizing right with
   | done => cases second; rfl
   | step read decoded prep executed tick _ ih =>

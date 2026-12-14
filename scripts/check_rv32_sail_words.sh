@@ -64,7 +64,7 @@ END
   lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.Mem LeanRV32D.Vmem
   if [[ $reference == LeanRV32D.Fetch ]]; then lake build LeanRV32D.Fetch; fi
 )
-lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded
+lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded LeanNative.Semantics.RV32Permissions
 export LEAN_PATH="$work:$model/.lake/build/lib/lean:$model/.lake/packages/Sail/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
 python3 - "$model/LeanRV32D/InstsEnd.lean" > "$work/SailWordOps.lean" <<'PY'
 from pathlib import Path
@@ -273,8 +273,9 @@ lean -DwarningAsError=true -o "$work/SchedulerTrace.olean" SchedulerTrace.lean
 lean -DwarningAsError=true -o "$work/ScheduledMemory.olean" ScheduledMemory.lean
 lean -DwarningAsError=true -o "$work/SchedulerProfile.olean" SchedulerProfile.lean
 lean -DwarningAsError=true -o "$work/FetchExecution.olean" FetchExecution.lean
+lean -DwarningAsError=true -o "$work/Refinement.olean" Refinement.lean
 sed "s/^import SchedulerReference$/import $reference/;s/exception_context$/exception_context $rvfi/" <<'END' | lean -DwarningAsError=true --stdin
-import FetchExecution
+import Refinement
 import SchedulerReference
 import LeanNative.Proofs.AxiomCone
 namespace LeanRV32D.Functions
@@ -364,7 +365,10 @@ run_cmd do
     ``Bare.WordTraces, ``Bare.ImageTraces, ``Bare.splitExample, ``Scheduler.wideProfile,
     ``Scheduler.splitProfile, ``Scheduler.baseProfile, ``Bare.noCompressed, ``Bare.Retires,
     ``Bare.fetchLoaded, ``Bare.runBlock, ``Bare.Execution, ``Bare.execution, ``Bare.replyUnique,
-    ``Bare.Retires.deterministic, ``Bare.rejecting, ``Bare.Execution.agree]
+    ``Bare.Retires.deterministic, ``Bare.rejecting, ``Bare.Execution.agree, ``Bare.fetchReplies,
+    ``Bare.compressedOn, ``Bare.fetchBase, ``Bare.Maps, ``Bare.Covered, ``Bare.refineStep, ``Bare.refineRun,
+    ``Bare.Listing, ``Bare.listedPrefix, ``Bare.Certificate, ``Bare.refineListed, ``Bare.splitCertificate,
+    ``Bare.DualExecution, ``Bare.Execution.dual]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
