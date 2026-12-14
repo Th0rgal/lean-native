@@ -1,5 +1,11 @@
 # RV32 Sail register effects
 
+For downstream proofs, append `[--full-fetch] -- command args...` after
+the model path. Only after the shared and fixture audits succeed, the
+script runs this command in the caller's directory with `RV32_SAIL_PATH`
+set to the temporary import path. The downstream checker must audit its
+own roots. Its failure fails the gate; scratch artifacts are not retained.
+
 Run `bash scripts/check_rv32_sail_words.sh /path/to/Lean_RV32D` with
 Lean 4.36, Clang/LLD 18 and a built `lean-native` executable. Use the generated RV32D tree from the Verity Signer
 `receipts/sail/README.md` replay at `9e29959`, based on sail-riscv

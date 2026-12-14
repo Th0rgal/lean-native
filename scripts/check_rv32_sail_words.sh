@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 model=$(realpath "${1:?pass the generated Lean_RV32D directory}")
-case "${2:-}" in
-  '') reference=BareReference ;;
-  --full-fetch) reference=LeanRV32D.Fetch ;;
-  *) echo 'expected optional --full-fetch' >&2; exit 1 ;;
-esac
+shift
+reference=BareReference
+if [[ ${1:-} == --full-fetch ]]; then reference=LeanRV32D.Fetch; shift; fi
+if (( $# )); then
+  [[ $1 == -- && $# -gt 1 ]] || { echo 'expected [--full-fetch] [-- command ...]' >&2; exit 1; }
+  shift
+fi
+caller=$PWD
 cd "$(dirname "$0")/.."
 export ELAN_TOOLCHAIN="$(<lean-toolchain)"
 [[ $(lean --version) == "Lean (version ${ELAN_TOOLCHAIN##*:v},"* ]] || {
@@ -387,3 +390,9 @@ import tempfile
 with tempfile.TemporaryDirectory() as scratch:
     replay(Path(scratch), os.environ.pop('LEAN_PATH'))
 PY
+if (( $# )); then
+  cd "$caller"
+  export RV32_SAIL_PATH="$LEAN_PATH"
+  unset LEAN_PATH
+  "$@"
+fi
