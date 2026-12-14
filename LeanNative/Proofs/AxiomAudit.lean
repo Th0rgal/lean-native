@@ -8,6 +8,7 @@ import LeanNative.Proofs.RV32Words
 import LeanNative.Proofs.RV32ByteCopy
 import LeanNative.Proofs.RV32Gather
 import LeanNative.Proofs.RV32GatherDenied
+import LeanNative.Proofs.RV32RoleGuard
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
@@ -219,6 +220,13 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Gather.reject_mutants
   , ``LeanNative.RV32Gather.first_denied
   , ``LeanNative.RV32Gather.failure_iff
+  , ``LeanNative.RV32ShiftTail.checked_run
+  , ``LeanNative.RV32RoleGuard.checked_run
+  , ``LeanNative.RV32RoleGuard.split_loaded
+  , ``LeanNative.RV32RoleGuard.zero_stop
+  , ``LeanNative.RV32RoleGuard.entry_run
+  , ``LeanNative.RV32RoleGuard.backward_entry
+  , ``LeanNative.RV32RoleGuard.backward_rejections
   , ``LeanNative.RV32CopyRange.copy_correct
   , ``LeanNative.RV32CopyRange.copy_two_checked
   , ``LeanNative.RV32CopyRange.copy_mutants
@@ -1603,6 +1611,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32ArenaViews).isPrefixOf name || (`LeanNative.RV32ArenaGuard).isPrefixOf name ||
       (`LeanNative.RV32ForwardBytes).isPrefixOf name ||
       (`LeanNative.RV32RangeGuard).isPrefixOf name ||
+      (`LeanNative.RV32RoleGuard).isPrefixOf name || (`LeanNative.RV32ShiftTail).isPrefixOf name ||
       (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
       (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
