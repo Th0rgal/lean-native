@@ -24,4 +24,10 @@ def parity (first second third fourth fifth : UInt32) : UInt32 :=
 def sumEight (first second third fourth fifth sixth seventh eighth : UInt32) : UInt32 :=
   first + second + third + fourth + fifth + sixth + seventh + eighth
 
+def smallSigma0 (word : UInt32) : UInt32 :=
+  ((word >>> 7) ||| (word <<< 25)) ^^^ ((word >>> 18) ||| (word <<< 14)) ^^^ (word >>> 3)
+
+def keccakTheta32 (left right : UInt32) : UInt32 :=
+  left ^^^ ((right <<< 1) ||| (right >>> 31))
+
 end LeanNative.CryptoWords

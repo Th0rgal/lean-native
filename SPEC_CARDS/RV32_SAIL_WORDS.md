@@ -1,10 +1,10 @@
 # RV32 Sail register effects
 
 Run `bash scripts/check_rv32_sail_words.sh /path/to/Lean_RV32D` with
-Lean 4.36 on `PATH`. Use the generated RV32D tree from the Verity Signer
+Lean 4.36, Clang/LLD 18 and a built `lean-native` executable. Use the generated RV32D tree from the Verity Signer
 `receipts/sail/README.md` replay at `9e29959`, based on sail-riscv
 `f352d8b70e2ad3d0796c3771c57a42f60138057a`. The script checks selected
-file hashes and Sail library revision, then extracts just `execute_RTYPE`,
+file hashes, the patched sequential interpreter hash and Sail library revision, then extracts just `execute_RTYPE`,
 `execute_ITYPE` and `execute_SHIFTIOP` without rewriting their bodies.
 
 * `ports` checks the generated reads and writes for all 32 register indices
@@ -19,11 +19,20 @@ file hashes and Sail library revision, then extracts just `execute_RTYPE`,
   specified local register effects. Shifts use legal counts 0 through 31.
   `xor_chain` uses the updated state for a dependent second instruction.
   `or_not_xor` refutes the wrong operator when both inputs are one.
+* `linked` reuses the inference witness in `RV32Words.Validated`. For the
+  nine [word fixture](RV32_WORDS.md) symbols, the local scanner selects
+  the body from the exact linked bytes. Each ADD, SUB, AND, OR, XOR, XORI
+  with -1, SLLI or SRLI dispatches to a generated action. Other body
+  instructions fail the coverage check. For every initial register file,
+  all actions return success and produce the same registers as the local
+  pre-return run, including the Lean source result in `a0`. The replay
+  refutes a duplicated argument by `Runs.deterministic` and checks rejection
+  of an ADDI body even though the separate ADDI action lemma exists.
 * This is a new register-only interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
   `propext` and `Quot.sound`. Rebuilding and resolving the generated modules,
   compatibility edits, extraction and model configuration remain trusted.
-  The input is an operation and register indices, not bytes. `alu_registers`
-  supplies PC+4 on the local side; it does not prove Sail updates the PC.
-  No fetch, decode, trap, memory, return, firmware or silicon claim follows.
+  Byte decoding and dispatch are local, not the Sail decoder. PC stays
+  fixed in `Runs`; only the local machine advances and executes the return.
+  No Sail fetch, trap, memory, return, firmware or silicon claim follows.

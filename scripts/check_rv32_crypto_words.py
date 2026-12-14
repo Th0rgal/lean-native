@@ -1,6 +1,7 @@
 """Rebuild and validate RV32 register-only crypto word primitives."""
 
 from hashlib import sha256
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,11 +11,12 @@ from check_rv32_scalar import ROOT, axiom_guard, extract, fresh_source, generate
 
 SOURCE = 'LeanNative/Tests/RV32CryptoWords.lean'
 NAMESPACE = 'LeanNative.CryptoWords'
-ARITIES = dict(choose=3, majority=3, chi=3, bigSigma1=1, roundSum=5, parity=5, sumEight=8)
-DIGEST = 'c4cfc074c5b89669b00869cc7fbacf62c4d1fec840af9f73c016a41bba11a4b9'
+ARITIES = dict(choose=3, majority=3, chi=3, bigSigma1=1, roundSum=5, parity=5, sumEight=8,
+               smallSigma0=1, keccakTheta32=2)
+DIGEST = 'ac3a5e39059adc7febd5df97a1211d8bf943fd862a2a7782c14a99f2f1a7a55a'
 
 
-def replay(directory):
+def replay(directory, sail_path=None):
     names = list(ARITIES)
     generate(directory, names, SOURCE, NAMESPACE)
     elf = directory / 'kernels.elf'
@@ -24,6 +26,9 @@ def replay(directory):
         raise ValueError(f'unexpected RV32 word ELF {digest}')
     lean, env = fresh_source(directory, SOURCE, ROOT)
     proof = 'import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32Words\n'
+    if sail_path:
+        env['LEAN_PATH'] += os.pathsep + sail_path
+        proof += 'import Body\n'
     proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
@@ -33,6 +38,11 @@ def replay(directory):
 theorem {name}_validated : Validated imageUsesRVC {name}PC {name}Bytes {count} {name} := by rv32_words
 theorem {name}_exit : FirstExitResult imageUsesRVC {name}PC {name}Bytes
     (fun regs => {name} {args}) := {name}_validated.firstExit
+'''
+        if sail_path:
+            proof += f'''
+theorem {name}_sail : RV32Sail.BodyResult {name}PC {name}Bytes
+    (fun regs => {name} {args}) := RV32Sail.linked {name}_validated (by decide +kernel)
 '''
     proof += '''
 def wrongBytes := sumEightBytes.set 26 0x05
@@ -54,8 +64,29 @@ theorem excess_arity (fn : WordFn 9) : ¬ Validated imageUsesRVC sumEightPC sumE
   intro claimed
   exact (by decide : ¬ (9 ≤ 8)) claimed.supported.2
 '''
+    if sail_path:
+        proof += '''
+theorem wrong_sail : ¬ RV32Sail.BodyResult sumEightPC wrongBytes
+    (fun regs => invoke regs 8 10 sumEight) := by
+  intro claimed
+  obtain ⟨block, found, runs⟩ := claimed
+  obtain ⟨actual, scanned, real⟩ := RV32Sail.linked wrong_result (by decide +kernel)
+  rw [found] at scanned
+  cases scanned
+  let regs : RV32Leaf.Reg → UInt32 := fun reg => if reg = 17 then 1 else 0
+  obtain ⟨out, bad, _, badValue, _⟩ := runs regs (fun _ => false) (fun _ => 0)
+  obtain ⟨other, good, _, goodValue, _⟩ := real regs (fun _ => false) (fun _ => 0)
+  have equal := congrArg (fun state => state.regs 10) (RV32Sail.Runs.deterministic bad good).2
+  exact absurd (badValue.symm.trans (equal.trans goodValue)) (by decide +kernel)
+
+theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0, 0] = false := by
+  decide +kernel
+'''
     proof += f'end {NAMESPACE}\n'
     roots = [f'{name}_{suffix}' for name in names for suffix in ('validated', 'exit')]
+    if sail_path:
+        roots.extend(f'{name}_sail' for name in names)
+        roots.extend(['wrong_sail', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)
     subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT, env=env, check=True)

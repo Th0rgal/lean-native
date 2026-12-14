@@ -58,7 +58,11 @@ GitHub reported **open, draft, unmerged**, head `9e00ad2e8eea190a9215c242c30cc55
 
 `verification/rv32-sail` interprets the generated RV32D register effects
 for a subset of word operations. `Runs.deterministic` and `Runs.bind`
-give uniqueness and composition for this register-only relation. The
+give uniqueness and composition for this register-only relation.
+`RV32Sail.linked` takes `RV32Words.Validated` and a decidable coverage
+check to `BodyResult`: the local scanner selects the generated actions,
+which produce the source result and match the local pre-return register
+file. Nine linked leaves replay without individual instruction proofs. The
 [spec card](../SPEC_CARDS/RV32_SAIL_WORDS.md) separates register action
 agreement from PC, decode, fetch and full architectural execution.
 

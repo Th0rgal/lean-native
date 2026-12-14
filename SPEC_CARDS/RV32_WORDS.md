@@ -3,11 +3,12 @@
 Run `lake build lean-native LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone`
 and `python3 -B scripts/check_rv32_crypto_words.py` with Lean 4.36 and
 Clang/LLD 18. The linked RV32IM fixture SHA-256 is
-`c4cfc074c5b89669b00869cc7fbacf62c4d1fec840af9f73c016a41bba11a4b9`.
+`ac3a5e39059adc7febd5df97a1211d8bf943fd862a2a7782c14a99f2f1a7a55a`.
 
 * Sources: `LeanNative/Tests/RV32CryptoWords.lean` defines SHA-256 choice,
-  majority, big sigma 1 and a five-term sum, Keccak chi and parity on
-  32-bit words, and an independent eight-input sum. Complement is XOR
+  majority, big sigma 1, small sigma 0 and a five-term sum, Keccak chi,
+  parity and a theta correction on 32-bit lanes, and an independent
+  eight-input sum. Complement is XOR
   with the all-ones word. The fixture uses no external runtime helpers.
 * Kernel: `Validated compressed pc bytes count source` requires a curried
   function of one through eight `UInt32` arguments and a `UInt32` result.

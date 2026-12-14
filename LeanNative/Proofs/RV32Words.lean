@@ -22,6 +22,7 @@ structure Validated (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
   widths : widthCheck compressed bytes = true
   fits : pc.toNat + bytes.length ≤ 2^32
   witness : Loaded (image pc bytes) pc bytes
+  inferred : ∃ expr, inferImage pc bytes = some expr ∧ ∀ regs, expr.eval regs = invoke regs count 10 source
   execution : Refines (image pc bytes) pc (fun regs => invoke regs count 10 source)
 
 theorem Validated.firstExit {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
@@ -36,7 +37,7 @@ theorem validate (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
     (checked : inferImage pc bytes = some expr)
     (same : ∀ regs, expr.eval regs = invoke regs count 10 source) :
     Validated compressed pc bytes count source := by
-  refine ⟨supported, entry, widths, fits, image_loaded fits, ?_⟩
+  refine ⟨supported, entry, widths, fits, image_loaded fits, ⟨expr, checked, same⟩, ?_⟩
   simp only [← same]
   apply infer_correct (fuel := bytes.length)
   unfold inferImage at checked

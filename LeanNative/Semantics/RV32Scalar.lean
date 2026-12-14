@@ -101,7 +101,7 @@ private theorem eval_step (args : Reg → UInt32) (word : UInt32 → UInt32)
     cases action <;> simp [scalar] at ok <;> simp only [value, Expr.eval, read] <;> rfl
   · rfl
 
-private theorem fold_sound (args : Reg → UInt32) (word : UInt32 → UInt32)
+theorem fold_sound (args : Reg → UInt32) (word : UInt32 → UInt32)
     (regs : Reg → Expr) {block : List Assignment} (ok : block.all scalar = true) :
     block.foldl (update word) (fun reg => (regs reg).eval args) =
       fun reg => (block.foldl symbolic regs reg).eval args := by
