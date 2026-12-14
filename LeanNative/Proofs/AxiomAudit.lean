@@ -595,6 +595,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Memory.compact_mutants
   , ``LeanNative.RV32Memory.run_frame
   , ``LeanNative.RV32Memory.mappedRun_frame
+  , ``LeanNative.RV32Memory.executableView_preserved
+  , ``LeanNative.RV32Memory.liveRun_eq
   , ``LeanNative.RV32Memory.run_widen
   , ``LeanNative.RV32Memory.mappedRun_widen
   , ``LeanNative.RV32Memory.widen_store_witness

@@ -6,7 +6,10 @@ Lean 4.36, Clang/LLD 18 and a built `lean-native` executable. Use the generated 
 `f352d8b70e2ad3d0796c3771c57a42f60138057a`. The script checks selected
 file hashes, the patched sequential interpreter hash and Sail library revision.
 It extracts the generated `execute_RTYPE`, `execute_ITYPE`, `execute_SHIFTIOP`
-and `execute_JALR` bodies. The return profile is described below.
+and `execute_JALR` bodies. The return profile is described below. The script
+exports `ELAN_TOOLCHAIN` from the repository pin before entering the model
+or temporary directories and checks the active Lean version. The generated
+model's own older toolchain is not the replay toolchain.
 
 * `ports` checks the generated reads and writes for all 32 register indices
   against named Sail register effects. Zero reads as zero and ignores writes.
@@ -84,6 +87,16 @@ and `execute_JALR` bodies. The return profile is described below.
   successful `fetchOne` if byte three is absent, independently of fallback.
   The map is immutable and pure: no Sail memory effects, translation,
   privilege, bus faults or fetch exception handling are modeled here.
+* `RV32Memory.liveRun_eq` equates recomputing the executable view from
+  current data at every local mapped step with using the initial view,
+  including failure, for arbitrary fuel and ROM. The fixed `allowed` mask
+  grants both ordinary reads and writes; the view excludes all such bytes.
+  This is a conservative local policy, not hardware permission enforcement.
+  `FetchedResult.live` supplies a backing witness from the validated image
+  and connects the two runs for every permitted backing, with unchanged
+  final data. `writable_high_byte` excludes a successful Sail-side `fetchOne`
+  when the last byte is writable even if it has the right value. Only the
+  local runner recomputes the view; generated memory effects remain open.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

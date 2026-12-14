@@ -144,4 +144,35 @@ theorem mappedRun_widen {fetch rom : Fetch} {a b : Writable} {n : Nat} {s t : Ma
       cases read : readOnlyWord rom a (load.address s.cpu) <;> simp [read] at h
       simp [mappedStep, ← compact_step dec a b, old, dec, readOnly_widen protectedBytes read, h]
 
+def executableView (executable allowed : Writable) (data : Bytes) : Fetch :=
+  fun address => if executable address && !allowed address then some (data address) else none
+
+def liveRun (executable : Writable) (rom : Fetch) (allowed : Writable) : Nat → Machine → Option Machine
+  | 0, state => some state
+  | fuel + 1, state =>
+    (mappedStep (executableView executable allowed state.data) rom allowed state).bind
+      (liveRun executable rom allowed fuel)
+
+theorem executableView_preserved {fetch rom : Fetch} {allowed : Writable} {fuel : Nat} {start final : Machine}
+    (ran : mappedRun fetch rom allowed fuel start = some final) (executable : Writable) :
+    executableView executable allowed final.data = executableView executable allowed start.data := by
+  funext address
+  cases access : allowed address with
+  | false => simp [executableView, access, mappedRun_frame ran address access]
+  | true => simp [executableView, access]
+
+theorem liveRun_eq (executable : Writable) (rom : Fetch) (allowed : Writable) (fuel : Nat) (start : Machine) :
+    liveRun executable rom allowed fuel start =
+      mappedRun (executableView executable allowed start.data) rom allowed fuel start := by
+  induction fuel generalizing start with
+  | zero => rfl
+  | succ fuel ih =>
+    rw [liveRun, mappedRun]
+    cases stepEq : mappedStep (executableView executable allowed start.data) rom allowed start with
+    | none => rfl
+    | some next =>
+      have one : mappedRun (executableView executable allowed start.data) rom allowed 1 start = some next := by
+        rw [mappedRun, stepEq]; rfl
+      simp only [Option.bind_some, ih, executableView_preserved one executable]
+
 end LeanNative.RV32Memory

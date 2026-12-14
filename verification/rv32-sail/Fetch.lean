@@ -1,4 +1,6 @@
 import Decode
+import LeanNative.Semantics.RV32MemoryLocality
+import LeanNative.Semantics.RV32ScalarLoaded
 
 set_option autoImplicit false
 
@@ -152,5 +154,59 @@ theorem missing_high_byte (start final : Machine) (tail : BitVec 32 → SailM in
     cases rest
   | done => cases eq
   | write => cases eq
+
+open RV32Memory in
+theorem loaded_view (executable allowed : Writable) (data : Bytes) :
+    Loaded (executableView executable allowed data) pc bytes ↔
+      ∀ index byte, bytes[index]? = some byte →
+        let address := pc + UInt32.ofNat index
+        executable address = true ∧ allowed address = false ∧ data address = byte := by
+  rw [loaded_iff_bytes]
+  simp [executableView, and_assoc]
+
+def Backing (pc : UInt32) (bytes : List UInt8) (executable allowed : RV32Memory.Writable)
+    (data : RV32Memory.Bytes) : Prop :=
+  ∀ index byte, bytes[index]? = some byte →
+    let address := pc + UInt32.ofNat index
+    executable address = true ∧ allowed address = false ∧ data address = byte
+
+def LiveResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (result : (Reg → UInt32) → UInt32) : Prop :=
+  (∃ executable allowed data, Backing pc bytes executable allowed data) ∧
+  ∃ block, scan (image pc bytes) pc bytes.length = some block ∧ Matches block bytes ∧
+    ∀ (executable allowed : RV32Memory.Writable) (data : RV32Memory.Bytes),
+      Backing pc bytes executable allowed data →
+      ∀ (regs : Reg → UInt32) pending, aligned compressed (regs 1 &&& 0xfffffffe) → ∃ out,
+        let target := regs 1 &&& 0xfffffffe
+        (∀ tail, ClockRuns (fetched compressed (RV32Memory.executableView executable allowed data) tail
+          (block.length + 1)) ⟨⟨pc, regs⟩, pending⟩ (List.replicate (block.length + 1) RETIRE_SUCCESS)
+          ⟨⟨target, out⟩, target⟩) ∧ out 10 = result regs ∧
+        (∀ reg, temporary reg = false → out reg = regs reg) ∧
+        ∀ rom, RV32Memory.liveRun executable rom allowed (block.length + 1) ⟨⟨pc, regs⟩, data⟩ =
+          some ⟨⟨target, out⟩, data⟩
+
+theorem FetchedResult.live {result : (Reg → UInt32) → UInt32}
+    (proof : FetchedResult compressed pc bytes result) (loaded : Loaded (image pc bytes) pc bytes) :
+    LiveResult compressed pc bytes result := by
+  constructor
+  · refine ⟨fun address => (image pc bytes address).isSome, fun address => (image pc bytes address).isNone,
+      fun address => (image pc bytes address).getD 0, ?_⟩
+    intro index byte found
+    simp [loaded_iff_bytes.mp loaded index byte found]
+  obtain ⟨block, found, matched, runs⟩ := proof
+  refine ⟨block, found, matched, ?_⟩
+  intro executable allowed data backing regs pending valid
+  obtain ⟨out, clock, value, frame, localRun⟩ := runs _ ((loaded_view executable allowed data).mpr backing)
+    regs pending valid
+  refine ⟨out, clock, value, frame, ?_⟩
+  intro rom
+  rw [RV32Memory.liveRun_eq]
+  exact RV32Memory.lift_mapped (localRun allowed data) rom
+
+theorem writable_high_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
+    (executable allowed : RV32Memory.Writable) (data : RV32Memory.Bytes)
+    (writable : allowed (start.cpu.pc + 3) = true) (inst : instruction) :
+    ¬ ClockRuns (fetchOne (RV32Memory.executableView executable allowed data) tail) start inst final := by
+  exact missing_high_byte start final tail (by simp [RV32Memory.executableView, writable]) inst
 
 end LeanNative.RV32Sail

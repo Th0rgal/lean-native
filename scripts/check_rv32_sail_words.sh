@@ -2,6 +2,11 @@
 set -euo pipefail
 model=$(realpath "${1:?pass the generated Lean_RV32D directory}")
 cd "$(dirname "$0")/.."
+export ELAN_TOOLCHAIN="$(<lean-toolchain)"
+[[ $(lean --version) == "Lean (version ${ELAN_TOOLCHAIN##*:v},"* ]] || {
+  echo "Replay requires $ELAN_TOOLCHAIN in both checkouts" >&2
+  exit 1
+}
 export LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2}
 (
   cd "$model"
@@ -22,7 +27,7 @@ e5bf1378558f223db0e1059d14c1f37d7cb96dab012e771bda33978117639a25  LeanRV32D/Inst
 END
   lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes
 )
-lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone
+lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export LEAN_PATH="$work:$model/.lake/build/lib/lean:$model/.lake/packages/Sail/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
@@ -102,7 +107,7 @@ run_cmd do
     ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return,
     ``execute_expected, ``run_expected, ``schedule_eq, ``linked_decoded, ``high_shift_falls_through,
     ``DecodedResult.agree, ``truncated_rejected, ``fetch_one, ``fetched_run, ``linked_fetched,
-    ``missing_high_byte]
+    ``missing_high_byte, ``loaded_view, ``FetchedResult.live, ``writable_high_byte]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
