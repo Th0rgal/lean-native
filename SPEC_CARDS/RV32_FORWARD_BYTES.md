@@ -37,6 +37,17 @@ requires `PairCursor`; it stops before the exit jump. This is not a second
 ABI-entry theorem. `scripts/check_arena_copy.py` in the signer checkout
 replays the second body as part of a larger check.
 
+**Paired body denial.** `checkPair_loaded` transports all checked decodes,
+including negative decoder results at the two memory instructions, to any
+fetch mapping the bytes. Given a valid cursor, bounded offsets and a nonempty
+remaining range, `pair_failure` characterizes failure at the full loop budget
+exactly by denial of a visited read or write. `pair_prefix` and `pair_denied`
+retain the original loop sentinel and identify the committed sequential copy
+before the first denied operation. After 11 steps per completed byte, a denied
+read stops after five more steps at body offset 20; a denied write after a
+successful read stops after seven at offset 28. No rollback or trap handler
+is modeled. This does not cover the peeled first byte at ABI entry.
+
 **Paired entry.** `Kernel.loaded_pair_entry` discharges `PairCursor` from
 the ABI entry for nonempty bounded ranges. The initial index is zero. It
 checks the four range comparisons, peeled byte, single-byte return, cursor
@@ -55,7 +66,7 @@ mutations in skipped regions. This is intentional: for bounded inputs those
 bytes are not fetched. The replay also changes the first store operand and
 executes an overlapping copy. The ELF digest pins the entire fixture separately.
 
-**Limits.** No result is claimed for invalid ranges, missing permissions,
+**Limits.** No general entry result is claimed for invalid ranges, missing permissions,
 the caller's checks, alternative register allocations, traps, ELF extraction,
 the loader, physical instruction/data coherence or ISA fidelity. This proof
 does not imply a deployed signer or hardware security result.

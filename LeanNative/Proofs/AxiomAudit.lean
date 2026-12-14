@@ -22,6 +22,7 @@ import LeanNative.Semantics.RV32ArenaLookup
 import LeanNative.Semantics.RV32ArenaUpdate
 import LeanNative.Semantics.RV32ForwardEntry
 import LeanNative.Semantics.RV32PairEntry
+import LeanNative.Semantics.RV32PairDenied
 import LeanNative.Semantics.RV32PairIndex
 import LeanNative.Semantics.RV32PairWindow
 import LeanNative.Semantics.RV32PairSource
@@ -366,6 +367,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ForwardBytes.iterate_forward
   , ``LeanNative.RV32ForwardBytes.pair_step
   , ``LeanNative.RV32ForwardBytes.pair_run
+  , ``LeanNative.RV32ForwardBytes.pair_prefix
+  , ``LeanNative.RV32ForwardBytes.checkPair_loaded
+  , ``LeanNative.RV32ForwardBytes.pair_denied
+  , ``LeanNative.RV32ForwardBytes.pair_failure
   , ``LeanNative.RV32ForwardBytes.pair_stage
   , ``LeanNative.RV32ForwardBytes.pair_peel
   , ``LeanNative.RV32ForwardBytes.pair_setup

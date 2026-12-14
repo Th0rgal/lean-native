@@ -210,7 +210,10 @@ the exact dispatch state. [Checked early exits](../SPEC_CARDS/RV32_RANGE_GUARD.m
 cover rejected inputs and accepted empty ranges. `Kernel.loaded_pair_entry`
 handles the inlined nonempty loop, deriving the cursor from ABI arguments
 and reusing `iterate_forward` with independent advancing offsets. The
-application combines both checks on one link. Separately, `RV32PairIndex`
+application combines both checks on one link. `checkPair_loaded` and
+`pair_failure` characterize permission denial inside the paired body.
+`pair_denied` locates the first failed access and exact committed prefix,
+not an atomic rollback or a trap handler. Separately, `RV32PairIndex`
 proves arithmetic for 64-bit indices held in two RV32 registers, including
 carry, borrow and guarded address calculation. These arithmetic facts do
 not by themselves check an instruction window.
