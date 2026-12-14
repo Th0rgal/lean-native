@@ -13,9 +13,25 @@ def advance (code : Fetch) (readable writable : Writable) (pc : UInt32) (trace :
   | some (.li dst imm) => some (pc + 2, trace.assign dst (.literal imm))
   | some (.jump offset) => some (pc + offset, trace)
   | some (.alu op dst left right) => do
-    let first ← trace.constant left
-    let second ← trace.constant right
-    return (pc + 4, trace.assign dst (.literal (op.eval first second)))
+    let first ← trace.read left
+    let second ← trace.read right
+    return (pc + 4, trace.assign dst (combine op first second))
+  | some (.compact op dst left right) => do
+    let first ← trace.read left
+    let second ← trace.read right
+    return (pc + 2, trace.assign dst (combine op first second))
+  | some (.aluImm op dst src imm) => do
+    let value ← trace.read src
+    return (pc + 4, trace.assign dst (combine op value (.literal imm)))
+  | some (.slli dst src amount) => do
+    let value ← trace.read src
+    return (pc + 4, trace.assign dst (.shift true value amount))
+  | some (.srli dst src amount) => do
+    let value ← trace.read src
+    return (pc + 4, trace.assign dst (.shift false value amount))
+  | some (.cshift left dst amount) => do
+    let value ← trace.read dst
+    return (pc + 2, trace.assign dst (.shift left value amount))
   | some (.branch onLess left right offset) => do
     let first ← trace.constant left
     let second ← trace.constant right
@@ -25,6 +41,13 @@ def advance (code : Fetch) (readable writable : Writable) (pc : UInt32) (trace :
 variable {code : Fetch} {readable writable : Writable} {pc finish : UInt32} {trace next : Trace}
   (initial : Reg → UInt32) (data : Bytes)
 
+private theorem assign_state (dst : Reg) (value : Value) :
+    (trace.assign dst value).state finish initial data =
+      ⟨{ (trace.state pc initial data).cpu.write dst (eval data value) with pc := finish },
+        (trace.state pc initial data).data⟩ := by
+  simp only [Trace.state, Trace.assign, State.write, Machine.mk.injEq, State.mk.injEq, true_and, and_true]
+  funext index; split <;> rfl
+
 theorem advance_sound (ok : advance code readable writable pc trace = some (finish, next)) :
     RV32Permissions.step code readable writable (trace.state pc initial data) =
       some (next.state finish initial data) := by
@@ -33,20 +56,26 @@ theorem advance_sound (ok : advance code readable writable pc trace = some (fini
   split at ok
   · rename_i dst imm decoded
     cases ok
-    simp [RV32Permissions.step, RV32Leaf.step, here, decoded, execute, State.write]
-    simp only [Trace.state, Trace.assign, Machine.mk.injEq, State.mk.injEq, true_and, and_true]
-    funext index; split <;> rfl
+    rw [assign_state (pc := pc)]
+    simp [RV32Permissions.step, RV32Leaf.step, here, decoded, execute, eval]
   · rename_i offset decoded
     cases ok
     simp [RV32Permissions.step, RV32Leaf.step, decoded, execute, Trace.state]
-  · rename_i op dst left right decoded
+  iterate 2
+    rename_i op dst left right decoded
     obtain ⟨first, lhs, rest⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨second, rhs, eq⟩ := Option.bind_eq_some_iff.mp rest
     cases eq
-    simp [RV32Permissions.step, RV32Leaf.step, here, decoded, execute, State.write,
-      constant_sound initial data lhs, constant_sound initial data rhs]
-    simp only [Trace.state, Trace.assign, Machine.mk.injEq, State.mk.injEq, true_and, and_true]
-    funext index; split <;> rfl
+    rw [assign_state (pc := pc), eval_combine]
+    simp [RV32Permissions.step, RV32Leaf.step, here, decoded, execute,
+      read_sound initial data lhs, read_sound initial data rhs]
+  iterate 4
+    rename_i decoded
+    obtain ⟨value, hit, eq⟩ := Option.bind_eq_some_iff.mp ok
+    cases eq
+    rw [assign_state (pc := pc)]
+    simp [RV32Permissions.step, RV32Leaf.step, here, decoded, execute,
+      read_sound initial data hit, eval_combine, eval]
   · rename_i onLess left right offset decoded
     obtain ⟨first, lhs, rest⟩ := Option.bind_eq_some_iff.mp ok
     obtain ⟨second, rhs, eq⟩ := Option.bind_eq_some_iff.mp rest

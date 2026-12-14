@@ -1,19 +1,11 @@
 import LeanNative.Semantics.RV32MemoryLoaded
+import LeanNative.Semantics.RV32ByteValue
 
 set_option autoImplicit false
 
 namespace LeanNative.RV32ByteStream
 
 open RV32Leaf RV32Scalar RV32Memory
-
-inductive Value where
-  | literal (word : UInt32)
-  | byte (address : UInt32)
-  deriving DecidableEq
-
-def eval (data : Bytes) : Value → UInt32
-  | .literal word => word
-  | .byte loc => (data loc).toUInt32
 
 structure Trace where
   regs : Reg → Option Value
