@@ -1,4 +1,4 @@
-import LeanRV32D.PhysMemInterface
+import LeanRV32D.Mem
 
 set_option autoImplicit false
 
@@ -20,6 +20,18 @@ def resumeRead {width : Nat} (reply : Reply width) : Output width :=
   match reply with
   | .ok (value, _) => .pure (from_bytes_le (bitvec_to_vecbytes value), ())
   | .error () => .impure (.inl (.error .Exit)) Empty.elim
+
+theorem fetchFlags : read_kind_of_flags false false false = pure read_kind.Read_plain := by rfl
+
+def instructionRead (address : BitVec 34) (width : Nat) : Output width := do
+  let kind ← read_kind_of_flags false false false
+  read_ram kind (.InstructionFetch ()) (.Physaddr address) width false
+
+theorem flaggedRead (address : BitVec 34) (width : Nat) :
+    instructionRead address width = read_ram .Read_plain (.InstructionFetch ()) (.Physaddr address) width false := by
+  unfold instructionRead
+  rw [fetchFlags]
+  rfl
 
 theorem rawRead (address : BitVec 34) (width : Nat) :
     read_ram .Read_plain (.InstructionFetch ()) (.Physaddr address) width false =

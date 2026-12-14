@@ -7,7 +7,13 @@ Lean 4.36, Clang/LLD 18 and a built `lean-native` executable. Use the generated 
 pins the sorted paths and hashes of 195 inputs: both Lean source trees,
 their root modules, Lake configurations, manifests and toolchain files.
 It also checks selected hashes individually and the Sail library revision.
-This detects source drift, not stale build products or compiler substitution.
+It builds the model and Sail library in a fresh directory, copying the pinned
+`ArchSemSequential` change into a local clone. This does not authenticate the
+compiler or the separate lean-native build. For Lean 4.36 the scratch model
+breaks a record update after `with` in `SdtrigConfig` and supplies the width
+at five `compare_value` calls in `SdtrigControl`. Both edited hashes are
+checked. The dependency walk rejects `legalize_trigger_privilege_modes` and
+`match_mcontrol6` under the audited Sail roots. No trigger equivalence is claimed.
 It extracts the generated `execute_RTYPE`, `execute_ITYPE`, `execute_SHIFTIOP`
 and `execute_JALR` bodies. The return profile is described below. The script
 exports `ELAN_TOOLCHAIN` from the repository pin before entering the model
@@ -113,7 +119,9 @@ model's own older toolchain is not the replay toolchain.
   final data. `missing_byte` and `writable_byte` exclude successful `fetchOne`
   if any byte is absent or writable, even with correct backing values. Only the
   local runner recomputes the view.
-* `RamEffect` imports the generated `LeanRV32D.PhysMemInterface` directly.
+* `RamEffect` imports the generated `LeanRV32D.Mem`. `instructionRead`
+  uses `read_kind_of_flags` with acquire, release and reservation false.
+  `reserved_denied` switches on reservation and checks the resulting rejection.
   `rawRead` exposes the actual `read_ram` free-monad request at any 34-bit
   physical address. `fetchRead` proves the little-endian response round trip
   at widths 1, 2 and 4 and `Error.Exit` on denial. `serve` handles one raw
@@ -130,7 +138,7 @@ model's own older toolchain is not the replay toolchain.
   each aligned word. `split_return` checks a return crossing virtual 4096
   with noncontiguous physical halves and rejects a missing second half.
   `coherent_witness` uses periodic mirroring, not a proposed device mapping.
-  The local scheduler supplies plain read flags and handles memory before
+  The local scheduler supplies the three false flags and handles memory before
   `ClockRuns`; it does not execute generated `fetch_bytes`, translation,
   PMP, MMIO selection, architectural faults or the full generated `fetch`.
 * `linked_local_ram` needs no global coherence. `AtWords` checks only
@@ -142,6 +150,16 @@ model's own older toolchain is not the replay toolchain.
   same aligned return succeeds with split reads but fails as a single word
   when the upper half is mapped elsewhere. No global coherent map exists
   for that example. The local result retains the same final-state claims.
+* Separately, `routeQuery` is checked by `Kernel.isDefEq` against generated
+  `within_mmio_readable` for all physical addresses and widths. The projection
+  uses reduced region constants instead of the choice-dependent conversions.
+  `routeAnswer` accepts only the expected hart ID and HTIF register reads in
+  order. `routed_response` proves the RAM response with HTIF disabled when
+  neither CLINT nor the signature region fully contains the request. This is
+  the model's containment test, not a disjointness guarantee for straddling
+  requests. `route_devices` checks both regions, the hart cutoff and HTIF.
+  `htif_denied` checks local refusal, not generated device execution. This
+  selector is not yet part of the linked runner or a Baochip address map.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

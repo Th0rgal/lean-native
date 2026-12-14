@@ -34,11 +34,28 @@ e5bf1378558f223db0e1059d14c1f37d7cb96dab012e771bda33978117639a25  LeanRV32D/Inst
 0d19af9bd1edd5f8b4165c8fe8dfa142759f76ff5c264994837f4cdb6d0311f4  LeanRV32D/ZicfilpRegs.lean
 51f3cd7405ad1ee046dd1dd587f812039a952d2884ec4a8a6de383d2946cba55  LeanRV32D/AddrChecks.lean
 END
-  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.PhysMemInterface
 )
-lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/model/.lake/packages"
+sail="$work/model/.lake/packages/Sail"
+git clone -q --no-hardlinks --no-checkout "$model/.lake/packages/Sail" "$sail"
+git -C "$sail" remote set-url origin https://github.com/rems-project/lean-sail
+git -C "$sail" checkout -q --detach c816ea7ad03cce98d51acee252540fd4215fede8
+cp "$model/.lake/packages/Sail/Sail/ArchSemSequential.lean" "$sail/Sail/"
+cp -R "$model"/{LeanRV32D,LeanRV32D.lean,lakefile.toml,lake-manifest.json,lean-toolchain} "$work/model/"
+model="$work/model"
+(
+  cd "$model"
+  sed -i 's/{ modes with vs :=/{ modes with\n    vs :=/' LeanRV32D/SdtrigConfig.lean
+  sed -i 's/compare_value t.t_match t.size/compare_value (k_width := width.toNat) t.t_match t.size/g' LeanRV32D/SdtrigControl.lean
+  sha256sum -c <<'END'
+cb0e7b37817b2f702a779ad5f7bee91cbfe7ff1ecc88e547380714c0b391a8dd  LeanRV32D/SdtrigConfig.lean
+b16655afea56e9c1ffb010a513f089d77bc1e8324e7c49d3d1318a9512e23dd2  LeanRV32D/SdtrigControl.lean
+END
+  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.Mem
+)
+lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded
 export LEAN_PATH="$work:$model/.lake/build/lib/lean:$model/.lake/packages/Sail/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
 python3 - "$model/LeanRV32D/InstsEnd.lean" > "$work/SailWordOps.lean" <<'PY'
 from pathlib import Path
@@ -108,11 +125,17 @@ lean -DwarningAsError=true -o "$work/Return.olean" Return.lean
 lean -DwarningAsError=true -o "$work/Decode.olean" Decode.lean
 lean -DwarningAsError=true -o "$work/Fetch.olean" Fetch.lean
 lean -DwarningAsError=true -o "$work/RamFetch.olean" RamFetch.lean
+lean -DwarningAsError=true -o "$work/RamRoute.olean" RamRoute.lean
 lean -DwarningAsError=true --stdin <<'END'
-import RamFetch
+import RamRoute
 import LeanNative.Proofs.AxiomCone
+def generatedRoute (address : BitVec 34) (width : Nat) :=
+  LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
 open Lean Elab Command LeanNative.RV32Sail LeanRV32D.RamEffect in
 run_cmd do
+  let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst ``generatedRoute) (mkConst ``routeQuery)
+    | throwError "MMIO route differs from generated within_mmio_readable"
+  logInfo "kernel equality for generated MMIO route"
   for feature in [``LeanRV32D.extension.Ext_Zicbop, ``LeanRV32D.extension.Ext_Zihintntl,
       ``LeanRV32D.extension.Ext_Zihintpause] do
     let original := mkApp (mkConst ``LeanRV32D.Functions.currentlyEnabled) (mkConst feature)
@@ -129,12 +152,13 @@ run_cmd do
     ``DecodedResult.agree, ``truncated_rejected, ``fetch_one, ``fetched_run, ``linked_fetched,
     ``compressed_rejected, ``misaligned_word, ``missing_byte, ``missing_high_byte, ``loaded_view,
     ``FetchedResult.live, ``FetchedResult.agree,
-    ``writable_byte, ``writable_high_byte, ``rawRead, ``denied, ``round1, ``round2, ``round4,
+    ``writable_byte, ``writable_high_byte, ``fetchFlags, ``flaggedRead, ``rawRead, ``denied, ``round1, ``round2, ``round4,
     ``LeanRV32D.RamEffect.success, ``fetchRead, ``xorBytes, ``xorResponse,
-    ``read_response, ``read_half, ``read_word, ``denied_high, ``wrong_kind, ``coherent_witness,
+    ``read_response, ``read_half, ``read_word, ``denied_high, ``wrong_kind, ``reserved_denied, ``coherent_witness,
     ``ram_decode_eq, ``split_return, ``ram_fetched_eq, ``FetchedResult.ram,
     ``AtWords.all, ``linked_driven, ``Coherent.window, ``window_decode_eq, ``divergent_reads,
-    ``split_window, ``window_reads, ``linked_local_ram]
+    ``split_window, ``window_reads, ``linked_local_ram, ``route_ram, ``route_devices,
+    ``routed_response, ``htif_denied]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
@@ -144,6 +168,11 @@ run_cmd do
   let violations := LeanNative.Proofs.auditExecutableCone (← getEnv) roots
   unless violations.isEmpty do
     throwError "unexpected dependencies: {LeanNative.Proofs.renderConeViolations violations}"
+  let patched := [``LeanRV32D.Functions.legalize_trigger_privilege_modes, ``LeanRV32D.Functions.match_mcontrol6]
+  let reached := LeanNative.Proofs.coneViolations (← getEnv) (fun info =>
+    if patched.any (·.isPrefixOf info.name) then some "patched trigger" else none) 1000000 roots {} []
+  unless reached.isEmpty do
+    throwError "trigger dependency: {LeanNative.Proofs.renderConeViolations reached}"
 END
 cd ../..
 PYTHONPATH=scripts python3 -B - <<'PY'

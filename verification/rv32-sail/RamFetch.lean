@@ -29,7 +29,7 @@ def serve {α : Type} (memory : Physical) (action : SailM α) : SailM α :=
   | _ => throw Sail.Error.Exit
 
 def readFetch (memory : Physical) (address : BitVec 34) (width : Nat) : Output width :=
-  serve memory (read_ram .Read_plain (.InstructionFetch ()) (.Physaddr address) width false)
+  serve memory (instructionRead address width)
 
 theorem read_response (memory : Physical) (address : BitVec 34) {width : Nat}
     (valid : width = 2 ∨ width = 4) :
@@ -37,7 +37,7 @@ theorem read_response (memory : Physical) (address : BitVec 34) {width : Nat}
       | .ok (value, _) => pure (value, ())
       | .error () => throw Sail.Error.Exit := by
   unfold readFetch
-  rw [rawRead]
+  rw [flaggedRead, rawRead]
   change resumeRead (width := width) (answer memory (request address width)) = _
   split <;> rename_i eq <;> rw [eq]
   · exact success (.inr valid) _ _
@@ -77,6 +77,12 @@ theorem denied_high (memory : Physical) (address : BitVec 34) (missing : memory 
 theorem wrong_kind (memory : Physical) (address : BitVec 34) :
     answer memory { request address 4 with accessKind := .AK_Read (.Read_RISCV_reserved, .InstructionFetch ()) } =
       .error () := by rfl
+
+theorem reserved_denied (memory : Physical) (address : BitVec 34) :
+    serve memory (do
+      let kind ← read_kind_of_flags false false true
+      read_ram kind (.InstructionFetch ()) (.Physaddr address) 4 false) =
+      throw Sail.Error.Exit := by rfl
 
 abbrev Resolve := UInt32 → BitVec 34
 
