@@ -424,4 +424,110 @@ def ppModule (m : LLVMModule) : String :=
 
 end PP
 
+-- Keep the fast path independent of PP.ppModule, including through helpers.
+variable {α : Type}
+
+-- A preceding item has already been printed, even if its text was empty.
+@[inline] private def more (sep : String) (emit : String → α → String)
+    (acc : String) (xs : List α) : String :=
+  xs.foldl (fun s x => emit (s ++ sep) x) acc
+
+@[inline] private def joined (sep : String) (emit : String → α → String)
+    (acc : String) (xs : List α) : String :=
+  match xs with
+  | [] => acc
+  | x :: rest => more sep emit (emit acc x) rest
+
+private def line (pp : α → String) (s : String) (x : α) : String :=
+  s ++ "  " ++ pp x
+
+private def emitBlock (s : String) (b : LLVMBlock) : String :=
+  let s := more "\n" (line PP.ppPhi) (s ++ b.label ++ ":") b.phis
+  let s := more "\n" (line PP.ppInstr) s b.body
+  s ++ "\n" ++ "  " ++ PP.ppTerm b.term
+
+private def emitFn (s : String) (f : LLVMFn) : String :=
+  let s := s ++ "define " ++ PP.ppCC f.cc ++ " " ++ PP.ppRetExtAttr f.retExtAttr ++
+    PP.ppType f.retTy ++ " @" ++ f.name ++ "("
+  let s := joined ", " (fun a p => a ++ PP.ppParam p) s f.params
+  joined "\n" emitBlock (s ++ ") {\n") f.blocks ++ "\n}"
+
+def ppModuleFast (m : LLVMModule) : String :=
+  let s := "target datalayout = \"" ++ m.dataLayout ++ "\"" ++ "\n" ++
+    "target triple = \"" ++ m.triple ++ "\""
+  let s := more "\n" (fun a g => a ++ PP.ppGlobal g) s m.globals
+  let s := more "\n" (fun a e => a ++ PP.ppExtern e) s m.externs
+  more "\n" emitFn s m.fns
+
+private def suffix (sep : String) : List String → String
+  | [] => ""
+  | x :: xs => sep ++ x ++ suffix sep xs
+
+private theorem suffix_append (sep : String) (xs ys : List String) :
+    suffix sep (xs ++ ys) = suffix sep xs ++ suffix sep ys := by
+  induction xs <;> simp [suffix, *, String.append_assoc]
+
+private theorem head_suffix (sep x : String) (xs : List String) :
+    sep.intercalate (x :: xs) = x ++ suffix sep xs := by
+  induction xs generalizing x with
+  | nil => simp [suffix]
+  | cons y ys ih =>
+    rw [String.intercalate_cons_cons, ih, suffix]
+    simp only [String.append_assoc]
+
+private theorem more_eq (sep : String) (emit : String → α → String) (pp : α → String)
+    (h : ∀ s x, emit s x = s ++ pp x) (s : String) (xs : List α) :
+    more sep emit s xs = s ++ suffix sep (xs.map pp) := by
+  unfold more
+  induction xs generalizing s with
+  | nil => simp [suffix]
+  | cons x xs ih =>
+    rw [List.foldl_cons, ih, h, List.map_cons, suffix]
+    simp only [String.append_assoc]
+
+private theorem joined_eq (sep : String) (emit : String → α → String) (pp : α → String)
+    (h : ∀ s x, emit s x = s ++ pp x) (s : String) (xs : List α) :
+    joined sep emit s xs = s ++ sep.intercalate (xs.map pp) := by
+  cases xs with
+  | nil => simp [joined]
+  | cons x xs =>
+    rw [joined, more_eq sep emit pp h, h, List.map_cons, head_suffix, String.append_assoc]
+
+private theorem lines_eq (pp : α → String) (s : String) (xs : List α) :
+    more "\n" (line pp) s xs = s ++ suffix "\n" (xs.map fun x => "  " ++ pp x) :=
+  more_eq "\n" (line pp) (fun x => "  " ++ pp x)
+    (fun _ _ => String.append_assoc) s xs
+
+private theorem final_line (xs : List String) (t : String) :
+    "\n" ++ String.intercalate "\n" (xs ++ [t]) =
+      suffix "\n" xs ++ "\n" ++ t := by
+  cases xs <;> simp only [List.nil_append, List.cons_append, head_suffix, suffix_append,
+    suffix, String.append_empty, String.empty_append, String.append_assoc]
+
+private theorem block_eq (s : String) (b : LLVMBlock) :
+    emitBlock s b = s ++ PP.ppBlock b := by
+  simp only [emitBlock, lines_eq, PP.ppBlock, show ":\n" = ":" ++ "\n" from rfl,
+    String.append_assoc, final_line, suffix_append]
+
+private theorem fn_eq (s : String) (f : LLVMFn) :
+    emitFn s f = s ++ PP.ppFn f := by
+  unfold emitFn
+  dsimp only
+  rw [joined_eq _ emitBlock PP.ppBlock block_eq,
+      joined_eq _ _ PP.ppParam (fun _ _ => rfl)]
+  simp only [PP.ppFn, String.append_assoc]
+
+theorem ppModuleFast_eq : ∀ m : LLVMModule, ppModuleFast m = PP.ppModule m := by
+  intro m
+  unfold ppModuleFast
+  dsimp only
+  rw [more_eq _ emitFn PP.ppFn fn_eq, more_eq _ _ PP.ppExtern (fun _ _ => rfl),
+      more_eq _ _ PP.ppGlobal (fun _ _ => rfl)]
+  simp only [PP.ppModule, List.cons_append, List.nil_append, head_suffix, suffix_append,
+    suffix, String.append_assoc]
+
+-- Register only after the implementation and proof. Never add the reverse rule.
+@[csimp] theorem ppModule_eq_fast : PP.ppModule = ppModuleFast :=
+  funext fun m => (ppModuleFast_eq m).symm
+
 end LeanNative.Backend.LLVMAst
