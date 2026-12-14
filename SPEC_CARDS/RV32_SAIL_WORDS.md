@@ -223,8 +223,23 @@ model's own older toolchain is not the replay toolchain.
   a first-entry PMP response: two config reads, one address read, then
   the PMP exception if present, otherwise the PMA exception. The linked
   reader refuses non-immediate success without simulating trap delivery.
-  No PMP initialization, later PMP entry search, translation, complete
-  `checked_mem_read` loop or installed platform configuration is proved.
+* `Checked.linked` runs the generated `checked_mem_read` loop for all nine
+  `*_checked` symbols. The replay reassembles the prefix, loop and data
+  update and checks the **whole function** by `Kernel.isDefEq` with the
+  generated MMIO handler plugged in. The strict result instead quantifies
+  over every handler. For aligned 2- and 4-byte ordinary instruction reads,
+  `enter` reduces the PMA response and split to one full-width chunk.
+  `singleRead` preserves the effectful permission and device branches,
+  proves the offset-zero update preserves arbitrary data and reduces the
+  fuelled loop to one iteration. It does not assume pure PMP or MMIO replies.
+* `bus_eq` consumes the ordered PMA, PMP, hart and disabled HTIF register
+  responses and leaves the generated plain instruction RAM action with its
+  result wrapper. `bits_eq` interprets that request against the physical
+  bytes. `missing_high` rejects an incomplete word. `Checked.revoked` changes
+  only the PMP response snapshot and obtains a returned fetch access fault
+  at the requested physical address before routing or RAM. No multi-chunk
+  execution, outer `mem_read`, translation, later PMP entry search, trap
+  delivery, CSR initialization or installed platform configuration is proved.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

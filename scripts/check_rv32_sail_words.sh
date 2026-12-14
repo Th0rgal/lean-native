@@ -187,8 +187,58 @@ lean -DwarningAsError=true -o "$work/RamRoute.olean" RamRoute.lean
 lean -DwarningAsError=true -o "$work/RamSplit.olean" RamSplit.lean
 lean -DwarningAsError=true -o "$work/PmpRead.olean" PmpRead.lean
 lean -DwarningAsError=true -o "$work/PmaRead.olean" PmaRead.lean
+lean -DwarningAsError=true -o "$work/CheckedPrefix.olean" CheckedPrefix.lean
+{
+  cat <<'END'
+import CheckedPrefix
+open Sail Sail.ArchSem
+set_option linter.unusedVariables false
+noncomputable section
+namespace LeanRV32D.Functions.SingleChunk
+open physaddr
+abbrev Access := MemoryAccessType mem_payload
+abbrev Outcome := LeanNative.RV32Sail.Checked.Outcome
+abbrev Check := physaddr → Nat → Access → Privilege → SailM (Option ExceptionType)
+abbrev IsIO := physaddr → Nat → SailM Bool
+abbrev IORead := Access → physaddr → (width : Nat) → SailM (Result (BitVec (8 * width)) (physaddr × ExceptionType))
+abbrev RamRead := read_kind → Access → physaddr → (width : Nat) → Bool → SailM (BitVec (8 * width) × Unit)
+abbrev State (N split_width : Int) := BitVec ((8 *i N) *i split_width).toNat × Bool × Nat
+def store (width : Nat) (N split_width last step : Int)
+    (data : BitVec ((8 *i N) *i split_width).toNat) (finished : Bool) (i : Nat)
+    (split_data : BitVec (8 * split_width.toNat)) : SailME (Outcome width) (State N split_width) := do
+  let offset := i
+END
+  sed -n '493,504{s/^      //;p;}' "$model/LeanRV32D/Mem.lean"
+  cat <<'END'
+def tailRead (pmpCheck : Check) (within_mmio_readable : IsIO) (mmio_read : IORead) (read_ram : RamRead)
+    (access : Access) (priv : Privilege) (paddr : physaddr) (width : Nat) (aq rl res meta' : Bool)
+    (N split_width : Int) : SailME (Outcome width) (Outcome width) := do
+END
+  sed -n '465,492p' "$model/LeanRV32D/Mem.lean"
+  echo '        store width N split_width last step data finished i split_data'
+  sed -n '505,507p' "$model/LeanRV32D/Mem.lean"
+  cat <<'END'
+open LeanNative.RV32Sail
+def route : IsIO := fun (.Physaddr addr) width => routeQuery addr width
+def checked (device : IORead) (access : Access) (pbmt : page_based_mem_type) (priv : Privilege)
+    (addr : physaddr) (width : Nat) (aq rl res metadata : Bool) : SailM (Outcome width) :=
+  Checked.prefixRead addr width (StrictPma.check_pma_with_pmp_priority access pbmt priv addr width res)
+    (tailRead StrictPmp.pmpCheck route device read_ram access priv addr width aq rl res metadata)
+def replug := checked mmio_read
+end LeanRV32D.Functions.SingleChunk
+end
+open Lean in
+run_cmd do
+  let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst ``LeanRV32D.Functions.checked_mem_read)
+      (mkConst ``LeanRV32D.Functions.SingleChunk.replug) | throwError "checked_mem_read mismatch"
+  logInfo "kernel equality for generated checked_mem_read"
+END
+} > "$work/ChunkSlice.lean"
+(cd "$work" && lean -DwarningAsError=true -o ChunkSlice.olean ChunkSlice.lean)
+lean -DwarningAsError=true -o "$work/ChunkRead.olean" ChunkRead.lean
+lean -DwarningAsError=true -o "$work/CheckedRead.olean" CheckedRead.lean
 lean -DwarningAsError=true --stdin <<'END'
-import PmaRead
+import CheckedRead
 import LeanNative.Proofs.AxiomCone
 def generatedRoute (address : BitVec 34) (width : Nat) :=
   LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
@@ -241,7 +291,11 @@ run_cmd do
     ``StrictPma.pageDeny, ``StrictPma.linkedWord, ``StrictPma.lastHalf, ``StrictPma.noExec,
     ``StrictPma.crossing, ``StrictPma.misaligned, ``Attributes.result_iff, ``Attributes.dispatch,
     ``Attributes.respond, ``Attributes.fault_priority, ``Attributes.denied, ``Attributes.revoked, ``Attributes.bits_eq,
-    ``Attributes.decode_eq, ``Attributes.reads, ``Attributes.linked]
+    ``Attributes.decode_eq, ``Attributes.reads, ``Attributes.linked, ``Checked.grant_step,
+    ``Checked.enter, ``SingleChunk.store, ``SingleChunk.tailRead, ``SingleChunk.checked,
+    ``SingleChunk.fullUpdate, ``SingleChunk.stored, ``SingleChunk.singleFuel, ``SingleChunk.singleRead,
+    ``Checked.permissions_bind, ``Checked.routing_bind, ``Checked.issued_eq, ``Checked.revoked, ``Checked.bus_eq,
+    ``Checked.bits_eq, ``Checked.missing_high, ``Checked.decode_eq, ``Checked.reads, ``Checked.linked]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
