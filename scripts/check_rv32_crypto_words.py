@@ -28,7 +28,7 @@ def replay(directory, sail_path=None):
     proof = 'import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32Words\n'
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
-        proof += 'import ScheduledMemory\n'
+        proof += 'import FetchExecution\n'
     proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
@@ -97,6 +97,10 @@ theorem {name}_bare (walk : Walk) (guest : Guest) (fault : Fault) (device : RV32
   RV32Sail.Bare.linked {name}_validated (by decide +kernel) (by decide +kernel)
     (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
     (by decide +kernel) (by decide +kernel) walk guest fault device start
+theorem {name}_execution : RV32Sail.Bare.Execution {name}PC {name}Bytes (fun regs => {name} {args}) :=
+  RV32Sail.Bare.execution {name}_validated (by decide +kernel) (by decide +kernel)
+    (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
+    (by decide +kernel) (by decide +kernel)
 open RV32Sail.Bare in
 theorem {name}_fetch_trace : ImageTraces {name}PC {name}Bytes := by
   refine ⟨by decide +kernel, ?_⟩
@@ -160,6 +164,16 @@ theorem wrong_fetched : ¬ RV32Sail.FetchedResult imageUsesRVC sumEightPC wrongB
   have same := claimed.agree real wrong_result.witness regs (by unfold aligned; decide +kernel)
   exact absurd same (by decide +kernel)
 
+theorem wrong_execution : ¬ RV32Sail.Bare.Execution sumEightPC wrongBytes
+    (fun regs => invoke regs 8 10 sumEight) := by
+  intro claimed
+  have real := RV32Sail.Bare.execution wrong_result (by decide +kernel) (by decide +kernel)
+    (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
+    (by decide +kernel) (by decide +kernel)
+  let regs : RV32Leaf.Reg → UInt32 := fun reg => if reg = 17 then 1 else 0
+  have same := claimed.agree real regs (by unfold aligned; decide +kernel)
+  exact absurd same (by decide +kernel)
+
 theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0, 0] = false := by
   decide +kernel
 '''
@@ -182,7 +196,8 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
         roots.extend(f'{name}_mem_read' for name in names)
         roots.extend(f'{name}_bare' for name in names)
         roots.extend(f'{name}_fetch_trace' for name in names)
-        roots.extend(['wrong_sail', 'wrong_decoded', 'wrong_fetched', 'unsupported_addi'])
+        roots.extend(f'{name}_execution' for name in names)
+        roots.extend(['wrong_sail', 'wrong_decoded', 'wrong_fetched', 'wrong_execution', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)
     if sail_path:

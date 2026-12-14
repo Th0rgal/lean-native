@@ -268,8 +268,10 @@ else
 fi
 lean -DwarningAsError=true -o "$work/SchedulerTrace.olean" SchedulerTrace.lean
 lean -DwarningAsError=true -o "$work/ScheduledMemory.olean" ScheduledMemory.lean
+lean -DwarningAsError=true -o "$work/SchedulerProfile.olean" SchedulerProfile.lean
+lean -DwarningAsError=true -o "$work/FetchExecution.olean" FetchExecution.lean
 sed "s/^import SchedulerReference$/import $reference/;s/exception_context$/exception_context $rvfi/" <<'END' | lean -DwarningAsError=true --stdin
-import ScheduledMemory
+import FetchExecution
 import SchedulerReference
 import LeanNative.Proofs.AxiomCone
 namespace LeanRV32D.Functions
@@ -356,7 +358,10 @@ run_cmd do
     ``Scheduler.fetch, ``Scheduler.Runs, ``Scheduler.via, ``Scheduler.reg, ``Scheduler.headReads,
     ``Scheduler.valid, ``Scheduler.base, ``Scheduler.rvcBase, ``Scheduler.wide, ``Scheduler.split,
     ``Scheduler.zcaRead, ``Scheduler.ziccifRead, ``Bare.resume, ``Bare.granule, ``Bare.wideTrace, ``Bare.splitTrace,
-    ``Bare.WordTraces, ``Bare.ImageTraces, ``Bare.splitExample]
+    ``Bare.WordTraces, ``Bare.ImageTraces, ``Bare.splitExample, ``Scheduler.wideProfile,
+    ``Scheduler.splitProfile, ``Scheduler.baseProfile, ``Bare.noCompressed, ``Bare.Retires,
+    ``Bare.fetchLoaded, ``Bare.runBlock, ``Bare.Execution, ``Bare.execution, ``Bare.replyUnique,
+    ``Bare.Retires.deterministic, ``Bare.rejecting, ``Bare.Execution.agree]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

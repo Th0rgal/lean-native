@@ -285,6 +285,25 @@ model's own older toolchain is not the replay toolchain.
   the replugged projection against the imported original. Both check Zca,
   Ziccif, alignment and `isRVC`. Patched-trigger exclusions cover the
   generated fixture roots as well as the shared lemmas.
+* `Bare.Execution` connects generated fetch to execution for each of the
+  nine `*_execution` symbols. Unlike the independent C-enabled traces,
+  `machineIM` fixes Machine `misa = 0x40141129`, C off for both fetch and
+  return. `fetchLoaded` uses the generated alignment predicates and
+  derives the RAM word from any loaded code backing. `Retires.step` takes
+  its PC from the current `Machine`, checks the dependent fetch replies,
+  decodes that word, then threads `ClockRuns` through preparation,
+  execution and PC commit. Only the resulting state enters the next step.
+  The relation requires successful retirement, not just an instruction
+  count. It does not take a caller-supplied sequence of PCs or words.
+* `Bare.execution` supplies an image witness, exact four-byte step count,
+  result in x10, non-temporary frame, masked return and local memory-run
+  agreement. `Retires.deterministic` and `Execution.agree` use the fetch
+  and clock relations themselves to refute `wrong_execution` for the
+  decodable wrong-register mutation. Fetch handlers and decode tails are
+  universal, including explicit rejecting witnesses. This is a local
+  composition rule for straight-line register kernels and aligned returns,
+  not generated whole-machine `step`, platform CSR initialization, trap
+  semantics, general mutable code memory or a claim about the deployed ELF.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
