@@ -28,7 +28,7 @@ def replay(directory, sail_path=None):
     proof = 'import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32Words\n'
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
-        proof += 'import Return\n'
+        proof += 'import Decode\n'
     proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
@@ -47,6 +47,9 @@ theorem {name}_clock : RV32Sail.ClockResult {name}PC {name}Bytes
     (fun regs => {name} {args}) := RV32Sail.linked_clock {name}_validated (by decide +kernel)
 theorem {name}_return : RV32Sail.ReturnResult imageUsesRVC {name}PC {name}Bytes
     (fun regs => {name} {args}) := RV32Sail.linked_return {name}_validated (by decide +kernel) (by decide +kernel)
+theorem {name}_decoded : RV32Sail.DecodedResult imageUsesRVC {name}PC {name}Bytes
+    (fun regs => {name} {args}) := RV32Sail.linked_decoded {name}_validated (by decide +kernel)
+      (by decide +kernel) (by intro tail; rfl)
 '''
     proof += '''
 def wrongBytes := sumEightBytes.set 26 0x05
@@ -83,6 +86,15 @@ theorem wrong_sail : ¬ RV32Sail.BodyResult sumEightPC wrongBytes
   have equal := congrArg (fun state => state.regs 10) (RV32Sail.Runs.deterministic bad good).2
   exact absurd (badValue.symm.trans (equal.trans goodValue)) (by decide +kernel)
 
+theorem wrong_decoded : ¬ RV32Sail.DecodedResult imageUsesRVC sumEightPC wrongBytes
+    (fun regs => invoke regs 8 10 sumEight) := by
+  intro claimed
+  have real := RV32Sail.linked_decoded wrong_result (by decide +kernel) (by decide +kernel)
+    (by intro tail; rfl)
+  let regs : RV32Leaf.Reg → UInt32 := fun reg => if reg = 17 then 1 else 0
+  have same := claimed.agree real regs (by unfold aligned; decide +kernel)
+  exact absurd same (by decide +kernel)
+
 theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0, 0] = false := by
   decide +kernel
 '''
@@ -92,7 +104,8 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
         roots.extend(f'{name}_sail' for name in names)
         roots.extend(f'{name}_clock' for name in names)
         roots.extend(f'{name}_return' for name in names)
-        roots.extend(['wrong_sail', 'unsupported_addi'])
+        roots.extend(f'{name}_decoded' for name in names)
+        roots.extend(['wrong_sail', 'wrong_decoded', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)
     subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT, env=env, check=True)

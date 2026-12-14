@@ -57,12 +57,29 @@ and `execute_JALR` bodies. The return profile is described below.
   build check, **not** evidence that the actual lookup equals `profile`.
   The original lookup depends on `sys_enable_experimental_extensions` and
   `Classical.choice`; neither enters the audited proof roots.
+* `linked_decoded` additionally requires `Decoded`: for **every** word-dependent
+  fallback, decoding the exact little-endian bytes returns precisely the
+  scanned constructors and final JALR as a pure Sail computation. The replay
+  discharges this by kernel reduction on all nine symbols. The decoder uses
+  the first 19 ordered matches of generated `encdec_backwards` through SUB,
+  not a switch based on the expected action. `decodeProfile` assumes four
+  effect-free negative replies (Zicbop, Zihintntl, Zihintpause and Zicfilp);
+  other queries fail. The pinned register mapping has base E disabled.
+  `Kernel.isDefEq` checks the two constructive register selectors and the
+  whole parameterized prefix against the extracted original with ordinary
+  comparisons. It does not check the extraction against a built full decoder.
+* `decodedSchedule` dispatches decoded constructors, not the scanner result.
+  `schedule_eq` transports the execution proof, including the masked return,
+  to this computation. `DecodedResult.agree` uses deterministic effects to
+  refute the original source result on the duplicated-register mutant.
+  A three-byte word fails. The RV32 shift with bit 5 set falls through to
+  the arbitrary tail, not necessarily an architectural illegal-instruction trap.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
   `propext` and `Quot.sound`. Rebuilding and resolving the generated modules,
   compatibility edits, extraction and model configuration remain trusted.
-  Byte decoding, dispatch and scheduling are local. `ClockRuns` uses the
+  Byte grouping, constructor dispatch and scheduling are local. `ClockRuns` uses the
   active-hart PC fragments, not the whole step function, interrupt logic,
   counters or privilege checks. No full Sail fetch, decoder, trap handling,
   memory, firmware or silicon claim follows.

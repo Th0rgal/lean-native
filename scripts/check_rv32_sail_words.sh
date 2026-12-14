@@ -11,13 +11,16 @@ bd4877931ee554d3e999b9311761df0a2e74f48612130b21b65f6e694cbffb79  .lake/packages
 eb9ec1b112a99133f6f628a22c896a135a1e7738fa3eae6852f65bd7722f4fa3  LeanRV32D/Defs.lean
 1cac9fd148fb69874573b044682517f1307774a46e17495ef2fa8ab23b5b32e6  LeanRV32D/Regs.lean
 d3a0ab4036f549faf3784f8f322efb974709bb9ce53dd5bb3e250dc3de63517f  LeanRV32D/BaseInsts.lean
+fe5e2ccf946adc68c540a8233bec92e789ed528ea3bac58c47524654d8446ab7  LeanRV32D/PlatformConfig.lean
+bfe4b51e8f799bb03cdc4aa83af2f2b005c14cbfb801749d58d3b12c6572c68a  LeanRV32D/ZicbopInsts.lean
+c3678e18ca3b7ed863109f73f4ac9d28bf4ca75d44214612562fe4caa1d54460  LeanRV32D/ZihintntlTypes.lean
 e5bf1378558f223db0e1059d14c1f37d7cb96dab012e771bda33978117639a25  LeanRV32D/InstsEnd.lean
 478045e21e3421c8d1f70bb732fd68fb230122d26b3a4f5797a8e312842f3fff  LeanRV32D/PcAccess.lean
 95a22352e93f01cb8aeafd8ed25d6c1f881f47220f68a519fc1d8e671e26c12b  LeanRV32D/Step.lean
 0d19af9bd1edd5f8b4165c8fe8dfa142759f76ff5c264994837f4cdb6d0311f4  LeanRV32D/ZicfilpRegs.lean
 51f3cd7405ad1ee046dd1dd587f812039a952d2884ec4a8a6de383d2946cba55  LeanRV32D/AddrChecks.lean
 END
-  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs
+  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes
 )
 lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone
 work=$(mktemp -d)
@@ -77,14 +80,17 @@ run_cmd do
 print('end LeanRV32D.Functions')
 PY
 (cd "$work" && lean -DwarningAsError=true -o SailWordOps.olean SailWordOps.lean)
+python3 -B scripts/extract_rv32_sail_decoder.py "$model/LeanRV32D" > "$work/SailDecode.lean"
+(cd "$work" && lean -DwarningAsError=true -o SailDecode.olean SailDecode.lean)
 cd verification/rv32-sail
 lean -DwarningAsError=true -o "$work/Registers.olean" Registers.lean
 lean -DwarningAsError=true -o "$work/Words.olean" Words.lean
 lean -DwarningAsError=true -o "$work/Body.olean" Body.lean
 lean -DwarningAsError=true -o "$work/Clock.olean" Clock.lean
 lean -DwarningAsError=true -o "$work/Return.olean" Return.lean
+lean -DwarningAsError=true -o "$work/Decode.olean" Decode.lean
 lean -DwarningAsError=true --stdin <<'END'
-import Return
+import Decode
 import LeanNative.Proofs.AxiomCone
 open Lean Elab Command LeanNative.RV32Sail in
 run_cmd do
@@ -92,7 +98,9 @@ run_cmd do
     ``LeanNative.RV32Sail.write, ``binary, ``alu_registers, ``immediate, ``complement,
     ``shifts, ``xor_chain, ``or_not_xor, ``dispatch_correct, ``actions_correct, ``linked,
     ``Cell.unique, ``Runs.liftClock, ``prepare, ``commitPC, ``clocked_correct, ``wrong_stride, ``linked_clock,
-    ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return]
+    ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return,
+    ``execute_expected, ``run_expected, ``schedule_eq, ``linked_decoded, ``high_shift_falls_through,
+    ``DecodedResult.agree, ``truncated_rejected]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
