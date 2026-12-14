@@ -52,21 +52,30 @@ theorem boundaries (granule : Nat) (policy : Splittability) :
     plan 0x20002 2 granule policy = pure (1, 2, 0, 0, 1) ∧ (0x20002#34).toNat % 4 ≠ 0 :=
   ⟨single _ _ _ _ (by decide), single _ _ _ _ (by decide), by decide⟩
 
-def plannedRead (memory : Physical) (hart : BitVec 32) (addr : BitVec 34)
-    (width granule : Nat) (policy : Splittability) : RamEffect.Output width := do
+def onSingle (addr : BitVec 34) (width granule : Nat) (policy : Splittability)
+    (next : RamEffect.Output width) : RamEffect.Output width := do
   let (count, bytes, first, last, stride) ← plan addr width granule policy
   if count = 1 ∧ bytes = (width : Int) ∧ first = 0 ∧ last = 0 ∧ stride = 1 then
-    routedRead memory hart none addr width
+    next
   else throw Sail.Error.Exit
+
+theorem onSingle_eq (addr : BitVec 34) (width granule : Nat) (policy : Splittability)
+    (next : RamEffect.Output width) (alignedAddr : addr.toNat % width = 0) :
+    onSingle addr width granule policy next = next := by
+  unfold onSingle
+  rw [single addr width granule policy alignedAddr]
+  change (if (1 : Int) = 1 ∧ (width : Int) = width ∧ (0 : Int) = 0 ∧ (0 : Int) = 0 ∧ (1 : Int) = 1
+    then next else throw Sail.Error.Exit) = _
+  rw [ite_eq_left ⟨rfl, rfl, rfl, rfl, rfl⟩]
+
+def plannedRead (memory : Physical) (hart : BitVec 32) (addr : BitVec 34)
+    (width granule : Nat) (policy : Splittability) : RamEffect.Output width :=
+  onSingle addr width granule policy (routedRead memory hart none addr width)
 
 theorem planned_eq (memory : Physical) (hart : BitVec 32) (addr : BitVec 34)
     (width granule : Nat) (policy : Splittability) (alignedAddr : addr.toNat % width = 0) :
-    plannedRead memory hart addr width granule policy = routedRead memory hart none addr width := by
-  unfold plannedRead
-  rw [single addr width granule policy alignedAddr]
-  change (if (1 : Int) = 1 ∧ (width : Int) = width ∧ (0 : Int) = 0 ∧ (0 : Int) = 0 ∧ (1 : Int) = 1
-    then routedRead memory hart none addr width else throw Sail.Error.Exit) = _
-  rw [ite_eq_left ⟨rfl, rfl, rfl, rfl, rfl⟩]
+    plannedRead memory hart addr width granule policy = routedRead memory hart none addr width :=
+  onSingle_eq addr width granule policy _ alignedAddr
 
 theorem planned_response (memory : Physical) (hart : BitVec 32) (addr : BitVec 34)
     {width : Nat} (granule : Nat) (policy : Splittability) (valid : width = 2 ∨ width = 4)
@@ -89,7 +98,7 @@ theorem split_denied (memory : Physical) (hart : BitVec 32) :
     simp only [plan, splitRead, split_access, atAddr, atWidth]
     rfl
   refine ⟨rfl, chunks, ?_⟩
-  unfold plannedRead
+  unfold plannedRead onSingle
   rw [chunks]
   rfl
 
@@ -157,8 +166,9 @@ theorem linked {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
     (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
     ScheduledResult bits mappedWindow compressed pc bytes (fun regs => invoke regs count 10 source) :=
   linked_schedule (reader := bits) (window := mappedWindow) ⟨0, fun _ _ => (0, .CanSplit)⟩
-    (fun fetch ziccif start => ⟨⟨(upper_coherent fetch).window ziccif start, upper_ordinary start ziccif⟩,
-      upper_aligned start ziccif⟩) reads proof ok ending mapped
+    (fun _ _ => ⟨_, upperMap, fun ziccif => AtWords.all (fun start =>
+      ⟨⟨(upper_coherent _).window ziccif start, upper_ordinary start ziccif⟩,
+        upper_aligned start ziccif⟩) _ _⟩) reads proof ok ending mapped
 
 theorem bits_denied (memory : Physical) (config : Config) (addr : BitVec 34) (width : Nat)
     (denied : plannedRead memory config.hart addr width (config.attributes addr width).1

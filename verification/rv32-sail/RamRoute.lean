@@ -172,20 +172,20 @@ def ScheduledResult {Config : Type} (reader : Physical → Config → ReadBits) 
           some ⟨⟨target, out⟩, data⟩
 
 theorem linked_schedule {Config : Type} {reader : Physical → Config → ReadBits} {window : ReadWindow}
+    {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
     (exampleConfig : Config)
-    (witness : ∀ fetch ziccif start,
-      window (fun address => fetch (UInt32.ofBitVec (address.setWidth 32))) upperMap fetch ziccif start)
+    (witness : ∀ block, Matches block bytes → ∃ memory resolve, ∀ ziccif,
+      AtWords (window memory resolve (image pc bytes) ziccif) pc (block.length + 1))
     (reads : ∀ {memory resolve fetch ziccif start length}, AtWords (window memory resolve fetch ziccif) start length →
       ∀ compressed config tail, AtWords (fun address =>
         decodeReads compressed ziccif (reader memory config) resolve tail address =
         decodeAt compressed fetch tail address) start length)
-    {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
     {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
     (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
     ScheduledResult reader window compressed pc bytes (fun regs => invoke regs count 10 source) := by
   obtain ⟨block, found, matched, runs⟩ := linked_driven proof ok ending mapped
-  refine ⟨⟨exampleConfig⟩, block, found, matched, ⟨_, upperMap, _, proof.witness, fun ziccif =>
-    AtWords.all (witness _ ziccif) _ _⟩, ?_⟩
+  obtain ⟨backing, translate, windows⟩ := witness block matched
+  refine ⟨⟨exampleConfig⟩, block, found, matched, ⟨backing, translate, _, proof.witness, windows⟩, ?_⟩
   intro memory resolve fetch ziccif loaded windows regs pending valid
   obtain ⟨out, clock, value, frame, localRun⟩ := runs fetch loaded regs pending valid
   refine ⟨out, ?_, value, frame, localRun⟩
@@ -199,7 +199,7 @@ theorem linked_routed {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
     (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
     RoutedResult compressed pc bytes (fun regs => invoke regs count 10 source) :=
   linked_schedule (reader := fun memory hart => routedBits memory hart none) (window := RoutedWindow)
-    (0 : BitVec 32) (fun fetch ziccif start =>
-    ⟨(upper_coherent fetch).window ziccif start, upper_ordinary start ziccif⟩) routed_reads proof ok ending mapped
+    (0 : BitVec 32) (fun _ _ => ⟨_, upperMap, fun ziccif => AtWords.all (fun start =>
+      ⟨(upper_coherent _).window ziccif start, upper_ordinary start ziccif⟩) _ _⟩) routed_reads proof ok ending mapped
 
 end LeanNative.RV32Sail

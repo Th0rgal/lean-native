@@ -115,7 +115,34 @@ PY
 (cd "$work" && lean -DwarningAsError=true -o SailWordOps.olean SailWordOps.lean)
 python3 -B scripts/extract_rv32_sail_decoder.py "$model/LeanRV32D" > "$work/SailDecode.lean"
 (cd "$work" && lean -DwarningAsError=true -o SailDecode.olean SailDecode.lean)
+{
+  cat <<'END'
+import LeanRV32D.PmpControl
+open Sail Sail.ArchSem
+noncomputable section
+namespace LeanRV32D.Functions.StrictPmp
+open pmpAddrMatch Register Privilege
+local instance {width : Nat} : BEq (BitVec width) where beq lhs rhs := lhs.toNat == rhs.toNat
+local instance : BEq Int where beq lhs rhs := @decide (lhs = rhs) (Int.decEq lhs rhs)
+END
+  sed -n '331,332p' "$model/LeanRV32D/PmpRegs.lean"
+  sed -n '250,295p;359,411p' "$model/LeanRV32D/PmpControl.lean"
+  cat <<'END'
+end LeanRV32D.Functions.StrictPmp
+end
+open Lean in
+run_cmd do
+  for decl in [`pmpLocked, `pmpCheckRWX, `pmpCheck] do
+    let original := mkConst (`LeanRV32D.Functions ++ decl)
+    let projected := mkConst (`LeanRV32D.Functions.StrictPmp ++ decl)
+    let .ok true := Kernel.isDefEq (← getEnv) {} original projected
+      | throwError "PMP projection mismatch for {decl}"
+    logInfo m!"kernel equality for generated PMP helper: {decl}"
+END
+} > "$work/PmpSlice.lean"
+(cd "$work" && lean -DwarningAsError=true -o PmpSlice.olean PmpSlice.lean)
 cd verification/rv32-sail
+lean -DwarningAsError=true -o "$work/PmpFetch.olean" PmpFetch.lean
 lean -DwarningAsError=true -o "$work/RamEffect.olean" RamEffect.lean
 lean -DwarningAsError=true -o "$work/Registers.olean" Registers.lean
 lean -DwarningAsError=true -o "$work/Words.olean" Words.lean
@@ -127,12 +154,13 @@ lean -DwarningAsError=true -o "$work/Fetch.olean" Fetch.lean
 lean -DwarningAsError=true -o "$work/RamFetch.olean" RamFetch.lean
 lean -DwarningAsError=true -o "$work/RamRoute.olean" RamRoute.lean
 lean -DwarningAsError=true -o "$work/RamSplit.olean" RamSplit.lean
+lean -DwarningAsError=true -o "$work/PmpRead.olean" PmpRead.lean
 lean -DwarningAsError=true --stdin <<'END'
-import RamSplit
+import PmpRead
 import LeanNative.Proofs.AxiomCone
 def generatedRoute (address : BitVec 34) (width : Nat) :=
   LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
-open Lean Elab Command LeanNative.RV32Sail LeanRV32D.RamEffect in
+open Lean Elab Command LeanNative.RV32Sail LeanRV32D.RamEffect LeanRV32D.Functions in
 run_cmd do
   let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst ``generatedRoute) (mkConst ``routeQuery)
     | throwError "MMIO route differs from generated within_mmio_readable"
@@ -169,7 +197,13 @@ run_cmd do
     ``upper_address, ``upper_coherent, ``routed_reads, ``linked_schedule, ``linked_routed, ``Split.aligned, ``Split.order,
     ``Split.single, ``Split.boundaries, ``Split.planned_eq, ``Split.planned_response, ``Split.split_denied,
     ``Split.bits_eq, ``Split.upper_aligned, ``Split.decode_eq, ``Split.reads, ``Split.linked,
-    ``Split.bits_denied, ``Split.shifted_return]
+    ``Split.bits_denied, ``Split.shifted_return, ``StrictPmp.pmpLocked, ``StrictPmp.pmpCheckRWX,
+    ``StrictPmp.pmpCheck, ``StrictPmp.region, ``StrictPmp.allow, ``StrictPmp.deny, ``StrictPmp.crossing,
+    ``StrictPmp.bounds, ``StrictPmp.lastHalf, ``StrictPmp.machineDenied, ``StrictPmp.ReadThen.expose,
+    ``StrictPmp.response, ``StrictPmp.permits_iff, ``Split.onSingle_eq, ``Protected.no_execute,
+    ``Protected.bits_eq, ``Protected.decode_eq, ``Protected.reads, ``Protected.identity_address,
+    ``Protected.flat_window, ``Protected.flat_words, ``Protected.byte_count, ``Protected.linked,
+    ``Protected.revoked_read, ``Protected.revoked_fetch]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

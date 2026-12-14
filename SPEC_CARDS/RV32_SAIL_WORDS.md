@@ -186,6 +186,29 @@ model's own older toolchain is not the replay toolchain.
   physical `0x20002` decodes via two halfwords and is refused as a single
   word with splitting enabled and granule exponent zero. This is a local
   refusal, not generated trap handling or execution of the split loop.
+* `PmpSlice` re-elaborates the pinned generated `pmpLocked`, `pmpCheckRWX`
+  and `pmpCheck` with constructive equality instances. `Kernel.isDefEq`
+  checks each complete function against the imported original. `permits_iff`
+  accepts exactly two unannotated `pmpcfg_n` reads, one `pmpaddr_n` read
+  and a pure `none` result. The answers use one fixed snapshot. Subsequent
+  entries are unconstrained; a search requiring more reads is refused, not
+  interpreted as a Sail access fault. A locked first NAPOT entry with X set
+  (`0x9c`) grants contained 2- and 4-byte instruction reads at every privilege.
+  With X clear (`0x98`) even Machine mode gets `E_Fetch_Access_Fault`.
+  For entry `0x81ff`, the final halfword at `0x20ffe` fits, while the
+  generated PMP check alone faults on a four-byte request there.
+* `Protected.linked` places the PMP check between single-chunk planning
+  and MMIO selection. Each `*_protected` root uses entry `0x81ff` and
+  proves the entire symbol including return fits `[0x20000, 0x21000)`.
+  `flat_words` witnesses identity resolution below CLINT. The execution
+  result also holds for any other resolver satisfying the selected physical
+  windows, alignment, ordinary memory and first-entry containment. Hart,
+  privilege, split attributes and remaining entries are arbitrary. HTIF is
+  disabled. `revoked_fetch` changes only the snapshot's first config byte
+  and proves refusal at the first fixture PC for either schedule, regardless
+  of memory. This compares two snapshots, not a write to a locked CSR.
+  No PMP initialization, later entry search, PMA, translation, trap delivery,
+  `checked_mem_read` loop or installed platform configuration is proved.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
@@ -193,5 +216,5 @@ model's own older toolchain is not the replay toolchain.
   compatibility edits, extraction and model configuration remain trusted.
   Byte grouping, constructor dispatch and scheduling are local. `ClockRuns` uses the
   active-hart PC fragments, not the whole step function, interrupt logic,
-  counters or privilege checks. No full Sail fetch, decoder, trap handling,
+  counters or general privilege checks. No full Sail fetch, decoder, trap handling,
   memory, firmware or silicon claim follows.
