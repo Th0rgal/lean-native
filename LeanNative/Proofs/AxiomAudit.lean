@@ -18,6 +18,7 @@ import LeanNative.Proofs.RV32PairUpdate
 import LeanNative.Semantics.RV32GatherLoop
 import LeanNative.Semantics.RV32FixedCall
 import LeanNative.Proofs.RV32LiteralStores
+import LeanNative.Proofs.RV32ByteStream
 import LeanNative.Semantics.RV32FillSetup
 import LeanNative.Semantics.RV32FillLoop
 import LeanNative.Semantics.RV32FillFinish
@@ -261,6 +262,19 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32LiteralStores.accepts_overwrite
   , ``LeanNative.RV32LiteralStores.rejects_unresolved
   , ``LeanNative.RV32LiteralStores.rejects_wrong_summary
+  , ``LeanNative.RV32ByteStream.read_sound
+  , ``LeanNative.RV32ByteStream.constant_sound
+  , ``LeanNative.RV32ByteStream.advance_sound
+  , ``LeanNative.RV32ByteStream.scan_sound
+  , ``LeanNative.RV32ByteStream.loaded_run
+  , ``LeanNative.RV32ByteStream.accepts_copy
+  , ``LeanNative.RV32ByteStream.accepts_disjoint_reload
+  , ``LeanNative.RV32ByteStream.rejects_read_after_write
+  , ``LeanNative.RV32ByteStream.rejects_permissions
+  , ``LeanNative.RV32ByteStream.rejects_unknown_bases
+  , ``LeanNative.RV32ByteStream.rejects_unknown_source
+  , ``LeanNative.RV32ByteStream.rejects_nonconstant_arithmetic
+  , ``LeanNative.RV32ByteStream.rejects_truncated_store
   , ``LeanNative.RV32FillSetup.call_run
   , ``LeanNative.RV32FillSetup.guard_run
   , ``LeanNative.RV32FillSetup.checked_run
@@ -1702,6 +1716,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32GatherLoop).isPrefixOf name ||
       (`LeanNative.RV32FixedCall).isPrefixOf name ||
       (`LeanNative.RV32LiteralStores).isPrefixOf name ||
+      (`LeanNative.RV32ByteStream).isPrefixOf name ||
       (`LeanNative.RV32FillSetup).isPrefixOf name ||
       (`LeanNative.RV32FillLoop).isPrefixOf name ||
       (`LeanNative.RV32FillFinish).isPrefixOf name ||
