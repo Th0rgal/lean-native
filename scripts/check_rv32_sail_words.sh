@@ -14,8 +14,10 @@ d3a0ab4036f549faf3784f8f322efb974709bb9ce53dd5bb3e250dc3de63517f  LeanRV32D/Base
 e5bf1378558f223db0e1059d14c1f37d7cb96dab012e771bda33978117639a25  LeanRV32D/InstsEnd.lean
 478045e21e3421c8d1f70bb732fd68fb230122d26b3a4f5797a8e312842f3fff  LeanRV32D/PcAccess.lean
 95a22352e93f01cb8aeafd8ed25d6c1f881f47220f68a519fc1d8e671e26c12b  LeanRV32D/Step.lean
+0d19af9bd1edd5f8b4165c8fe8dfa142759f76ff5c264994837f4cdb6d0311f4  LeanRV32D/ZicfilpRegs.lean
+51f3cd7405ad1ee046dd1dd587f812039a952d2884ec4a8a6de383d2946cba55  LeanRV32D/AddrChecks.lean
 END
-  lake build LeanRV32D.BaseInsts
+  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs
 )
 lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone
 work=$(mktemp -d)
@@ -27,6 +29,8 @@ import sys
 
 source = Path(sys.argv[1]).read_text()
 print('''import LeanRV32D.BaseInsts
+import LeanRV32D.ZicfilpRegs
+import Lean
 open Sail Sail.ArchSem
 noncomputable section
 namespace LeanRV32D.Functions
@@ -40,6 +44,36 @@ for name in ['RTYPE', 'ITYPE', 'SHIFTIOP']:
 step = Path(sys.argv[1]).with_name('Step.lean').read_text().splitlines()
 prepare, = [line.strip() for line in step if line.strip() == 'writeReg nextPC (BitVec.addInt (← readReg PC) 4)']
 print('def prepareWord : SailM Unit := do\n  ' + prepare + '\n  pure ()')
+print('open extension ExceptionType')
+clauses = []
+for filename, name, replacement in [
+    ('BaseInsts', 'jump_to', 'jumpProfile (currentlyEnabled : extension → SailM Bool)'),
+    ('ZicfilpRegs', 'update_elp_state', 'updateProfile (currentlyEnabled : extension → SailM Bool)'),
+    ('InstsEnd', 'execute_JALR', 'jalrProfile (jump_to : BitVec 32 → SailM ExecutionResult) '
+     '(update_elp_state : regidx → SailM Unit)'),
+]:
+    text = source if filename == 'InstsEnd' else Path(sys.argv[1]).with_name(filename + '.lean').read_text()
+    marker = f'\ndef {name} '
+    if text.count(marker) != 1:
+        raise ValueError(f'expected unique {name} clause')
+    start = text.index(marker) + len(marker)
+    clauses.append(f'def {replacement} ' + text[start:text.index('\n\n', start)])
+    if name == 'execute_JALR':
+        print(text[start-len(marker):text.index('\n\n', start)])
+print('''
+local instance : BEq (BitVec 1) := ⟨fun left right => left.toNat == right.toNat⟩
+local instance : BEq regidx := ⟨fun left right => match left, right with
+  | .Regidx lhs, .Regidx rhs => lhs.toNat == rhs.toNat⟩''')
+print('\n'.join(clauses))
+print('''open Lean Elab Command in
+run_cmd do
+  let jump := mkApp (mkConst ``jumpProfile) (mkConst ``currentlyEnabled)
+  let update := mkApp (mkConst ``updateProfile) (mkConst ``currentlyEnabled)
+  let jalr := mkApp2 (mkConst ``jalrProfile) jump update
+  for (original, strict) in [(``jump_to, jump), (``update_elp_state, update), (``execute_JALR, jalr)] do
+    let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst original) strict
+      | throwError "kernel equality failed for {original}"
+    logInfo m!"kernel equality with generated lookup: {original}"''')
 print('end LeanRV32D.Functions')
 PY
 (cd "$work" && lean -DwarningAsError=true -o SailWordOps.olean SailWordOps.lean)
@@ -48,15 +82,17 @@ lean -DwarningAsError=true -o "$work/Registers.olean" Registers.lean
 lean -DwarningAsError=true -o "$work/Words.olean" Words.lean
 lean -DwarningAsError=true -o "$work/Body.olean" Body.lean
 lean -DwarningAsError=true -o "$work/Clock.olean" Clock.lean
+lean -DwarningAsError=true -o "$work/Return.olean" Return.lean
 lean -DwarningAsError=true --stdin <<'END'
-import Clock
+import Return
 import LeanNative.Proofs.AxiomCone
 open Lean Elab Command LeanNative.RV32Sail in
 run_cmd do
   let roots := [``ports, ``distinct, ``Runs.bind, ``Runs.deterministic, ``LeanNative.RV32Sail.read,
     ``LeanNative.RV32Sail.write, ``binary, ``alu_registers, ``immediate, ``complement,
     ``shifts, ``xor_chain, ``or_not_xor, ``dispatch_correct, ``actions_correct, ``linked,
-    ``Cell.unique, ``Runs.liftClock, ``prepare, ``commitPC, ``clocked_correct, ``wrong_stride, ``linked_clock]
+    ``Cell.unique, ``Runs.liftClock, ``prepare, ``commitPC, ``clocked_correct, ``wrong_stride, ``linked_clock,
+    ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

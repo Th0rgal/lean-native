@@ -4,8 +4,9 @@ Run `bash scripts/check_rv32_sail_words.sh /path/to/Lean_RV32D` with
 Lean 4.36, Clang/LLD 18 and a built `lean-native` executable. Use the generated RV32D tree from the Verity Signer
 `receipts/sail/README.md` replay at `9e29959`, based on sail-riscv
 `f352d8b70e2ad3d0796c3771c57a42f60138057a`. The script checks selected
-file hashes, the patched sequential interpreter hash and Sail library revision, then extracts just `execute_RTYPE`,
-`execute_ITYPE` and `execute_SHIFTIOP` without rewriting their bodies.
+file hashes, the patched sequential interpreter hash and Sail library revision.
+It extracts the generated `execute_RTYPE`, `execute_ITYPE`, `execute_SHIFTIOP`
+and `execute_JALR` bodies. The return profile is described below.
 
 * `ports` checks the generated reads and writes for all 32 register indices
   against named Sail register effects. Zero reads as zero and ignores writes.
@@ -35,6 +36,27 @@ file hashes, the patched sequential interpreter hash and Sail library revision, 
   `Step.lean`, runs the generated word action and then calls `tick_pc`.
   The local pre-return PC and registers agree for all initial pending PCs.
   `wrong_stride` refutes a two-byte advance at `0xfffffffc` by determinism.
+* `linked_return` requires a checked full-width `jalr x0,x1,0` after the
+  scanned body. For every initial register file with an aligned **masked**
+  link, the scheduled actions retire successfully, `PC` and `nextPC` equal
+  that link, and `a0` contains the source result. The same final register
+  file and unchanged data follow in the local model for any fetch mapping
+  those bytes. Returning to an address inside the image is not a first exit;
+  the separate `Validated.firstExit` requires an aligned external link.
+* `profile` supplies effect-free extension queries: `Ext_Zca` follows the
+  compressed flag, `Ext_Zicfilp` is disabled, any other query raises an
+  error. These are assumptions, not facts about the device. `mask_required`
+  refutes retaining bit zero for link 5. Target 2 selects the alignment
+  exception path without Zca and the success path with Zca. The bank cannot
+  interpret the exception path's privilege read as successful retirement.
+* The script parameterizes the generated jump and landing-pad bodies by
+  extension lookup and the JALR body by those two functions. It uses
+  constructive bit and register equality instances. Before checking proofs,
+  `Kernel.isDefEq` must confirm that substituting the original lookup recovers
+  `jump_to`, `update_elp_state` and the extracted `execute_JALR`. This is a
+  build check, **not** evidence that the actual lookup equals `profile`.
+  The original lookup depends on `sys_enable_experimental_extensions` and
+  `Classical.choice`; neither enters the audited proof roots.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
@@ -42,5 +64,5 @@ file hashes, the patched sequential interpreter hash and Sail library revision, 
   compatibility edits, extraction and model configuration remain trusted.
   Byte decoding, dispatch and scheduling are local. `ClockRuns` uses the
   active-hart PC fragments, not the whole step function, interrupt logic,
-  counters or privilege checks. Only the local machine executes the return.
-  No Sail fetch, trap, memory, return, firmware or silicon claim follows.
+  counters or privilege checks. No full Sail fetch, decoder, trap handling,
+  memory, firmware or silicon claim follows.

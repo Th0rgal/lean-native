@@ -28,7 +28,7 @@ def replay(directory, sail_path=None):
     proof = 'import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32Words\n'
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
-        proof += 'import Clock\n'
+        proof += 'import Return\n'
     proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
@@ -45,6 +45,8 @@ theorem {name}_sail : RV32Sail.BodyResult {name}PC {name}Bytes
     (fun regs => {name} {args}) := RV32Sail.linked {name}_validated (by decide +kernel)
 theorem {name}_clock : RV32Sail.ClockResult {name}PC {name}Bytes
     (fun regs => {name} {args}) := RV32Sail.linked_clock {name}_validated (by decide +kernel)
+theorem {name}_return : RV32Sail.ReturnResult imageUsesRVC {name}PC {name}Bytes
+    (fun regs => {name} {args}) := RV32Sail.linked_return {name}_validated (by decide +kernel) (by decide +kernel)
 '''
     proof += '''
 def wrongBytes := sumEightBytes.set 26 0x05
@@ -89,6 +91,7 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
     if sail_path:
         roots.extend(f'{name}_sail' for name in names)
         roots.extend(f'{name}_clock' for name in names)
+        roots.extend(f'{name}_return' for name in names)
         roots.extend(['wrong_sail', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)
