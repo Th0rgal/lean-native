@@ -74,6 +74,16 @@ and `execute_JALR` bodies. The return profile is described below.
   refute the original source result on the duplicated-register mutant.
   A three-byte word fails. The RV32 shift with bit 5 set falls through to
   the arbitrary tail, not necessarily an architectural illegal-instruction trap.
+* `linked_fetched` checks each word separately, including the final return.
+  The runner receives only fuel, a static `Fetch`, a decoder fallback and
+  the compressed flag. Each iteration reads the current Sail PC, looks up
+  four little-endian bytes there, decodes, prepares nextPC, executes and
+  commits. No instruction list or PC trace is passed to the runner. For
+  every mapping satisfying `Loaded`, all nine fixtures give the same final
+  state and source result as the local run. `missing_high_byte` rules out
+  successful `fetchOne` if byte three is absent, independently of fallback.
+  The map is immutable and pure: no Sail memory effects, translation,
+  privilege, bus faults or fetch exception handling are modeled here.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

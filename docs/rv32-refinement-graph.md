@@ -68,9 +68,11 @@ and composes its generated effects under an explicit Zca/Zicfilp profile,
 matching the loaded local execution through the masked return. `linked_decoded`
 checks the generated ordered decoder prefix through SUB on the entire
 symbol and runs the resulting instructions, for any word-dependent fallback.
-Nine linked leaves replay without individual instruction proofs. The
+`linked_fetched` uses the current PC register to fetch each word through
+an arbitrary loaded static map, including the return. Nine linked leaves
+replay without individual instruction proofs. The
 [spec card](../SPEC_CARDS/RV32_SAIL_WORDS.md) records the extension assumptions,
-trusted extraction and missing fetch and full-machine correspondence.
+trusted extraction and missing architectural memory and full-machine correspondence.
 
 The pinned compiler's `verification/sail-riscv-bridge/SailRiscvBridge/Bisimulation.lean` contains substantive RV64 results, including `rv64_xlen_params`, `riscvDivU64Spec_bisim_sail` and `rv64PtWalkSv39_bisim_sail`. Their width and machine configuration matter. LeanKey separately checks generated RV32D sources and a pinned Sail library in `scripts/check_sail_values.sh`, extracts a fragment, and checks `verification/SailValues.lean`. Examples include `clw_fields`, `clw_expansion`, `mul_high`, `jal_effect`, `signed_effect` and `return_effect`. For example, `jal_effect` abstracts the jump action as a parameter.
 

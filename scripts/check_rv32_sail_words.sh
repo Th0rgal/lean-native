@@ -89,8 +89,9 @@ lean -DwarningAsError=true -o "$work/Body.olean" Body.lean
 lean -DwarningAsError=true -o "$work/Clock.olean" Clock.lean
 lean -DwarningAsError=true -o "$work/Return.olean" Return.lean
 lean -DwarningAsError=true -o "$work/Decode.olean" Decode.lean
+lean -DwarningAsError=true -o "$work/Fetch.olean" Fetch.lean
 lean -DwarningAsError=true --stdin <<'END'
-import Decode
+import Fetch
 import LeanNative.Proofs.AxiomCone
 open Lean Elab Command LeanNative.RV32Sail in
 run_cmd do
@@ -100,7 +101,8 @@ run_cmd do
     ``Cell.unique, ``Runs.liftClock, ``prepare, ``commitPC, ``clocked_correct, ``wrong_stride, ``linked_clock,
     ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return,
     ``execute_expected, ``run_expected, ``schedule_eq, ``linked_decoded, ``high_shift_falls_through,
-    ``DecodedResult.agree, ``truncated_rejected]
+    ``DecodedResult.agree, ``truncated_rejected, ``fetch_one, ``fetched_run, ``linked_fetched,
+    ``missing_high_byte]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
