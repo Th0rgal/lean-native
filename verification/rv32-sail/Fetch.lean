@@ -40,16 +40,18 @@ noncomputable def decodeAt (compressed : Bool) (fetch : Fetch) (tail : BitVec 32
 noncomputable def fetchOne (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 → SailM instruction) : SailM instruction := do
   decodeAt compressed fetch tail (UInt32.ofBitVec (← readReg Register.PC))
 
-noncomputable def fetched (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 → SailM instruction) :
-    Nat → SailM (List ExecutionResult)
+noncomputable def drive (compressed : Bool) (next : SailM instruction) : Nat → SailM (List ExecutionResult)
   | 0 => pure []
   | fuel + 1 => do
-    let inst ← fetchOne compressed fetch tail
+    let inst ← next
     prepareWord
     let status ← executeDecoded compressed inst
     tick_pc ()
-    let results ← fetched compressed fetch tail fuel
+    let results ← drive compressed next fuel
     pure (status :: results)
+
+noncomputable def fetched (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 → SailM instruction) :=
+  drive compressed (fetchOne compressed fetch tail)
 
 variable {fetch : Fetch} {pc : UInt32} {bytes : List UInt8} {compressed : Bool}
 
@@ -93,7 +95,7 @@ theorem fetched_run (block : List Assignment) (entry : aligned compressed pc) (l
     unfold Matches at matched
     split at matched <;> try contradiction
     obtain ⟨readInst, _⟩ := fetch_one entry matched.1 loaded matched.2 regs pending tail
-    rw [List.length_nil, fetched]
+    rw [List.length_nil, fetched, drive]
     apply Effects.bind readInst
     apply Effects.bind (prepare _ _)
     apply Effects.bind (return_correct ⟨pc, regs⟩ _ valid)
@@ -106,7 +108,7 @@ theorem fetched_run (block : List Assignment) (entry : aligned compressed pc) (l
     cases same
     obtain ⟨first, others⟩ := Bool.and_eq_true_iff.mp ok
     obtain ⟨readInst, mapped⟩ := fetch_one entry matched.1 loaded matched.2.1 regs pending tail
-    rw [List.length_cons, fetched, List.replicate_succ]
+    rw [List.length_cons, fetched, drive, List.replicate_succ]
     apply Effects.bind readInst
     apply Effects.bind (prepare _ _)
     rw [execute_expected compressed head first]

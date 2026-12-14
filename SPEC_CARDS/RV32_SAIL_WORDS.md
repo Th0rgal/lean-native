@@ -110,7 +110,25 @@ model's own older toolchain is not the replay toolchain.
   and connects the two runs for every permitted backing, with unchanged
   final data. `missing_byte` and `writable_byte` exclude successful `fetchOne`
   if any byte is absent or writable, even with correct backing values. Only the
-  local runner recomputes the view; generated memory effects remain open.
+  local runner recomputes the view.
+* `RamEffect` imports the generated `LeanRV32D.PhysMemInterface` directly.
+  `rawRead` exposes the actual `read_ram` free-monad request at any 34-bit
+  physical address. `fetchRead` proves the little-endian response round trip
+  at widths 1, 2 and 4 and `Error.Exit` on denial. `serve` handles one raw
+  memory effect. Its local immutable responder accepts only untagged plain
+  instruction reads of 2 or 4 bytes, rejecting missing bytes and other kinds.
+  `denied_high` and `wrong_kind` exercise the two rejection paths.
+* `FetchedResult.ram` checks all nine functions through `ramFetched` for
+  both Ziccif settings. Each live PC selects one aligned word read with
+  Ziccif, otherwise a low halfword and, for full words, a high halfword
+  resolved separately at PC+2. `ram_decode_eq` proves equality to `decodeAt`
+  even on missing bytes. This is equality of interpreted results, not bus
+  traces. `Coherent` assumes a total resolver whose four physical bytes
+  at every virtual start agree with the static view, including absence.
+  `coherent_witness` uses periodic mirroring, not a proposed device mapping.
+  The local scheduler supplies plain read flags and handles memory before
+  `ClockRuns`; it does not execute generated `fetch_bytes`, translation,
+  PMP, MMIO selection, architectural faults or the full generated `fetch`.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

@@ -28,7 +28,7 @@ def replay(directory, sail_path=None):
     proof = 'import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32Words\n'
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
-        proof += 'import Fetch\n'
+        proof += 'import RamFetch\n'
     proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
@@ -55,6 +55,8 @@ theorem {name}_fetched : RV32Sail.FetchedResult imageUsesRVC {name}PC {name}Byte
       (by decide +kernel) (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
 theorem {name}_live : RV32Sail.LiveResult imageUsesRVC {name}PC {name}Bytes
     (fun regs => {name} {args}) := {name}_fetched.live {name}_validated.witness
+theorem {name}_ram : RV32Sail.RamResult imageUsesRVC {name}PC {name}Bytes
+    (fun regs => {name} {args}) := {name}_fetched.ram {name}_validated.witness
 '''
     proof += '''
 def wrongBytes := sumEightBytes.set 26 0x05
@@ -121,6 +123,7 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
         roots.extend(f'{name}_decoded' for name in names)
         roots.extend(f'{name}_fetched' for name in names)
         roots.extend(f'{name}_live' for name in names)
+        roots.extend(f'{name}_ram' for name in names)
         roots.extend(['wrong_sail', 'wrong_decoded', 'wrong_fetched', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)

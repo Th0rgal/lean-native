@@ -34,7 +34,7 @@ e5bf1378558f223db0e1059d14c1f37d7cb96dab012e771bda33978117639a25  LeanRV32D/Inst
 0d19af9bd1edd5f8b4165c8fe8dfa142759f76ff5c264994837f4cdb6d0311f4  LeanRV32D/ZicfilpRegs.lean
 51f3cd7405ad1ee046dd1dd587f812039a952d2884ec4a8a6de383d2946cba55  LeanRV32D/AddrChecks.lean
 END
-  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes
+  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.PhysMemInterface
 )
 lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded
 work=$(mktemp -d)
@@ -99,6 +99,7 @@ PY
 python3 -B scripts/extract_rv32_sail_decoder.py "$model/LeanRV32D" > "$work/SailDecode.lean"
 (cd "$work" && lean -DwarningAsError=true -o SailDecode.olean SailDecode.lean)
 cd verification/rv32-sail
+lean -DwarningAsError=true -o "$work/RamEffect.olean" RamEffect.lean
 lean -DwarningAsError=true -o "$work/Registers.olean" Registers.lean
 lean -DwarningAsError=true -o "$work/Words.olean" Words.lean
 lean -DwarningAsError=true -o "$work/Body.olean" Body.lean
@@ -106,10 +107,11 @@ lean -DwarningAsError=true -o "$work/Clock.olean" Clock.lean
 lean -DwarningAsError=true -o "$work/Return.olean" Return.lean
 lean -DwarningAsError=true -o "$work/Decode.olean" Decode.lean
 lean -DwarningAsError=true -o "$work/Fetch.olean" Fetch.lean
+lean -DwarningAsError=true -o "$work/RamFetch.olean" RamFetch.lean
 lean -DwarningAsError=true --stdin <<'END'
-import Fetch
+import RamFetch
 import LeanNative.Proofs.AxiomCone
-open Lean Elab Command LeanNative.RV32Sail in
+open Lean Elab Command LeanNative.RV32Sail LeanRV32D.RamEffect in
 run_cmd do
   let roots := [``ports, ``distinct, ``Runs.bind, ``Runs.deterministic, ``LeanNative.RV32Sail.read,
     ``LeanNative.RV32Sail.write, ``binary, ``alu_registers, ``immediate, ``complement,
@@ -120,7 +122,10 @@ run_cmd do
     ``DecodedResult.agree, ``truncated_rejected, ``fetch_one, ``fetched_run, ``linked_fetched,
     ``compressed_rejected, ``misaligned_word, ``missing_byte, ``missing_high_byte, ``loaded_view,
     ``FetchedResult.live, ``FetchedResult.agree,
-    ``writable_byte, ``writable_high_byte]
+    ``writable_byte, ``writable_high_byte, ``rawRead, ``denied, ``round1, ``round2, ``round4,
+    ``LeanRV32D.RamEffect.success, ``fetchRead, ``xorBytes, ``xorResponse,
+    ``read_response, ``read_half, ``read_word, ``denied_high, ``wrong_kind, ``coherent_witness,
+    ``ram_decode_eq, ``ram_fetched_eq, ``FetchedResult.ram]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
