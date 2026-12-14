@@ -64,6 +64,7 @@ print('def prepareWord : SailM Unit := do\n  ' + prepare + '\n  pure ()')
 print('open extension ExceptionType')
 clauses = []
 for filename, name, replacement in [
+    ('Fetch', 'isRVC', 'rvcProfile (currentlyEnabled : extension → SailM Bool)'),
     ('BaseInsts', 'jump_to', 'jumpProfile (currentlyEnabled : extension → SailM Bool)'),
     ('ZicfilpRegs', 'update_elp_state', 'updateProfile (currentlyEnabled : extension → SailM Bool)'),
     ('InstsEnd', 'execute_JALR', 'jalrProfile (jump_to : BitVec 32 → SailM ExecutionResult) '
@@ -75,10 +76,10 @@ for filename, name, replacement in [
         raise ValueError(f'expected unique {name} clause')
     start = text.index(marker) + len(marker)
     clauses.append(f'def {replacement} ' + text[start:text.index('\n\n', start)])
-    if name == 'execute_JALR':
+    if name in ('execute_JALR', 'isRVC'):
         print(text[start-len(marker):text.index('\n\n', start)])
 print('''
-local instance : BEq (BitVec 1) := ⟨fun left right => left.toNat == right.toNat⟩
+local instance {width : Nat} : BEq (BitVec width) := ⟨fun left right => left.toNat == right.toNat⟩
 local instance : BEq regidx := ⟨fun left right => match left, right with
   | .Regidx lhs, .Regidx rhs => lhs.toNat == rhs.toNat⟩''')
 print('\n'.join(clauses))
@@ -87,7 +88,8 @@ run_cmd do
   let jump := mkApp (mkConst ``jumpProfile) (mkConst ``currentlyEnabled)
   let update := mkApp (mkConst ``updateProfile) (mkConst ``currentlyEnabled)
   let jalr := mkApp2 (mkConst ``jalrProfile) jump update
-  for (original, strict) in [(``jump_to, jump), (``update_elp_state, update), (``execute_JALR, jalr)] do
+  let rvc := mkApp (mkConst ``rvcProfile) (mkConst ``currentlyEnabled)
+  for (original, strict) in [(``isRVC, rvc), (``jump_to, jump), (``update_elp_state, update), (``execute_JALR, jalr)] do
     let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst original) strict
       | throwError "kernel equality failed for {original}"
     logInfo m!"kernel equality with generated lookup: {original}"''')
@@ -116,7 +118,8 @@ run_cmd do
     ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return,
     ``execute_expected, ``run_expected, ``schedule_eq, ``linked_decoded, ``high_shift_falls_through,
     ``DecodedResult.agree, ``truncated_rejected, ``fetch_one, ``fetched_run, ``linked_fetched,
-    ``missing_byte, ``missing_high_byte, ``loaded_view, ``FetchedResult.live, ``FetchedResult.agree,
+    ``compressed_rejected, ``misaligned_word, ``missing_byte, ``missing_high_byte, ``loaded_view,
+    ``FetchedResult.live, ``FetchedResult.agree,
     ``writable_byte, ``writable_high_byte]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root

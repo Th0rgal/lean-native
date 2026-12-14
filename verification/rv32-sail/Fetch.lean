@@ -8,11 +8,14 @@ namespace LeanNative.RV32Sail
 
 open LeanRV32D LeanRV32D.Functions RV32Leaf RV32Scalar RV32Block RV32Words Sail.ArchSem
 
+def FullWord (low second : UInt8) : Prop :=
+  ∀ compressed, rvcProfile (profile compressed) (second.toBitVec ++ low.toBitVec) = pure false
+
 def Matches : List Assignment → List UInt8 → Prop
-  | [], [low, second, third, high] => ∀ tail, decodePrefix decodeProfile tail
+  | [], [low, second, third, high] => FullWord low second ∧ ∀ tail, decodePrefix decodeProfile tail
       (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec) = pure (.JALR (0, index 1, index 0))
   | head :: rest, low :: second :: third :: high :: bytes =>
-    (∀ tail, decodePrefix decodeProfile tail
+    FullWord low second ∧ (∀ tail, decodePrefix decodeProfile tail
       (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec) = pure (expected head)) ∧
     Matches rest bytes
   | _, _ => False
@@ -22,21 +25,26 @@ def MappedWords (pc : UInt32) (bytes : List UInt8) : Prop :=
   | some block => Matches block bytes
   | none => False
 
-noncomputable def decodeAt (fetch : Fetch) (tail : BitVec 32 → SailM instruction) (pc : UInt32) : SailM instruction :=
+noncomputable def decodeAt (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 → SailM instruction)
+    (pc : UInt32) : SailM instruction :=
   match fetch (pc + 3), fetch (pc + 2), fetch (pc + 1), fetch pc with
   | some high, some third, some second, some low =>
     let word := high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec
-    decodePrefix decodeProfile (tail word) word
+    if pc.toNat % (if compressed then 2 else 4) = 0 then do
+      if ← rvcProfile (profile compressed) (second.toBitVec ++ low.toBitVec) then
+        throw Sail.Error.Exit
+      else decodePrefix decodeProfile (tail word) word
+    else throw Sail.Error.Exit
   | _, _, _, _ => throw Sail.Error.Exit
 
-noncomputable def fetchOne (fetch : Fetch) (tail : BitVec 32 → SailM instruction) : SailM instruction := do
-  decodeAt fetch tail (UInt32.ofBitVec (← readReg Register.PC))
+noncomputable def fetchOne (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 → SailM instruction) : SailM instruction := do
+  decodeAt compressed fetch tail (UInt32.ofBitVec (← readReg Register.PC))
 
 noncomputable def fetched (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 → SailM instruction) :
     Nat → SailM (List ExecutionResult)
   | 0 => pure []
   | fuel + 1 => do
-    let inst ← fetchOne fetch tail
+    let inst ← fetchOne compressed fetch tail
     prepareWord
     let status ← executeDecoded compressed inst
     tick_pc ()
@@ -46,11 +54,12 @@ noncomputable def fetched (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 
 variable {fetch : Fetch} {pc : UInt32} {bytes : List UInt8} {compressed : Bool}
 
 theorem fetch_one {low second third high : UInt8} {inst : instruction}
+    (entry : aligned compressed pc) (width : FullWord low second)
     (loaded : Loaded fetch pc (low :: second :: third :: high :: bytes))
     (decoded : ∀ tail, decodePrefix decodeProfile tail
       (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec) = pure inst)
     (regs : Reg → UInt32) (pending : UInt32) (tail : BitVec 32 → SailM instruction) :
-    ClockRuns (fetchOne fetch tail) ⟨⟨pc, regs⟩, pending⟩ inst ⟨⟨pc, regs⟩, pending⟩ ∧
+    ClockRuns (fetchOne compressed fetch tail) ⟨⟨pc, regs⟩, pending⟩ inst ⟨⟨pc, regs⟩, pending⟩ ∧
       Loaded fetch (pc + 4) bytes := by
   simp only [Loaded, UInt32.add_assoc, UInt32.reduceAdd] at loaded
   refine ⟨?_, loaded.2.2.2.2⟩
@@ -58,10 +67,20 @@ theorem fetch_one {low second third high : UInt8} {inst : instruction}
   have readPC : ClockRuns (readReg Register.PC) ⟨⟨pc, regs⟩, pending⟩ pc.toBitVec ⟨⟨pc, regs⟩, pending⟩ :=
     .read Cell.pc ⟨.PC, rfl⟩ rfl (fun value => pure value) .done
   apply Effects.bind readPC
-  simp only [decodeAt, UInt32.ofBitVec_toBitVec, loaded.1, loaded.2.1, loaded.2.2.1, loaded.2.2.2.1, decoded]
+  unfold aligned at entry
+  simp only [decodeAt, UInt32.ofBitVec_toBitVec, loaded.1, loaded.2.1, loaded.2.2.1, loaded.2.2.2.1,
+    entry, ite_true, width compressed, decoded]
   exact .done
 
-theorem fetched_run (block : List Assignment) (loaded : Loaded fetch pc bytes)
+theorem compressed_rejected (tail : BitVec 32 → SailM instruction) :
+    decodeAt true (image 0 [1, 0, 0x67, 0x80]) tail 0 = throw Sail.Error.Exit := by rfl
+
+theorem misaligned_word (tail : BitVec 32 → SailM instruction) :
+    decodeAt false (image 2 [0x67, 0x80, 0, 0]) tail 2 = throw Sail.Error.Exit ∧
+    decodeAt true (image 2 [0x67, 0x80, 0, 0]) tail 2 = pure (.JALR (0, index 1, index 0)) := by
+  exact ⟨rfl, rfl⟩
+
+theorem fetched_run (block : List Assignment) (entry : aligned compressed pc) (loaded : Loaded fetch pc bytes)
     (matched : Matches block bytes) (ok : block.all (fun assign => supported assign.action) = true)
     (regs : Reg → UInt32) (pending : UInt32) (tail : BitVec 32 → SailM instruction)
     (valid : aligned compressed (block.foldl (update (fun _ => 0)) regs 1 &&& 0xfffffffe)) :
@@ -73,7 +92,7 @@ theorem fetched_run (block : List Assignment) (loaded : Loaded fetch pc bytes)
   | nil =>
     unfold Matches at matched
     split at matched <;> try contradiction
-    obtain ⟨readInst, _⟩ := fetch_one loaded matched regs pending tail
+    obtain ⟨readInst, _⟩ := fetch_one entry matched.1 loaded matched.2 regs pending tail
     rw [List.length_nil, fetched]
     apply Effects.bind readInst
     apply Effects.bind (prepare _ _)
@@ -86,14 +105,16 @@ theorem fetched_run (block : List Assignment) (loaded : Loaded fetch pc bytes)
     rename_i same
     cases same
     obtain ⟨first, others⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨readInst, mapped⟩ := fetch_one loaded matched.1 regs pending tail
+    obtain ⟨readInst, mapped⟩ := fetch_one entry matched.1 loaded matched.2.1 regs pending tail
     rw [List.length_cons, fetched, List.replicate_succ]
     apply Effects.bind readInst
     apply Effects.bind (prepare _ _)
     rw [execute_expected compressed head first]
     apply Effects.bind ((dispatch_correct pc regs head first).liftClock (pc + 4))
     apply Effects.bind (commitPC _ _)
-    apply Effects.bind (ih mapped matched.2 others _ _ valid)
+    have next : aligned compressed (pc + 4) := by
+      cases compressed <;> simp [aligned, UInt32.toNat_add] at entry ⊢ <;> omega
+    apply Effects.bind (ih next mapped matched.2.2 others _ _ valid)
     exact .done
 
 def FetchedResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
@@ -134,7 +155,7 @@ theorem linked_fetched {count : Nat} {source : WordFn count} (proof : Validated 
     exact full.2.symm.trans eq
   rw [← link, same]
   rw [← link, same] at valid
-  exact fetched_run block loaded mapped ok regs pending tail valid
+  exact fetched_run block proof.entry loaded mapped ok regs pending tail valid
 
 theorem FetchedResult.agree {left right : (Reg → UInt32) → UInt32}
     (first : FetchedResult compressed pc bytes left) (second : FetchedResult compressed pc bytes right)
@@ -153,9 +174,9 @@ theorem FetchedResult.agree {left right : (Reg → UInt32) → UInt32}
 theorem missing_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
     (missing : fetch start.cpu.pc = none ∨ fetch (start.cpu.pc + 1) = none ∨
       fetch (start.cpu.pc + 2) = none ∨ fetch (start.cpu.pc + 3) = none) (inst : instruction) :
-    ¬ ClockRuns (fetchOne fetch tail) start inst final := by
+    ¬ ClockRuns (fetchOne compressed fetch tail) start inst final := by
   intro claimed
-  generalize eq : fetchOne fetch tail = action at claimed
+  generalize eq : fetchOne compressed fetch tail = action at claimed
   cases claimed with
   | read cell slot mapped next rest =>
     change cell.port = some slot at mapped
@@ -164,7 +185,7 @@ theorem missing_byte (start final : Machine) (tail : BitVec 32 → SailM instruc
     have same : cell = Cell.pc := Cell.unique _ _ (by rw [mapped]; rfl)
     subst cell
     cases mapped
-    change ClockRuns (decodeAt fetch tail start.cpu.pc) start inst final at rest
+    change ClockRuns (decodeAt compressed fetch tail start.cpu.pc) start inst final at rest
     unfold decodeAt at rest
     split at rest
     · rename_i high third second low highEq thirdEq secondEq lowEq
@@ -175,7 +196,7 @@ theorem missing_byte (start final : Machine) (tail : BitVec 32 → SailM instruc
 
 theorem missing_high_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
     (missing : fetch (start.cpu.pc + 3) = none) (inst : instruction) :
-    ¬ ClockRuns (fetchOne fetch tail) start inst final :=
+    ¬ ClockRuns (fetchOne compressed fetch tail) start inst final :=
   missing_byte start final tail (.inr (.inr (.inr missing))) inst
 
 open RV32Memory in
@@ -230,14 +251,14 @@ theorem writable_byte (start final : Machine) (tail : BitVec 32 → SailM instru
     (executable allowed : RV32Memory.Writable) (data : RV32Memory.Bytes)
     (writable : allowed start.cpu.pc = true ∨ allowed (start.cpu.pc + 1) = true ∨
       allowed (start.cpu.pc + 2) = true ∨ allowed (start.cpu.pc + 3) = true) (inst : instruction) :
-    ¬ ClockRuns (fetchOne (RV32Memory.executableView executable allowed data) tail) start inst final := by
+    ¬ ClockRuns (fetchOne compressed (RV32Memory.executableView executable allowed data) tail) start inst final := by
   apply missing_byte
   rcases writable with access | access | access | access <;> simp [RV32Memory.executableView, access]
 
 theorem writable_high_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
     (executable allowed : RV32Memory.Writable) (data : RV32Memory.Bytes)
     (writable : allowed (start.cpu.pc + 3) = true) (inst : instruction) :
-    ¬ ClockRuns (fetchOne (RV32Memory.executableView executable allowed data) tail) start inst final :=
+    ¬ ClockRuns (fetchOne compressed (RV32Memory.executableView executable allowed data) tail) start inst final :=
   writable_byte start final tail executable allowed data (.inr (.inr (.inr writable))) inst
 
 end LeanNative.RV32Sail

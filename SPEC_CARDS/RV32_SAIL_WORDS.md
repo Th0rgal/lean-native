@@ -84,7 +84,16 @@ model's own older toolchain is not the replay toolchain.
   The runner receives only fuel, a static `Fetch`, a decoder fallback and
   the compressed flag. Each iteration reads the current Sail PC, looks up
   four little-endian bytes there, decodes, prepares nextPC, executes and
-  commits. No instruction list or PC trace is passed to the runner. For
+  commits. Before decoding, `decodeAt` requires PC alignment (two bytes
+  with Zca, four otherwise) and runs the extracted `isRVC` with the
+  profiled lookup. The replay checks kernel equality when the generated
+  lookup is restored. `Matches` certifies the full-width path for either
+  flag. The entry alignment comes from `Validated` and is preserved by
+  four-byte advances. A compressed halfword with Zca fails closed, not a
+  simulated trap. The same full-width return at address 2 is rejected
+  without Zca and accepted with it. Four bytes are still looked up together;
+  this does not model the generated fetch transaction order.
+  No instruction list or PC trace is passed to the runner. For
   every mapping satisfying `Loaded`, all nine fixtures give the same final
   state and source result as the local run. `FetchedResult.agree` uses a
   common loaded mapping and deterministic effects to refute the duplicated
