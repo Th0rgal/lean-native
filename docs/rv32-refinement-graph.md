@@ -56,6 +56,12 @@ GitHub reported **open, draft, unmerged**, head `9e00ad2e8eea190a9215c242c30cc55
 
 ## Sail and the last edge
 
+`verification/rv32-sail` interprets the generated RV32D register effects
+for a subset of word operations. `Runs.deterministic` and `Runs.bind`
+give uniqueness and composition for this register-only relation. The
+[spec card](../SPEC_CARDS/RV32_SAIL_WORDS.md) separates register action
+agreement from PC, decode, fetch and full architectural execution.
+
 The pinned compiler's `verification/sail-riscv-bridge/SailRiscvBridge/Bisimulation.lean` contains substantive RV64 results, including `rv64_xlen_params`, `riscvDivU64Spec_bisim_sail` and `rv64PtWalkSv39_bisim_sail`. Their width and machine configuration matter. LeanKey separately checks generated RV32D sources and a pinned Sail library in `scripts/check_sail_values.sh`, extracts a fragment, and checks `verification/SailValues.lean`. Examples include `clw_fields`, `clw_expansion`, `mul_high`, `jal_effect`, `signed_effect` and `return_effect`. For example, `jal_effect` abstracts the jump action as a parameter.
 
 The missing compositional edge is a state relation under which each supported byte fetch, decode and step of `RV32Memory.run` agrees with the configured Sail machine, including memory permissions, faults, control transfers and platform effects, followed by iteration over the linked entry's execution. Field equalities, value lemmas and instruction effects discharge pieces of that obligation. Neither the RV64 bridge nor an emulator trace supplies the RV32 run theorem. Startup mapping, interrupts, MMIO and device behavior would also need explicit platform assumptions to carry a Sail result to a board.
