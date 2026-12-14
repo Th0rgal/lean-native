@@ -11,6 +11,10 @@ private def offsets (index : Nat) := 3 - 2 * index
 
 theorem reversed_pair : checkImage 2 sample 10 11 offsets 2 = true := by decide +kernel
 
+theorem last_use :
+    checkImage 2 ((sample.set 9 0x45).set 14 0xa5) 10 11 offsets 2 = true ∧
+    checkImage 2 ((sample.set 1 0x45).set 6 0xa5) 10 11 offsets 2 = false := by decide +kernel
+
 theorem reject_mutants :
     checkImage 2 (sample.set 10 0x25) 10 11 offsets 2 = false ∧
     checkImage 2 (sample.set 12 0x23) 10 11 offsets 2 = false ∧

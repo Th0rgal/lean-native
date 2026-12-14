@@ -214,6 +214,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32Gather.execute
   , ``LeanNative.RV32Gather.Progress.output
   , ``LeanNative.RV32Gather.reversed_pair
+  , ``LeanNative.RV32Gather.last_use
   , ``LeanNative.RV32Gather.reject_mutants
   , ``LeanNative.RV32CopyRange.copy_correct
   , ``LeanNative.RV32CopyRange.copy_two_checked

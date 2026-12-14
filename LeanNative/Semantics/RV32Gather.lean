@@ -11,7 +11,7 @@ def scan (source target : Reg) (offset : Nat → Nat) : Nat → Nat → UInt32 �
   | remaining + 1, index, pc, bytes =>
     let fetch := image pc (bytes.take 8)
     let tmp := scratchAt fetch pc
-    decide (temporary tmp = true ∧ tmp ≠ source ∧ tmp ≠ target ∧ offset index < 2048 ∧ index < 2048) &&
+    decide (temporary tmp = true ∧ (tmp ≠ source ∨ remaining = 0) ∧ tmp ≠ target ∧ offset index < 2048 ∧ index < 2048) &&
     RV32ByteCopy.check fetch pc ⟨source, tmp, UInt32.ofNat (offset index)⟩ ⟨target, tmp, UInt32.ofNat index⟩ &&
     scan source target offset remaining (index + 1) (pc + 8) (bytes.drop 8)
 
@@ -34,8 +34,9 @@ structure Inputs (start : Machine) (source target : Reg) (offset : Nat → Nat) 
     writable (addr (start.cpu.read target) pos) = true
 
 structure Progress (start current : Machine) (source target : Reg) (offset : Nat → Nat)
-    (src : ByteArray) (index : Nat) : Prop where
-  regs : ∀ reg, temporary reg = false ∨ reg = source ∨ reg = target → current.cpu.read reg = start.cpu.read reg
+    (src : ByteArray) (index count : Nat) : Prop where
+  regs : ∀ reg, temporary reg = false ∨ (reg = source ∧ index < count) ∨ reg = target →
+    current.cpu.read reg = start.cpu.read reg
   memory : MappedPrefix start.data current.data (start.cpu.read target) index (fun pos => src.data.getD (offset pos) 0)
 
 theorem split_loaded {pc : UInt32} (loaded : Loaded fetch pc bytes) :
@@ -54,11 +55,11 @@ theorem split_loaded {pc : UInt32} (loaded : Loaded fetch pc bytes) :
     simpa only [UInt32.ofNat_add, UInt32.add_assoc, show UInt32.ofNat 8 = 8 by rfl] using loaded _ _ found
 
 theorem scan_correct (input : Inputs start source target offset count src readable writable)
-    (inv : Progress start current source target offset src index) (extent : index + remaining = count)
+    (inv : Progress start current source target offset src index count) (extent : index + remaining = count)
     (loaded : Loaded fetch current.cpu.pc bytes)
     (valid : scan source target offset remaining index current.cpu.pc bytes = true) :
     ∃ final, RV32Permissions.run fetch readable writable (remaining * 2) current = some final ∧
-      final.cpu.pc = current.cpu.pc + UInt32.ofNat (remaining * 8) ∧ Progress start final source target offset src count := by
+      final.cpu.pc = current.cpu.pc + UInt32.ofNat (remaining * 8) ∧ Progress start final source target offset src count count := by
   induction remaining generalizing index current bytes with
   | zero =>
     simp only [Nat.add_zero] at extent
@@ -74,12 +75,12 @@ theorem scan_correct (input : Inputs start source target offset count src readab
     obtain ⟨inside, readOK, writeOK⟩ := input.access index more
     have nz : tmp ≠ 0 := (of_decide_eq_true decoded).1
     have step := RV32Permissions.validate (start := current) decoded
-      (by unfold Load.address addr; rw [inv.regs source (.inr (.inl rfl))])
+      (by unfold Load.address addr; rw [inv.regs source (.inr (.inl ⟨rfl, more⟩))])
       (by rw [RV32ByteCopy.destination_eq _ _ _ nz, ite_eq_right (Ne.symm toTarget)]
           unfold Store.address addr; rw [inv.regs target (.inr (.inr rfl))]) readOK writeOK
     let next := RV32ByteCopy.result current tmp (addr (start.cpu.read source) (offset index))
       (addr (start.cpu.read target) index)
-    have advanced : Progress start next source target offset src (index + 1) := by
+    have advanced : Progress start next source target offset src (index + 1) count := by
       constructor
       · intro reg keep
         have other : reg ≠ tmp := by
@@ -87,9 +88,12 @@ theorem scan_correct (input : Inputs start source target offset count src readab
           subst reg
           rcases keep with saved | same | same
           · simp [saved] at temp
-          · exact fromSource same
+          · have last := fromSource.resolve_left (fun different => different same.1)
+            have := same.2
+            omega
           · exact toTarget same
-        exact (RV32ByteCopy.reg_frame _ _ _ _ reg other).trans (inv.regs reg keep)
+        refine (RV32ByteCopy.reg_frame _ _ _ _ reg other).trans (inv.regs reg ?_)
+        exact keep.imp_right (fun rest => rest.imp_left (fun same => ⟨same.1, more⟩))
       · have value : current.data (addr (start.cpu.read source) (offset index)) = src.data.getD (offset index) 0 := by
           rw [inv.memory.frame _ (by rw [addr_nat input.mapped.fits inside]; have := input.apart; omega)]
           have atByte := input.mapped.byte _ inside
@@ -112,7 +116,7 @@ theorem execute {pc : UInt32} (valid : checkImage pc bytes source target offset 
     (loaded : Loaded fetch pc bytes) (entry : start.cpu.pc = pc)
     (input : Inputs start source target offset count src readable writable) :
     ∃ final, RV32Permissions.run fetch readable writable (count * 2) start = some final ∧
-      final.cpu.pc = pc + UInt32.ofNat bytes.length ∧ Progress start final source target offset src count ∧
+      final.cpu.pc = pc + UInt32.ofNat bytes.length ∧ Progress start final source target offset src count count ∧
       Represents final.data (start.cpu.read source) src ∧
       (CodeBacked fetch writable start.data → CodeBacked fetch writable final.data) := by
   subst pc
@@ -127,7 +131,7 @@ theorem execute {pc : UInt32} (valid : checkImage pc bytes source target offset 
   exact input.mapped.byte index inside
 
 theorem Progress.output {final : Machine} {result : ByteArray}
-    (progress : Progress start final source target offset src count)
+    (progress : Progress start final source target offset src count count)
     (fits : (start.cpu.read target).toNat + count ≤ 2 ^ 32)
     (size : result.size = count)
     (values : ∀ pos, pos < count → result.data.getD pos 0 = src.data.getD (offset pos) 0) :
