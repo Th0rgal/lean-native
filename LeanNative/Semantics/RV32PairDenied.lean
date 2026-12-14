@@ -133,7 +133,7 @@ theorem pair_denied (checked : checkPair code pc bits = true)
       11 * (len.toNat - index.toNat) by split <;> omega)
   rw [eq, Nat.add_assoc, run_append before, Nat.add_comm 1, run, failed, Option.bind_none]
 
-private theorem pair_scan (base src dst index len : UInt32) (readable writable : Writable) :
+theorem pair_scan (base src dst index len : UInt32) (readable writable : Writable) :
     (∀ pos : UInt32, index ≤ pos → pos < len → ¬PairDenied base src dst pos readable writable) ∨
     ∃ stop : UInt32, index ≤ stop ∧ stop < len ∧ PairDenied base src dst stop readable writable ∧
       ∀ pos : UInt32, index ≤ pos → pos < stop → ¬PairDenied base src dst pos readable writable := by

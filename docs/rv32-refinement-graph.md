@@ -215,7 +215,11 @@ and reusing `iterate_forward` with independent advancing offsets. The
 application combines both checks on one link. `checkPair_loaded` and
 `pair_failure` characterize permission denial inside the paired body.
 `pair_denied` locates the first failed access and exact committed prefix,
-not an atomic rollback or a trap handler. Separately, `RV32PairIndex`
+not an atomic rollback or a trap handler. `loaded_pair_failure` lifts the
+iff to nonempty bounded copies from ABI entry. `loaded_pair_first` and
+`loaded_pair_later` distinguish the peeled byte from later accesses,
+derive the exact prefix memory and show the next loaded step fails.
+Separately, `RV32PairIndex`
 proves arithmetic for 64-bit indices held in two RV32 registers, including
 carry, borrow and guarded address calculation. These arithmetic facts do
 not by themselves check an instruction window.

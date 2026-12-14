@@ -37,9 +37,9 @@ def pairPeel (regs : Reg → UInt32) (upper : UInt32) (bits : Fin 32) (reg : Reg
 variable {code : Fetch} {pc upper lower : UInt32} {regs : Reg → UInt32}
   {bits : Fin 32} {readable writable : Writable}
 
-theorem pair_stage (checked : checkPairPeel code pc upper lower bits = true)
+theorem pair_stage_bounds (checked : checkPairPeel code pc upper lower bits = true)
     (ptr : upper + lower = regs 10) (data : Bytes)
-    (range : Range (regs 10) (regs 11) (regs 12) 0 (regs 13) bits readable writable)
+    (range : Range (regs 10) (regs 11) (regs 12) 0 (regs 13) bits (fun _ => true) (fun _ => true))
     (more : 0 < regs 13) :
     RV32Permissions.run code readable writable 16 ⟨⟨pc, regs⟩, data⟩ =
       some ⟨⟨pc + 200, pairStage regs bits⟩, data⟩ := by
@@ -70,20 +70,29 @@ theorem pair_stage (checked : checkPairPeel code pc upper lower bits = true)
   · subst reg; rfl
   simp [null, tmp, pairStage, after]
 
-theorem pair_peel (checked : checkPairPeel code pc upper lower bits = true)
+theorem pair_stage (checked : checkPairPeel code pc upper lower bits = true)
     (ptr : upper + lower = regs 10) (data : Bytes)
     (range : Range (regs 10) (regs 11) (regs 12) 0 (regs 13) bits readable writable)
+    (more : 0 < regs 13) :
+    RV32Permissions.run code readable writable 16 ⟨⟨pc, regs⟩, data⟩ =
+      some ⟨⟨pc + 200, pairStage regs bits⟩, data⟩ :=
+  pair_stage_bounds checked ptr data ⟨range.srcEnd, range.dstEnd, fun _ _ _ => ⟨rfl, rfl⟩⟩ more
+
+theorem pair_peel_first (checked : checkPairPeel code pc upper lower bits = true)
+    (ptr : upper + lower = regs 10) (data : Bytes)
+    (srcEnd : (regs 11).toNat + (regs 13).toNat ≤ 2^bits.val)
+    (dstEnd : (regs 12).toNat + (regs 13).toNat ≤ 2^bits.val)
+    (read : readable (regs 10 + regs 11) = true) (writeOK : writable (regs 10 + regs 12) = true)
     (more : 0 < regs 13) :
     RV32Permissions.run code readable writable 25 ⟨⟨pc, regs⟩, data⟩ =
       some ⟨⟨if regs 13 = 1 then pc + 230 else pc + 116, pairPeel regs upper bits⟩,
         put data (regs 10 + regs 12) (data (regs 10 + regs 11))⟩ := by
-  rw [RV32Permissions.run_append (pair_stage checked ptr data range more) 9]
+  rw [RV32Permissions.run_append (pair_stage_bounds checked ptr data
+    ⟨srcEnd, dstEnd, fun _ _ _ => ⟨rfl, rfl⟩⟩ more) 9]
   simp only [checkPairPeel, Bool.and_eq_true, decide_eq_true_eq, RV32ReadLoaded.check,
     RV32WriteLoaded.check] at checked
   obtain ⟨⟨⟨_, _, _, _, _, _, _, _, _, source, hi, lo, target, one, base, test⟩, scalar, load⟩,
     noScalar, store⟩ := checked
-  obtain ⟨read, writeOK⟩ := range.access 0 (UInt32.le_refl _) more
-  simp only [UInt32.add_zero] at read writeOK
   simp [RV32Permissions.run, RV32Permissions.step, RV32Leaf.step, execute, Op.eval, State.read,
     State.write, source, hi, lo, target, one, base, test, scalar, load, noScalar, store,
     UInt32.add_assoc, ptr, pairStage, after, read, writeOK, guard, readByte, write, Load.address,
@@ -100,5 +109,16 @@ theorem pair_peel (checked : checkPairPeel code pc upper lower bits = true)
   by_cases targetReg : reg = 14
   · subst reg; rfl
   simp [null, tmp, counter, targetReg, pairPeel, pairStage, after]
+
+theorem pair_peel (checked : checkPairPeel code pc upper lower bits = true)
+    (ptr : upper + lower = regs 10) (data : Bytes)
+    (range : Range (regs 10) (regs 11) (regs 12) 0 (regs 13) bits readable writable)
+    (more : 0 < regs 13) :
+    RV32Permissions.run code readable writable 25 ⟨⟨pc, regs⟩, data⟩ =
+      some ⟨⟨if regs 13 = 1 then pc + 230 else pc + 116, pairPeel regs upper bits⟩,
+        put data (regs 10 + regs 12) (data (regs 10 + regs 11))⟩ := by
+  obtain ⟨read, writeOK⟩ := range.access 0 (UInt32.le_refl _) more
+  simp only [UInt32.add_zero] at read writeOK
+  exact pair_peel_first checked ptr data range.srcEnd range.dstEnd read writeOK more
 
 end LeanNative.RV32ForwardBytes

@@ -46,7 +46,18 @@ retain the original loop sentinel and identify the committed sequential copy
 before the first denied operation. After 11 steps per completed byte, a denied
 read stops after five more steps at body offset 20; a denied write after a
 successful read stops after seven at offset 28. No rollback or trap handler
-is modeled. This does not cover the peeled first byte at ABI entry.
+is modeled.
+
+**Paired entry denial.** `loaded_pair_failure` starts at the mapped symbol
+with the ABI base pointer, natural bounds on both offset sums and positive
+length. No cursor, initial memory representation or access grant is assumed.
+The exact return budget yields `none` iff some indexed read or write is
+denied. `loaded_pair_first` stops before the first load (17 steps, offset
+202) or store (21 steps, offset 216) without modifying memory. For first
+denial at index `i > 0`, `loaded_pair_later` gives the sequential `forward`
+effect of `i` bytes after `30 + 11 * (i - 1)` steps plus five for a read
+(offset 162) or seven for a write (offset 170). Reads take priority when
+both permissions fail. These are local permission semantics, not Sail traps.
 
 **Paired entry.** `Kernel.loaded_pair_entry` discharges `PairCursor` from
 the ABI entry for nonempty bounded ranges. The initial index is zero. It
