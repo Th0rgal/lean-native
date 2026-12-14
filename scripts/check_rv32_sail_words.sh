@@ -107,7 +107,7 @@ run_cmd do
     ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return,
     ``execute_expected, ``run_expected, ``schedule_eq, ``linked_decoded, ``high_shift_falls_through,
     ``DecodedResult.agree, ``truncated_rejected, ``fetch_one, ``fetched_run, ``linked_fetched,
-    ``missing_high_byte, ``loaded_view, ``FetchedResult.live, ``writable_high_byte]
+    ``missing_byte, ``missing_high_byte, ``loaded_view, ``FetchedResult.live, ``writable_byte, ``writable_high_byte]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

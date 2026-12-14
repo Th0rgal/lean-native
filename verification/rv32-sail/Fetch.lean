@@ -136,8 +136,9 @@ theorem linked_fetched {count : Nat} {source : WordFn count} (proof : Validated 
   rw [← link, same] at valid
   exact fetched_run block loaded mapped ok regs pending tail valid
 
-theorem missing_high_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
-    (missing : fetch (start.cpu.pc + 3) = none) (inst : instruction) :
+theorem missing_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
+    (missing : fetch start.cpu.pc = none ∨ fetch (start.cpu.pc + 1) = none ∨
+      fetch (start.cpu.pc + 2) = none ∨ fetch (start.cpu.pc + 3) = none) (inst : instruction) :
     ¬ ClockRuns (fetchOne fetch tail) start inst final := by
   intro claimed
   generalize eq : fetchOne fetch tail = action at claimed
@@ -150,10 +151,18 @@ theorem missing_high_byte (start final : Machine) (tail : BitVec 32 → SailM in
     subst cell
     cases mapped
     change ClockRuns (decodeAt fetch tail start.cpu.pc) start inst final at rest
-    simp only [decodeAt, missing] at rest
-    cases rest
+    unfold decodeAt at rest
+    split at rest
+    · rename_i high third second low highEq thirdEq secondEq lowEq
+      simp [highEq, thirdEq, secondEq, lowEq] at missing
+    · cases rest
   | done => cases eq
   | write => cases eq
+
+theorem missing_high_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
+    (missing : fetch (start.cpu.pc + 3) = none) (inst : instruction) :
+    ¬ ClockRuns (fetchOne fetch tail) start inst final :=
+  missing_byte start final tail (.inr (.inr (.inr missing))) inst
 
 open RV32Memory in
 theorem loaded_view (executable allowed : Writable) (data : Bytes) :
@@ -203,10 +212,18 @@ theorem FetchedResult.live {result : (Reg → UInt32) → UInt32}
   rw [RV32Memory.liveRun_eq]
   exact RV32Memory.lift_mapped (localRun allowed data) rom
 
+theorem writable_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
+    (executable allowed : RV32Memory.Writable) (data : RV32Memory.Bytes)
+    (writable : allowed start.cpu.pc = true ∨ allowed (start.cpu.pc + 1) = true ∨
+      allowed (start.cpu.pc + 2) = true ∨ allowed (start.cpu.pc + 3) = true) (inst : instruction) :
+    ¬ ClockRuns (fetchOne (RV32Memory.executableView executable allowed data) tail) start inst final := by
+  apply missing_byte
+  rcases writable with access | access | access | access <;> simp [RV32Memory.executableView, access]
+
 theorem writable_high_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
     (executable allowed : RV32Memory.Writable) (data : RV32Memory.Bytes)
     (writable : allowed (start.cpu.pc + 3) = true) (inst : instruction) :
-    ¬ ClockRuns (fetchOne (RV32Memory.executableView executable allowed data) tail) start inst final := by
-  exact missing_high_byte start final tail (by simp [RV32Memory.executableView, writable]) inst
+    ¬ ClockRuns (fetchOne (RV32Memory.executableView executable allowed data) tail) start inst final :=
+  writable_byte start final tail executable allowed data (.inr (.inr (.inr writable))) inst
 
 end LeanNative.RV32Sail

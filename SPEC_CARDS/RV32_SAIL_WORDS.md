@@ -94,8 +94,8 @@ model's own older toolchain is not the replay toolchain.
   This is a conservative local policy, not hardware permission enforcement.
   `FetchedResult.live` supplies a backing witness from the validated image
   and connects the two runs for every permitted backing, with unchanged
-  final data. `writable_high_byte` excludes a successful Sail-side `fetchOne`
-  when the last byte is writable even if it has the right value. Only the
+  final data. `missing_byte` and `writable_byte` exclude successful `fetchOne`
+  if any byte is absent or writable, even with correct backing values. Only the
   local runner recomputes the view; generated memory effects remain open.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
