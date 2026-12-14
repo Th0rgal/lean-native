@@ -71,4 +71,111 @@ theorem routed_response (memory : Physical) (hart : BitVec 32) (address : BitVec
 theorem htif_denied (memory : Physical) :
     routedRead memory 0 (some 0x20000) 0x20000 4 = throw Sail.Error.Exit := by rfl
 
+def routedBits (memory : Physical) (hart : BitVec 32) (htif : Option (BitVec 34)) : ReadBits :=
+  fun address width => match routedRead memory hart htif address width with
+  | .pure (value, ()) => some value
+  | _ => none
+
+def Ordinary (address : BitVec 34) (width : Nat) : Prop :=
+  address.toNat + width ≤ 2^34 ∧
+  (address.toNat + width ≤ 33554432 ∨ 33603584 ≤ address.toNat) ∧
+  (address.toNat + width ≤ 201326592 ∨ 201326624 ≤ address.toNat)
+
+theorem ordinary_bits (memory : Physical) (hart : BitVec 32) {address : BitVec 34} {width : Nat}
+    (positive : 0 < width) (ordinary : Ordinary address width) :
+    routedBits memory hart none address width = readBits memory address width := by
+  unfold Ordinary at ordinary
+  unfold routedBits routedRead
+  rw [route_ram address width hart (by omega) (by omega)]
+  rfl
+
+def OrdinaryWindow (resolve : Resolve) (ziccif : Bool) (pc : UInt32) : Prop :=
+  if pc.toNat % 4 = 0 ∧ ziccif = true then Ordinary (resolve pc) 4
+  else Ordinary (resolve pc) 2 ∧ Ordinary (resolve (pc + 2)) 2
+
+open RV32Leaf
+
+theorem routed_decode {memory : Physical} {resolve : Resolve} {fetch : Fetch}
+    (compressed ziccif : Bool) (hart : BitVec 32) (tail : BitVec 32 → SailM instruction) (pc : UInt32)
+    (mapped : Window memory resolve fetch ziccif pc) (ordinary : OrdinaryWindow resolve ziccif pc) :
+    decodeReads compressed ziccif (routedBits memory hart none) resolve tail pc =
+      decodeAt compressed fetch tail pc := by
+  rw [← window_decode_eq compressed ziccif tail pc mapped]
+  unfold OrdinaryWindow at ordinary
+  split at ordinary
+  · rename_i full
+    simp only [ramDecodeAt, decodeReads, ite_eq_left full, ordinary_bits memory hart (by decide) ordinary]
+  · rename_i splitRead
+    simp only [ramDecodeAt, decodeReads, splitRead, ite_false, ordinary_bits memory hart (by decide) ordinary.1,
+      ordinary_bits memory hart (by decide) ordinary.2]
+
+def upperMap (pc : UInt32) : BitVec 34 := pc.toBitVec.setWidth 34 + 4294967296
+
+theorem upper_ordinary (pc : UInt32) (ziccif : Bool) : OrdinaryWindow upperMap ziccif pc := by
+  have fits (address : UInt32) (width : Nat) (small : width ≤ 4) : Ordinary (upperMap address) width := by
+    have bound := address.toBitVec.isLt
+    have projected : (upperMap address).toNat = address.toBitVec.toNat + 4294967296 := by
+      rw [upperMap, BitVec.toNat_add, BitVec.toNat_setWidth,
+        show (4294967296 : BitVec 34).toNat = 4294967296 by rfl,
+        Nat.mod_eq_of_lt (show address.toBitVec.toNat < 2^34 by omega), Nat.mod_eq_of_lt (by omega)]
+    unfold Ordinary
+    rw [projected]
+    exact ⟨by omega, .inr (by omega), .inr (by omega)⟩
+  unfold OrdinaryWindow
+  split
+  · exact fits _ _ (by decide)
+  · exact ⟨fits _ _ (by decide), fits _ _ (by decide)⟩
+
+theorem upper_coherent (fetch : Fetch) :
+    Coherent (fun address => fetch (UInt32.ofBitVec (address.setWidth 32))) upperMap fetch := by
+  intro pc _
+  simp only [upperMap, BitVec.setWidth_add _ _ (by decide : 32 ≤ 34),
+    BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 34), BitVec.setWidth_eq,
+    show (4294967296 : BitVec 34).setWidth 32 = 0#32 by rfl, BitVec.add_zero]
+  exact ⟨trivial, rfl, fun _ => ⟨rfl, rfl⟩⟩
+
+open RV32Block RV32Scalar RV32Words
+
+def RoutedWindow (memory : Physical) (resolve : Resolve) (fetch : Fetch) (ziccif : Bool) (pc : UInt32) : Prop :=
+  Window memory resolve fetch ziccif pc ∧ OrdinaryWindow resolve ziccif pc
+
+theorem routed_reads {memory : Physical} {resolve : Resolve} {fetch : Fetch} {ziccif : Bool}
+    {pc : UInt32} {count : Nat} (mapped : AtWords (RoutedWindow memory resolve fetch ziccif) pc count)
+    (compressed : Bool) (hart : BitVec 32) (tail : BitVec 32 → SailM instruction) :
+    AtWords (fun address => decodeReads compressed ziccif (routedBits memory hart none) resolve tail address =
+      decodeAt compressed fetch tail address) pc count := by
+  induction count generalizing pc with
+  | zero => trivial
+  | succ count ih => exact ⟨routed_decode compressed ziccif hart tail pc mapped.1.1 mapped.1.2, ih mapped.2⟩
+
+def RoutedResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (result : (Reg → UInt32) → UInt32) : Prop :=
+  ∃ block, scan (image pc bytes) pc bytes.length = some block ∧ Matches block bytes ∧
+    (∃ memory resolve fetch, Loaded fetch pc bytes ∧
+      ∀ ziccif, AtWords (RoutedWindow memory resolve fetch ziccif) pc (block.length + 1)) ∧
+    ∀ memory resolve fetch ziccif, Loaded fetch pc bytes →
+      AtWords (RoutedWindow memory resolve fetch ziccif) pc (block.length + 1) →
+      ∀ (regs : Reg → UInt32) pending, aligned compressed (regs 1 &&& 0xfffffffe) → ∃ out,
+        let target := regs 1 &&& 0xfffffffe
+        (∀ hart tail, ClockRuns (drive compressed (readCurrent
+          (decodeReads compressed ziccif (routedBits memory hart none) resolve tail)) (block.length + 1))
+          ⟨⟨pc, regs⟩, pending⟩ (List.replicate (block.length + 1) RETIRE_SUCCESS) ⟨⟨target, out⟩, target⟩) ∧
+        out 10 = result regs ∧ (∀ reg, temporary reg = false → out reg = regs reg) ∧
+        ∀ allowed data, RV32Memory.run fetch allowed (block.length + 1) ⟨⟨pc, regs⟩, data⟩ =
+          some ⟨⟨target, out⟩, data⟩
+
+theorem linked_routed {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
+    {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
+    (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
+    RoutedResult compressed pc bytes (fun regs => invoke regs count 10 source) := by
+  obtain ⟨block, found, matched, runs⟩ := linked_driven proof ok ending mapped
+  have coherent := upper_coherent (image pc bytes)
+  refine ⟨block, found, matched, ⟨_, upperMap, _, proof.witness, fun ziccif =>
+    AtWords.all (fun start => ⟨coherent.window ziccif start, upper_ordinary start ziccif⟩) _ _⟩, ?_⟩
+  intro memory resolve fetch ziccif loaded windows regs pending valid
+  obtain ⟨out, clock, value, frame, localRun⟩ := runs fetch loaded regs pending valid
+  refine ⟨out, ?_, value, frame, localRun⟩
+  intro hart tail
+  exact clock tail _ (routed_reads windows compressed hart tail)
+
 end LeanNative.RV32Sail

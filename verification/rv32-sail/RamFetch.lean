@@ -99,22 +99,27 @@ theorem coherent_witness (fetch : Fetch) : ∃ memory resolve, Coherent memory r
     BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 34), BitVec.setWidth_eq]
   exact ⟨trivial, rfl, fun _ => ⟨rfl, rfl⟩⟩
 
-noncomputable def ramDecodeAt (compressed ziccif : Bool) (memory : Physical) (resolve : Resolve)
+abbrev ReadBits := BitVec 34 → (width : Nat) → Option (BitVec (8 * width))
+
+noncomputable def decodeReads (compressed ziccif : Bool) (readBytes : ReadBits) (resolve : Resolve)
     (tail : BitVec 32 → SailM instruction) (pc : UInt32) : SailM instruction := do
   if pc.toNat % (if compressed then 2 else 4) = 0 then
     if pc.toNat % 4 = 0 ∧ ziccif = true then
-      let some word := readBits memory (resolve pc) 4 | throw Sail.Error.Exit
+      let some word := readBytes (resolve pc) 4 | throw Sail.Error.Exit
       if ← rvcProfile (profile compressed) (Sail.BitVec.extractLsb word 15 0) then
         throw Sail.Error.Exit
       else decodePrefix decodeProfile (tail word) word
     else
-      let some low := readBits memory (resolve pc) 2 | throw Sail.Error.Exit
+      let some low := readBytes (resolve pc) 2 | throw Sail.Error.Exit
       if ← rvcProfile (profile compressed) low then throw Sail.Error.Exit
       else
-        let some high := readBits memory (resolve (pc + 2)) 2 | throw Sail.Error.Exit
+        let some high := readBytes (resolve (pc + 2)) 2 | throw Sail.Error.Exit
         let word := high ++ low
         decodePrefix decodeProfile (tail word) word
   else throw Sail.Error.Exit
+
+noncomputable def ramDecodeAt (compressed ziccif : Bool) (memory : Physical) :=
+  decodeReads compressed ziccif (readBits memory)
 
 private theorem lower (high third second low : UInt8) :
     Sail.BitVec.extractLsb (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec) 15 0 =
@@ -157,17 +162,17 @@ theorem window_decode_eq {memory : Physical} {resolve : Resolve} {fetch : Fetch}
     ramDecodeAt compressed ziccif memory resolve tail pc = decodeAt compressed fetch tail pc := by
   by_cases entry : pc.toNat % (if compressed then 2 else 4) = 0
   case neg =>
-    simp only [ramDecodeAt, decodeAt, entry, ite_false]
+    simp only [ramDecodeAt, decodeReads, decodeAt, entry, ite_false]
     split <;> rfl
   have even : pc.toNat % 2 = 0 := by cases compressed <;> simp at entry <;> omega
   obtain ⟨first, second, third, fourth⟩ := mapped even
   by_cases full : pc.toNat % 4 = 0 ∧ ziccif = true
   · simp only [ite_eq_left full, BitVec.add_assoc, show (2 : BitVec 34) + 1 = 3 by rfl] at third fourth
-    simp only [ramDecodeAt, entry, ite_eq_left full, ite_true, read_word, first, second, third, fourth, decodeAt]
+    simp only [ramDecodeAt, decodeReads, entry, ite_eq_left full, ite_true, read_word, first, second, third, fourth, decodeAt]
     cases fetch pc <;> cases fetch (pc + 1) <;> cases fetch (pc + 2) <;> cases fetch (pc + 3) <;>
       simp only [lower] <;> rfl
   · simp only [full, ite_false] at third fourth
-    simp only [ramDecodeAt, entry, full, ite_true, ite_false, read_half, third, fourth, first, second, decodeAt]
+    simp only [ramDecodeAt, decodeReads, entry, full, ite_true, ite_false, read_half, third, fourth, first, second, decodeAt]
     cases fetch pc <;> cases fetch (pc + 1) <;> cases fetch (pc + 2) <;> cases fetch (pc + 3) <;>
       simp only [join_halves, ite_self] <;> rfl
 
@@ -189,7 +194,7 @@ theorem split_return (tail : BitVec 32 → SailM instruction) :
       pure (.JALR (0, index 1, index 0)) ∧
     ramDecodeAt true true splitMemory (fun pc => if pc = 4094 then 0 else 2) tail 4094 =
       throw Sail.Error.Exit := by
-  simp only [ramDecodeAt, read_half]
+  simp only [ramDecodeAt, decodeReads, read_half]
   exact ⟨rfl, rfl⟩
 
 theorem divergent_reads (tail : BitVec 32 → SailM instruction) :
@@ -199,8 +204,8 @@ theorem divergent_reads (tail : BitVec 32 → SailM instruction) :
     ¬ ∃ fetch, Coherent splitMemory resolve fetch := by
   dsimp only
   refine ⟨?_, ?_, ?_⟩
-  · simp only [ramDecodeAt, read_half]; rfl
-  · simp only [ramDecodeAt, read_word]; rfl
+  · simp only [ramDecodeAt, decodeReads, read_half]; rfl
+  · simp only [ramDecodeAt, decodeReads, read_word]; rfl
   · rintro ⟨fetch, mapped⟩
     have word := (mapped 0 rfl).2.2 rfl
     have half := (mapped 2 rfl).1

@@ -150,7 +150,7 @@ model's own older toolchain is not the replay toolchain.
   same aligned return succeeds with split reads but fails as a single word
   when the upper half is mapped elsewhere. No global coherent map exists
   for that example. The local result retains the same final-state claims.
-* Separately, `routeQuery` is checked by `Kernel.isDefEq` against generated
+* `routeQuery` is checked by `Kernel.isDefEq` against generated
   `within_mmio_readable` for all physical addresses and widths. The projection
   uses reduced region constants instead of the choice-dependent conversions.
   `routeAnswer` accepts only the expected hart ID and HTIF register reads in
@@ -158,8 +158,14 @@ model's own older toolchain is not the replay toolchain.
   neither CLINT nor the signature region fully contains the request. This is
   the model's containment test, not a disjointness guarantee for straddling
   requests. `route_devices` checks both regions, the hart cutoff and HTIF.
-  `htif_denied` checks local refusal, not generated device execution. This
-  selector is not yet part of the linked runner or a Baochip address map.
+  `htif_denied` checks local refusal, not generated device execution.
+* `linked_routed` runs that selector before each RAM request in the same
+  `decodeReads` schedule. All nine `*_routed` roots require HTIF disabled,
+  permit any hart ID, and strengthen the local windows to exclude wrap and
+  **any overlap** with either device region. `upperMap` witnesses both
+  schedules by projecting the image into the second 4 GiB of the 34-bit
+  address space. This is not a Baochip address map, permission check,
+  physical alignment guarantee or execution of `checked_mem_read`.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
