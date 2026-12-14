@@ -22,6 +22,13 @@ The Lean 4 (`v4.36.0`) kernel, elaborator, LCNF compiler frontend, and runtime (
 `libleanshared`), `clang` / LLVM (`llc`, `lld`, `objcopy`, `nm`), the operating system, and the
 host CPU hardware.
 
+The impure LCNF source semantics below and its scalar intrinsics state that frontend and runtime as
+a reviewed model (Track C Spec Brief §5). Their fidelity to Lean 4.36's `EmitC` and `lean.h` is part
+of this entry, not a new trusted component; `DeclInFragment` lists the constructs they exclude:
+
+`LeanNative/Semantics/LCNFEval.lean`, 819 lines\
+`LeanNative/Semantics/LCNFPrim.lean`, 196 lines
+
 ## Native C runtime shim
 
 ### `lean.h` ABI forwarding shim
