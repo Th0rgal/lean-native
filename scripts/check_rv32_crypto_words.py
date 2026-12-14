@@ -57,6 +57,9 @@ theorem {name}_live : RV32Sail.LiveResult imageUsesRVC {name}PC {name}Bytes
     (fun regs => {name} {args}) := {name}_fetched.live {name}_validated.witness
 theorem {name}_ram : RV32Sail.RamResult imageUsesRVC {name}PC {name}Bytes
     (fun regs => {name} {args}) := {name}_fetched.ram {name}_validated.witness
+theorem {name}_local_ram : RV32Sail.LocalRamResult imageUsesRVC {name}PC {name}Bytes
+    (fun regs => {name} {args}) := RV32Sail.linked_local_ram {name}_validated (by decide +kernel)
+      (by decide +kernel) (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
 '''
     proof += '''
 def wrongBytes := sumEightBytes.set 26 0x05
@@ -124,6 +127,7 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
         roots.extend(f'{name}_fetched' for name in names)
         roots.extend(f'{name}_live' for name in names)
         roots.extend(f'{name}_ram' for name in names)
+        roots.extend(f'{name}_local_ram' for name in names)
         roots.extend(['wrong_sail', 'wrong_decoded', 'wrong_fetched', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)

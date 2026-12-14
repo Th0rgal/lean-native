@@ -124,27 +124,52 @@ private theorem join_halves (high third second low : UInt8) :
   rw [BitVec.append_assoc (x₁ := high.toBitVec ++ third.toBitVec)]
   rfl
 
-theorem ram_decode_eq {memory : Physical} {resolve : Resolve} {fetch : Fetch}
-    (mapped : Coherent memory resolve fetch) (compressed ziccif : Bool)
-    (tail : BitVec 32 → SailM instruction) (pc : UInt32) :
+def Window (memory : Physical) (resolve : Resolve) (fetch : Fetch) (ziccif : Bool) (pc : UInt32) : Prop :=
+  pc.toNat % 2 = 0 →
+    let upper := if pc.toNat % 4 = 0 ∧ ziccif = true then resolve pc + 2 else resolve (pc + 2)
+    memory (resolve pc) = fetch pc ∧ memory (resolve pc + 1) = fetch (pc + 1) ∧
+    memory upper = fetch (pc + 2) ∧ memory (upper + 1) = fetch (pc + 3)
+
+theorem Coherent.window {memory : Physical} {resolve : Resolve} {fetch : Fetch}
+    (mapped : Coherent memory resolve fetch) (ziccif : Bool) (pc : UInt32) :
+    Window memory resolve fetch ziccif pc := by
+  intro even
+  obtain ⟨first, second, wide⟩ := mapped pc even
+  refine ⟨first, second, ?_⟩
+  split
+  · rename_i full
+    rw [BitVec.add_assoc, show (2 : BitVec 34) + 1 = 3 by rfl]
+    exact wide full.1
+  · have next : (pc + 2).toNat % 2 = 0 := by simp [UInt32.toNat_add]; omega
+    obtain ⟨upper, last, _⟩ := mapped (pc + 2) next
+    rw [UInt32.add_assoc, show (2 : UInt32) + 1 = 3 by rfl] at last
+    exact ⟨upper, last⟩
+
+theorem window_decode_eq {memory : Physical} {resolve : Resolve} {fetch : Fetch}
+    (compressed ziccif : Bool)
+    (tail : BitVec 32 → SailM instruction) (pc : UInt32) (mapped : Window memory resolve fetch ziccif pc) :
     ramDecodeAt compressed ziccif memory resolve tail pc = decodeAt compressed fetch tail pc := by
   by_cases entry : pc.toNat % (if compressed then 2 else 4) = 0
   case neg =>
     simp only [ramDecodeAt, decodeAt, entry, ite_false]
     split <;> rfl
   have even : pc.toNat % 2 = 0 := by cases compressed <;> simp at entry <;> omega
-  have next : (pc + 2).toNat % 2 = 0 := by simp [UInt32.toNat_add]; omega
-  obtain ⟨first, second, wide⟩ := mapped pc even
-  obtain ⟨upper, last, _⟩ := mapped (pc + 2) next
-  rw [UInt32.add_assoc, show (2 : UInt32) + 1 = 3 by rfl] at last
+  obtain ⟨first, second, third, fourth⟩ := mapped even
   by_cases full : pc.toNat % 4 = 0 ∧ ziccif = true
-  · obtain ⟨third, fourth⟩ := wide full.1
-    simp only [ramDecodeAt, entry, full, ite_true, read_word, first, second, third, fourth, decodeAt]
+  · simp only [ite_eq_left full, BitVec.add_assoc, show (2 : BitVec 34) + 1 = 3 by rfl] at third fourth
+    simp only [ramDecodeAt, entry, ite_eq_left full, ite_true, read_word, first, second, third, fourth, decodeAt]
     cases fetch pc <;> cases fetch (pc + 1) <;> cases fetch (pc + 2) <;> cases fetch (pc + 3) <;>
       simp only [lower] <;> rfl
-  · simp only [ramDecodeAt, entry, full, ite_true, ite_false, read_half, upper, last, first, second, decodeAt]
+  · simp only [full, ite_false] at third fourth
+    simp only [ramDecodeAt, entry, full, ite_true, ite_false, read_half, third, fourth, first, second, decodeAt]
     cases fetch pc <;> cases fetch (pc + 1) <;> cases fetch (pc + 2) <;> cases fetch (pc + 3) <;>
       simp only [join_halves, ite_self] <;> rfl
+
+theorem ram_decode_eq {memory : Physical} {resolve : Resolve} {fetch : Fetch}
+    (mapped : Coherent memory resolve fetch) (compressed ziccif : Bool)
+    (tail : BitVec 32 → SailM instruction) (pc : UInt32) :
+    ramDecodeAt compressed ziccif memory resolve tail pc = decodeAt compressed fetch tail pc := by
+  exact window_decode_eq compressed ziccif tail pc (mapped.window ziccif pc)
 
 private def splitMemory (address : BitVec 34) : Option UInt8 :=
   match address.toNat with
@@ -160,6 +185,33 @@ theorem split_return (tail : BitVec 32 → SailM instruction) :
       throw Sail.Error.Exit := by
   simp only [ramDecodeAt, read_half]
   exact ⟨rfl, rfl⟩
+
+theorem divergent_reads (tail : BitVec 32 → SailM instruction) :
+    let resolve : Resolve := fun pc => if pc = 0 then 0 else 8
+    ramDecodeAt false false splitMemory resolve tail 0 = pure (.JALR (0, index 1, index 0)) ∧
+    ramDecodeAt false true splitMemory resolve tail 0 = throw Sail.Error.Exit ∧
+    ¬ ∃ fetch, Coherent splitMemory resolve fetch := by
+  dsimp only
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [ramDecodeAt, read_half]; rfl
+  · simp only [ramDecodeAt, read_word]; rfl
+  · rintro ⟨fetch, mapped⟩
+    have word := (mapped 0 rfl).2.2 rfl
+    have half := (mapped 2 rfl).1
+    have conflict := word.1.trans half.symm
+    change (none : Option UInt8) = some 0 at conflict
+    cases conflict
+
+theorem split_window :
+    let resolve : Resolve := fun pc => if pc = 0 then 0 else 8
+    let fetch := RV32Scalar.image 0 [0x67, 0x80, 0, 0]
+    AtWords (Window splitMemory resolve fetch false) 0 1 ∧
+    ¬ AtWords (Window splitMemory resolve fetch true) 0 1 := by
+  refine ⟨⟨fun _ => ⟨rfl, rfl, rfl, rfl⟩, trivial⟩, ?_⟩
+  intro mapped
+  have conflict := (mapped.1 rfl).2.2.1
+  change (none : Option UInt8) = some 0 at conflict
+  cases conflict
 
 noncomputable def ramFetched (compressed ziccif : Bool) (memory : Physical) (resolve : Resolve)
     (tail : BitVec 32 → SailM instruction) :=
@@ -200,5 +252,43 @@ theorem FetchedResult.ram {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
   intro ziccif tail
   rw [ram_fetched_eq mapped]
   exact clock tail
+
+theorem window_reads {memory : Physical} {resolve : Resolve} {fetch : Fetch} {ziccif : Bool}
+    {pc : UInt32} {count : Nat} (mapped : AtWords (Window memory resolve fetch ziccif) pc count)
+    (compressed : Bool) (tail : BitVec 32 → SailM instruction) :
+    AtWords (fun address => ramDecodeAt compressed ziccif memory resolve tail address =
+      decodeAt compressed fetch tail address) pc count := by
+  induction count generalizing pc with
+  | zero => trivial
+  | succ count ih => exact ⟨window_decode_eq compressed ziccif tail pc mapped.1, ih mapped.2⟩
+
+def LocalRamResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (result : (Reg → UInt32) → UInt32) : Prop :=
+  ∃ block, scan (image pc bytes) pc bytes.length = some block ∧ Matches block bytes ∧
+    (∃ memory resolve fetch, Loaded fetch pc bytes ∧
+      ∀ ziccif, AtWords (Window memory resolve fetch ziccif) pc (block.length + 1)) ∧
+    ∀ memory resolve fetch ziccif, Loaded fetch pc bytes →
+      AtWords (Window memory resolve fetch ziccif) pc (block.length + 1) →
+      ∀ (regs : Reg → UInt32) pending, aligned compressed (regs 1 &&& 0xfffffffe) → ∃ out,
+        let target := regs 1 &&& 0xfffffffe
+        (∀ tail, ClockRuns (ramFetched compressed ziccif memory resolve tail (block.length + 1))
+          ⟨⟨pc, regs⟩, pending⟩ (List.replicate (block.length + 1) RETIRE_SUCCESS) ⟨⟨target, out⟩, target⟩) ∧
+        out 10 = result regs ∧ (∀ reg, temporary reg = false → out reg = regs reg) ∧
+        ∀ allowed data, RV32Memory.run fetch allowed (block.length + 1) ⟨⟨pc, regs⟩, data⟩ =
+          some ⟨⟨target, out⟩, data⟩
+
+theorem linked_local_ram {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
+    {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
+    (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
+    LocalRamResult compressed pc bytes (fun regs => invoke regs count 10 source) := by
+  obtain ⟨block, found, matched, runs⟩ := linked_driven proof ok ending mapped
+  obtain ⟨memory, resolve, coherent⟩ := coherent_witness (image pc bytes)
+  refine ⟨block, found, matched, ⟨memory, resolve, _, proof.witness,
+    fun ziccif => AtWords.all (coherent.window ziccif) _ _⟩, ?_⟩
+  intro physical translate fetch ziccif loaded windows regs pending valid
+  obtain ⟨out, clock, value, frame, localRun⟩ := runs fetch loaded regs pending valid
+  refine ⟨out, ?_, value, frame, localRun⟩
+  intro tail
+  exact clock tail (ramDecodeAt compressed ziccif physical translate tail) (window_reads windows compressed tail)
 
 end LeanNative.RV32Sail

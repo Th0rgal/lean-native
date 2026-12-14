@@ -132,7 +132,9 @@ run_cmd do
     ``writable_byte, ``writable_high_byte, ``rawRead, ``denied, ``round1, ``round2, ``round4,
     ``LeanRV32D.RamEffect.success, ``fetchRead, ``xorBytes, ``xorResponse,
     ``read_response, ``read_half, ``read_word, ``denied_high, ``wrong_kind, ``coherent_witness,
-    ``ram_decode_eq, ``split_return, ``ram_fetched_eq, ``FetchedResult.ram]
+    ``ram_decode_eq, ``split_return, ``ram_fetched_eq, ``FetchedResult.ram,
+    ``AtWords.all, ``linked_driven, ``Coherent.window, ``window_decode_eq, ``divergent_reads,
+    ``split_window, ``window_reads, ``linked_local_ram]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

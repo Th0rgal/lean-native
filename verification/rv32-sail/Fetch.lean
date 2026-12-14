@@ -55,22 +55,36 @@ noncomputable def fetched (compressed : Bool) (fetch : Fetch) (tail : BitVec 32 
 
 variable {fetch : Fetch} {pc : UInt32} {bytes : List UInt8} {compressed : Bool}
 
+def AtWords (test : UInt32 → Prop) : UInt32 → Nat → Prop
+  | _, 0 => True
+  | start, count + 1 => test start ∧ AtWords test (start + 4) count
+
+theorem AtWords.all {test : UInt32 → Prop} (every : ∀ address, test address) (start : UInt32) (count : Nat) :
+    AtWords test start count := by
+  induction count generalizing start with
+  | zero => trivial
+  | succ count ih => exact ⟨every start, ih _⟩
+
+noncomputable def readCurrent (reader : UInt32 → SailM instruction) : SailM instruction := do
+  reader (UInt32.ofBitVec (← readReg Register.PC))
+
 theorem fetch_one {low second third high : UInt8} {inst : instruction}
     (entry : aligned compressed pc) (width : FullWord low second)
     (loaded : Loaded fetch pc (low :: second :: third :: high :: bytes))
     (decoded : ∀ tail, decodePrefix decodeProfile tail
       (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec) = pure inst)
-    (regs : Reg → UInt32) (pending : UInt32) (tail : BitVec 32 → SailM instruction) :
-    ClockRuns (fetchOne compressed fetch tail) ⟨⟨pc, regs⟩, pending⟩ inst ⟨⟨pc, regs⟩, pending⟩ ∧
+    (regs : Reg → UInt32) (pending : UInt32) (tail : BitVec 32 → SailM instruction)
+    {reader : UInt32 → SailM instruction} (same : reader pc = decodeAt compressed fetch tail pc) :
+    ClockRuns (readCurrent reader) ⟨⟨pc, regs⟩, pending⟩ inst ⟨⟨pc, regs⟩, pending⟩ ∧
       Loaded fetch (pc + 4) bytes := by
   simp only [Loaded, UInt32.add_assoc, UInt32.reduceAdd] at loaded
   refine ⟨?_, loaded.2.2.2.2⟩
-  unfold fetchOne
+  unfold readCurrent
   have readPC : ClockRuns (readReg Register.PC) ⟨⟨pc, regs⟩, pending⟩ pc.toBitVec ⟨⟨pc, regs⟩, pending⟩ :=
     .read Cell.pc ⟨.PC, rfl⟩ rfl (fun value => pure value) .done
   apply Effects.bind readPC
   unfold aligned at entry
-  simp only [decodeAt, UInt32.ofBitVec_toBitVec, loaded.1, loaded.2.1, loaded.2.2.1, loaded.2.2.2.1,
+  simp only [same, decodeAt, UInt32.ofBitVec_toBitVec, loaded.1, loaded.2.1, loaded.2.2.1, loaded.2.2.2.1,
     entry, ite_true, width compressed, decoded]
   exact .done
 
@@ -85,17 +99,19 @@ theorem misaligned_word (tail : BitVec 32 → SailM instruction) :
 theorem fetched_run (block : List Assignment) (entry : aligned compressed pc) (loaded : Loaded fetch pc bytes)
     (matched : Matches block bytes) (ok : block.all (fun assign => supported assign.action) = true)
     (regs : Reg → UInt32) (pending : UInt32) (tail : BitVec 32 → SailM instruction)
-    (valid : aligned compressed (block.foldl (update (fun _ => 0)) regs 1 &&& 0xfffffffe)) :
+    (valid : aligned compressed (block.foldl (update (fun _ => 0)) regs 1 &&& 0xfffffffe))
+    (reader : UInt32 → SailM instruction)
+    (sameAt : AtWords (fun address => reader address = decodeAt compressed fetch tail address) pc (block.length + 1)) :
     let out := block.foldl (update (fun _ => 0)) regs
     let target := out 1 &&& 0xfffffffe
-    ClockRuns (fetched compressed fetch tail (block.length + 1)) ⟨⟨pc, regs⟩, pending⟩
+    ClockRuns (drive compressed (readCurrent reader) (block.length + 1)) ⟨⟨pc, regs⟩, pending⟩
       (List.replicate (block.length + 1) RETIRE_SUCCESS) ⟨⟨target, out⟩, target⟩ := by
   induction block generalizing pc regs pending bytes with
   | nil =>
     unfold Matches at matched
     split at matched <;> try contradiction
-    obtain ⟨readInst, _⟩ := fetch_one entry matched.1 loaded matched.2 regs pending tail
-    rw [List.length_nil, fetched, drive]
+    obtain ⟨readInst, _⟩ := fetch_one entry matched.1 loaded matched.2 regs pending tail (reader := reader) sameAt.1
+    rw [List.length_nil, drive]
     apply Effects.bind readInst
     apply Effects.bind (prepare _ _)
     apply Effects.bind (return_correct ⟨pc, regs⟩ _ valid)
@@ -107,8 +123,8 @@ theorem fetched_run (block : List Assignment) (entry : aligned compressed pc) (l
     rename_i same
     cases same
     obtain ⟨first, others⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨readInst, mapped⟩ := fetch_one entry matched.1 loaded matched.2.1 regs pending tail
-    rw [List.length_cons, fetched, drive, List.replicate_succ]
+    obtain ⟨readInst, mapped⟩ := fetch_one entry matched.1 loaded matched.2.1 regs pending tail (reader := reader) sameAt.1
+    rw [List.length_cons, drive, List.replicate_succ]
     apply Effects.bind readInst
     apply Effects.bind (prepare _ _)
     rw [execute_expected compressed head first]
@@ -116,7 +132,7 @@ theorem fetched_run (block : List Assignment) (entry : aligned compressed pc) (l
     apply Effects.bind (commitPC _ _)
     have next : aligned compressed (pc + 4) := by
       cases compressed <;> simp [aligned, UInt32.toNat_add] at entry ⊢ <;> omega
-    apply Effects.bind (ih next mapped matched.2.2 others _ _ valid)
+    apply Effects.bind (ih next mapped matched.2.2 others _ _ valid sameAt.2)
     exact .done
 
 def FetchedResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
@@ -131,9 +147,22 @@ def FetchedResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
         ∀ allowed data, RV32Memory.run fetch allowed (block.length + 1) ⟨⟨pc, regs⟩, data⟩ =
           some ⟨⟨target, out⟩, data⟩
 
-theorem linked_fetched {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
+def DrivenResult (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (result : (Reg → UInt32) → UInt32) : Prop :=
+  ∃ block, scan (image pc bytes) pc bytes.length = some block ∧ Matches block bytes ∧
+    ∀ fetch, Loaded fetch pc bytes → ∀ (regs : Reg → UInt32) pending,
+      aligned compressed (regs 1 &&& 0xfffffffe) → ∃ out,
+        let target := regs 1 &&& 0xfffffffe
+        (∀ tail reader, AtWords (fun address => reader address = decodeAt compressed fetch tail address)
+          pc (block.length + 1) → ClockRuns (drive compressed (readCurrent reader) (block.length + 1))
+          ⟨⟨pc, regs⟩, pending⟩ (List.replicate (block.length + 1) RETIRE_SUCCESS) ⟨⟨target, out⟩, target⟩) ∧
+        out 10 = result regs ∧ (∀ reg, temporary reg = false → out reg = regs reg) ∧
+        ∀ allowed data, RV32Memory.run fetch allowed (block.length + 1) ⟨⟨pc, regs⟩, data⟩ =
+          some ⟨⟨target, out⟩, data⟩
+
+theorem linked_driven {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
     (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
-    FetchedResult compressed pc bytes (fun regs => invoke regs count 10 source) := by
+    DrivenResult compressed pc bytes (fun regs => invoke regs count 10 source) := by
   obtain ⟨block, found, _, runs⟩ := linked_return proof ok ending
   simp only [MappedWords, covers, found] at mapped ok
   refine ⟨block, found, mapped, ?_⟩
@@ -158,6 +187,17 @@ theorem linked_fetched {count : Nat} {source : WordFn count} (proof : Validated 
   rw [← link, same]
   rw [← link, same] at valid
   exact fetched_run block proof.entry loaded mapped ok regs pending tail valid
+
+theorem linked_fetched {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
+    (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
+    FetchedResult compressed pc bytes (fun regs => invoke regs count 10 source) := by
+  obtain ⟨block, found, matched, runs⟩ := linked_driven proof ok ending mapped
+  refine ⟨block, found, matched, ?_⟩
+  intro code loaded regs pending valid
+  obtain ⟨out, clock, value, frame, localRun⟩ := runs code loaded regs pending valid
+  refine ⟨out, ?_, value, frame, localRun⟩
+  intro tail
+  exact clock tail (decodeAt compressed code tail) (AtWords.all (fun _ => rfl) _ _)
 
 theorem FetchedResult.agree {left right : (Reg → UInt32) → UInt32}
     (first : FetchedResult compressed pc bytes left) (second : FetchedResult compressed pc bytes right)

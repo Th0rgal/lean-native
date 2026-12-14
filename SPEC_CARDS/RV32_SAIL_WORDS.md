@@ -133,6 +133,15 @@ model's own older toolchain is not the replay toolchain.
   The local scheduler supplies plain read flags and handles memory before
   `ClockRuns`; it does not execute generated `fetch_bytes`, translation,
   PMP, MMIO selection, architectural faults or the full generated `fetch`.
+* `linked_local_ram` needs no global coherence. `AtWords` checks only
+  instruction starts in the scanned body and return. `Window` asks for the
+  four bytes at the addresses used by the selected schedule, resolving
+  PC+2 separately only on split reads. `linked_driven` transports a reader
+  that agrees at those starts without passing the starts to the runner.
+  `divergent_reads` and `split_window` show why the schedule matters: the
+  same aligned return succeeds with split reads but fails as a single word
+  when the upper half is mapped elsewhere. No global coherent map exists
+  for that example. The local result retains the same final-state claims.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
