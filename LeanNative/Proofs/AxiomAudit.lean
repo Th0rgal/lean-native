@@ -16,6 +16,11 @@ import LeanNative.Semantics.RV32AffineInit
 import LeanNative.Proofs.RV32AffineMatch
 import LeanNative.Proofs.RV32PairUpdate
 import LeanNative.Semantics.RV32GatherLoop
+import LeanNative.Semantics.RV32FixedCall
+import LeanNative.Semantics.RV32FillSetup
+import LeanNative.Semantics.RV32FillLoop
+import LeanNative.Semantics.RV32FillFinish
+import LeanNative.Semantics.RV32CompressedRestore
 import LeanNative.Proofs.RV32GatherLoop
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
@@ -247,6 +252,16 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32GatherLoopCopy.checked_run
   , ``LeanNative.RV32GatherSelect.checked_run
   , ``LeanNative.RV32GatherLoop.checked_run
+  , ``LeanNative.RV32FixedCall.checked_run
+  , ``LeanNative.RV32FillSetup.call_run
+  , ``LeanNative.RV32FillSetup.guard_run
+  , ``LeanNative.RV32FillSetup.checked_run
+  , ``LeanNative.RV32FillLoop.iteration
+  , ``LeanNative.RV32FillLoop.checked_run
+  , ``LeanNative.RV32FillFinish.checked_run
+  , ``LeanNative.RV32CompressedRestore.scan_run
+  , ``LeanNative.RV32CompressedRestore.checked_run
+  , ``LeanNative.RV32CompressedRestore.readback
   , ``LeanNative.RV32GatherLoop.relocated_init
   , ``LeanNative.RV32GatherLoop.relocated_init_rejections
   , ``LeanNative.RV32GatherLoop.relocated_select
@@ -1677,6 +1692,11 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32GatherLoopCopy).isPrefixOf name ||
       (`LeanNative.RV32GatherSelect).isPrefixOf name ||
       (`LeanNative.RV32GatherLoop).isPrefixOf name ||
+      (`LeanNative.RV32FixedCall).isPrefixOf name ||
+      (`LeanNative.RV32FillSetup).isPrefixOf name ||
+      (`LeanNative.RV32FillLoop).isPrefixOf name ||
+      (`LeanNative.RV32FillFinish).isPrefixOf name ||
+      (`LeanNative.RV32CompressedRestore).isPrefixOf name ||
       (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
       (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
