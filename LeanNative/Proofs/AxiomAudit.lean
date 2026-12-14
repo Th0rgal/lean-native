@@ -14,6 +14,7 @@ import LeanNative.Proofs.RV32BoundedPair
 import LeanNative.Proofs.RV32MaxGuard
 import LeanNative.Semantics.RV32AffineInit
 import LeanNative.Proofs.RV32AffineMatch
+import LeanNative.Proofs.RV32PairUpdate
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
@@ -239,6 +240,19 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32AffineMatch.compare_run
   , ``LeanNative.RV32AffineMatch.branch_run
   , ``LeanNative.RV32AffineMatch.checked_run
+  , ``LeanNative.RV32PairUpdate.checked_run
+  , ``LeanNative.RV32PairUpdate.accepts_relocated
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_target
+  , ``LeanNative.RV32PairUpdate.rejects_truncated
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_increment
+  , ``LeanNative.RV32PairUpdate.rejects_inverted_zero_test
+  , ``LeanNative.RV32PairUpdate.rejects_signed_compare
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_split
+  , ``LeanNative.RV32PairUpdate.rejects_diverted_bne
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_join
+  , ``LeanNative.RV32PairUpdate.rejects_diverted_jump
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_register
+  , ``LeanNative.RV32PairUpdate.rejects_inverted_final_test
   , ``LeanNative.RV32AffineMatch.relocated_check
   , ``LeanNative.RV32AffineMatch.relocated_rejections
   , ``LeanNative.RV32MaxGuard.relocated_guard
@@ -1646,6 +1660,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32BoundedPair).isPrefixOf name ||
       (`LeanNative.RV32MaxGuard).isPrefixOf name ||
       (`LeanNative.RV32AffineInit).isPrefixOf name || (`LeanNative.RV32AffineMatch).isPrefixOf name ||
+      (`LeanNative.RV32PairUpdate).isPrefixOf name ||
       (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
       (`LeanNative.RV32PairSource).isPrefixOf name ||
       (`LeanNative.RV32PairPrologue).isPrefixOf name ||
