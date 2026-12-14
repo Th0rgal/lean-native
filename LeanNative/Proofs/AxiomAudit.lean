@@ -288,10 +288,33 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32BytePath.rejects_symbolic_branch
   , ``LeanNative.RV32BytePath.rejects_permissions
   , ``LeanNative.RV32BytePath.rejects_unknown_operands
+  , ``LeanNative.RV32BytePath.accepts_path_control
+  , ``LeanNative.RV32BytePath.accepts_symbolic_immediate
+  , ``LeanNative.RV32BytePath.rejects_symbolic_equality
+  , ``LeanNative.RV32ByteValue.toUInt8_or
+  , ``LeanNative.RV32ByteValue.toUInt8_xor
+  , ``LeanNative.RV32ByteValue.shiftRight_or
+  , ``LeanNative.RV32ByteValue.shiftRight_xor
+  , ``LeanNative.RV32ByteValue.toUInt8_byte_toUInt32
+  , ``LeanNative.RV32ByteValue.byte_shr_eq_zero
+  , ``LeanNative.RV32ByteValue.byte_shl_toUInt8
+  , ``LeanNative.RV32ByteValue.byte_shl_shr_eq
+  , ``LeanNative.RV32ByteValue.byte_shl_shr_gt
+  , ``LeanNative.RV32ByteValue.byte_shl_shr_lt
+  , ``LeanNative.RV32ByteValue.bit31_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr8_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr16_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr24_zero_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr24_one_toUInt8
+  , ``LeanNative.RV32ByteValue.packLow_xor_bytes
+  , ``LeanNative.RV32ByteValue.packHigh_xor_bytes
   , ``LeanNative.RV32ByteValue.accepts_compact_shift_or
   , ``LeanNative.RV32ByteValue.accepts_compact_xor
   , ``LeanNative.RV32ByteValue.accepts_right_shifts
   , ``LeanNative.RV32ByteValue.rejects_unknown_sources
+  , ``LeanNative.RV32ByteValue.accepts_pack_xor_store
+  , ``LeanNative.RV32ByteValue.eval_pack_xor_store
+  , ``LeanNative.RV32ByteValue.rejects_pack_xor_store
   , ``LeanNative.RV32FillSetup.call_run
   , ``LeanNative.RV32FillSetup.guard_run
   , ``LeanNative.RV32FillSetup.checked_run

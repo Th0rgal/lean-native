@@ -48,4 +48,24 @@ theorem rejects_unknown_operands :
     (check ((path 0xe4).set 8 0x30) 3 allow allow).isNone = true ∧
     (check ((path 0xe4).set 8 0x21) 3 allow allow).isNone = true := by decide +kernel
 
+private def pathControl : List UInt8 :=
+  [0x21, 0x45, 0x11, 0x05, 0x3d, 0x89, 0x93, 0x05, 0x85, 0x00, 0x63, 0x04, 0xb5, 0x00, 0xef, 0x00, 0x80, 0x00]
+
+theorem accepts_path_control :
+    (check pathControl 6 allow allow).map (fun p => (p.1, p.2.read 10, p.2.read 11, p.2.read 1)) =
+      some (22, some (.literal 12), some (.literal 20), some (.literal 18)) ∧
+    (check (pathControl.set 8 0x05) 5 allow allow).map (fun p => p.1) = some 18 := by
+  decide +kernel
+
+theorem accepts_symbolic_immediate :
+    (check [0x21, 0x45, 0x83, 0x45, 0x00, 0x00, 0x93, 0x85, 0x45, 0x00, 0x3d, 0x89] 4 allow allow).map
+      (fun p => (p.1, p.2.read 11, p.2.read 10)) =
+      some (12, some (.binary .add (.byte 0) (.literal 4)), some (.literal 8)) := by
+  decide +kernel
+
+theorem rejects_symbolic_equality :
+    (check [0x83, 0x45, 0x00, 0x00, 0x63, 0x04, 0x05, 0x00] 2 allow allow).isNone = true ∧
+    (check [0x83, 0x45, 0x00, 0x00, 0x81, 0xc5] 2 allow allow).isNone = true := by
+  decide +kernel
+
 end LeanNative.RV32BytePath
