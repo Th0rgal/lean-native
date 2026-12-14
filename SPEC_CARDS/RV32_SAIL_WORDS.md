@@ -174,10 +174,18 @@ model's own older toolchain is not the replay toolchain.
   `Split.planned_response` checks this plan before the routed 2- or 4-byte
   read. `split_denied` checks an unaligned word at `0x20002` with granule
   exponent zero: the two policies produce distinct plans, and the local
-  single-chunk adapter rejects the two-halfword plan. This separate result
-  needs physical alignment; virtual alignment
-  alone is insufficient. It does not execute the generated split loop or
-  establish that every resolver admitted by `linked_routed` preserves it.
+  single-chunk adapter rejects the two-halfword plan.
+* `linked_schedule` transports a physical reader through the PC-driven
+  runner, requiring a configuration witness, mapped bytes and agreement
+  at the scanned starts. `Split.linked` runs the plan for every physical
+  request in `*_planned`. The hart is arbitrary, as are the granule and
+  policy returned for each address and width. `AlignedWindow` requires
+  4-byte alignment on the wide path or 2-byte alignment at both resolved
+  halves. `upper_aligned` witnesses both; `shifted_return` proves that a
+  virtual PC of zero and correct bytes do not suffice. The same return at
+  physical `0x20002` decodes via two halfwords and is refused as a single
+  word with splitting enabled and granule exponent zero. This is a local
+  refusal, not generated trap handling or execution of the split loop.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

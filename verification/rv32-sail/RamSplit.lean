@@ -59,6 +59,15 @@ def plannedRead (memory : Physical) (hart : BitVec 32) (addr : BitVec 34)
     routedRead memory hart none addr width
   else throw Sail.Error.Exit
 
+theorem planned_eq (memory : Physical) (hart : BitVec 32) (addr : BitVec 34)
+    (width granule : Nat) (policy : Splittability) (alignedAddr : addr.toNat % width = 0) :
+    plannedRead memory hart addr width granule policy = routedRead memory hart none addr width := by
+  unfold plannedRead
+  rw [single addr width granule policy alignedAddr]
+  change (if (1 : Int) = 1 ∧ (width : Int) = width ∧ (0 : Int) = 0 ∧ (0 : Int) = 0 ∧ (1 : Int) = 1
+    then routedRead memory hart none addr width else throw Sail.Error.Exit) = _
+  rw [ite_eq_left ⟨rfl, rfl, rfl, rfl, rfl⟩]
+
 theorem planned_response (memory : Physical) (hart : BitVec 32) (addr : BitVec 34)
     {width : Nat} (granule : Nat) (policy : Splittability) (valid : width = 2 ∨ width = 4)
     (alignedAddr : addr.toNat % width = 0) (ordinary : Ordinary addr width) :
@@ -67,11 +76,7 @@ theorem planned_response (memory : Physical) (hart : BitVec 32) (addr : BitVec 3
       | .error () => throw Sail.Error.Exit := by
   have positive : 0 < width := by omega
   unfold Ordinary at ordinary
-  unfold plannedRead
-  rw [single addr width granule policy alignedAddr]
-  change (if (1 : Int) = 1 ∧ (width : Int) = width ∧ (0 : Int) = 0 ∧ (0 : Int) = 0 ∧ (1 : Int) = 1
-    then routedRead memory hart none addr width else throw Sail.Error.Exit) = _
-  rw [ite_eq_left ⟨rfl, rfl, rfl, rfl, rfl⟩]
+  rw [planned_eq memory hart addr width granule policy alignedAddr]
   exact routed_response memory hart addr valid (by omega) (by omega)
 
 theorem split_denied (memory : Physical) (hart : BitVec 32) :
@@ -87,5 +92,111 @@ theorem split_denied (memory : Physical) (hart : BitVec 32) :
   unfold plannedRead
   rw [chunks]
   rfl
+
+open RV32Leaf RV32Words RV32Scalar
+
+structure Config where
+  hart : BitVec 32
+  attributes : BitVec 34 → Nat → Nat × Splittability
+
+def bits (memory : Physical) (config : Config) : ReadBits := fun addr width =>
+  let (granule, policy) := config.attributes addr width
+  match plannedRead memory config.hart addr width granule policy with
+  | .pure (value, ()) => some value
+  | _ => none
+
+theorem bits_eq (memory : Physical) (config : Config) (addr : BitVec 34) (width : Nat)
+    (valid : addr.toNat % width = 0) : bits memory config addr width =
+      routedBits memory config.hart none addr width := by
+  unfold bits
+  simp only [planned_eq memory config.hart addr width _ _ valid]
+  rfl
+
+def AlignedWindow (resolve : Resolve) (ziccif : Bool) (pc : UInt32) : Prop :=
+  pc.toNat % 2 = 0 →
+    if pc.toNat % 4 = 0 ∧ ziccif = true then (resolve pc).toNat % 4 = 0
+    else (resolve pc).toNat % 2 = 0 ∧ (resolve (pc + 2)).toNat % 2 = 0
+
+theorem upper_aligned (pc : UInt32) (ziccif : Bool) : AlignedWindow upperMap ziccif pc := by
+  intro even
+  split
+  · rw [upper_address]; omega
+  · rw [upper_address, upper_address, UInt32.toNat_add, show (2 : UInt32).toNat = 2 by rfl]
+    constructor <;> omega
+
+def mappedWindow : ReadWindow := fun memory resolve fetch ziccif pc =>
+  RoutedWindow memory resolve fetch ziccif pc ∧ AlignedWindow resolve ziccif pc
+
+theorem decode_eq {memory : Physical} {resolve : Resolve} {fetch : Fetch} {ziccif : Bool} {pc : UInt32}
+    (mapped : mappedWindow memory resolve fetch ziccif pc) (compressed : Bool) (config : Config)
+    (tail : BitVec 32 → SailM instruction) : decodeReads compressed ziccif (bits memory config) resolve tail pc =
+      decodeAt compressed fetch tail pc := by
+  rw [← routed_decode compressed ziccif config.hart tail pc mapped.1.1 mapped.1.2]
+  by_cases entry : pc.toNat % (if compressed then 2 else 4) = 0
+  case neg => simp only [decodeReads, entry, ite_false]
+  have even : pc.toNat % 2 = 0 := by cases compressed <;> simp at entry <;> omega
+  have physical := mapped.2 even
+  split at physical
+  · rename_i full
+    simp only [decodeReads, ite_eq_left full, bits_eq memory config _ _ physical]
+  · rename_i halves
+    simp only [decodeReads, halves, ite_false, bits_eq memory config _ _ physical.1,
+      bits_eq memory config _ _ physical.2]
+
+theorem reads {memory : Physical} {resolve : Resolve} {fetch : Fetch} {ziccif : Bool}
+    {pc : UInt32} {count : Nat} (mapped : AtWords (mappedWindow memory resolve fetch ziccif) pc count)
+    (compressed : Bool) (config : Config) (tail : BitVec 32 → SailM instruction) :
+    AtWords (fun address => decodeReads compressed ziccif (bits memory config) resolve tail address =
+      decodeAt compressed fetch tail address) pc count := by
+  induction count generalizing pc with
+  | zero => trivial
+  | succ count ih => exact ⟨decode_eq mapped.1 compressed config tail, ih mapped.2⟩
+
+theorem linked {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
+    {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
+    (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes) :
+    ScheduledResult bits mappedWindow compressed pc bytes (fun regs => invoke regs count 10 source) :=
+  linked_schedule (reader := bits) (window := mappedWindow) ⟨0, fun _ _ => (0, .CanSplit)⟩
+    (fun fetch ziccif start => ⟨⟨(upper_coherent fetch).window ziccif start, upper_ordinary start ziccif⟩,
+      upper_aligned start ziccif⟩) reads proof ok ending mapped
+
+theorem bits_denied (memory : Physical) (config : Config) (addr : BitVec 34) (width : Nat)
+    (denied : plannedRead memory config.hart addr width (config.attributes addr width).1
+      (config.attributes addr width).2 = throw Sail.Error.Exit) : bits memory config addr width = none := by
+  unfold bits
+  simp only [denied]
+  rfl
+
+private def shiftedReturn : Physical := fun address =>
+  match address.toNat with
+  | 0x20002 => some 0x67
+  | 0x20003 => some 0x80
+  | 0x20004 | 0x20005 => some 0
+  | _ => none
+
+theorem shifted_return (tail : BitVec 32 → SailM instruction) :
+    let resolve : Resolve := fun pc => if pc = 0 then 0x20002 else 0x20004
+    let fetch := image 0 [0x67, 0x80, 0, 0]
+    let config : Config := ⟨0, fun _ _ => (0, .CanSplit)⟩
+    RoutedWindow shiftedReturn resolve fetch true 0 ∧
+    ¬ mappedWindow shiftedReturn resolve fetch true 0 ∧
+    decodeReads false false (bits shiftedReturn config) resolve tail 0 = pure (.JALR (0, index 1, index 0)) ∧
+    decodeReads false true (bits shiftedReturn config) resolve tail 0 = throw Sail.Error.Exit := by
+  intro resolve fetch config
+  have backing : ∀ ziccif, Window shiftedReturn resolve fetch ziccif 0 := by
+    intro ziccif _
+    cases ziccif <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  have halves : mappedWindow shiftedReturn resolve fetch false 0 :=
+    ⟨⟨backing false, by simp only [OrdinaryWindow, Ordinary, Bool.false_eq_true, and_false, ite_false]; decide +kernel⟩,
+      fun _ => by decide +kernel⟩
+  refine ⟨⟨backing true, by simp only [OrdinaryWindow, Ordinary, and_true]; decide +kernel⟩, ?_, ?_, ?_⟩
+  · intro mapped
+    exact (by decide : (0x20002#34).toNat % 4 ≠ 0) (mapped.2 rfl)
+  · rw [decode_eq halves]
+    rfl
+  · have denied : bits shiftedReturn config (resolve 0) 4 = none :=
+      bits_denied _ _ _ _ (split_denied shiftedReturn 0).2.2
+    simp only [decodeReads, denied]
+    rfl
 
 end LeanNative.RV32Sail.Split

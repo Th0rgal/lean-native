@@ -166,8 +166,10 @@ run_cmd do
     ``AtWords.all, ``linked_driven, ``Coherent.window, ``window_decode_eq, ``divergent_reads,
     ``split_window, ``window_reads, ``linked_local_ram, ``route_ram, ``route_devices,
     ``routed_response, ``htif_denied, ``ordinary_bits, ``routed_decode, ``upper_ordinary,
-    ``upper_coherent, ``routed_reads, ``linked_routed, ``Split.aligned, ``Split.order,
-    ``Split.single, ``Split.boundaries, ``Split.planned_response, ``Split.split_denied]
+    ``upper_address, ``upper_coherent, ``routed_reads, ``linked_schedule, ``linked_routed, ``Split.aligned, ``Split.order,
+    ``Split.single, ``Split.boundaries, ``Split.planned_eq, ``Split.planned_response, ``Split.split_denied,
+    ``Split.bits_eq, ``Split.upper_aligned, ``Split.decode_eq, ``Split.reads, ``Split.linked,
+    ``Split.bits_denied, ``Split.shifted_return]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
