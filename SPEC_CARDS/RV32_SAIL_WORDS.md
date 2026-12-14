@@ -166,6 +166,18 @@ model's own older toolchain is not the replay toolchain.
   schedules by projecting the image into the second 4 GiB of the 34-bit
   address space. This is not a Baochip address map, permission check,
   physical alignment guarantee or execution of `checked_mem_read`.
+* `RamSplit` checks three projected helpers against the generated functions
+  by kernel definitional equality, using local constructive comparisons for
+  bitvectors and integers. `Split.single` proves the generated plan yields
+  one chunk of the original width, first and last index zero and stride one
+  for physically aligned addresses, independent of policy and granule.
+  `Split.planned_response` checks this plan before the routed 2- or 4-byte
+  read. `split_denied` checks an unaligned word at `0x20002` with granule
+  exponent zero: the two policies produce distinct plans, and the local
+  single-chunk adapter rejects the two-halfword plan. This separate result
+  needs physical alignment; virtual alignment
+  alone is insufficient. It does not execute the generated split loop or
+  establish that every resolver admitted by `linked_routed` preserves it.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

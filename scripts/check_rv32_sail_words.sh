@@ -126,8 +126,9 @@ lean -DwarningAsError=true -o "$work/Decode.olean" Decode.lean
 lean -DwarningAsError=true -o "$work/Fetch.olean" Fetch.lean
 lean -DwarningAsError=true -o "$work/RamFetch.olean" RamFetch.lean
 lean -DwarningAsError=true -o "$work/RamRoute.olean" RamRoute.lean
+lean -DwarningAsError=true -o "$work/RamSplit.olean" RamSplit.lean
 lean -DwarningAsError=true --stdin <<'END'
-import RamRoute
+import RamSplit
 import LeanNative.Proofs.AxiomCone
 def generatedRoute (address : BitVec 34) (width : Nat) :=
   LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
@@ -136,6 +137,12 @@ run_cmd do
   let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst ``generatedRoute) (mkConst ``routeQuery)
     | throwError "MMIO route differs from generated within_mmio_readable"
   logInfo "kernel equality for generated MMIO route"
+  for (original, projected) in [(``LeanRV32D.Functions.access_within, ``Split.withinRegion),
+      (``LeanRV32D.Functions.allowed_misaligned, ``Split.allowed),
+      (``LeanRV32D.Functions.split_misaligned, ``Split.splitRead)] do
+    let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst original) (mkConst projected)
+      | throwError "split projection mismatch for {original}"
+    logInfo m!"kernel equality for generated split helper: {original}"
   for feature in [``LeanRV32D.extension.Ext_Zicbop, ``LeanRV32D.extension.Ext_Zihintntl,
       ``LeanRV32D.extension.Ext_Zihintpause] do
     let original := mkApp (mkConst ``LeanRV32D.Functions.currentlyEnabled) (mkConst feature)
@@ -159,7 +166,8 @@ run_cmd do
     ``AtWords.all, ``linked_driven, ``Coherent.window, ``window_decode_eq, ``divergent_reads,
     ``split_window, ``window_reads, ``linked_local_ram, ``route_ram, ``route_devices,
     ``routed_response, ``htif_denied, ``ordinary_bits, ``routed_decode, ``upper_ordinary,
-    ``upper_coherent, ``routed_reads, ``linked_routed]
+    ``upper_coherent, ``routed_reads, ``linked_routed, ``Split.aligned, ``Split.order,
+    ``Split.single, ``Split.boundaries, ``Split.planned_response, ``Split.split_denied]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
