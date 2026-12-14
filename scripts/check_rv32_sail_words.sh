@@ -12,6 +12,8 @@ eb9ec1b112a99133f6f628a22c896a135a1e7738fa3eae6852f65bd7722f4fa3  LeanRV32D/Defs
 1cac9fd148fb69874573b044682517f1307774a46e17495ef2fa8ab23b5b32e6  LeanRV32D/Regs.lean
 d3a0ab4036f549faf3784f8f322efb974709bb9ce53dd5bb3e250dc3de63517f  LeanRV32D/BaseInsts.lean
 e5bf1378558f223db0e1059d14c1f37d7cb96dab012e771bda33978117639a25  LeanRV32D/InstsEnd.lean
+478045e21e3421c8d1f70bb732fd68fb230122d26b3a4f5797a8e312842f3fff  LeanRV32D/PcAccess.lean
+95a22352e93f01cb8aeafd8ed25d6c1f881f47220f68a519fc1d8e671e26c12b  LeanRV32D/Step.lean
 END
   lake build LeanRV32D.BaseInsts
 )
@@ -35,6 +37,9 @@ for name in ['RTYPE', 'ITYPE', 'SHIFTIOP']:
         raise ValueError(f'expected unique {name} clause')
     start = source.index(marker)
     print(source[start:source.index('\n\n', start)])
+step = Path(sys.argv[1]).with_name('Step.lean').read_text().splitlines()
+prepare, = [line.strip() for line in step if line.strip() == 'writeReg nextPC (BitVec.addInt (← readReg PC) 4)']
+print('def prepareWord : SailM Unit := do\n  ' + prepare + '\n  pure ()')
 print('end LeanRV32D.Functions')
 PY
 (cd "$work" && lean -DwarningAsError=true -o SailWordOps.olean SailWordOps.lean)
@@ -42,14 +47,16 @@ cd verification/rv32-sail
 lean -DwarningAsError=true -o "$work/Registers.olean" Registers.lean
 lean -DwarningAsError=true -o "$work/Words.olean" Words.lean
 lean -DwarningAsError=true -o "$work/Body.olean" Body.lean
+lean -DwarningAsError=true -o "$work/Clock.olean" Clock.lean
 lean -DwarningAsError=true --stdin <<'END'
-import Body
+import Clock
 import LeanNative.Proofs.AxiomCone
 open Lean Elab Command LeanNative.RV32Sail in
 run_cmd do
   let roots := [``ports, ``distinct, ``Runs.bind, ``Runs.deterministic, ``LeanNative.RV32Sail.read,
     ``LeanNative.RV32Sail.write, ``binary, ``alu_registers, ``immediate, ``complement,
-    ``shifts, ``xor_chain, ``or_not_xor, ``dispatch_correct, ``actions_correct, ``linked]
+    ``shifts, ``xor_chain, ``or_not_xor, ``dispatch_correct, ``actions_correct, ``linked,
+    ``Cell.unique, ``Runs.liftClock, ``prepare, ``commitPC, ``clocked_correct, ``wrong_stride, ``linked_clock]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

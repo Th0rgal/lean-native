@@ -68,21 +68,31 @@ theorem distinct : ∀ left right : Reg, (port left).map Port.name = (port right
 
 open Sail.ArchSem
 
-inductive Runs {α : Type} : SailM α → State → α → State → Prop where
-  | done {state value} : Runs (pure value) state value state
-  | read {state final result} (reg : Reg) (slot : Port) (mapped : port reg = some slot)
+structure Bank (σ ι : Type) where
+  lookup : ι → Option Port
+  read : σ → ι → UInt32
+  write : σ → ι → UInt32 → σ
+  unique : ∀ left right, (lookup left).map Port.name = (lookup right).map Port.name → left = right
+
+variable {σ ι : Type}
+
+inductive Effects (bank : Bank σ ι) {α : Type} : SailM α → σ → α → σ → Prop where
+  | done {state value} : Effects bank (pure value) state value state
+  | read {state final result} (reg : ι) (slot : Port) (mapped : bank.lookup reg = some slot)
       (next : RegisterType slot.name → SailM α)
-      (rest : Runs (next (cast slot.word.symm (state.read reg).toBitVec)) state result final) :
-      Runs (.impure (.inl (.ok (.regRead slot.name none))) next) state result final
-  | write {state final result} (reg : Reg) (slot : Port) (mapped : port reg = some slot)
+      (rest : Effects bank (next (cast slot.word.symm (bank.read state reg).toBitVec)) state result final) :
+      Effects bank (.impure (.inl (.ok (.regRead slot.name none))) next) state result final
+  | write {state final result} (reg : ι) (slot : Port) (mapped : bank.lookup reg = some slot)
       (value : BitVec 32) (next : PUnit → SailM α)
-      (rest : Runs (next ⟨⟩) (state.write reg (UInt32.ofBitVec value)) result final) :
-      Runs (.impure (.inl (.ok (.regWrite slot.name none (cast slot.word.symm value)))) next)
+      (rest : Effects bank (next ⟨⟩) (bank.write state reg (UInt32.ofBitVec value)) result final) :
+      Effects bank (.impure (.inl (.ok (.regWrite slot.name none (cast slot.word.symm value)))) next)
         state result final
 
-theorem Runs.bind {α β : Type} {state middle final : State} {value : α} {result : β}
-    {action : SailM α} {next : α → SailM β} (first : Runs action state value middle)
-    (second : Runs (next value) middle result final) : Runs (action >>= next) state result final := by
+variable {bank : Bank σ ι}
+
+theorem Effects.bind {α β : Type} {state middle final : σ} {value : α} {result : β}
+    {action : SailM α} {next : α → SailM β} (first : Effects bank action state value middle)
+    (second : Effects bank (next value) middle result final) : Effects bank (action >>= next) state result final := by
   induction first with
   | done => exact second
   | read reg slot mapped cont _ ih =>
@@ -93,8 +103,8 @@ theorem Runs.bind {α β : Type} {state middle final : State} {value : α} {resu
 private theorem cast_same {α β : Type} {lhs rhs : α} {types : α = β}
     (same : cast types lhs = cast types rhs) : lhs = rhs := by cases types; exact same
 
-theorem Runs.deterministic {α : Type} {action : SailM α} {state left right : State} {first second : α}
-    (one : Runs action state first left) (two : Runs action state second right) :
+theorem Effects.deterministic {α : Type} {action : SailM α} {state left right : σ} {first second : α}
+    (one : Effects bank action state first left) (two : Effects bank action state second right) :
     first = second ∧ left = right := by
   generalize eq : action = act at two
   induction one generalizing act second right with
@@ -103,7 +113,7 @@ theorem Runs.deterministic {α : Type} {action : SailM α} {state left right : S
     cases two with
     | read other target otherMap cont prior =>
       cases slot; cases target; cases eq
-      have same := distinct reg other (by rw [mapped, otherMap])
+      have same := bank.unique reg other (by rw [mapped, otherMap])
       subst other
       exact ih _ rfl prior
     | _ => cases eq
@@ -120,10 +130,18 @@ theorem Runs.deterministic {α : Type} {action : SailM α} {state left right : S
       have words : value = word := cast_same (eq_of_heq values)
       subst word
       subst cont
-      have same := distinct reg other (by rw [mapped, otherMap])
+      have same := bank.unique reg other (by rw [mapped, otherMap])
       subst other
       exact ih _ rfl prior
     | _ => cases eq
+
+def registers : Bank State Reg := ⟨port, State.read, State.write, distinct⟩
+
+abbrev Runs {α : Type} := @Effects State Reg registers α
+
+namespace Runs
+export Effects (done bind deterministic)
+end Runs
 
 private theorem no_port (reg : Reg) (missing : port reg = none) : reg = 0 :=
   distinct reg 0 (congrArg (Option.map Port.name) missing)

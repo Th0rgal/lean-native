@@ -11,7 +11,8 @@ file hashes, the patched sequential interpreter hash and Sail library revision, 
   against named Sail register effects. Zero reads as zero and ignores writes.
   `distinct` rules out aliasing between different indices.
 * `Runs` interprets only pure results and unannotated reads and writes of
-  mapped general registers. Its rules consume raw free-monad constructors,
+  mapped general registers. It specializes `Effects` to a register bank.
+  Its rules consume raw free-monad constructors,
   not decoded operators or desired results. Missing effects have no rule.
   `Runs.deterministic` proves uniqueness and `Runs.bind` composes derivations.
 * For arbitrary register files and operand aliases, the generated actions for
@@ -28,11 +29,18 @@ file hashes, the patched sequential interpreter hash and Sail library revision, 
   pre-return run, including the Lean source result in `a0`. The replay
   refutes a duplicated argument by `Runs.deterministic` and checks rejection
   of an ADDI body even though the separate ADDI action lemma exists.
-* This is a new register-only interpretation, not a proof of equivalence to
+* `linked_clock` adds `PC` and `nextPC` to the bank. `Cell.unique` rules
+  out aliasing with each other or any integer register. For each full word
+  the replay extracts the unique four-byte `nextPC` assignment from pinned
+  `Step.lean`, runs the generated word action and then calls `tick_pc`.
+  The local pre-return PC and registers agree for all initial pending PCs.
+  `wrong_stride` refutes a two-byte advance at `0xfffffffc` by determinism.
+* This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
   `propext` and `Quot.sound`. Rebuilding and resolving the generated modules,
   compatibility edits, extraction and model configuration remain trusted.
-  Byte decoding and dispatch are local, not the Sail decoder. PC stays
-  fixed in `Runs`; only the local machine advances and executes the return.
+  Byte decoding, dispatch and scheduling are local. `ClockRuns` uses the
+  active-hart PC fragments, not the whole step function, interrupt logic,
+  counters or privilege checks. Only the local machine executes the return.
   No Sail fetch, trap, memory, return, firmware or silicon claim follows.

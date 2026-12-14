@@ -62,9 +62,10 @@ give uniqueness and composition for this register-only relation.
 `RV32Sail.linked` takes `RV32Words.Validated` and a decidable coverage
 check to `BodyResult`: the local scanner selects the generated actions,
 which produce the source result and match the local pre-return register
-file. Nine linked leaves replay without individual instruction proofs. The
-[spec card](../SPEC_CARDS/RV32_SAIL_WORDS.md) separates register action
-agreement from PC, decode, fetch and full architectural execution.
+file. `linked_clock` also composes the generated four-byte advance and
+`tick_pc` around every body action. Nine linked leaves replay without
+individual instruction proofs. The [spec card](../SPEC_CARDS/RV32_SAIL_WORDS.md)
+separates this scheduled fragment from decode, fetch and full execution.
 
 The pinned compiler's `verification/sail-riscv-bridge/SailRiscvBridge/Bisimulation.lean` contains substantive RV64 results, including `rv64_xlen_params`, `riscvDivU64Spec_bisim_sail` and `rv64PtWalkSv39_bisim_sail`. Their width and machine configuration matter. LeanKey separately checks generated RV32D sources and a pinned Sail library in `scripts/check_sail_values.sh`, extracts a fragment, and checks `verification/SailValues.lean`. Examples include `clw_fields`, `clw_expansion`, `mul_high`, `jal_effect`, `signed_effect` and `return_effect`. For example, `jal_effect` abstracts the jump action as a parameter.
 
