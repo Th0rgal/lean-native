@@ -1,0 +1,59 @@
+import LeanNative.Semantics.RV32GatherLoopInit
+import LeanNative.Semantics.RV32GatherSelect
+import LeanNative.Semantics.RV32GatherLoopCopy
+
+set_option autoImplicit false
+
+namespace LeanNative.RV32GatherLoop
+
+private def initBytes : List UInt8 := [
+  0x01, 0x45, 0xc5, 0x45, 0x37, 0x06, 0x06, 0x00,
+  0x13, 0x04, 0x06, 0x00, 0x93, 0x06, 0x80, 0x04,
+  0x37, 0x07, 0x04, 0x00, 0x13, 0x07, 0x07, 0x00,
+  0x19, 0xa8]
+
+private def copyBytes : List UInt8 := [
+  0xba, 0x94, 0x83, 0xc7, 0x04, 0x00, 0x33, 0x06,
+  0xa4, 0x00, 0x05, 0x05, 0x23, 0x00, 0xf6, 0x00,
+  0x63, 0x05, 0xd5, 0x02]
+
+private def selectBytes : List UInt8 := [
+  0x93, 0x07, 0x00, 0x1d, 0x63, 0xe4, 0xa5, 0x00,
+  0x93, 0x07, 0x00, 0x1b, 0xb3, 0x84, 0xa7, 0x00,
+  0x93, 0xd7, 0x04, 0x01, 0xe1, 0xdf]
+
+theorem relocated_init :
+    RV32GatherLoopInit.check 0x2000 initBytes 0x40000 0x60000 17 72 = true := by decide +kernel
+
+theorem relocated_init_rejections :
+    RV32GatherLoopInit.check 0x2000 initBytes 0x41000 0x60000 17 72 = false ∧
+    RV32GatherLoopInit.check 0x2000 initBytes 0x40000 0x61000 17 72 = false ∧
+    RV32GatherLoopInit.check 0x2000 initBytes 0x40000 0x60000 18 72 = false ∧
+    RV32GatherLoopInit.check 0x2000 initBytes 0x40000 0x60000 17 73 = false ∧
+    RV32GatherLoopInit.check 0x2000 (initBytes.set 0 0x05) 0x40000 0x60000 17 72 = false ∧
+    RV32GatherLoopInit.check 0x2000 (initBytes.set 24 0x11) 0x40000 0x60000 17 72 = false ∧
+    RV32GatherLoopInit.check 0x2000 (initBytes.take 25) 0x40000 0x60000 17 72 = false := by decide +kernel
+
+theorem relocated_select :
+    RV32GatherSelect.check 0x202e selectBytes 0x1b0 0x1d0 0x201a = true := by decide +kernel
+
+theorem relocated_select_rejections :
+    RV32GatherSelect.check 0x202e selectBytes 0x1b1 0x1d0 0x201a = false ∧
+    RV32GatherSelect.check 0x202e selectBytes 0x1b0 0x1d1 0x201a = false ∧
+    RV32GatherSelect.check 0x202e selectBytes 0x1b0 0x1d0 0x201c = false ∧
+    RV32GatherSelect.check 0x202e (selectBytes.set 5 0xf4) 0x1b0 0x1d0 0x201a = false ∧
+    RV32GatherSelect.check 0x202e (selectBytes.set 18 0x14) 0x1b0 0x1d0 0x201a = false ∧
+    RV32GatherSelect.check 0x202e (selectBytes.set 21 0xff) 0x1b0 0x1d0 0x201a = false ∧
+    RV32GatherSelect.check 0x202e (selectBytes.take 21) 0x1b0 0x1d0 0x201a = false := by decide +kernel
+
+theorem relocated_copy : RV32GatherLoopCopy.check 0x201a copyBytes 0x2054 = true := by decide +kernel
+
+theorem relocated_copy_rejections :
+    RV32GatherLoopCopy.check 0x201a copyBytes 0x2056 = false ∧
+    RV32GatherLoopCopy.check 0x201a (copyBytes.set 3 0x87) 0x2054 = false ∧
+    RV32GatherLoopCopy.check 0x201a (copyBytes.set 10 0x09) 0x2054 = false ∧
+    RV32GatherLoopCopy.check 0x201a (copyBytes.set 14 0xe6) 0x2054 = false ∧
+    RV32GatherLoopCopy.check 0x201a (copyBytes.set 17 0x15) 0x2054 = false ∧
+    RV32GatherLoopCopy.check 0x201a (copyBytes.take 19) 0x2054 = false := by decide +kernel
+
+end LeanNative.RV32GatherLoop
