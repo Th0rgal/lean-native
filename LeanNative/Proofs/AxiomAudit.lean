@@ -17,6 +17,7 @@ import LeanNative.Proofs.RV32AffineMatch
 import LeanNative.Proofs.RV32PairUpdate
 import LeanNative.Semantics.RV32GatherLoop
 import LeanNative.Semantics.RV32FixedCall
+import LeanNative.Proofs.RV32LiteralStores
 import LeanNative.Semantics.RV32FillSetup
 import LeanNative.Semantics.RV32FillLoop
 import LeanNative.Semantics.RV32FillFinish
@@ -253,6 +254,13 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32GatherSelect.checked_run
   , ``LeanNative.RV32GatherLoop.checked_run
   , ``LeanNative.RV32FixedCall.checked_run
+  , ``LeanNative.RV32LiteralStores.byte_at
+  , ``LeanNative.RV32LiteralStores.read_sound
+  , ``LeanNative.RV32LiteralStores.scan_sound
+  , ``LeanNative.RV32LiteralStores.checked_run
+  , ``LeanNative.RV32LiteralStores.accepts_overwrite
+  , ``LeanNative.RV32LiteralStores.rejects_unresolved
+  , ``LeanNative.RV32LiteralStores.rejects_wrong_summary
   , ``LeanNative.RV32FillSetup.call_run
   , ``LeanNative.RV32FillSetup.guard_run
   , ``LeanNative.RV32FillSetup.checked_run
@@ -1693,6 +1701,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32GatherSelect).isPrefixOf name ||
       (`LeanNative.RV32GatherLoop).isPrefixOf name ||
       (`LeanNative.RV32FixedCall).isPrefixOf name ||
+      (`LeanNative.RV32LiteralStores).isPrefixOf name ||
       (`LeanNative.RV32FillSetup).isPrefixOf name ||
       (`LeanNative.RV32FillLoop).isPrefixOf name ||
       (`LeanNative.RV32FillFinish).isPrefixOf name ||
