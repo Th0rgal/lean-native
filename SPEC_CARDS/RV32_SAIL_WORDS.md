@@ -3,8 +3,11 @@
 Run `bash scripts/check_rv32_sail_words.sh /path/to/Lean_RV32D` with
 Lean 4.36, Clang/LLD 18 and a built `lean-native` executable. Use the generated RV32D tree from the Verity Signer
 `receipts/sail/README.md` replay at `9e29959`, based on sail-riscv
-`f352d8b70e2ad3d0796c3771c57a42f60138057a`. The script checks selected
-file hashes, the patched sequential interpreter hash and Sail library revision.
+`f352d8b70e2ad3d0796c3771c57a42f60138057a`. Before building, the script
+pins the sorted paths and hashes of 195 inputs: both Lean source trees,
+their root modules, Lake configurations, manifests and toolchain files.
+It also checks selected hashes individually and the Sail library revision.
+This detects source drift, not stale build products or compiler substitution.
 It extracts the generated `execute_RTYPE`, `execute_ITYPE`, `execute_SHIFTIOP`
 and `execute_JALR` bodies. The return profile is described below. The script
 exports `ELAN_TOOLCHAIN` from the repository pin before entering the model
@@ -83,7 +86,9 @@ model's own older toolchain is not the replay toolchain.
   four little-endian bytes there, decodes, prepares nextPC, executes and
   commits. No instruction list or PC trace is passed to the runner. For
   every mapping satisfying `Loaded`, all nine fixtures give the same final
-  state and source result as the local run. `missing_high_byte` rules out
+  state and source result as the local run. `FetchedResult.agree` uses a
+  common loaded mapping and deterministic effects to refute the duplicated
+  operand in `wrong_fetched`. `missing_high_byte` rules out
   successful `fetchOne` if byte three is absent, independently of fallback.
   The map is immutable and pure: no Sail memory effects, translation,
   privilege, bus faults or fetch exception handling are modeled here.

@@ -136,6 +136,20 @@ theorem linked_fetched {count : Nat} {source : WordFn count} (proof : Validated 
   rw [← link, same] at valid
   exact fetched_run block loaded mapped ok regs pending tail valid
 
+theorem FetchedResult.agree {left right : (Reg → UInt32) → UInt32}
+    (first : FetchedResult compressed pc bytes left) (second : FetchedResult compressed pc bytes right)
+    (loaded : Loaded fetch pc bytes) (regs : Reg → UInt32)
+    (valid : aligned compressed (regs 1 &&& 0xfffffffe)) : left regs = right regs := by
+  obtain ⟨block, found, _, runs⟩ := first
+  obtain ⟨other, scanned, _, replay⟩ := second
+  rw [found] at scanned
+  cases scanned
+  obtain ⟨_, ran, lhs, _⟩ := runs fetch loaded regs 0 valid
+  obtain ⟨_, again, rhs, _⟩ := replay fetch loaded regs 0 valid
+  let reject : BitVec 32 → SailM instruction := fun _ => throw Sail.Error.Exit
+  have same := (Effects.deterministic (ran reject) (again reject)).2
+  exact lhs.symm.trans ((congrArg (fun state => state.cpu.regs 10) same).trans rhs)
+
 theorem missing_byte (start final : Machine) (tail : BitVec 32 → SailM instruction)
     (missing : fetch start.cpu.pc = none ∨ fetch (start.cpu.pc + 1) = none ∨
       fetch (start.cpu.pc + 2) = none ∨ fetch (start.cpu.pc + 3) = none) (inst : instruction) :

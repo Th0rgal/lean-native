@@ -11,6 +11,15 @@ export LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2}
 (
   cd "$model"
   test "$(git -C .lake/packages/Sail rev-parse HEAD)" = c816ea7ad03cce98d51acee252540fd4215fede8
+  export LC_ALL=C
+  tree_hash=$({
+    find LeanRV32D .lake/packages/Sail/Sail -name '*.lean' -print0
+    printf '%s\0' LeanRV32D.lean .lake/packages/Sail/Sail.lean {,.lake/packages/Sail/}{lakefile.toml,lake-manifest.json,lean-toolchain}
+  } | sort -z | xargs -0 sha256sum | sha256sum)
+  [[ ${tree_hash%% *} == a9c7a42d1bc3d131e4b2042a5493708f106a8ea1b82f683491f1396ff7e20599 ]] || {
+    echo "Unexpected RV32D/Sail source or Lake input: $tree_hash" >&2
+    exit 1
+  }
   sha256sum -c <<'END'
 bd4877931ee554d3e999b9311761df0a2e74f48612130b21b65f6e694cbffb79  .lake/packages/Sail/Sail/ArchSemSequential.lean
 eb9ec1b112a99133f6f628a22c896a135a1e7738fa3eae6852f65bd7722f4fa3  LeanRV32D/Defs.lean
@@ -107,7 +116,8 @@ run_cmd do
     ``jump_aligned, ``return_correct, ``misaligned_jump, ``misaligned_rejected, ``mask_required, ``linked_return,
     ``execute_expected, ``run_expected, ``schedule_eq, ``linked_decoded, ``high_shift_falls_through,
     ``DecodedResult.agree, ``truncated_rejected, ``fetch_one, ``fetched_run, ``linked_fetched,
-    ``missing_byte, ``missing_high_byte, ``loaded_view, ``FetchedResult.live, ``writable_byte, ``writable_high_byte]
+    ``missing_byte, ``missing_high_byte, ``loaded_view, ``FetchedResult.live, ``FetchedResult.agree,
+    ``writable_byte, ``writable_high_byte]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

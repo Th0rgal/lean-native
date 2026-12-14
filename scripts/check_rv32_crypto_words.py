@@ -100,6 +100,15 @@ theorem wrong_decoded : ¬ RV32Sail.DecodedResult imageUsesRVC sumEightPC wrongB
   have same := claimed.agree real regs (by unfold aligned; decide +kernel)
   exact absurd same (by decide +kernel)
 
+theorem wrong_fetched : ¬ RV32Sail.FetchedResult imageUsesRVC sumEightPC wrongBytes
+    (fun regs => invoke regs 8 10 sumEight) := by
+  intro claimed
+  have real := RV32Sail.linked_fetched wrong_result (by decide +kernel) (by decide +kernel)
+    (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
+  let regs : RV32Leaf.Reg → UInt32 := fun reg => if reg = 17 then 1 else 0
+  have same := claimed.agree real wrong_result.witness regs (by unfold aligned; decide +kernel)
+  exact absurd same (by decide +kernel)
+
 theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0, 0] = false := by
   decide +kernel
 '''
@@ -112,7 +121,7 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
         roots.extend(f'{name}_decoded' for name in names)
         roots.extend(f'{name}_fetched' for name in names)
         roots.extend(f'{name}_live' for name in names)
-        roots.extend(['wrong_sail', 'wrong_decoded', 'unsupported_addi'])
+        roots.extend(['wrong_sail', 'wrong_decoded', 'wrong_fetched', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)
     subprocess.run([*lean, '--stdin'], input=proof, text=True, cwd=ROOT, env=env, check=True)
