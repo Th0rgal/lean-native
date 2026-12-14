@@ -28,7 +28,7 @@ def replay(directory, sail_path=None):
     proof = 'import LeanNative.Proofs.AxiomCone\nimport LeanNative.Proofs.RV32Words\n'
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
-        proof += 'import MemoryRead\n'
+        proof += 'import BareLinked\n'
     proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
@@ -90,6 +90,13 @@ theorem {name}_mem_read (device : LeanRV32D.Functions.SingleChunk.IORead) :
     (by decide +kernel) (by decide +kernel)
     (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
     (by decide +kernel) (by decide +kernel)
+open LeanRV32D.Functions.BareFetch in
+theorem {name}_bare (walk : Walk) (guest : Guest) (fault : Fault) (device : RV32Sail.Bare.Device)
+    (start : BitVec 32 → BitVec 32) : RV32Sail.ScheduledResult (RV32Sail.Bare.bits walk guest fault device start)
+      RV32Sail.Bare.window imageUsesRVC {name}PC {name}Bytes (fun regs => {name} {args}) :=
+  RV32Sail.Bare.linked {name}_validated (by decide +kernel) (by decide +kernel)
+    (by repeat' first | exact fun _ => rfl | refine ⟨fun _ => rfl, ?_⟩)
+    (by decide +kernel) (by decide +kernel) walk guest fault device start
 '''
     proof += '''
 def wrongBytes := sumEightBytes.set 26 0x05
@@ -164,6 +171,7 @@ theorem unsupported_addi : RV32Sail.covers 0 [0x13, 0x05, 0x15, 0, 0x67, 0x80, 0
         roots.extend(f'{name}_pma' for name in names)
         roots.extend(f'{name}_checked' for name in names)
         roots.extend(f'{name}_mem_read' for name in names)
+        roots.extend(f'{name}_bare' for name in names)
         roots.extend(['wrong_sail', 'wrong_decoded', 'wrong_fetched', 'unsupported_addi'])
     roots.extend(['wrong_result', 'wrong_register', 'trailing_bytes', 'excess_arity'])
     proof += axiom_guard(f'{NAMESPACE}.{root}' for root in roots)

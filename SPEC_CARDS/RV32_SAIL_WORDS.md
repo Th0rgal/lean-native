@@ -245,8 +245,27 @@ model's own older toolchain is not the replay toolchain.
   `revoked` show that dropping metadata preserves the selected RAM action
   and the PMP fault address, respectively. All nine `*_mem_read` roots use
   `Checked.link_reader` with this outer reader and any MMIO handler.
-  No multi-chunk execution, translation, later PMP entry search, trap
-  delivery, CSR initialization or installed platform configuration is proved.
+* `Bare.transaction` starts at the projected `fetch_bytes` for any start
+  PC and aligned 2/4-byte granule in the page. Machine mode reads `mstatus`,
+  privilege, `misa`, privilege, `senvcfg`, `menvcfg`, `senvcfg`, privilege
+  and `misa`. Supervisor and User insert `satp = 0` after both `misa`
+  reads with `misa = 0x4014112d`. Stable replies give the unchanged
+  effective privilege, `PBMT_PMA` and the granule zero-extended to 34 bits.
+  Six more reads (PMA, first-entry PMP configuration twice, PMP addresses,
+  hart and disabled HTIF) leave exactly one instruction RAM request, with
+  success and denial continuations. Walk, guest, fault and device handlers
+  are arbitrary. A wrong register in place of `misa` is refused by the
+  local consumer, not a modeled architectural trap.
+* Nine `*_bare` roots require identity resolution and mapped bytes through
+  return, with a concrete Machine witness. The two schedules remain local;
+  the start argument is not yet tied to generated outer PC reads. The
+  default gate compares against the unedited `fetch_bytes` declaration
+  extracted from pinned `Fetch.lean` with its required imports. Pass
+  `--full-fetch` after the model path to require the full module instead,
+  without fallback. Translation helpers are checked against imported
+  originals in both modes. No multi-chunk execution, page walk, later PMP
+  entry search, trap delivery, CSR initialization or installed platform
+  configuration is proved.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

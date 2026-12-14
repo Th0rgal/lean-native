@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 model=$(realpath "${1:?pass the generated Lean_RV32D directory}")
+case "${2:-}" in
+  '') reference=BareReference ;;
+  --full-fetch) reference=LeanRV32D.Fetch ;;
+  *) echo 'expected optional --full-fetch' >&2; exit 1 ;;
+esac
 cd "$(dirname "$0")/.."
 export ELAN_TOOLCHAIN="$(<lean-toolchain)"
 [[ $(lean --version) == "Lean (version ${ELAN_TOOLCHAIN##*:v},"* ]] || {
@@ -53,7 +58,8 @@ model="$work/model"
 cb0e7b37817b2f702a779ad5f7bee91cbfe7ff1ecc88e547380714c0b391a8dd  LeanRV32D/SdtrigConfig.lean
 b16655afea56e9c1ffb010a513f089d77bc1e8324e7c49d3d1318a9512e23dd2  LeanRV32D/SdtrigControl.lean
 END
-  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.Mem
+  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.Mem LeanRV32D.Vmem
+  if [[ $reference == LeanRV32D.Fetch ]]; then lake build LeanRV32D.Fetch; fi
 )
 lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded
 export LEAN_PATH="$work:$model/.lake/build/lib/lean:$model/.lake/packages/Sail/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
@@ -238,13 +244,32 @@ END
 lean -DwarningAsError=true -o "$work/ChunkRead.olean" ChunkRead.lean
 lean -DwarningAsError=true -o "$work/CheckedRead.olean" CheckedRead.lean
 lean -DwarningAsError=true -o "$work/MemoryRead.olean" MemoryRead.lean
-lean -DwarningAsError=true --stdin <<'END'
-import MemoryRead
+extractor="$PWD/../../scripts/rv32_sail_bare.py"
+(cd "$model" && python3 -B "$extractor" > "$work/BareSlice.lean")
+(cd "$work" && lean -DwarningAsError=true -o BareSlice.olean BareSlice.lean)
+if [[ $reference == BareReference ]]; then
+  (cd "$model" && python3 -B "$extractor" reference > "$work/BareReference.lean")
+  (cd "$work" && lean -DwarningAsError=true -o BareReference.olean BareReference.lean)
+fi
+echo "fetch_bytes reference: $reference"
+lean -DwarningAsError=true -o "$work/BareRead.olean" BareRead.lean
+lean -DwarningAsError=true -o "$work/BareMemory.olean" BareMemory.lean
+lean -DwarningAsError=true -o "$work/BareLinked.olean" BareLinked.lean
+sed "s/^import BareReference$/import $reference/" <<'END' | lean -DwarningAsError=true --stdin
+import BareLinked
+import BareReference
 import LeanNative.Proofs.AxiomCone
 def generatedRoute (address : BitVec 34) (width : Nat) :=
   LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
 open Lean Elab Command LeanNative.RV32Sail LeanRV32D.RamEffect LeanRV32D.Functions in
 run_cmd do
+  for (original, projected) in [(``BareFetch.originalS, ``BareFetch.enabledS),
+      (``effectivePrivilege, ``BareFetch.effectivePrivilege), (``satp_mode, ``BareFetch.satp_mode),
+      (``is_svukte_qualified, ``BareFetch.is_svukte_qualified), (``translate_vs_stage, ``BareFetch.vsOriginal),
+      (``translateAddr, ``BareFetch.addrOriginal), (``fetch_bytes, ``BareFetch.fetchOriginal)] do
+    let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst original) (mkConst projected)
+      | throwError "Bare projection mismatch for {original}"
+    logInfo m!"kernel equality for generated Bare helper: {original}"
   let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst ``generatedRoute) (mkConst ``routeQuery)
     | throwError "MMIO route differs from generated within_mmio_readable"
   logInfo "kernel equality for generated MMIO route"
@@ -299,7 +324,13 @@ run_cmd do
     ``Checked.bits_eq, ``Checked.missing_high, ``Checked.decode_eq, ``Checked.reads,
     ``Checked.link_reader, ``Checked.linked, ``MemoryRead.identity_bind, ``MemoryRead.plain_eq,
     ``MemoryRead.post_bind, ``MemoryRead.issued_eq, ``MemoryRead.revoked, ``MemoryRead.bus_eq,
-    ``MemoryRead.bits_eq]
+    ``MemoryRead.bits_eq, ``BareFetch.enabledS, ``BareFetch.effectivePrivilege, ``BareFetch.satp_mode,
+    ``BareFetch.is_svukte_qualified, ``BareFetch.translate_vs_stage, ``BareFetch.translateAddr,
+    ``BareFetch.tailFetch, ``BareFetch.fetch_bytes, ``BareFetch.Reads, ``BareFetch.implicitPrivilege,
+    ``BareFetch.machineReads, ``BareFetch.machineTranslation, ``BareFetch.machineFetch,
+    ``BareFetch.lowerReads, ``BareFetch.lowerFetch, ``BareFetch.tailSuccess, ``Bare.append, ``Bare.through,
+    ``Bare.route_reads, ``Bare.memory, ``Bare.done_of_eq, ``Bare.tail, ``Bare.consume_reads,
+    ``Bare.missing_misa, ``Bare.transaction, ``Bare.bits_eq, ``Bare.windows, ``Bare.flat, ``Bare.linked]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do
