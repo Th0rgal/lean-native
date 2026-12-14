@@ -141,7 +141,38 @@ run_cmd do
 END
 } > "$work/PmpSlice.lean"
 (cd "$work" && lean -DwarningAsError=true -o PmpSlice.olean PmpSlice.lean)
+{
+  cat <<'END'
+import LeanRV32D.Mem
+import PmpSlice
+open Sail Sail.ArchSem
+noncomputable section
+namespace LeanRV32D.Functions.StrictPma
+open Register Splittability Reservability amoop
+local instance {width : Nat} : BEq (BitVec width) where beq lhs rhs := lhs.toNat == rhs.toNat
+local instance : BEq Int where beq lhs rhs := @decide (lhs = rhs) (Int.decEq lhs rhs)
+END
+  sed -n '244,248p;260,264p' "$model/LeanRV32D/MemUtils.lean"
+  sed -n '246,248p' "$model/LeanRV32D/SplitAccessUtils.lean"
+  sed -n '451,455p;458,470p' "$model/LeanRV32D/Pma.lean"
+  sed -n '299,396p;410,419p;433,435p;444,451{s/(pmpCheck /(StrictPmp.pmpCheck /;p;}' "$model/LeanRV32D/Mem.lean"
+  cat <<'END'
+end LeanRV32D.Functions.StrictPma
+end
+open Lean in
+run_cmd do
+  for decl in [`access_within, `allowed_misaligned, `is_aligned_paddr, `within_pma_mag,
+      `mag_pma_check, `pmaCheck, `check_pma_with_pmp_priority] do
+    let original := mkConst (`LeanRV32D.Functions ++ decl)
+    let projected := mkConst (`LeanRV32D.Functions.StrictPma ++ decl)
+    let .ok true := Kernel.isDefEq (← getEnv) {} original projected
+      | throwError "PMA projection mismatch for {decl}"
+    logInfo m!"kernel equality for generated PMA helper: {decl}"
+END
+} > "$work/PmaSlice.lean"
+(cd "$work" && lean -DwarningAsError=true -o PmaSlice.olean PmaSlice.lean)
 cd verification/rv32-sail
+lean -DwarningAsError=true -o "$work/PmaFetch.olean" PmaFetch.lean
 lean -DwarningAsError=true -o "$work/PmpFetch.olean" PmpFetch.lean
 lean -DwarningAsError=true -o "$work/RamEffect.olean" RamEffect.lean
 lean -DwarningAsError=true -o "$work/Registers.olean" Registers.lean
@@ -155,8 +186,9 @@ lean -DwarningAsError=true -o "$work/RamFetch.olean" RamFetch.lean
 lean -DwarningAsError=true -o "$work/RamRoute.olean" RamRoute.lean
 lean -DwarningAsError=true -o "$work/RamSplit.olean" RamSplit.lean
 lean -DwarningAsError=true -o "$work/PmpRead.olean" PmpRead.lean
+lean -DwarningAsError=true -o "$work/PmaRead.olean" PmaRead.lean
 lean -DwarningAsError=true --stdin <<'END'
-import PmpRead
+import PmaRead
 import LeanNative.Proofs.AxiomCone
 def generatedRoute (address : BitVec 34) (width : Nat) :=
   LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
@@ -203,7 +235,13 @@ run_cmd do
     ``StrictPmp.response, ``StrictPmp.permits_iff, ``Split.onSingle_eq, ``Protected.no_execute,
     ``Protected.bits_eq, ``Protected.decode_eq, ``Protected.reads, ``Protected.identity_address,
     ``Protected.flat_window, ``Protected.flat_words, ``Protected.byte_count, ``Protected.linked,
-    ``Protected.revoked_read, ``Protected.revoked_fetch]
+    ``Protected.revoked_read, ``Protected.revoked_fetch, ``StrictPma.pmaCheck,
+    ``StrictPma.check_pma_with_pmp_priority, ``StrictPma.alignedMag, ``StrictPma.permit,
+    ``StrictPma.deny, ``StrictPma.miss, ``StrictPma.pageHit, ``StrictPma.pagePermit,
+    ``StrictPma.pageDeny, ``StrictPma.linkedWord, ``StrictPma.lastHalf, ``StrictPma.noExec,
+    ``StrictPma.crossing, ``StrictPma.misaligned, ``Attributes.result_iff, ``Attributes.dispatch,
+    ``Attributes.respond, ``Attributes.fault_priority, ``Attributes.denied, ``Attributes.revoked, ``Attributes.bits_eq,
+    ``Attributes.decode_eq, ``Attributes.reads, ``Attributes.linked]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

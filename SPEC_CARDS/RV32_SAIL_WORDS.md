@@ -207,7 +207,23 @@ model's own older toolchain is not the replay toolchain.
   disabled. `revoked_fetch` changes only the snapshot's first config byte
   and proves refusal at the first fixture PC for either schedule, regardless
   of memory. This compares two snapshots, not a write to a locked CSR.
-  No PMP initialization, later entry search, PMA, translation, trap delivery,
+* `Attributes.linked` adds generated `check_pma_with_pmp_priority` before
+  planning on each of the nine `*_pma` paths. The replay checks seven PMA
+  projections by kernel definitional equality, including `pmaCheck` with
+  unused diagnostic bindings omitted. `result_iff` requires one unannotated
+  `pma_regions` read and immediate success. For `InstructionFetch ()`,
+  `PBMT_PMA` and no reservation, a naturally aligned contained request
+  gets `(CannotSplit, 0)` from the executable first region. This returned
+  policy replaces the caller's split attributes. The witness is read-only
+  executable main memory; other attributes and trailing regions can vary.
+  Revoking PMA execute alone refuses either initial width. The last halfword
+  fits; a crossing word misses the singleton region. A word at `0x20002`
+  instead raises the model's internal misaligned-fetch error.
+* `fault_priority` proves the raw continuation after a PMA exception and
+  a first-entry PMP response: two config reads, one address read, then
+  the PMP exception if present, otherwise the PMA exception. The linked
+  reader refuses non-immediate success without simulating trap delivery.
+  No PMP initialization, later PMP entry search, translation, complete
   `checked_mem_read` loop or installed platform configuration is proved.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
