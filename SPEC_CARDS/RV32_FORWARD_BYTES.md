@@ -58,6 +58,11 @@ denial at index `i > 0`, `loaded_pair_later` gives the sequential `forward`
 effect of `i` bytes after `30 + 11 * (i - 1)` steps plus five for a read
 (offset 162) or seven for a write (offset 170). Reads take priority when
 both permissions fail. These are local permission semantics, not Sail traps.
+`loaded_pair_failure_frame` recovers the stopped machine from full-budget
+failure alone under the same placement and bounds. It gives a successful
+strict prefix, a failed next step and equality at every base-relative byte
+outside the destination, without a supplied failure index. `forward_interval`
+also applies to nonzero initial indices and arbitrary partial lengths.
 
 **Paired entry.** `Kernel.loaded_pair_entry` discharges `PairCursor` from
 the ABI entry for nonempty bounded ranges. The initial index is zero. It

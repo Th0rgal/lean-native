@@ -219,6 +219,8 @@ not an atomic rollback or a trap handler. `loaded_pair_failure` lifts the
 iff to nonempty bounded copies from ABI entry. `loaded_pair_first` and
 `loaded_pair_later` distinguish the peeled byte from later accesses,
 derive the exact prefix memory and show the next loaded step fails.
+`loaded_pair_failure_frame` extracts that stopped state without a supplied
+denial witness and frames all bytes outside the destination interval.
 Separately, `RV32PairIndex`
 proves arithmetic for 64-bit indices held in two RV32 registers, including
 carry, borrow and guarded address calculation. These arithmetic facts do

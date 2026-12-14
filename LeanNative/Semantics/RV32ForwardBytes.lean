@@ -22,6 +22,18 @@ theorem forward_frame (data : Bytes) (base src dst index : UInt32) (count : Nat)
     simpa [UInt32.ofNat_add, UInt32.add_assoc] using
       outside (1 + offset) (by omega)
 
+theorem forward_interval (data : Bytes) (base src dst index protectedOffset : UInt32) (count : Nat)
+    (fits : dst.toNat + index.toNat + count ≤ 2^32)
+    (outside : protectedOffset.toNat < dst.toNat + index.toNat ∨
+      dst.toNat + index.toNat + count ≤ protectedOffset.toNat) :
+    forward data base src dst index count (base + protectedOffset) = data (base + protectedOffset) := by
+  apply forward_frame
+  intro offset below equal
+  rw [UInt32.add_right_inj] at equal
+  have same := congrArg UInt32.toNat equal
+  rw [UInt32.toNat_add, UInt32.toNat_add, UInt32.toNat_ofNat'] at same
+  omega
+
 structure Kernel (Buffer : Type) where
   view : Buffer → ByteArray
   step : Buffer → UInt32 → UInt32 → Buffer

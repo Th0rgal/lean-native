@@ -357,6 +357,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ArenaGuard.put_set
   , ``LeanNative.RV32ArenaGuard.update_correct
   , ``LeanNative.RV32ForwardBytes.forward_frame
+  , ``LeanNative.RV32ForwardBytes.forward_interval
   , ``LeanNative.RV32ForwardBytes.Kernel.step_represents
   , ``LeanNative.RV32ForwardBytes.Kernel.forward_represents
   , ``LeanNative.RV32ForwardBytes.Cursor.advance_cursor
@@ -377,6 +378,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32ForwardBytes.loaded_pair_first
   , ``LeanNative.RV32ForwardBytes.loaded_pair_later
   , ``LeanNative.RV32ForwardBytes.loaded_pair_failure
+  , ``LeanNative.RV32ForwardBytes.loaded_pair_failure_frame
   , ``LeanNative.RV32ForwardBytes.pair_stage
   , ``LeanNative.RV32ForwardBytes.pair_peel
   , ``LeanNative.RV32ForwardBytes.pair_setup

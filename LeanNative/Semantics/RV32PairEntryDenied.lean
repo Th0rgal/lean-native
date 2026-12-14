@@ -123,4 +123,40 @@ theorem loaded_pair_failure (checked : checkPairImage pc bytes base upper lower 
   exact (loaded_pair_later checked loaded ptr data srcEnd dstEnd later hi
     (fun pos bound => by simpa [PairDenied] using earlier pos (zero pos) bound) bad).2
 
+theorem loaded_pair_failure_frame (checked : checkPairImage pc bytes base upper lower bits = true)
+    (loaded : Loaded fetch pc bytes) (ptr : regs 10 = base) (data : Bytes)
+    (srcEnd : (regs 11).toNat + (regs 13).toNat ≤ 2^bits.val)
+    (dstEnd : (regs 12).toNat + (regs 13).toNat ≤ 2^bits.val) (more : 0 < regs 13)
+    (failed : run fetch readable writable (pairFuel (regs 13)) ⟨⟨pc, regs⟩, data⟩ = none) :
+    ∃ steps final, steps < pairFuel (regs 13) ∧
+      run fetch readable writable steps ⟨⟨pc, regs⟩, data⟩ = some final ∧
+      RV32Permissions.step fetch readable writable final = none ∧
+      ∀ off : UInt32, (off.toNat < (regs 12).toNat ∨ (regs 12).toNat + (regs 13).toNat ≤ off.toNat) →
+        final.data (base + off) = data (base + off) := by
+  have zero : ∀ pos : UInt32, 0 ≤ pos := fun pos => by
+    rw [UInt32.le_iff_toNat_le, UInt32.toNat_zero]; exact Nat.zero_le _
+  rcases pair_scan base (regs 11) (regs 12) 0 (regs 13) readable writable with
+    all | ⟨idx, _, hi, bad, earlier⟩
+  · obtain ⟨pos, bound, denied⟩ := (loaded_pair_failure checked loaded ptr data srcEnd dstEnd more).mp failed
+    exact False.elim (all pos (zero pos) bound denied)
+  by_cases first : idx = 0
+  · subst idx
+    obtain ⟨⟨out, ran, stopped⟩, _⟩ := loaded_pair_first checked loaded ptr data srcEnd dstEnd more bad
+    exact ⟨_, _, by unfold pairFuel; split <;> omega, ran, stopped, fun _ _ => rfl⟩
+  have later : 0 < idx := UInt32.lt_iff_toNat_lt.mpr
+    (Nat.lt_of_le_of_ne (UInt32.le_iff_toNat_le.mp (zero idx)) (mt UInt32.toNat_inj.mp (Ne.symm first)))
+  obtain ⟨⟨out, ran, stopped⟩, _⟩ := loaded_pair_later checked loaded ptr data srcEnd dstEnd later hi
+    (fun pos bound => by simpa [PairDenied] using earlier pos (zero pos) bound) bad
+  have upperBound := UInt32.lt_iff_toNat_lt.mp hi
+  have lowerBound := UInt32.lt_iff_toNat_lt.mp later
+  rw [UInt32.toNat_zero] at lowerBound
+  have long : regs 13 ≠ 1 := mt UInt32.toNat_inj.mpr (by rw [UInt32.toNat_one]; omega)
+  refine ⟨_, _, ?_, ran, stopped, ?_⟩
+  · rw [pairFuel, ite_eq_right long]; split <;> omega
+  intro off outside
+  have fits := Nat.pow_le_pow_right (by decide : 0 < 2) (Nat.le_of_lt bits.isLt)
+  apply forward_interval
+  · rw [UInt32.toNat_zero]; omega
+  · rw [UInt32.toNat_zero]; omega
+
 end LeanNative.RV32ForwardBytes
