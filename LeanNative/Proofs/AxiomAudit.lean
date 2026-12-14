@@ -6,6 +6,7 @@ import LeanNative.Proofs.RV32Block
 import LeanNative.Proofs.RV32Scalar
 import LeanNative.Proofs.RV32Words
 import LeanNative.Proofs.RV32ByteCopy
+import LeanNative.Proofs.RV32Gather
 import LeanNative.Proofs.RV32BufferMutants
 import LeanNative.Proofs.RV32ChecksumMutants
 import LeanNative.Proofs.RV32XorMutants
@@ -208,6 +209,12 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.RV32CopyRange.Prefix.protected_byte
   , ``LeanNative.RV32CopyRange.code_preserved
   , ``LeanNative.RV32CopyRange.run_prefix
+  , ``LeanNative.RV32Gather.split_loaded
+  , ``LeanNative.RV32Gather.scan_correct
+  , ``LeanNative.RV32Gather.execute
+  , ``LeanNative.RV32Gather.Progress.output
+  , ``LeanNative.RV32Gather.reversed_pair
+  , ``LeanNative.RV32Gather.reject_mutants
   , ``LeanNative.RV32CopyRange.copy_correct
   , ``LeanNative.RV32CopyRange.copy_two_checked
   , ``LeanNative.RV32CopyRange.copy_mutants
