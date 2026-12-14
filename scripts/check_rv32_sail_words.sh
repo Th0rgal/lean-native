@@ -237,8 +237,9 @@ END
 (cd "$work" && lean -DwarningAsError=true -o ChunkSlice.olean ChunkSlice.lean)
 lean -DwarningAsError=true -o "$work/ChunkRead.olean" ChunkRead.lean
 lean -DwarningAsError=true -o "$work/CheckedRead.olean" CheckedRead.lean
+lean -DwarningAsError=true -o "$work/MemoryRead.olean" MemoryRead.lean
 lean -DwarningAsError=true --stdin <<'END'
-import CheckedRead
+import MemoryRead
 import LeanNative.Proofs.AxiomCone
 def generatedRoute (address : BitVec 34) (width : Nat) :=
   LeanRV32D.Functions.within_mmio_readable (.Physaddr address) width
@@ -295,7 +296,10 @@ run_cmd do
     ``Checked.enter, ``SingleChunk.store, ``SingleChunk.tailRead, ``SingleChunk.checked,
     ``SingleChunk.fullUpdate, ``SingleChunk.stored, ``SingleChunk.singleFuel, ``SingleChunk.singleRead,
     ``Checked.permissions_bind, ``Checked.routing_bind, ``Checked.issued_eq, ``Checked.revoked, ``Checked.bus_eq,
-    ``Checked.bits_eq, ``Checked.missing_high, ``Checked.decode_eq, ``Checked.reads, ``Checked.linked]
+    ``Checked.bits_eq, ``Checked.missing_high, ``Checked.decode_eq, ``Checked.reads,
+    ``Checked.link_reader, ``Checked.linked, ``MemoryRead.identity_bind, ``MemoryRead.plain_eq,
+    ``MemoryRead.post_bind, ``MemoryRead.issued_eq, ``MemoryRead.revoked, ``MemoryRead.bus_eq,
+    ``MemoryRead.bits_eq]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

@@ -237,8 +237,15 @@ model's own older toolchain is not the replay toolchain.
   result wrapper. `bits_eq` interprets that request against the physical
   bytes. `missing_high` rejects an incomplete word. `Checked.revoked` changes
   only the PMP response snapshot and obtains a returned fetch access fault
-  at the requested physical address before routing or RAM. No multi-chunk
-  execution, outer `mem_read`, translation, later PMP entry search, trap
+  at the requested physical address before routing or RAM.
+* `MemoryRead.plain` projects `mem_read` with acquire, release and reservation
+  all false. Kernel equality checks the complete plain wrapper with the
+  original device handler, including omission of unused callback bindings.
+  `plain_eq` removes an identity bind over arbitrary effects. `bus_eq` and
+  `revoked` show that dropping metadata preserves the selected RAM action
+  and the PMP fault address, respectively. All nine `*_mem_read` roots use
+  `Checked.link_reader` with this outer reader and any MMIO handler.
+  No multi-chunk execution, translation, later PMP entry search, trap
   delivery, CSR initialization or installed platform configuration is proved.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`

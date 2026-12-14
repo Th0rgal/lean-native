@@ -159,18 +159,28 @@ theorem reads {memory : Physical} {resolve : Resolve} {fetchBytes : Fetch} {zicc
   | zero => trivial
   | succ count ih => exact ⟨decode_eq mapped.1 compressed agree tail, ih mapped.2⟩
 
+theorem link_reader (reader : Physical → Attributes.State → ReadBits)
+    (agree : ∀ memory state, PageReader (reader memory state) memory)
+    {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
+    {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
+    (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes)
+    (low : 0x20000 ≤ pc.toNat) (high : pc.toNat + bytes.length ≤ 0x21000) :
+    ScheduledResult reader (Protected.mappedWindow 0x81ff#32) compressed pc bytes
+      (fun regs => invoke regs count 10 source) := by
+  let state : Attributes.State := ⟨⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .User,
+    ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩, Functions.StrictPma.code true, rfl, []⟩
+  refine linked_schedule (reader := reader) (window := Protected.mappedWindow 0x81ff#32) state ?_
+    (fun windows mode config tail => reads windows mode (agree _ config) tail) proof ok ending mapped
+  intro block matched
+  rw [Protected.byte_count matched] at high
+  exact ⟨_, Protected.identityMap, fun ziccif => Protected.flat_words 0x81ff#32 _ ziccif pc _ low high (by omega)⟩
+
 theorem linked {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
     {count : Nat} {source : WordFn count} (proof : Validated compressed pc bytes count source)
     (ok : covers pc bytes = true) (ending : endsRet pc bytes = true) (mapped : MappedWords pc bytes)
     (low : 0x20000 ≤ pc.toNat) (high : pc.toNat + bytes.length ≤ 0x21000) (device : IORead) :
     ScheduledResult (bits device) (Protected.mappedWindow 0x81ff#32) compressed pc bytes
-      (fun regs => invoke regs count 10 source) := by
-  let state : Attributes.State := ⟨⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .User,
-    ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩, Functions.StrictPma.code true, rfl, []⟩
-  refine linked_schedule (reader := bits device) (window := Protected.mappedWindow 0x81ff#32) state ?_
-    (fun windows mode config tail => reads windows mode (bits_eq device _ config) tail) proof ok ending mapped
-  intro block matched
-  rw [Protected.byte_count matched] at high
-  exact ⟨_, Protected.identityMap, fun ziccif => Protected.flat_words 0x81ff#32 _ ziccif pc _ low high (by omega)⟩
+      (fun regs => invoke regs count 10 source) :=
+  link_reader _ (bits_eq device) proof ok ending mapped low high
 
 end LeanNative.RV32Sail.Checked
