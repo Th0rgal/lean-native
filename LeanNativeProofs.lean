@@ -23,4 +23,14 @@ import LeanNative.Proofs.Passes.AiPccJoinProofs
 import LeanNative.Proofs.VeIRValidatorProofs
 import LeanNative.Proofs.SimdCandidates
 import LeanNative.Proofs.SimdLoweringProofs
+import LeanNative.Proofs.Lowering.ObjPipe
+import LeanNative.Proofs.Lowering.LowerJPSubst
+import LeanNative.Proofs.Lowering.LowerJPBlocks
+import LeanNative.Proofs.Lowering.LowerJPDag
+import LeanNative.Proofs.Lowering.PipeLowerJP
+import LeanNative.Proofs.Continuity.SelectionAndLookup
+import LeanNative.Proofs.Continuity.AttrContinuity
+import LeanNative.Proofs.Continuity.EmitContinuity
+import LeanNative.Proofs.Continuity.TwoWordAdmission
+import LeanNative.Proofs.Continuity.SipRoundSlice
 import LeanNative.Proofs.AxiomAudit

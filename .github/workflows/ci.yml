@@ -245,6 +245,14 @@ jobs:
           grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
           echo "[timing] turbo-lean build: $(($(date +%s) - t0))s"
 
+      - name: Verify executable proof-continuity map & SipRound L4 ELF artifact
+        run: |
+          set -euo pipefail
+          python3 -B verification/continuity/test_report.py
+          python3 -B verification/continuity/validate_artifact.py --self-test
+          python3 -B verification/continuity/validate_artifact.py --require-l4 --out "$RUNNER_TEMP/sip_l4_receipt.json"
+          python3 -B verification/continuity/report.py --artifact-receipt "$RUNNER_TEMP/sip_l4_receipt.json" --require-l3 --require-certified > "$RUNNER_TEMP/continuity_report.json"
+
       - name: Relink RV32 scalar entries and reject linked mutations
         run: |
           work=$(mktemp -d)

@@ -1,0 +1,156 @@
+import LeanNative
+import LeanNative.Driver.BuildExe
+import LeanNative.Proofs.Ingest.IngestCert
+import LeanNative.Proofs.Continuity.SipRoundSlice
+
+/-!
+# Live Frontend & Hybrid Slice Continuity Regression (`LeanNative.Tests.ContinuitySliceTests`)
+
+Elaboration-time (`run_cmd`) verification connecting the pure-kernel `sipRoundRawModule`
+specification in `LeanNative.Proofs.Continuity.SipRoundSlice` to live `Lean.Elab.process`,
+`LCNFIngest.ingestLocalImpureModule`, `IngestCert.validateDecl`, and `BuildExe.classifyFromIngested`
+without requiring `unsafe`:
+
+1. **Exact `SipRound.lean` ingest & syntactic certificate check:**
+   Elaborates `verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean` on the
+   clean post-import environment, asserts zero fallbacks, asserts injective structural equality
+   (`IngestEnc.encCode` + declaration headers, `externSigs`, `constReads`) between live
+   `ingestLocalImpureModule` output and `sipRoundRawModule`, and verifies
+   `IngestCert.validateDecl = true` on all 8 `.impure` LCNF declarations.
+2. **Exact `SipMain.lean` (`slice.py` stdin harness) hybrid classification & emission check:**
+   Elaborates `SipRound.lean ++ HARNESS` (matching `verification/continuity/report.py`), asserts:
+   - all 8 `SipRound` declarations in `SipMain.lean` ingest identically to `sipRoundRawModule` and
+     pass `IngestCert.validateDecl = true`,
+   - `classifyFromIngested` (`.hybrid`, `.x86_64`, `"off"`) retains all 13 non-entry declarations
+     with `_lean_main` as the sole `stock_entry` fallback,
+   - `selected` on `SipMain.lean` produces identical optimized `l_rotl64Sip`, `l_sipRoundV0`,
+     `l_sipRoundV1`, and `l_rotl32Chacha` declarations to `selected` on `sipRoundRawModule`,
+   - `pipeEmitFnOK = true` holds directly on the full `SipMain.lean` ingested module for
+     `"l_rotl64Sip"` and `"l_sipRoundV1"`, while dropping `"l_rotl64Sip"` from `decls` into
+     `externSigs`-only fallback flips `pipeEmitFnOK` to `false`.
+-/
+
+namespace LeanNative.Tests.ContinuitySlice
+
+open Lean
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+open LeanNative.IR.LCNFIngest
+open LeanNative.Driver.BuildExe
+open LeanNative.Proofs.Ingest
+open LeanNative.Proofs.Continuity
+
+-- Run before any local `def` so `impureExt.getState baseEnv` is completely empty!
+run_cmd do
+  let baseEnv ← getEnv
+  let sipMainHarness : String :=
+    "\ndef main : IO Unit := do\n" ++
+    "  let input ← IO.getStdin\n" ++
+    "  let some x := (← input.getLine).trimAscii.toString.toNat?\n" ++
+    "    | throw (IO.userError \"expected x\")\n" ++
+    "  let some y := (← input.getLine).trimAscii.toString.toNat?\n" ++
+    "    | throw (IO.userError \"expected y\")\n" ++
+    "  if x ≥ 2^64 ∨ y ≥ 2^64 then throw (IO.userError \"out of range\")\n" ++
+    "  IO.println (sipRoundV1 x.toUInt64 y.toUInt64)\n"
+  let declExactEq (a b : LNIR0.Decl) : Bool :=
+    a.name == b.name &&
+    decide (a.params = b.params) &&
+    decide (a.retTy = b.retTy) &&
+    a.recursive == b.recursive &&
+    decide (encCode a.body = encCode b.body)
+  let moduleExactEq (a b : LNIR0.Module) : Bool :=
+    a.moduleName == b.moduleName &&
+    a.decls.length == b.decls.length &&
+    (a.decls.zip b.decls).all (fun (x, y) => declExactEq x y) &&
+    decide (a.externSigs = b.externSigs) &&
+    a.constReads == b.constReads
+  let collectImpureAndCallees :
+      CoreM (List (Compiler.LCNF.Decl .impure) × List (Name × CalleeInfo)) := do
+    let env ← getEnv
+    let impureDecls := (Compiler.LCNF.impureExt.getState env).toList.map Prod.snd
+    let localNames := impureDecls.map (·.name)
+    let mut calleeNames : List Name := []
+    for d in impureDecls do
+      if let .code code := d.value then
+        for n in collectCalleeNames 16384 code do
+          if !calleeNames.contains n && (matchScalarPrimOp? n).isNone then
+            calleeNames := calleeNames ++ [n]
+    let mut callees : List (Name × CalleeInfo) := []
+    for n in calleeNames do
+      if let some info ← calleeInfo? "" localNames n then
+        callees := callees ++ [(n, info)]
+    return (impureDecls, callees)
+  let runOnSource {α : Type} (fileName : String) (src : String) (act : CoreM α) : IO α := do
+    let opts : Options := {}
+    let (env, msgs) ← Elab.process src baseEnv opts (some fileName)
+    if msgs.hasErrors then
+      let errs ← (msgs.toList.filter (·.severity == .error)).mapM (·.toString)
+      throw <| IO.userError s!"Elab.process failed on {fileName}: {String.intercalate "; " errs}"
+    let ctx : Core.Context := { fileName := fileName, fileMap := src.toFileMap, options := opts }
+    Prod.fst <$> act.toIO ctx { env := env }
+
+  let sipSrc ← IO.FS.readFile sipRoundPath
+  -- 1. Live elaboration & ingest of standalone `SipRound.lean`
+  let (rawSip, fbSip, impureSip, calleesSip) ← Lean.Elab.Command.liftTermElabM <|
+    (runOnSource sipRoundPath sipSrc do
+      let (m, fbs) ← ingestLocalImpureModule sipRoundPath ""
+      let (imp, cs) ← collectImpureAndCallees
+      return (m, fbs, imp, cs) : IO _)
+  unless fbSip.isEmpty do
+    throwError s!"SipRound.lean unexpected ingest fallbacks: {fbSip}"
+  unless moduleExactEq rawSip sipRoundRawModule do
+    throwError s!"SipRound.lean ingested module diverged from certified sipRoundRawModule"
+  unless impureSip.length == 8 do
+    throwError s!"SipRound.lean expected 8 impure declarations, got {impureSip.length}"
+  for srcDecl in impureSip do
+    let sym := mangleDeclName "" srcDecl.name
+    let some lnDecl := rawSip.findDecl? sym
+      | throwError s!"SipRound.lean missing ingested declaration {sym}"
+    unless validateDecl srcDecl lnDecl "" 16384 calleesSip do
+      throwError s!"IngestCert.validateDecl failed on {sym}"
+
+  -- 2. Live elaboration, ingest, hybrid cone selection & `pipeEmitFnOK` on `SipMain.lean`
+  let mainSrc := sipSrc ++ sipMainHarness
+  let mainLabel := "SipMain.lean"
+  let (rawMain, fbMain, closedMain, recMain, impureMain, calleesMain) ←
+    Lean.Elab.Command.liftTermElabM <|
+      (runOnSource mainLabel mainSrc do
+        let (m, fbs) ← ingestLocalImpureModule mainLabel ""
+        let (closed, recp) ← classifyFromIngested mainLabel m fbs .hybrid .x86_64 "off"
+        let (imp, cs) ← collectImpureAndCallees
+        return (m, fbs, closed, recp, imp, cs) : IO _)
+  unless recMain.fallbackDecls == ["_lean_main"] do
+    throwError s!"SipMain.lean expected sole _lean_main fallback, got {recMain.fallbackDecls}"
+  unless recMain.unexplainedFallbacks.isEmpty do
+    throwError s!"SipMain.lean unexpected unexplained fallbacks: {recMain.unexplainedFallbacks}"
+  -- Every SipRound declaration in SipMain.lean matches sipRoundRawModule and validates
+  for certDecl in sipRoundRawModule.decls do
+    let some mainDecl := rawMain.findDecl? certDecl.name
+      | throwError s!"SipMain.lean missing {certDecl.name} in raw ingested module"
+    unless declExactEq mainDecl certDecl do
+      throwError s!"SipMain.lean raw declaration {certDecl.name} diverged from SipRoundSlice"
+    let some srcDecl := impureMain.find? (fun d => mangleDeclName "" d.name == certDecl.name)
+      | throwError s!"SipMain.lean missing impure LCNF declaration for {certDecl.name}"
+    unless validateDecl srcDecl mainDecl "" 16384 calleesMain do
+      throwError s!"SipMain.lean IngestCert.validateDecl failed on {certDecl.name}"
+  -- Optimized selected scalar declarations in SipMain.lean match SipRound.lean's selected module
+  let selSip := selected sipRoundPath sipRoundRawModule [] .x86_64
+  for fnName in sipRoundScalarNames do
+    let some dMain := closedMain.findDecl? fnName
+      | throwError s!"SipMain.lean hybrid cone dropped {fnName}"
+    let some dSip := selSip.findDecl? fnName
+      | throwError s!"SipRound.lean hybrid cone dropped {fnName}"
+    unless declExactEq dMain dSip do
+      throwError s!"SipMain.lean selected declaration {fnName} diverged from SipRound.lean"
+  -- Full `pipeEmitFnOK` holds directly on the live 14-declaration `SipMain.lean` module
+  unless pipeEmitFnOK emptyExtSig mainLabel rawMain fbMain sipRoundScalarNames "l_rotl64Sip" .x86_64 do
+    throwError "SipMain.lean pipeEmitFnOK failed for l_rotl64Sip"
+  unless pipeEmitFnOK emptyExtSig mainLabel rawMain fbMain sipRoundScalarNames "l_sipRoundV1" .x86_64 do
+    throwError "SipMain.lean pipeEmitFnOK failed for l_sipRoundV1"
+  -- Negative control: dropping `l_rotl64Sip` from `rawMain.decls` flips `pipeEmitFnOK` to `false`
+  let brokenMain : LNIR0.Module :=
+    { rawMain with decls := rawMain.decls.filter (·.name != "l_rotl64Sip") }
+  if pipeEmitFnOK emptyExtSig mainLabel brokenMain fbMain ["l_sipRoundV1"] "l_sipRoundV1" .x86_64 then
+    throwError "SipMain.lean broken helper mutant must be rejected by pipeEmitFnOK"
+
+end LeanNative.Tests.ContinuitySlice
