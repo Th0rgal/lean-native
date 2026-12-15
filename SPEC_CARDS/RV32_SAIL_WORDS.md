@@ -342,6 +342,28 @@ model's own older toolchain is not the replay toolchain.
   `negative_pmp_signer_nonexec`, `negative_pma_nonexec`,
   `negative_pma_signer_oob`) refute odd PCs, segment bound violations, and
   revoked PMP/PMA permissions.
+* `ControlFlow` and `DataMemory` (checked by `check_rv32_sail_ctrl_mem.sh`
+  and `extract_rv32_sail_ctrl_mem.py`) extend generated Sail execution
+  proofs to 32-bit immediate ALU (`ADDI`, `SLTIU`, `ANDI`, `ORI`, `XORI`),
+  upper immediates (`RISCV_LUI`, `RISCV_AUIPC`), signed/unsigned branches
+  (`BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`, plus
+  `btype_misaligned_rejected`), `JAL`, general `JALR`, and Machine-mode
+  Bare data memory (`DataExec` over `SysConfig` and `DataWindow`, with
+  concrete `rwDataWindow` `[0x2f000, 0x70000)`, `roSnapshotWindow`
+  `[0x60000, 0x61000)`, and `rxCodeWindow` `[0x10000, 0x20000)`).
+  `lbu_matches_permissions`, `sb_matches_permissions`, and
+  `word_stack_matches_permissions` prove `RV32Permissions.step` from local
+  `loadAt`, `storeAt`, `wordAt`, and `stackAt` decodes plus permission
+  checks (allowing read-only PMA windows when `saving = false`) and match
+  generated Sail `vmem_read`/`vmem_write` -> `translateAddr` ->
+  `mem_read`/`mem_write_ea`/`mem_write_value` -> PMA/PMP/MMIO-route -> RAM
+  with `noTriggerBefore`/`noTriggerAfter` trigger callbacks abstracted in
+  `BusHooks`. `store_denied_readonly_snapshot`, `store_denied_rx_code`, and
+  `misaligned_lw_sw_fault` prove deterministic `E_SAMO_Access_Fault` and
+  alignment faults via `SysOnly.unique`. `extract_rv32_sail_ctrl_mem.py`
+  also verifies `decodePrefix22` via `Kernel.isDefEq` for downstream
+  unified fetch-decode-data composition; `DataMemory` itself checks
+  pre-decoded `sailLoad` and `sailStore`.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
