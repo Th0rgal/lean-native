@@ -6,14 +6,31 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, axiom_guard, extract, fresh_source, generate, source_guard
+from check_rv32_scalar import ROOT, axiom_guard, extract, fresh_source, generate, load_table, source_guard
 
 
 SOURCE = 'LeanNative/Tests/RV32CryptoWords.lean'
 NAMESPACE = 'LeanNative.CryptoWords'
 ARITIES = dict(choose=3, majority=3, chi=3, bigSigma1=1, roundSum=5, parity=5, sumEight=8,
                smallSigma0=1, keccakTheta32=2)
-DIGEST = 'ac3a5e39059adc7febd5df97a1211d8bf943fd862a2a7782c14a99f2f1a7a55a'
+# Hash deterministic RX PT_LOAD segments and extracted definitions rather than raw ELF bytes,
+# avoiding host-distro `.comment` linker string differences across arm64 and x86_64 CI runners.
+DIGEST = '52376127fdcffc79ae31c163985113b936da8708c4f59754c8ceab05e3940f4c'
+
+
+def code_digest(snapshot, elf, names):
+    """Hash executable RV32 PT_LOAD code bytes and extracted definitions."""
+    extracted = extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
+    segments = [seg for seg in load_table(snapshot, False) if seg[3] == 5]
+    if not segments:
+        raise ValueError('expected at least one RX PT_LOAD segment in RV32 word ELF')
+    h = sha256()
+    for offset, address, size, flags in segments:
+        h.update(f'{address:#x}:{flags}:{size}:'.encode())
+        h.update(snapshot[offset:offset + size])
+    h.update(b'\n--extracted--\n')
+    h.update(extracted.encode('utf-8'))
+    return h.hexdigest(), extracted
 
 
 def replay(directory, sail_path=None):
@@ -21,7 +38,7 @@ def replay(directory, sail_path=None):
     generate(directory, names, SOURCE, NAMESPACE)
     elf = directory / 'kernels.elf'
     snapshot = elf.read_bytes()
-    digest = sha256(snapshot).hexdigest()
+    digest, extracted = code_digest(snapshot, elf, names)
     if digest != DIGEST:
         raise ValueError(f'unexpected RV32 word ELF {digest}')
     lean, env = fresh_source(directory, SOURCE, ROOT)
@@ -29,7 +46,7 @@ def replay(directory, sail_path=None):
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
         proof += 'import Refinement\n'
-    proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
+    proof += extracted
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
     for name, count in ARITIES.items():
