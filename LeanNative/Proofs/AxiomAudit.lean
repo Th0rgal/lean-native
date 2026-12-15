@@ -122,6 +122,9 @@ import LeanNative.Proofs.Lowering.PipeLower
 import LeanNative.Proofs.Lowering.PipeLowerDecl
 import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Lowering.ObjDec
+import LeanNative.Semantics.RV32MappedPermissions
+import LeanNative.Semantics.RV32SymEval
+import LeanNative.Tests.RV32AnfTests
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -1718,6 +1721,51 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Lowering.LowerSim.lower_sim_call_closed
   , ``LeanNative.Proofs.Ingest.ingest_validated_unique
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
+  , ``LeanNative.RV32Permissions.lift_mapped
+  , ``LeanNative.RV32Permissions.mapped_append
+  , ``LeanNative.RV32Permissions.mappedRun_frame
+  , ``LeanNative.RV32Permissions.mappedRun_widen
+  , ``LeanNative.RV32Permissions.code_preserved_mapped
+  , ``LeanNative.RV32Permissions.mappedStep_extends
+  , ``LeanNative.RV32Permissions.mappedRun_extends
+  , ``LeanNative.RV32Permissions.mappedRun_loaded
+  , ``LeanNative.RV32Anf.Anf.eval_not
+  , ``LeanNative.RV32Anf.Anf.eval_xor
+  , ``LeanNative.RV32Anf.Anf.eval_and?
+  , ``LeanNative.RV32Anf.Anf.eval_or?
+  , ``LeanNative.RV32Anf.SymByte.eval_xor
+  , ``LeanNative.RV32Anf.SymByte.eval_and?
+  , ``LeanNative.RV32Anf.SymByte.eval_or?
+  , ``LeanNative.RV32Anf.SymWord.eval_xor?
+  , ``LeanNative.RV32Anf.SymWord.eval_and?
+  , ``LeanNative.RV32Anf.SymWord.eval_or?
+  , ``LeanNative.RV32Anf.SymWord.eval_shl?
+  , ``LeanNative.RV32Anf.SymWord.eval_shr?
+  , ``LeanNative.RV32Anf.SymWord.eval_evalOp?
+  , ``LeanNative.RV32Anf.Tree.get_ofFn
+  , ``LeanNative.RV32Anf.Tree.get_set
+  , ``LeanNative.RV32Anf.Tree.get_ofList
+  , ``LeanNative.RV32Anf.fetchTree_extends_of_loaded
+  , ``LeanNative.RV32Anf.pack4_eq_rv32word
+  , ``LeanNative.RV32Anf.byteOf_eq_extract
+  , ``LeanNative.RV32Anf.stepInst_sound
+  , ``LeanNative.RV32Anf.stepSym_sound
+  , ``LeanNative.RV32Anf.scanSym_sound
+  , ``LeanNative.RV32Anf.loaded_scanSym
+  , ``LeanNative.RV32Anf.loaded_ret_step
+  , ``LeanNative.Tests.RV32Anf.anf_xor_cancel
+  , ``LeanNative.Tests.RV32Anf.anf_chi_degree2
+  , ``LeanNative.Tests.RV32Anf.anf_degree3_rejected
+  , ``LeanNative.Tests.RV32Anf.anf_quad_cancel
+  , ``LeanNative.Tests.RV32Anf.symWord_chi_byte
+  , ``LeanNative.Tests.RV32Anf.symWord_shift_roundtrip
+  , ``LeanNative.Tests.RV32Anf.testLayout_valid
+  , ``LeanNative.Tests.RV32Anf.overlapLayout_rejected
+  , ``LeanNative.Tests.RV32Anf.chiProg_scan
+  , ``LeanNative.Tests.RV32Anf.symBranch_rejected
+  , ``LeanNative.Tests.RV32Anf.oobLoad_rejected
+  , ``LeanNative.Tests.RV32Anf.unalignedWord_rejected
+  , ``LeanNative.Tests.RV32Anf.chiMutant_rejected
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
@@ -1779,7 +1827,9 @@ elab "#verify_lean_native_axioms" : command => do
       name == ``LeanNative.RV32Scalar.FirstExitResult.agree ||
       (`LeanNative.RV32CheckedStores).isPrefixOf name ||
       (`LeanNative.RV32StoreTrace).isPrefixOf name ||
-      (`LeanNative.RV32Packet).isPrefixOf name
+      (`LeanNative.RV32Packet).isPrefixOf name ||
+      (`LeanNative.RV32Anf).isPrefixOf name ||
+      (`LeanNative.Tests.RV32Anf).isPrefixOf name
   if writeRoots.isEmpty then throwError "[AxiomAudit] missing RV32 dynamic write roots"
   let writeViolations := auditExecutableCone env writeRoots
   unless writeViolations.isEmpty do
