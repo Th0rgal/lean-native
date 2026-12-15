@@ -92,12 +92,16 @@ jobs:
           if command -v clang >/dev/null 2>&1 \
             && command -v ccache >/dev/null 2>&1 \
             && command -v llvm-as-18 >/dev/null 2>&1 \
+            && command -v clang-18 >/dev/null 2>&1 \
+            && command -v ld.lld-18 >/dev/null 2>&1 \
+            && command -v llvm-readobj-18 >/dev/null 2>&1 \
+            && command -v llvm-objdump-18 >/dev/null 2>&1 \
             && command -v jq >/dev/null 2>&1 \
             && command -v python3 >/dev/null 2>&1; then
             echo "clang, ccache, llvm-as-18, jq, and python3 already present; skipping apt-get"
           else
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends build-essential clang ccache libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
+            sudo apt-get install -y --no-install-recommends build-essential clang clang-18 ccache libclang-rt-dev llvm-18 lld-18 binutils curl git jq python3
           fi
 
       - name: Restore native C object cache (ccache)
@@ -240,6 +244,25 @@ jobs:
           ccache -s || true
           grep -E '"modules_(cached|compiled|up_to_date_reused)"' "$RUNNER_TEMP/turbo-lean-build.json" || true
           echo "[timing] turbo-lean build: $(($(date +%s) - t0))s"
+
+      - name: Relink RV32 scalar entries and reject linked mutations
+        run: |
+          work=$(mktemp -d)
+          python3 -B scripts/check_rv32_scalar.py --elf-out "$work/kernels.elf"
+          python3 -B scripts/check_rv32_crypto_words.py
+          python3 -B scripts/test_rv32_linked.py "$work/kernels.elf"
+          python3 -B scripts/test_rv32_conditional.py
+
+      - name: Relink RV32 buffer entries and check positive and mutated images
+        run: |
+          python3 -B scripts/test_rv32_source.py
+          python3 -B scripts/check_rv32_buffers.py --no-build --mutations
+          python3 -B scripts/check_rv32_buffers.py --no-build --checksum --mutations
+          python3 -B scripts/check_rv32_buffers.py --no-build --xor --mutations
+          python3 -B scripts/check_rv32_buffers.py --no-build --fold --mutations
+          python3 -B scripts/check_rv32_buffers.py --no-build --write-loop --mutations
+          python3 -B scripts/check_rv32_calls.py --no-build --mutations
+          python3 -B scripts/check_rv32_calls.py --no-build --nested --mutations
 
       - name: Run TCB/twins/TRUSTED.md lint, self-tests, FastCheck, and BackendMode checks
         run: |

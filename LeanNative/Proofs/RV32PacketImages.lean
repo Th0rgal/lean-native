@@ -1,0 +1,23 @@
+import LeanNative.Proofs.RV32Packet
+
+namespace LeanNative.RV32Packet
+
+def imageUsesRVC : Bool := false
+
+def headerBytes : List UInt8 := [0xb3, 0x45, 0xb6, 0x00, 0x23, 0x00, 0xb5, 0x00, 0x13, 0x56, 0x86, 0x00, 0xa3, 0x01, 0xc5, 0x00, 0x67, 0x80, 0x00, 0x00]
+def headerPC : UInt32 := 0x00020000
+
+def header___redArgBytes : List UInt8 := [0xb3, 0x45, 0xb6, 0x00, 0x23, 0x00, 0xb5, 0x00, 0x13, 0x56, 0x86, 0x00, 0xa3, 0x01, 0xc5, 0x00, 0x67, 0x80, 0x00, 0x00]
+def header___redArgPC : UInt32 := 0x00020014
+
+end LeanNative.RV32Packet
+
+namespace LeanNative.RV32Packet
+
+example : imageUsesRVC = false := by decide +kernel
+
+theorem header_placed : checkImage headerPC headerBytes = true := by decide +kernel
+
+theorem header___redArg_placed : checkImage header___redArgPC header___redArgBytes = true := by decide +kernel
+
+end LeanNative.RV32Packet
