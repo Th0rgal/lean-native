@@ -99,6 +99,21 @@ def extract(elf, names, module, namespace, *, byte_loader=False):
     return f'import {module}\n\nnamespace {namespace}\n\n{body}\nend {namespace}\n'
 
 
+def code_digest(snapshot, elf, names, namespace):
+    """Hash executable RV32 PT_LOAD segments and extracted Lean definitions."""
+    extracted = extract_definitions(elf, names, namespace)
+    segments = [seg for seg in load_table(snapshot, False) if seg[3] == 5]
+    if not segments:
+        raise ValueError('expected at least one RX PT_LOAD segment in RV32 ELF')
+    digest = sha256()
+    for offset, address, size, flags in segments:
+        digest.update(f'{address:#x}:{flags}:{size}:'.encode())
+        digest.update(snapshot[offset:offset + size])
+    digest.update(b'\n--extracted--\n')
+    digest.update(extracted.encode('utf-8'))
+    return digest.hexdigest(), extracted
+
+
 def symbol_name(namespace, name):
     return 'l_' + (namespace + '.' + name).replace('.', '_')
 

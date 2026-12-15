@@ -74,7 +74,8 @@ private theorem decode_mono_rvc {code1 code2 : Fetch} (sub : SubFetch code1 code
     {pc : UInt32} {b0 b1 : UInt8} (loaded : Loaded code1 pc [b0, b1])
     (tag : Scheduler.base (b1.toBitVec ++ b0.toBitVec) true = false) :
     fetchInst code2 pc = fetchInst code1 pc ∧ storeAt code2 pc = storeAt code1 pc ∧
-    stackAt code2 pc = stackAt code1 pc := by
+    stackAt code2 pc = stackAt code1 pc ∧ loadAt code2 pc = loadAt code1 pc ∧
+    wordAt code2 pc = wordAt code1 pc ∧ compactAt code2 pc = compactAt code1 pc := by
   simp only [Loaded] at loaded
   obtain ⟨h0, h1, _⟩ := loaded
   have hw0 := halfword_mono sub h0 h1
@@ -87,7 +88,8 @@ private theorem decode_mono_rvc {code1 code2 : Fetch} (sub : SubFetch code1 code
       change (b1.toNat * 256 % 4 ||| b0.toNat % 4) = 3; rw [h0mod, Nat.zero_or]; omega
     rw [Scheduler.baseProfile (b1.toBitVec ++ b0.toBitVec) true hlo] at tag; cases tag
   have hMod128 : (b0.toNat + 256 * b1.toNat) % 128 ≠ 35 := by omega
-  refine ⟨?_, ?_, by unfold stackAt; rw [hw0]⟩
+  have hMod128L : (b0.toNat + 256 * b1.toNat) % 128 ≠ 3 := by omega
+  refine ⟨?_, ?_, by unfold stackAt; rw [hw0], ?_, ?_, by unfold compactAt; rw [hw0]⟩
   · unfold fetchInst; rw [hw0]
     simp only [halfword, h0, h1, Option.pure_def]
     cases Nat.decEq (pc.toNat % 2) 0 <;> simp [not3, guard]
@@ -96,6 +98,16 @@ private theorem decode_mono_rvc {code1 code2 : Fetch} (sub : SubFetch code1 code
     cases Nat.decEq (pc.toNat % 2) 0 with
     | isFalse hne => simp [guard, hne]; rfl
     | isTrue heq => simp [guard, heq, hMod128]; rfl
+  · unfold loadAt; rw [hw0]
+    simp only [halfword, h0, h1, Option.pure_def]
+    cases Nat.decEq (pc.toNat % 2) 0 with
+    | isFalse hne => simp [guard, hne]; rfl
+    | isTrue heq => simp [guard, heq, hMod128L]; rfl
+  · unfold wordAt; rw [hw0]
+    simp only [halfword, h0, h1, Option.pure_def]
+    cases Nat.decEq (pc.toNat % 2) 0 with
+    | isFalse hne => simp [guard, hne]; rfl
+    | isTrue heq => simp [guard, heq, hMod128, hMod128L]; rfl
 
 theorem CoveredAt.mono {napot : BitVec 32} {code1 code2 : Fetch} {pc : UInt32}
     (sub : SubFetch code1 code2) (cov : CoveredAt napot code1 pc) : CoveredAt napot code2 pc := by
@@ -115,7 +127,7 @@ theorem CoveredAt.mono {napot : BitVec 32} {code1 code2 : Fetch} {pc : UInt32}
       | lw a b c d e => exact .lw (hF.trans a) (hS.trans b) (hK.trans c) (hL.trans d) (hW.trans e)
       | sw a b c d e => exact .sw (hF.trans a) (hS.trans b) (hK.trans c) (hL.trans d) (hW.trans e)
   · obtain ⟨ev, lo, hi, b0, b1, loaded, pad, tag, cInst, kind, dec⟩ := rvc
-    have ⟨hF, hS, hK⟩ := decode_mono_rvc sub loaded tag
+    have ⟨hF, hS, hK, hL, hW, hC⟩ := decode_mono_rvc sub loaded tag
     have loaded2 : Loaded code2 pc [b0, b1] := ⟨sub _ _ loaded.1, sub _ _ loaded.2.1, trivial⟩
     have pad2 : pc.toNat % 4 = 0 → pc.toNat + 4 ≤ StrictPmp.upper napot ∧
         ∃ b2 b3 : UInt8, code2 (pc + 2) = some b2 ∧ code2 (pc + 3) = some b3 := by
@@ -128,6 +140,7 @@ theorem CoveredAt.mono {napot : BitVec 32} {code1 code2 : Fetch} {pc : UInt32}
       cases stk with
       | lwsp a b c => exact .lwsp (hF.trans a) (hS.trans b) (hK.trans c)
       | swsp a b c => exact .swsp (hF.trans a) (hS.trans b) (hK.trans c)
+      | clw a b c d e f => exact .clw (hF.trans a) (hS.trans b) (hK.trans c) (hL.trans d) (hW.trans e) (hC.trans f)
 
 theorem step_mono {napot : BitVec 32} {code1 code2 : Fetch} {readable writable : Writable}
     {st next : RV32Memory.Machine} (sub : SubFetch code1 code2)
@@ -140,14 +153,9 @@ theorem step_mono {napot : BitVec 32} {code1 code2 : Fetch} {readable writable :
     unfold RV32Permissions.step RV32Leaf.step at ran ⊢
     rw [hF, hS, hK, hL, hW]; exact ran
   · obtain ⟨_, _, _, _, _, loaded, _, tag, _, kind, _⟩ := rvc
-    have ⟨hF, hS, hK⟩ := decode_mono_rvc sub loaded tag
+    have ⟨hF, hS, hK, hL, hW, _⟩ := decode_mono_rvc sub loaded tag
     unfold RV32Permissions.step RV32Leaf.step at ran ⊢
-    rw [hF, hS, hK]
-    rcases kind with ⟨inst, hf, _⟩ | stk
-    · rw [hf] at ran ⊢; exact ran
-    · cases stk with
-      | lwsp a b c => rw [a, b, c] at ran ⊢; exact ran
-      | swsp a b c => rw [a, b, c] at ran ⊢; exact ran
+    rw [hF, hS, hK, hL, hW]; exact ran
 
 def memU32 (x : UInt32) : List UInt32 → Bool
   | [] => false

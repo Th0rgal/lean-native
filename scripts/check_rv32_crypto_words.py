@@ -1,19 +1,20 @@
 """Rebuild and validate RV32 register-only crypto word primitives."""
 
-from hashlib import sha256
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, axiom_guard, extract, fresh_source, generate, source_guard
+from check_rv32_scalar import ROOT, axiom_guard, code_digest, fresh_source, generate, source_guard
 
 
 SOURCE = 'LeanNative/Tests/RV32CryptoWords.lean'
 NAMESPACE = 'LeanNative.CryptoWords'
 ARITIES = dict(choose=3, majority=3, chi=3, bigSigma1=1, roundSum=5, parity=5, sumEight=8,
                smallSigma0=1, keccakTheta32=2)
-DIGEST = 'ac3a5e39059adc7febd5df97a1211d8bf943fd862a2a7782c14a99f2f1a7a55a'
+# Hash deterministic RX PT_LOAD segments and extracted definitions rather than raw ELF bytes,
+# avoiding host-distro `.comment` linker string differences across arm64 and x86_64 CI runners.
+DIGEST = '617b24f7335acdca0845e1628805405a62073e559f147fde3c79da63db52d5b9'
 
 
 def replay(directory, sail_path=None):
@@ -21,7 +22,7 @@ def replay(directory, sail_path=None):
     generate(directory, names, SOURCE, NAMESPACE)
     elf = directory / 'kernels.elf'
     snapshot = elf.read_bytes()
-    digest = sha256(snapshot).hexdigest()
+    digest, extracted = code_digest(snapshot, elf, names, NAMESPACE)
     if digest != DIGEST:
         raise ValueError(f'unexpected RV32 word ELF {digest}')
     lean, env = fresh_source(directory, SOURCE, ROOT)
@@ -29,7 +30,7 @@ def replay(directory, sail_path=None):
     if sail_path:
         env['LEAN_PATH'] += os.pathsep + sail_path
         proof += 'import Refinement\n'
-    proof += extract(elf, names, 'LeanNative.Tests.RV32CryptoWords', NAMESPACE)
+    proof += f'import LeanNative.Tests.RV32CryptoWords\n\nnamespace {NAMESPACE}\n\n{extracted}\nend {NAMESPACE}\n'
     proof += source_guard(SOURCE, NAMESPACE, names)
     proof += f'namespace {NAMESPACE}\nopen LeanNative.RV32Words LeanNative.RV32Scalar\n'
     for name, count in ARITIES.items():

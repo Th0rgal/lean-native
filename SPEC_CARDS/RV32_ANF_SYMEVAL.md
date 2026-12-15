@@ -49,8 +49,9 @@ and `loaded_scanSym` to verify all 24 rounds (`494,488` steps) of linked
 against `LeanKey.Keccak.keccakF1600`, rejecting `.text` and `.rodata` mutants.
 
 **Limits.** Guarantees are relative to the local RV32 decoder, `mappedRun`
-memory model, and supplied `Loaded` code/`rom` hypotheses. `mappedStep` does
-not yet attach directly to the generated Sail runner for `compactAt` `.rodata`
-loads unless unified Sail coverage includes `C.LW` and the `.rodata` window.
-ELF parsing, physical bus arbitration, traps, and general compiler correctness
-remain outside this contract.
+memory model, and supplied `Loaded` code/`rom` hypotheses. Companion
+[`RV32_SAIL_UNIFIED.md`](RV32_SAIL_UNIFIED.md) (`SignerMapped.refine_mappedStep`,
+`refine_mappedRun`, and `scanPCsIn_covered`) lifts `mappedRun` and `.rodata`
+`C.LW` word loads to generated C-enabled Sail RV32IMAC semantics under
+`RomBacked`. ELF parsing, physical bus arbitration, traps, and general compiler
+correctness remain outside this contract.

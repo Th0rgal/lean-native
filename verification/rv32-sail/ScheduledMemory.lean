@@ -129,13 +129,13 @@ theorem rvcNarrowTrace (walk : Walk) (guest : Guest) (fault : Functions.BareFetc
 
 def fixtureConfig : Config :=
   ⟨{ protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .Machine,
-      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, .inl rfl, rfl⟩
      attrs := Functions.StrictPma.code true, execute := rfl, tail := [] },
     0, 0x4014112d, 0, 0, .inl rfl⟩
 
 def signerCodeConfig : RegionConfig 0x5fff#32 0x10000#64 0x10000#64 :=
   ⟨{ protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x5fff#32, .Machine,
-      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, .inl rfl, rfl⟩
      attrs := Functions.StrictPma.code true, execute := rfl, tail := [] },
     0, 0x4014112d, 0, 0, .inl rfl⟩
 

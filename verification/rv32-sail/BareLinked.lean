@@ -133,7 +133,7 @@ theorem linked {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
       (fun regs => invoke regs count 10 source) := by
   let state : Attributes.State := {
     protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .Machine,
-      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, .inl rfl, rfl⟩
     attrs := Functions.StrictPma.code true, execute := rfl, tail := [] }
   let config : Config := ⟨state, 0, 0x4014112d, 0, 0, .inl rfl⟩
   refine linked_schedule (reader := bits walk guest fault device start) (window := window) config ?_

@@ -193,7 +193,7 @@ theorem linked {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
       (fun regs => invoke regs count 10 source) := by
   let state : State := {
     protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .User,
-      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, .inl rfl, rfl⟩
     attrs := code true, execute := rfl, tail := [] }
   refine linked_schedule (reader := bits) (window := Protected.mappedWindow 0x81ff#32) state ?_
     reads proof ok ending mapped

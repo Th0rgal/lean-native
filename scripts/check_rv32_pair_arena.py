@@ -1,16 +1,15 @@
 """Replay source-to-return proofs for paired-register checked-arena kernels."""
 
-from hashlib import sha256
 from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, axiom_guard, extract_definitions, fresh_source, source_guard, symbol_name
+from check_rv32_scalar import ROOT, axiom_guard, code_digest, fresh_source, source_guard, symbol_name
 
 
 SOURCE = 'LeanNative/Tests/RV32PairArena.lean'
 ENTRIES = ('copy___redArg', 'xorBytes___redArg', 'copy', 'xorBytes')
-DIGEST = 'a55a6ebfb128e23cb7cede7b7d0f033f8c9cbed45ca9b67b89d08e57b9ca0f22'
+DIGEST = 'a46fbdd54a2a8c8bd80b4d4e7c5ebf07a01baa6a6ed7e754aa9b0de27406c03a'
 
 WITNESSES = '''
 def observe (pc : UInt32) (bytes : List UInt8) (fuel : Nat) : Option (UInt32 × UInt8 × UInt8 × UInt8) :=
@@ -45,14 +44,15 @@ def build(directory):
 
 
 def replay(elf):
-    digest = sha256(elf.read_bytes()).hexdigest()
+    snapshot = elf.read_bytes()
+    digest, extracted = code_digest(snapshot, elf, ENTRIES, 'Arena')
     if digest != DIGEST:
         raise ValueError(f'unexpected paired arena ELF: {digest}')
     lean, env = fresh_source(elf.parent, SOURCE, ROOT)
     proof = ['import LeanNative.Tests.RV32PairArena', 'import LeanNative.Semantics.RV32PairKernel',
              'import LeanNative.Proofs.AxiomCone', source_guard(SOURCE, 'Arena', ['copy', 'xorBytes']),
              'namespace LeanNative.RV32PairWindow', 'open RV32Leaf RV32Scalar RV32Memory RV32CopyRange RV32Buffers',
-             extract_definitions(elf, ENTRIES, 'Arena')]
+             extracted]
     roots = ['loaded_run', 'indices']
     for name, mode in [('copy', 'false'), ('xorBytes', 'true')]:
         proof.append(f'''theorem {name}_source : RV32PairSource.Recurrence (extent := 65536) Arena.{name} {mode} := by
@@ -111,7 +111,7 @@ theorem {entry}_linked {{fetch : Fetch}} (loaded : Loaded fetch {entry}PC {entry
     audited.extend('LeanNative.RV32PairPrologue.' + name for name in ('finish', 'empty', 'nonempty', 'first_window'))
     proof.extend(['end LeanNative.RV32PairWindow', axiom_guard(audited)])
     subprocess.run([*lean, '--stdin'], env=env, input='\n'.join(proof), text=True, cwd=ROOT, check=True)
-    if sha256(elf.read_bytes()).hexdigest() != digest:
+    if elf.read_bytes() != snapshot:
         raise ValueError('ELF changed during replay')
     print(f'Paired arena ELF {digest}: four source-to-return proofs, {mutations} rejected mutations')
 

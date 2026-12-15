@@ -7,14 +7,13 @@ namespace LeanNative.RV32Sail.SignerSail
 open Sail Sail.ArchSem LeanRV32D LeanRV32D.Functions LeanRV32D.Functions.CtrlMem
 open RV32Leaf RV32Scalar RV32Memory RV32Permissions
 
-def signerDataConfig : DataMem.SysConfig :=
-  ⟨[DataMem.rwDataWindow], Vector.replicate 64 0x9b#8, Vector.replicate 64 0xffff#32⟩
-
-theorem signerDataWindow :
-    DataMem.DataWindow signerDataConfig 0x2f000#64 0x41000#64 (DataMem.dataPma true) :=
-  ⟨⟨[], rfl⟩, by decide +kernel, ⟨rfl, rfl, rfl⟩, ⟨rfl, by decide +kernel, by decide +kernel⟩⟩
-
-theorem signerDataWritable : (DataMem.dataPma true).writable = true := rfl
+structure ReadCover (cfg : DataMem.SysConfig) (readable : Writable) : Prop where
+  coverByte : ∀ a : UInt32, readable a = true →
+    ∃ base size wr, DataMem.DataRegion cfg base size wr ∧
+      base.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ base.toNat + size.toNat
+  coverWord : ∀ a : UInt32, wordAllowed readable a = true →
+    a.toNat % 4 = 0 ∧ ∃ base size wr, DataMem.DataRegion cfg base size wr ∧
+      base.toNat ≤ a.toNat ∧ a.toNat + 4 ≤ base.toNat + size.toNat
 
 private theorem word_bounds {pred : Writable} {base size : BitVec 64}
     (fit : base.toNat + size.toNat ≤ 33554432)
@@ -28,6 +27,26 @@ private theorem word_bounds {pred : Writable} {base size : BitVec 64}
     rw [UInt32.toNat_add, show (3 : UInt32).toNat = 3 by rfl, Nat.mod_eq_of_lt (by omega)]
   exact ⟨Nat.eq_of_beq_eq_true ok.1.1.1.1, h0.1, by omega⟩
 
+theorem readCover_of_region {cfg : DataMem.SysConfig} {base size : BitVec 64} {wr : Bool}
+    {readable : Writable} (reg : DataMem.DataRegion cfg base size wr)
+    (pin : ∀ a : UInt32, readable a = true → base.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ base.toNat + size.toNat) :
+    ReadCover cfg readable :=
+  ⟨fun a ok => ⟨base, size, wr, reg, pin a ok⟩,
+   fun _ ok => let ⟨al, lo, hi⟩ := word_bounds reg.pmaBound pin ok; ⟨al, base, size, wr, reg, lo, hi⟩⟩
+
+theorem sealed_readCover {readable : Writable}
+    (pin : ∀ a : UInt32, readable a = true → 0x2f000 ≤ a.toNat ∧ a.toNat + 1 ≤ 0x61000) :
+    ReadCover (Bare.toSysConfig signerSealedConfig) readable := by
+  refine ⟨fun a ok => ?_, fun a ok => ?_⟩
+  · have ⟨lo, hi⟩ := pin a ok
+    by_cases h : a.toNat < 0x60000
+    · exact ⟨0x2f000#64, 0x31000#64, true, sealed_rwRegion, lo, by change a.toNat + 1 ≤ 0x60000; omega⟩
+    · exact ⟨0x60000#64, 0x1000#64, false, sealed_roSnapshotRegion, by change 0x60000 ≤ a.toNat; omega, hi⟩
+  · have ⟨al, lo, hi⟩ := word_bounds (base := 0x2f000#64) (size := 0x32000#64) (by decide) pin ok
+    by_cases h : a.toNat < 0x60000
+    · exact ⟨al, 0x2f000#64, 0x31000#64, true, sealed_rwRegion, lo, by change a.toNat + 4 ≤ 0x60000; omega⟩
+    · exact ⟨al, 0x60000#64, 0x1000#64, false, sealed_roSnapshotRegion, by change 0x60000 ≤ a.toNat; omega, hi⟩
+
 private theorem rvc_exec_eq (h : DataMem.BusHooks) {inst : Inst} {cInst baseInst : instruction}
     (mapped : Bare.MapsRvc inst cInst) (expand : executeCompressed cInst = .ExecuteAs baseInst) :
     executeBase h baseInst = executeDecoded true baseInst := by
@@ -35,13 +54,15 @@ private theorem rvc_exec_eq (h : DataMem.BusHooks) {inst : Inst} {cInst baseInst
 
 theorem refine_step {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
     (codeCfg : Bare.RegionConfig napot pmaBase pmaSize) (cOn : Bare.profile codeCfg = true)
-    (handlers : Bare.Handlers) {dataCfg : DataMem.SysConfig} {dBase dSize : BitVec 64} {attrs : PMA}
-    (win : DataMem.DataWindow dataCfg dBase dSize attrs) (hw : attrs.writable = true)
+    (handlers : Bare.Handlers) {wBase wSize : BitVec 64}
+    {readable writable : Writable}
+    (rCov : ReadCover (Bare.toSysConfig codeCfg) readable)
+    (wReg : DataMem.DataRegion (Bare.toSysConfig codeCfg) wBase wSize true)
+    (wPin : ∀ a : UInt32, writable a = true → wBase.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ wBase.toNat + wSize.toNat)
     (hooks : DataMem.BusHooks) (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction)
-    {code : Fetch} {readable writable : Writable} (bounds : DataBounds readable writable dBase dSize)
-    {start next : RV32Memory.Machine} (covered : CoveredAt napot code start.cpu.pc)
+    {code : Fetch} {start next : RV32Memory.Machine} (covered : CoveredAt napot code start.cpu.pc)
     (ran : RV32Permissions.step code readable writable start = some next) (pending : UInt32) :
-    Step codeCfg dataCfg handlers.fetch (Bare.physical code) hooks tail cTail
+    Step codeCfg handlers.fetch (Bare.physical code) hooks tail cTail
       (⟨start.cpu, pending⟩, start.data) (⟨next.cpu, next.cpu.pc⟩, next.data) := by
   rcases covered with baseCov | rvcCov
   · obtain ⟨entry, lo, hi, b0, b1, b2, b3, loaded, tag, sailInst, kind, dec⟩ := baseCov
@@ -57,36 +78,34 @@ theorem refine_step {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
         cases ok : readable (start.cpu.read src + immWord imm) with
         | false => simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, noStk, decL, Load.address, ok, guard] at ran; cases ran
         | true =>
-          have hB := bounds.readIn _ ok
-          obtain ⟨fin, hstep, hexec⟩ := DataMem.lbu_matches_permissions hooks win code readable writable
-            start src dst imm noReg noSt noStk decL ok hB.1 hB.2
-          cases Option.some.inj (hstep.symm.trans ran); exact hexec
+          obtain ⟨rB, rS, wr, rReg, hLo, hHi⟩ := rCov.coverByte _ ok
+          simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, noStk, decL, Load.address, ok, guard] at ran
+          cases ran
+          exact DataMem.lbu_region_correct hooks rReg start.cpu start.data 4 src dst imm hLo hHi
       | @sb rs1 rs2 imm noReg decS =>
         cases ok : writable (start.cpu.read rs1 + immWord imm) with
         | false => simp [RV32Permissions.step, RV32Leaf.step, noReg, decS, Store.address, ok, guard] at ran; cases ran
         | true =>
-          have hB := bounds.writeIn _ ok
-          obtain ⟨fin, hstep, hexec⟩ := DataMem.sb_matches_permissions hooks win hw code readable writable
-            start rs1 rs2 imm noReg decS ok hB.1 hB.2
-          cases Option.some.inj (hstep.symm.trans ran); exact hexec
+          have hB := wPin _ ok
+          simp [RV32Permissions.step, RV32Leaf.step, noReg, decS, Store.address, ok, guard] at ran
+          cases ran
+          exact DataMem.sb_region_correct hooks wReg start.cpu start.data 4 rs1 rs2 imm hB.1 hB.2
       | @lw rs1 rd imm noReg noSt noStk noLd decW =>
         cases ok : wordAllowed readable (start.cpu.read rs1 + immWord imm) with
         | false => simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, noStk, noLd, decW, WordOp.address, ok, guard] at ran; cases ran
         | true =>
-          have ⟨hAl, hLo, hHi⟩ := word_bounds win.pmaBound bounds.readIn ok
-          obtain ⟨fin, hstep, hexec⟩ := DataMem.word_stack_matches_permissions hooks win false
-            (fun h => False.elim (Bool.false_ne_true h)) code readable writable start rs1 rd imm 4
-            noReg noSt ok hLo hHi hAl (.inl ⟨rfl, noStk, noLd, decW⟩)
-          cases Option.some.inj (hstep.symm.trans ran); exact hexec
+          obtain ⟨hAl, rB, rS, wr, rReg, hLo, hHi⟩ := rCov.coverWord _ ok
+          simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, noStk, noLd, decW, WordOp.address, ok, guard] at ran
+          cases ran
+          exact DataMem.lw_region_correct hooks rReg start.cpu start.data 4 rs1 rd imm hLo hHi hAl
       | @sw rs1 rs2 imm noReg noSt noStk noLd decW =>
         cases ok : wordAllowed writable (start.cpu.read rs1 + immWord imm) with
         | false => simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, noStk, noLd, decW, WordOp.address, ok, guard] at ran; cases ran
         | true =>
-          have ⟨hAl, hLo, hHi⟩ := word_bounds win.pmaBound bounds.writeIn ok
-          obtain ⟨fin, hstep, hexec⟩ := DataMem.word_stack_matches_permissions hooks win true
-            (fun _ => hw) code readable writable start rs1 rs2 imm 4
-            noReg noSt ok hLo hHi hAl (.inl ⟨rfl, noStk, noLd, decW⟩)
-          cases Option.some.inj (hstep.symm.trans ran); exact hexec
+          have ⟨hAl, hLo, hHi⟩ := word_bounds wReg.pmaBound wPin ok
+          simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, noStk, noLd, decW, WordOp.address, ok, guard] at ran
+          cases ran
+          exact DataMem.sw_region_correct hooks wReg start.cpu start.data 4 rs1 rs2 imm hLo hHi hAl
   · obtain ⟨entry, lo, hi, b0, b1, loaded, widePad, tag, cInst, kind, dec⟩ := rvcCov
     have hfetch := Bare.fetchRvc codeCfg cOn handlers loaded widePad tag entry lo hi
     have decCfg : decodeCompressedPrefix (rvcDecodeProfile (Bare.profile codeCfg))
@@ -105,37 +124,39 @@ theorem refine_step {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
         cases ok : wordAllowed readable (start.cpu.read 2 + immWord (zero_extend (m := 12) (uimm +++ 0b00#2))) with
         | false => simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, decStk, StackOp.address, ok, guard] at ran; cases ran
         | true =>
-          have ⟨hAl, hLo, hHi⟩ := word_bounds win.pmaBound bounds.readIn ok
-          obtain ⟨fin, hstep, hexec⟩ := DataMem.word_stack_matches_permissions hooks win false
-            (fun h => False.elim (Bool.false_ne_true h)) code readable writable start 2 rd
-            (zero_extend (m := 12) (uimm +++ 0b00#2)) 2 noReg noSt ok hLo hHi hAl (.inr ⟨rfl, rfl, decStk⟩)
+          obtain ⟨hAl, rB, rS, wr, rReg, hLo, hHi⟩ := rCov.coverWord _ ok
+          simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, decStk, StackOp.address, ok, guard] at ran
+          cases ran
           refine .rvc hfetch decCfg rfl ?_
           refine DataMem.DataExec.bind (DataMem.liftClock (prepare_stride start.cpu pending 2)) ?_
-          cases Option.some.inj (hstep.symm.trans ran); exact hexec
+          exact DataMem.lw_region_correct hooks rReg start.cpu start.data 2 2 rd _ hLo hHi hAl
       | @swsp rs2 uimm noReg noSt decStk =>
         cases ok : wordAllowed writable (start.cpu.read 2 + immWord (zero_extend (m := 12) (uimm +++ 0b00#2))) with
         | false => simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, decStk, StackOp.address, ok, guard] at ran; cases ran
         | true =>
-          have ⟨hAl, hLo, hHi⟩ := word_bounds win.pmaBound bounds.writeIn ok
-          obtain ⟨fin, hstep, hexec⟩ := DataMem.word_stack_matches_permissions hooks win true
-            (fun _ => hw) code readable writable start 2 rs2
-            (zero_extend (m := 12) (uimm +++ 0b00#2)) 2 noReg noSt ok hLo hHi hAl (.inr ⟨rfl, rfl, decStk⟩)
+          have ⟨hAl, hLo, hHi⟩ := word_bounds wReg.pmaBound wPin ok
+          simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, decStk, StackOp.address, ok, guard] at ran
+          cases ran
           refine .rvc hfetch decCfg rfl ?_
           refine DataMem.DataExec.bind (DataMem.liftClock (prepare_stride start.cpu pending 2)) ?_
-          cases Option.some.inj (hstep.symm.trans ran); exact hexec
+          exact DataMem.sw_region_correct hooks wReg start.cpu start.data 2 2 rs2 _ hLo hHi hAl
+      | clw noReg noSt noStk noLd noW _ =>
+        simp [RV32Permissions.step, RV32Leaf.step, noReg, noSt, noStk, noLd, noW] at ran
 
 theorem refine_run {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
     (codeCfg : Bare.RegionConfig napot pmaBase pmaSize) (cOn : Bare.profile codeCfg = true)
-    (handlers : Bare.Handlers) {dataCfg : DataMem.SysConfig} {dBase dSize : BitVec 64} {attrs : PMA}
-    (win : DataMem.DataWindow dataCfg dBase dSize attrs) (hw : attrs.writable = true)
+    (handlers : Bare.Handlers) {wBase wSize : BitVec 64}
+    {readable writable : Writable}
+    (rCov : ReadCover (Bare.toSysConfig codeCfg) readable)
+    (wReg : DataMem.DataRegion (Bare.toSysConfig codeCfg) wBase wSize true)
+    (wPin : ∀ a : UInt32, writable a = true → wBase.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ wBase.toNat + wSize.toNat)
     (hooks : DataMem.BusHooks) (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction)
-    {code : Fetch} {readable writable : Writable} (bounds : DataBounds readable writable dBase dSize)
-    {start final : RV32Memory.Machine} {count : Nat}
+    {code : Fetch} {start final : RV32Memory.Machine} {count : Nat}
     (ran : RV32Permissions.run code readable writable count start = some final)
     (covered : ∀ k, k < count → ∀ mid,
       RV32Permissions.run code readable writable k start = some mid → CoveredAt napot code mid.cpu.pc)
     (pending : UInt32) :
-    Retires codeCfg dataCfg handlers.fetch (Bare.physical code) hooks tail cTail count
+    Retires codeCfg handlers.fetch (Bare.physical code) hooks tail cTail count
       (⟨start.cpu, pending⟩, start.data) (⟨final.cpu, if count = 0 then pending else final.cpu.pc⟩, final.data) := by
   induction count generalizing start pending with
   | zero => cases Option.some.inj ran; exact .done
@@ -145,14 +166,12 @@ theorem refine_run {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
     | none => rw [hstep] at ran; cases ran
     | some next =>
       rw [hstep] at ran
-      have first := refine_step codeCfg cOn handlers win hw hooks tail cTail bounds
+      have first := refine_step codeCfg cOn handlers rCov wReg wPin hooks tail cTail
         (covered 0 (Nat.zero_lt_succ _) start rfl) hstep pending
       have rest := ih (start := next) ran (fun k lt mid reached =>
         covered (k + 1) (Nat.succ_lt_succ lt) mid (by rw [RV32Permissions.run, hstep]; exact reached)) next.cpu.pc
       have last : (if count = 0 then next.cpu.pc else final.cpu.pc) = final.cpu.pc := by
-        cases count with
-        | zero => cases Option.some.inj ran; rfl
-        | succ _ => rfl
+        cases count with | zero => cases Option.some.inj ran; rfl | succ _ => rfl
       rw [last] at rest
       exact .cons first rest
 
@@ -173,10 +192,10 @@ private theorem jp_ite {α β : Type} (c : Bool) (m1 m2 : SailM α) (f g : α �
     (have jp := g; if c = true then m1 >>= jp else m2 >>= jp) = pure v := by
   cases c with | false => exact bind_tail m2 f g v h hf | true => exact bind_tail m1 f g v h hf
 
-theorem decodePrefix22_tail (w : BitVec 32) (inst : instruction)
-    (h : CtrlMem.decodePrefix22 decodeProfile (throw Sail.Error.Exit) w = pure inst) :
-    ∀ tail, CtrlMem.decodePrefix22 decodeProfile tail w = pure inst := by
-  intro tail; unfold CtrlMem.decodePrefix22 at h ⊢; revert h
+theorem decodePrefix37_tail (w : BitVec 32) (inst : instruction)
+    (h : signerDecode32 (throw Sail.Error.Exit) w = pure inst) :
+    ∀ tail, signerDecode32 tail w = pure inst := by
+  intro tail; unfold signerDecode32 CtrlMem.decodePrefix37 at h ⊢; revert h
   repeat first
     | (intro h; exact h)
     | (intro h; cases h)
@@ -194,7 +213,7 @@ theorem decodeCompressed_tail (half : BitVec 16) (cInst : instruction)
     | (intro h; refine bind_tail _ _ _ _ h ?_; clear h; intro o; first | (cases o; case some => exact id) | skip)
 
 noncomputable def sailDecode32 (w : BitVec 32) : Option instruction :=
-  pureOpt (CtrlMem.decodePrefix22 decodeProfile (throw Sail.Error.Exit) w)
+  pureOpt (signerDecode32 (throw Sail.Error.Exit) w)
 
 noncomputable def sailDecode16 (half : BitVec 16) : Option instruction :=
   pureOpt (decodeCompressedPrefix (rvcDecodeProfile true) (throw Sail.Error.Exit) half)

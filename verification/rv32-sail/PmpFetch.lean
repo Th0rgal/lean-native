@@ -50,15 +50,22 @@ local macro "reduceMatch" : tactic => `(tactic| (conv =>
   whnf))
 
 theorem allow (priv : Privilege) (cfg : Config) (addresses : Addresses) (addr : BitVec 34) (width : Nat)
-    (hc : cfg[0]! = 0x9c#8) (size : width = 2 ∨ width = 4)
+    (hc : cfg[0]! = 0x9c#8 ∨ cfg[0]! = 0x9d#8) (size : width = 2 ∨ width = 4)
     (low : lower addresses[0]! ≤ addr.toNat) (high : addr.toNat + width ≤ upper addresses[0]!) :
     FirstEntry cfg addresses none (pmpCheck (.Physaddr addr) width (.InstructionFetch ()) priv) := by
-  have hi : cfg[(0:Int)]! = 0x9c#8 := hc
-  entryZero
-  simp only [hi, hc]
-  reduceMatch
-  erw [pageHit addr width size low high]
-  rfl
+  rcases hc with hc | hc
+  · have hi : cfg[(0:Int)]! = 0x9c#8 := hc
+    entryZero
+    simp only [hi, hc]
+    reduceMatch
+    erw [pageHit addr width size low high]
+    rfl
+  · have hi : cfg[(0:Int)]! = 0x9d#8 := hc
+    entryZero
+    simp only [hi, hc]
+    reduceMatch
+    erw [pageHit addr width size low high]
+    rfl
 
 theorem deny (priv : Privilege) (cfg : Config) (addresses : Addresses) (addr : BitVec 34) (width : Nat)
     (hc : cfg[0]! = 0x98#8) (size : width = 2 ∨ width = 4)
@@ -85,7 +92,7 @@ theorem signerBounds : lower 0x5fff#32 = 0x10000 ∧ upper 0x5fff#32 = 0x20000 :
 
 theorem lastHalf : FirstEntry (Vector.replicate 64 0x9c#8) (Vector.replicate 64 0x81ff#32) none
     (pmpCheck (.Physaddr 0x20ffe#34) 2 (.InstructionFetch ()) .User) :=
-  allow _ _ _ _ _ rfl (.inl rfl) (by decide) (by decide)
+  allow _ _ _ _ _ (.inl rfl) (.inl rfl) (by decide) (by decide)
 
 theorem machineDenied : FirstEntry (Vector.replicate 64 0x98#8) (Vector.replicate 64 0x81ff#32)
     (some (.E_Fetch_Access_Fault ())) (pmpCheck (.Physaddr 0x20020#34) 4 (.InstructionFetch ()) .Machine) :=
