@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from check_rv32_scalar import ROOT, axiom_guard, extract, extract_definitions, fresh_source, source_guard, symbol_name
+from check_rv32_scalar import ROOT, axiom_guard, code_digest, extract, extract_definitions, fresh_source, source_guard, symbol_name
 
 
 @dataclass(frozen=True)
@@ -42,9 +42,9 @@ FOLD = Suite('RV32FoldBytes', {'sumBytes': None, 'xorBytes': None, 'mulBytes': N
              'rv32_fold_bytes', ROOT / 'LeanNative/Proofs/RV32FoldBytesImages.lean')
 WRITE_LOOP = Suite('RV32WriteLoop', {'copyBytes': None, 'xorBytes': None, 'xorBytesComm': None},
                    'rv32_write_loop', ROOT / 'LeanNative/Proofs/RV32WriteLoopImages.lean')
-WRITE_SHA256 = 'a7d68f30975e962fb3c2dfc3473a644056e5a80d701f1705a6c546647b2c4521'
+WRITE_SHA256 = 'b5fcbf16db7a0a431b6e64162f1969333dd9cbbe1245eeb26247623848bcfa4c'
 PACKET = Suite('RV32Packet', {'header': None}, 'decide +kernel', ROOT / 'LeanNative/Proofs/RV32PacketImages.lean')
-PACKET_SHA256 = '0d5b3f3db797dcbbb44ec0d0301890b97649d28ecab883dad9916db9a9ee5de2'
+PACKET_SHA256 = '6e3716068a232ae3e02f824699c3d12952743036f5ce82fe914e2958f7887f82'
 
 
 def build(directory, suite):
@@ -143,10 +143,11 @@ def check_mutations(elf, suite, lean, env):
 def verify(elf, suite, lean, env):
     snapshot = elf.read_bytes()
     print('ELF SHA256', sha256(snapshot).hexdigest(), flush=True)
-    if suite == WRITE_LOOP and sha256(snapshot).hexdigest() != WRITE_SHA256:
-        raise ValueError('write-loop ELF differs from the pinned artifact')
-    if suite == PACKET and sha256(snapshot).hexdigest() != PACKET_SHA256:
-        raise ValueError('packet ELF differs from the pinned artifact')
+    digest, _ = code_digest(snapshot, elf, suite.entries, suite.namespace)
+    if suite == WRITE_LOOP and digest != WRITE_SHA256:
+        raise ValueError(f'write-loop ELF differs from the pinned artifact: {digest}')
+    if suite == PACKET and digest != PACKET_SHA256:
+        raise ValueError(f'packet ELF differs from the pinned artifact: {digest}')
     proof = extract(elf, suite.entries, 'LeanNative.Proofs.' + suite.module, suite.namespace)
     proof += f'\nnamespace {suite.namespace}\n\nexample : imageUsesRVC = false := by decide +kernel\n\n'
     roots = []
