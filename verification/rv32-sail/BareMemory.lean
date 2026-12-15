@@ -51,29 +51,33 @@ theorem route_reads {α : Type} (hart : BitVec 32) (action : SailM Bool) (next :
   rw [reply]
   exact Reads.done
 
-def memoryReads (state : Attributes.State) : List Response :=
-  [⟨.pma_regions, Functions.StrictPma.page state.attrs :: state.tail⟩,
+def regionMemoryReads {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (state : Attributes.RegionState napot pmaBase pmaSize) : List Response :=
+  [⟨.pma_regions, state.region :: state.tail⟩,
    ⟨.pmpcfg_n, state.protection.cfg⟩, ⟨.pmpcfg_n, state.protection.cfg⟩,
    ⟨.pmpaddr_n, state.protection.addresses⟩, ⟨.mhartid, state.protection.split.hart⟩,
    ⟨.htif_tohost_base, none⟩]
 
-theorem memory (device : Device) (state : Attributes.State) (addr : BitVec 34) (width : Nat)
-    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+def memoryReads (state : Attributes.State) : List Response := regionMemoryReads state
+
+theorem regionMemory {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : Device)
+    (state : Attributes.RegionState napot pmaBase pmaSize) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside napot addr width)
     (aligned : addr.toNat % width = 0) :
-    Reads (memoryReads state)
+    Reads (regionMemoryReads state)
       (MemoryRead.plain device (.InstructionFetch ()) .PBMT_PMA state.protection.privilege (.Physaddr addr) width)
-      (MemoryRead.bus device state addr width) := by
+      (MemoryRead.regionBus device state addr width) := by
   have hit := Functions.StrictPmp.allow state.protection.privilege state.protection.cfg
     state.protection.addresses addr width state.protection.locked size
     (state.protection.encoding.symm ▸ contained.1) (state.protection.encoding.symm ▸ contained.2)
   obtain ⟨first, start, more⟩ := Functions.StrictPmp.ReadThen.expose hit
   obtain ⟨second, again, last⟩ := Functions.StrictPmp.ReadThen.expose more
   obtain ⟨finish, address, reply⟩ := Functions.StrictPmp.ReadThen.expose last
-  unfold memoryReads
+  unfold regionMemoryReads
   apply Reads.step
-  change Reads _ (MemoryRead.issued device state addr width) _
-  unfold MemoryRead.bus
-  rw [MemoryRead.issued_eq _ _ _ _ size contained aligned, Functions.SingleChunk.oneRead,
+  change Reads _ (MemoryRead.regionIssued device state addr width) _
+  unfold MemoryRead.regionBus
+  rw [MemoryRead.region_issued_eq _ _ _ _ size contained aligned, Functions.SingleChunk.oneRead,
     MemoryRead.post_bind, start]
   apply Reads.step
   rw [again]
@@ -82,11 +86,19 @@ theorem memory (device : Device) (state : Attributes.State) (addr : BitVec 34) (
   apply Reads.step
   rw [reply]
   simp only [Checked.permissions, bind, FreeM.bind, again, address, reply]
-  have high : addr.toNat + width ≤ 0x21000 := contained.2
+  have high : addr.toNat + width ≤ 33554432 := Nat.le_trans contained.2 state.belowClint
   have ordinary : routeAnswer state.protection.split.hart none (Functions.SingleChunk.route (.Physaddr addr) width) = some false :=
     route_ram addr width _ (by omega) (by omega)
   erw [MemoryRead.post_bind]
   exact route_reads _ _ _ ordinary
+
+theorem memory (device : Device) (state : Attributes.State) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+    (aligned : addr.toNat % width = 0) :
+    Reads (memoryReads state)
+      (MemoryRead.plain device (.InstructionFetch ()) .PBMT_PMA state.protection.privilege (.Physaddr addr) width)
+      (MemoryRead.bus device state addr width) :=
+  regionMemory device state addr width size contained aligned
 
 theorem done_of_eq {α : Type} {left right : SailM α} (eq : left = right) : Reads [] left right :=
   eq ▸ Reads.done
@@ -97,17 +109,19 @@ def request (addr : BitVec 34) (width : Nat) : SailM (FetchBytes_Result width) :
       | .ok (value, _) => .pure (.FetchBytes_Success value)
       | .error () => .impure (.inl (.error .Exit)) Empty.elim)
 
-theorem tail (device : Device) (state : Attributes.State) (addr : BitVec 32) (width : Nat)
-    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 (addr.zeroExtend 34) width)
+theorem regionTail {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : Device)
+    (state : Attributes.RegionState napot pmaBase pmaSize) (addr : BitVec 32) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside napot (addr.zeroExtend 34) width)
     (aligned : addr.toNat % width = 0) :
-    Reads (memoryReads state)
+    Reads (regionMemoryReads state)
       (SailME.run (tailFetch (reader device) addr width (.InstructionFetch ()) state.protection.privilege
         (.Physaddr (addr.zeroExtend 34)) .PBMT_PMA)) (request (addr.zeroExtend 34) width) := by
   have physical : (addr.zeroExtend 34).toNat % width = 0 := by
     rw [BitVec.zeroExtend, BitVec.toNat_setWidth_of_le (by decide)]
     exact aligned
-  have trace := memory device state _ _ size contained physical
-  rw [MemoryRead.bus_eq _ _ _ _ size contained physical, Checked.bus_eq _ _ _ _ size contained physical,
+  have trace := regionMemory device state _ _ size contained physical
+  rw [MemoryRead.region_bus_eq _ _ _ _ size contained physical,
+    Checked.region_bus_eq _ _ _ _ size contained physical,
     RamEffect.flaggedRead, RamEffect.fetchRead _ (.inr size)] at trace
   unfold tailFetch
   refine append (after := []) (through trace _) ?_
@@ -123,5 +137,13 @@ theorem tail (device : Device) (state : Attributes.State) (addr : BitVec 32) (wi
       (FreeM.impure (.inl (.error .Exit)) next : SailM (FetchBytes_Result width)))
     funext impossible
     exact nomatch impossible
+
+theorem tail (device : Device) (state : Attributes.State) (addr : BitVec 32) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 (addr.zeroExtend 34) width)
+    (aligned : addr.toNat % width = 0) :
+    Reads (memoryReads state)
+      (SailME.run (tailFetch (reader device) addr width (.InstructionFetch ()) state.protection.privilege
+        (.Physaddr (addr.zeroExtend 34)) .PBMT_PMA)) (request (addr.zeroExtend 34) width) :=
+  regionTail device state addr width size contained aligned
 
 end LeanNative.RV32Sail.Bare

@@ -45,28 +45,43 @@ theorem post_bind {α β γ : Type} (next : β → γ) (action : SailM α) (cont
   | pure => rfl
   | impure call rest ih => exact congrArg (FreeM.impure call) (funext ih)
 
-def issued (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat) :=
-  Checked.attributes (Functions.StrictPma.page state.attrs :: state.tail)
+def regionIssued {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : IORead)
+    (state : Attributes.RegionState napot pmaBase pmaSize) (addr : BitVec 34) (width : Nat) :=
+  Checked.attributes (state.region :: state.tail)
     (plain device (.InstructionFetch ()) .PBMT_PMA state.protection.privilege (.Physaddr addr) width)
 
-theorem issued_eq (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat)
-    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+def issued (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat) :=
+  regionIssued device state addr width
+
+theorem region_issued_eq {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : IORead)
+    (state : Attributes.RegionState napot pmaBase pmaSize) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside napot addr width)
     (aligned : addr.toNat % width = 0) :
-    issued device state addr width = post Functions.MemoryOpResult_drop_meta
+    regionIssued device state addr width = post Functions.MemoryOpResult_drop_meta
       (oneRead Functions.StrictPmp.pmpCheck route device Functions.read_ram
         (.InstructionFetch ()) state.protection.privilege (.Physaddr addr) width) := by
-  rw [← Checked.issued_eq device state addr width size contained aligned]
+  rw [← Checked.region_issued_eq device state addr width size contained aligned]
   let loop := tailRead Functions.StrictPmp.pmpCheck route device Functions.read_ram (.InstructionFetch ())
     state.protection.privilege (.Physaddr addr) width false false false false
   obtain ⟨next, action, _⟩ := Checked.enter state.protection.privilege addr width _ loop
-    (Functions.StrictPma.pagePermit state.attrs state.tail addr width size contained.1 contained.2 state.execute aligned)
-  unfold issued Checked.issued
+    (Functions.StrictPma.segmentPermit pmaBase pmaSize state.attrs state.tail addr width state.bound size
+      (Nat.le_trans state.pmaCovers.1 contained.1) (Nat.le_trans contained.2 state.pmaCovers.2)
+      state.execute aligned)
+  unfold regionIssued Checked.regionIssued
   rw [plain_eq]
   change Checked.attributes _ (post Functions.MemoryOpResult_drop_meta
     (Checked.prefixRead _ _ (Attributes.priority _ _ _) loop)) = post _ (Checked.attributes _
       (Checked.prefixRead _ _ (Attributes.priority _ _ _) loop))
   rw [action]
   rfl
+
+theorem issued_eq (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+    (aligned : addr.toNat % width = 0) :
+    issued device state addr width = post Functions.MemoryOpResult_drop_meta
+      (oneRead Functions.StrictPmp.pmpCheck route device Functions.read_ram
+        (.InstructionFetch ()) state.protection.privilege (.Physaddr addr) width) :=
+  region_issued_eq device state addr width size contained aligned
 
 theorem revoked (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat)
     (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
@@ -81,42 +96,63 @@ theorem revoked (device : IORead) (state : Attributes.State) (addr : BitVec 34) 
   rw [issued_eq _ _ _ _ size contained aligned, oneRead, post_bind, Checked.permissions_bind disabled _ _ _ hit]
   rfl
 
-def bus (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat) :=
+def regionBus {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : IORead)
+    (state : Attributes.RegionState napot pmaBase pmaSize) (addr : BitVec 34) (width : Nat) :=
   Checked.routing state.protection.split.hart
-    (Checked.permissions state.protection.toSnapshot (issued device state addr width))
+    (Checked.permissions state.protection.toSnapshot (regionIssued device state addr width))
 
-theorem bus_eq (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat)
-    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+def bus (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat) :=
+  regionBus device state addr width
+
+theorem region_bus_eq {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : IORead)
+    (state : Attributes.RegionState napot pmaBase pmaSize) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside napot addr width)
     (aligned : addr.toNat % width = 0) :
-    bus device state addr width = post Functions.MemoryOpResult_drop_meta (Checked.bus device state addr width) := by
+    regionBus device state addr width = post Functions.MemoryOpResult_drop_meta
+      (Checked.regionBus device state addr width) := by
   have hit := Functions.StrictPmp.allow state.protection.privilege state.protection.cfg
     state.protection.addresses addr width state.protection.locked size
     (state.protection.encoding.symm ▸ contained.1) (state.protection.encoding.symm ▸ contained.2)
-  have high : addr.toNat + width ≤ 0x21000 := contained.2
+  have high : addr.toNat + width ≤ 33554432 := Nat.le_trans contained.2 state.belowClint
   have ordinary : routeAnswer state.protection.split.hart none (route (.Physaddr addr) width) = some false :=
     route_ram addr width _ (by omega) (by omega)
-  unfold bus Checked.bus
-  rw [issued_eq _ _ _ _ size contained aligned, Checked.issued_eq _ _ _ _ size contained aligned,
+  unfold regionBus Checked.regionBus
+  rw [region_issued_eq _ _ _ _ size contained aligned, Checked.region_issued_eq _ _ _ _ size contained aligned,
     oneRead, post_bind, Checked.permissions_bind _ _ _ _ hit, Checked.permissions_bind _ _ _ _ hit]
   dsimp only
   rw [post_bind, Checked.routing_bind _ _ _ ordinary, Checked.routing_bind _ _ _ ordinary]
 
-def bits (device : IORead) (memory : Physical) (state : Attributes.State) : ReadBits := fun addr width =>
-  match serve memory (bus device state addr width) with
+theorem bus_eq (device : IORead) (state : Attributes.State) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+    (aligned : addr.toNat % width = 0) :
+    bus device state addr width = post Functions.MemoryOpResult_drop_meta (Checked.bus device state addr width) :=
+  region_bus_eq device state addr width size contained aligned
+
+def regionBits {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : IORead) (memory : Physical)
+    (state : Attributes.RegionState napot pmaBase pmaSize) : ReadBits := fun addr width =>
+  match serve memory (regionBus device state addr width) with
   | .pure (.Ok value) => some value
   | _ => none
 
-theorem bits_eq (device : IORead) (memory : Physical) (state : Attributes.State) :
-    Checked.PageReader (bits device memory state) memory := by
+def bits (device : IORead) (memory : Physical) (state : Attributes.State) : ReadBits :=
+  regionBits device memory state
+
+theorem region_bits_eq {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (device : IORead)
+    (memory : Physical) (state : Attributes.RegionState napot pmaBase pmaSize) :
+    Checked.RegionReader napot (regionBits device memory state) memory := by
   intro addr width size contained aligned
-  rw [← Checked.bits_eq device memory state addr width size contained aligned]
-  unfold bits Checked.bits
-  rw [bus_eq _ _ _ _ size contained aligned, Checked.bus_eq _ _ _ _ size contained aligned,
+  rw [← Checked.region_bits_eq device memory state addr width size contained aligned]
+  unfold regionBits Checked.regionBits
+  rw [region_bus_eq _ _ _ _ size contained aligned, Checked.region_bus_eq _ _ _ _ size contained aligned,
     RamEffect.flaggedRead, RamEffect.rawRead]
   simp only [post, bind, FreeM.bind, serve]
   generalize RamEffect.resumeRead (width := width) (answer memory (RamEffect.request addr width)) = action
   cases action with
   | pure pair => cases pair; rfl
   | impure => rfl
+
+theorem bits_eq (device : IORead) (memory : Physical) (state : Attributes.State) :
+    Checked.PageReader (bits device memory state) memory :=
+  region_bits_eq device memory state
 
 end LeanNative.RV32Sail.MemoryRead

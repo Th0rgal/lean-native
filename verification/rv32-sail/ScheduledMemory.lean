@@ -20,17 +20,19 @@ theorem resume {α : Type} {initial : List Response} {suffix : List Reply}
 def busReply (memory : Physical) (addr : BitVec 34) (width : Nat) : Reply :=
   ⟨.inl (.ok (.memRead (RamEffect.request addr width))), answer memory (RamEffect.request addr width)⟩
 
-def dataTrace (memory : Physical) (config : Config) (addr : BitVec 32) (width : Nat) : List Reply :=
-  (responses config).map replyOf ++ [busReply memory (addr.zeroExtend 34) width]
+def dataTrace {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (memory : Physical)
+    (config : RegionConfig napot pmaBase pmaSize) (addr : BitVec 32) (width : Nat) : List Reply :=
+  (regionResponses config).map replyOf ++ [busReply memory (addr.zeroExtend 34) width]
 
 theorem granule (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fault) (device : Device)
-    (config : Config) (memory : Physical) (start addr : BitVec 32) (width : Nat)
-    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 (addr.zeroExtend 34) width)
+    {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (config : RegionConfig napot pmaBase pmaSize)
+    (memory : Physical) (start addr : BitVec 32) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside napot (addr.zeroExtend 34) width)
     (aligned : addr.toNat % width = 0) {value : BitVec (8 * width)}
     (bytes : readBits memory (addr.zeroExtend 34) width = some value) :
     Functions.Scheduler.Runs (dataTrace memory config addr width) (fetch_bytes walk guest fault (reader device) start addr width)
       (.FetchBytes_Success value) := by
-  apply resume (transaction walk guest fault device config start addr width size contained aligned)
+  apply resume (regionTransaction walk guest fault device config start addr width size contained aligned)
   unfold readBits at bytes
   rw [read_response memory _ size] at bytes
   unfold busReply
@@ -43,18 +45,31 @@ theorem granule (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fault
     cases Option.some.inj bytes
     exact .step .done
 
-def profile (config : Config) : Bool := (Functions._get_Misa_C config.isa).toNat == 1
+def profile {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) : Bool :=
+  (Functions._get_Misa_C config.isa).toNat == 1
 
-def header (config : Config) (pc : BitVec 32) : List Reply :=
+def header {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (pc : BitVec 32) : List Reply :=
   headReads pc [reg .misa config.isa] [] ++ [reg .PC pc, reg .PC pc]
 
 abbrev scheduled (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fault) (device : Device)
     (exception : Functions.Scheduler.Fault) (external : External) :=
   Functions.Scheduler.fetch (fetch_bytes walk guest fault (reader device)) zcaModel ziccifModel exception external ()
 
+theorem zcaEnabled {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    {config : RegionConfig napot pmaBase pmaSize} (cOn : profile config = true) :
+    Functions.Scheduler.Runs [reg .misa config.isa] zcaModel true := by
+  have eq1 : (Functions._get_Misa_C config.isa).toNat = 1 := Nat.eq_of_beq_eq_true cOn
+  have bit : Functions._get_Misa_C config.isa = 1#1 := BitVec.eq_of_toNat_eq eq1
+  have run := zcaRead config.isa
+  rw [bit] at run
+  exact run
+
 theorem wideTrace (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fault) (device : Device)
-    (exception : Functions.Scheduler.Fault) (external : External) (config : Config) (memory : Physical)
-    (pc word : BitVec 32) (contained : Protected.Inside 0x81ff#32 (pc.zeroExtend 34) 4)
+    (exception : Functions.Scheduler.Fault) (external : External)
+    {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (config : RegionConfig napot pmaBase pmaSize)
+    (memory : Physical) (pc word : BitVec 32) (contained : Protected.Inside napot (pc.zeroExtend 34) 4)
     (aligned : pc.toNat % 4 = 0) (validPC : valid pc (profile config) = true)
     (widePC : Functions.Scheduler.is_aligned_vaddr (.Virtaddr pc) 4 = true)
     (bytes : readBits memory (pc.zeroExtend 34) 4 = some word)
@@ -64,12 +79,27 @@ theorem wideTrace (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fau
   Functions.Scheduler.wide _ exception external pc word (zcaRead config.isa) ziccifRead validPC widePC
     (granule walk guest fault device config memory pc pc 4 (.inr rfl) contained aligned bytes) full
 
+theorem rvcWideTrace (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fault) (device : Device)
+    (exception : Functions.Scheduler.Fault) (external : External)
+    {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (config : RegionConfig napot pmaBase pmaSize)
+    (memory : Physical) (pc word : BitVec 32) (cOn : profile config = true)
+    (contained : Protected.Inside napot (pc.zeroExtend 34) 4)
+    (aligned : pc.toNat % 4 = 0) (validPC : valid pc true = true)
+    (widePC : Functions.Scheduler.is_aligned_vaddr (.Virtaddr pc) 4 = true)
+    (bytes : readBits memory (pc.zeroExtend 34) 4 = some word)
+    (rvc : base (Sail.BitVec.extractLsb word 15 0) true = false) :
+    Functions.Scheduler.Runs (header config pc ++ dataTrace memory config pc 4 ++ [reg .misa config.isa])
+      (scheduled walk guest fault device exception external) (.F_RVC (Sail.BitVec.extractLsb word 15 0)) :=
+  Functions.Scheduler.rvcWide _ exception external pc word (zcaEnabled cOn) ziccifRead validPC widePC
+    (granule walk guest fault device config memory pc pc 4 (.inr rfl) contained aligned bytes) rvc
+
 theorem splitTrace (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fault) (device : Device)
-    (exception : Functions.Scheduler.Fault) (external : External) (config : Config) (memory : Physical)
-    (pc : BitVec 32) (lo hi : BitVec 16) (validPC : valid pc (profile config) = true)
+    (exception : Functions.Scheduler.Fault) (external : External)
+    {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (config : RegionConfig napot pmaBase pmaSize)
+    (memory : Physical) (pc : BitVec 32) (lo hi : BitVec 16) (validPC : valid pc (profile config) = true)
     (narrow : Functions.Scheduler.is_aligned_vaddr (.Virtaddr pc) 4 = false)
-    (first : Protected.Inside 0x81ff#32 (pc.zeroExtend 34) 2)
-    (second : Protected.Inside 0x81ff#32 ((BitVec.addInt pc 2).zeroExtend 34) 2)
+    (first : Protected.Inside napot (pc.zeroExtend 34) 2)
+    (second : Protected.Inside napot ((BitVec.addInt pc 2).zeroExtend 34) 2)
     (even : pc.toNat % 2 = 0) (nextEven : (BitVec.addInt pc 2).toNat % 2 = 0)
     (low : readBits memory (pc.zeroExtend 34) 2 = some lo)
     (high : readBits memory ((BitVec.addInt pc 2).zeroExtend 34) 2 = some hi)
@@ -82,9 +112,31 @@ theorem splitTrace (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fa
     (granule walk guest fault device config memory pc pc 2 (.inl rfl) first even low) full
     (granule walk guest fault device config memory pc _ 2 (.inl rfl) second nextEven high)
 
+theorem rvcNarrowTrace (walk : Walk) (guest : Guest) (fault : Functions.BareFetch.Fault) (device : Device)
+    (exception : Functions.Scheduler.Fault) (external : External)
+    {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (config : RegionConfig napot pmaBase pmaSize)
+    (memory : Physical) (pc : BitVec 32) (lo : BitVec 16) (cOn : profile config = true)
+    (validPC : valid pc true = true)
+    (narrow : Functions.Scheduler.is_aligned_vaddr (.Virtaddr pc) 4 = false)
+    (first : Protected.Inside napot (pc.zeroExtend 34) 2) (even : pc.toNat % 2 = 0)
+    (low : readBits memory (pc.zeroExtend 34) 2 = some lo)
+    (rvc : base lo true = false) :
+    Functions.Scheduler.Runs (header config pc ++ dataTrace memory config pc 2 ++ [reg .misa config.isa])
+      (scheduled walk guest fault device exception external) (.F_RVC lo) :=
+  Functions.Scheduler.rvcNarrow _ exception external pc lo (zcaEnabled cOn) ziccifRead validPC
+    (by rw [narrow]; rfl)
+    (granule walk guest fault device config memory pc pc 2 (.inl rfl) first even low) rvc
+
 def fixtureConfig : Config :=
-  ⟨⟨⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .Machine,
-    ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩, Functions.StrictPma.code true, rfl, []⟩,
+  ⟨{ protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .Machine,
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+     attrs := Functions.StrictPma.code true, execute := rfl, tail := [] },
+    0, 0x4014112d, 0, 0, .inl rfl⟩
+
+def signerCodeConfig : RegionConfig 0x5fff#32 0x10000#64 0x10000#64 :=
+  ⟨{ protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x5fff#32, .Machine,
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+     attrs := Functions.StrictPma.code true, execute := rfl, tail := [] },
     0, 0x4014112d, 0, 0, .inl rfl⟩
 
 def backed (pc : UInt32) (bytes : List UInt8) : Physical :=

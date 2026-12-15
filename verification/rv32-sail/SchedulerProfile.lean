@@ -37,9 +37,30 @@ theorem baseProfile (halfword : BitVec 16) (compressed : Bool) (residue : halfwo
   rw [base, tag]
   rfl
 
+theorem rvcTag (halfword : BitVec 16) (residue : halfword.toNat % 4 ≠ 3) :
+    base halfword true = false := by
+  have val : (Sail.BitVec.extractLsb halfword 1 0).toNat = halfword.toNat % 4 := by
+    change (halfword.toNat >>> 0) % 4 = halfword.toNat % 4
+    rw [Nat.shiftRight_zero]
+  have lt : (Sail.BitVec.extractLsb halfword 1 0).toNat < 4 := by
+    rw [val]; exact Nat.mod_lt _ (by decide)
+  have ne : (Sail.BitVec.extractLsb halfword 1 0).toNat ≠ 3 := by rw [val]; exact residue
+  have b : Sail.BitVec.extractLsb halfword 1 0 = 0b00#2 ∨
+      Sail.BitVec.extractLsb halfword 1 0 = 0b01#2 ∨
+      Sail.BitVec.extractLsb halfword 1 0 = 0b10#2 := by
+    match h : (Sail.BitVec.extractLsb halfword 1 0).toNat with
+    | 0 => exact .inl (BitVec.eq_of_toNat_eq h)
+    | 1 => exact .inr (.inl (BitVec.eq_of_toNat_eq h))
+    | 2 => exact .inr (.inr (BitVec.eq_of_toNat_eq h))
+    | 3 => exact absurd h ne
+    | n + 4 =>
+      rw [h] at lt
+      exact absurd lt (Nat.not_lt.mpr (Nat.le_add_left 4 n))
+  rcases b with eq | eq | eq <;> rw [base, eq] <;> rfl
+
 open Lean in
 run_cmd do
-  for decl in [``lowBits, ``alignment, ``wideProfile, ``splitProfile, ``baseProfile] do
+  for decl in [``lowBits, ``alignment, ``wideProfile, ``splitProfile, ``baseProfile, ``rvcTag] do
     let deps ← collectAxioms decl
     unless deps.all (fun dep => dep == ``propext || dep == ``Quot.sound) do
       throwError "unexpected axioms: {decl}: {deps}"

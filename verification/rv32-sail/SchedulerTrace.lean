@@ -43,6 +43,20 @@ theorem rvcBase {zca : SailM Bool} {trace : List Reply} {compressed : Bool}
   | done => rw [← ok]; exact Runs.done
   | step _ ih => exact Runs.step (ih ok)
 
+theorem rvcTrue {zca : SailM Bool} {trace : List Reply}
+    (enabled : Runs trace zca true) (halfword : BitVec 16) (rvc : base halfword true = false) :
+    Runs trace (isRVC zca halfword) true := by
+  unfold base at rvc
+  rw [Bool.not_eq_false', Bool.and_true] at rvc
+  generalize h : true = b at enabled
+  induction enabled with
+  | done =>
+    subst h
+    rw [isRVC]
+    simp only [FreeM.bind, pure, bind, rvc]
+    exact Runs.done
+  | step _ ih => exact Runs.step (ih h)
+
 theorem wide (bytes : Bytes) (fault : Fault) (external : External) (pc word : BitVec 32)
     {zca ziccif : SailM Bool} {ct it data : List Reply} {compressed : Bool}
     (enabled : Runs ct zca compressed) (atomic : Runs it ziccif true)
@@ -60,11 +74,33 @@ theorem wide (bytes : Bytes) (fault : Fault) (external : External) (pc word : Bi
   apply Runs.step
   apply via atomic
   rw [widePC, ite_eq_left (by decide)]
-  apply Runs.step
-  apply Runs.step
+  apply Runs.step; apply Runs.step
   apply via read
   rw [← List.append_nil ct]
   apply via (rvcBase enabled _ full)
+  exact Runs.done
+
+theorem rvcWide (bytes : Bytes) (fault : Fault) (external : External) (pc word : BitVec 32)
+    {zca ziccif : SailM Bool} {ct it data : List Reply}
+    (enabled : Runs ct zca true) (atomic : Runs it ziccif true)
+    (aligned : valid pc true = true) (widePC : is_aligned_vaddr (.Virtaddr pc) 4 = true)
+    (read : Runs data (bytes pc pc 4) (.FetchBytes_Success word))
+    (rvc : base (Sail.BitVec.extractLsb word 15 0) true = false) :
+    Runs (headReads pc ct it ++ [reg PC pc, reg PC pc] ++ data ++ ct)
+      (fetch bytes zca ziccif fault external ()) (.F_RVC (Sail.BitVec.extractLsb word 15 0)) := by
+  simp only [headReads, List.append_assoc, List.cons_append, List.nil_append]
+  repeat' apply Runs.step
+  apply via enabled
+  unfold valid at aligned
+  rw [Bool.not_eq_true'] at aligned
+  rw [aligned, ite_eq_right (by decide)]
+  apply Runs.step
+  apply via atomic
+  rw [widePC, ite_eq_left (by decide)]
+  apply Runs.step; apply Runs.step
+  apply via read
+  rw [← List.append_nil ct]
+  apply via (rvcTrue enabled _ rvc)
   exact Runs.done
 
 theorem split (bytes : Bytes) (fault : Fault) (external : External) (pc : BitVec 32) (lo hi : BitVec 16)
@@ -86,14 +122,36 @@ theorem split (bytes : Bytes) (fault : Fault) (external : External) (pc : BitVec
   apply Runs.step
   apply via atomic
   rw [narrow, ite_eq_right (by decide)]
-  apply Runs.step
-  apply Runs.step
+  apply Runs.step; apply Runs.step
   apply via first
   apply via (rvcBase enabled _ full)
-  apply Runs.step
-  apply Runs.step
+  apply Runs.step; apply Runs.step
   rw [← List.append_nil high]
   apply via second
+  exact Runs.done
+
+theorem rvcNarrow (bytes : Bytes) (fault : Fault) (external : External) (pc : BitVec 32) (lo : BitVec 16)
+    {zca ziccif : SailM Bool} {ct it low : List Reply} {indivisible : Bool}
+    (enabled : Runs ct zca true) (atomic : Runs it ziccif indivisible)
+    (aligned : valid pc true = true)
+    (narrow : (is_aligned_vaddr (.Virtaddr pc) 4 && indivisible) = false)
+    (first : Runs low (bytes pc pc 2) (.FetchBytes_Success lo))
+    (rvc : base lo true = false) :
+    Runs (headReads pc ct it ++ [reg PC pc, reg PC pc] ++ low ++ ct)
+      (fetch bytes zca ziccif fault external ()) (.F_RVC lo) := by
+  simp only [headReads, List.append_assoc, List.cons_append, List.nil_append]
+  repeat' apply Runs.step
+  apply via enabled
+  unfold valid at aligned
+  rw [Bool.not_eq_true'] at aligned
+  rw [aligned, ite_eq_right (by decide)]
+  apply Runs.step
+  apply via atomic
+  rw [narrow, ite_eq_right (by decide)]
+  apply Runs.step; apply Runs.step
+  apply via first
+  rw [← List.append_nil ct]
+  apply via (rvcTrue enabled _ rvc)
   exact Runs.done
 
 theorem zcaRead (isa : BitVec 32) :

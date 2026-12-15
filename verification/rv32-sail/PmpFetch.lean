@@ -81,6 +81,7 @@ theorem crossing (priv : Privilege) (cfg : Config) (addresses : Addresses)
   simp only [hi, hc, ha]
   rfl
 theorem bounds : lower 0x81ff#32 = 0x20000 ∧ upper 0x81ff#32 = 0x21000 := ⟨rfl, rfl⟩
+theorem signerBounds : lower 0x5fff#32 = 0x10000 ∧ upper 0x5fff#32 = 0x20000 := ⟨rfl, rfl⟩
 
 theorem lastHalf : FirstEntry (Vector.replicate 64 0x9c#8) (Vector.replicate 64 0x81ff#32) none
     (pmpCheck (.Physaddr 0x20ffe#34) 2 (.InstructionFetch ()) .User) :=

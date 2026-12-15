@@ -17,24 +17,48 @@ def replies (memory : Physical) (pc : UInt32) :=
   header machineIM pc.toBitVec ++ dataTrace memory machineIM pc.toBitVec 4 ++
     [Scheduler.reg .misa machineIM.isa]
 
-def fetchReplies (config : Config) (memory : Physical) (pc : UInt32) :=
+def fetchReplies {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (memory : Physical) (pc : UInt32) :=
   if profile config && pc.toNat % 4 == 2 then
     header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 2 ++
       [Scheduler.reg .misa config.isa, Scheduler.reg .PC pc.toBitVec, Scheduler.reg .PC pc.toBitVec] ++
       dataTrace memory config (Sail.BitVec.addInt pc.toBitVec 2) 2
   else header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 4 ++ [Scheduler.reg .misa config.isa]
 
-inductive Retires (config : Config) (action : SailM FetchResult) (memory : Physical)
-    (tail : BitVec 32 → SailM instruction) : Nat → Machine → Machine → Prop where
-  | done {state} : Retires config action memory tail 0 state state
+def rvcFetchReplies {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (memory : Physical) (pc : UInt32) :=
+  if profile config && pc.toNat % 4 == 2 then
+    header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 2 ++ [Scheduler.reg .misa config.isa]
+  else header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 4 ++ [Scheduler.reg .misa config.isa]
+
+inductive RetiresAny {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (action : SailM FetchResult) (memory : Physical)
+    (tail : BitVec 32 → SailM instruction)
+    (cTail : BitVec 16 → SailM instruction) :
+    Nat → Machine → Machine → Prop where
+  | done {state} : RetiresAny config action memory tail cTail 0 state state
   | step {count state prepared executed next final word inst}
       (read : Scheduler.Runs (fetchReplies config memory state.cpu.pc) action (.F_Base word))
       (decode : decodePrefix decodeProfile (tail word) word = pure inst)
       (preparePC : ClockRuns prepareWord state () prepared)
       (execute : ClockRuns (executeDecoded (profile config) inst) prepared RETIRE_SUCCESS executed)
       (tick : ClockRuns (tick_pc ()) executed () next)
-      (rest : Retires config action memory tail count next final) :
-      Retires config action memory tail (count + 1) state final
+      (rest : RetiresAny config action memory tail cTail count next final) :
+      RetiresAny config action memory tail cTail (count + 1) state final
+  | rvcStep {count state prepared executed next final half cInst baseInst}
+      (read : Scheduler.Runs (rvcFetchReplies config memory state.cpu.pc) action (.F_RVC half))
+      (decode : decodeCompressedPrefix (rvcDecodeProfile (profile config)) (cTail half) half = pure cInst)
+      (preparePC : ClockRuns prepareHalf state () prepared)
+      (expand : executeCompressed cInst = .ExecuteAs baseInst)
+      (execute : ClockRuns (executeDecoded (profile config) baseInst) prepared RETIRE_SUCCESS executed)
+      (tick : ClockRuns (tick_pc ()) executed () next)
+      (rest : RetiresAny config action memory tail cTail count next final) :
+      RetiresAny config action memory tail cTail (count + 1) state final
+
+abbrev Retires {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (action : SailM FetchResult) (memory : Physical)
+    (tail : BitVec 32 → SailM instruction) :=
+  RetiresAny config action memory tail (fun _ => throw Sail.Error.Exit)
 
 structure Handlers where
   walk : BareFetch.Walk
@@ -153,10 +177,48 @@ theorem replyUnique {α : Type} {trace : List Scheduler.Reply} {action : SailM �
   | done => cases second; rfl
   | step _ ih => cases second; exact ih (by assumption)
 
-theorem Retires.deterministic {config : Config} {action : SailM FetchResult} {memory : Physical}
-    {tail : BitVec 32 → SailM instruction} {count : Nat} {initial left right : Machine}
-    (first : Retires config action memory tail count initial left)
-    (second : Retires config action memory tail count initial right) : left = right := by
+theorem runs_prefix_ne {α : Type} {p s : List Scheduler.Reply} {action : SailM α} {r1 r2 : α}
+    (ne : s ≠ []) (long : Scheduler.Runs (p ++ s) action r1) (short : Scheduler.Runs p action r2) : False := by
+  induction p generalizing action with
+  | nil =>
+    cases short
+    cases s with
+    | nil => exact ne rfl
+    | cons _ _ => cases long
+  | cons _ _ ih =>
+    cases long
+    cases short
+    exact ih (by assumption) (by assumption)
+
+private theorem base_rvc_disjoint {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    {config : RegionConfig napot pmaBase pmaSize} {action : SailM FetchResult} {memory : Physical}
+    {pc : UInt32} {word : BitVec 32} {half : BitVec 16}
+    (readBase : Scheduler.Runs (fetchReplies config memory pc) action (.F_Base word))
+    (readRvc : Scheduler.Runs (rvcFetchReplies config memory pc) action (.F_RVC half)) : False := by
+  unfold fetchReplies at readBase
+  unfold rvcFetchReplies at readRvc
+  split at readBase
+  · rename_i splitFlag
+    rw [ite_eq_left splitFlag] at readRvc
+    have splitEq : header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 2 ++
+        [Scheduler.reg .misa config.isa, Scheduler.reg .PC pc.toBitVec, Scheduler.reg .PC pc.toBitVec] ++
+        dataTrace memory config (Sail.BitVec.addInt pc.toBitVec 2) 2 =
+        (header config pc.toBitVec ++ dataTrace memory config pc.toBitVec 2 ++ [Scheduler.reg .misa config.isa]) ++
+        ([Scheduler.reg .PC pc.toBitVec, Scheduler.reg .PC pc.toBitVec] ++
+          dataTrace memory config (Sail.BitVec.addInt pc.toBitVec 2) 2) := by
+      simp only [List.append_assoc, List.cons_append, List.nil_append]
+    rw [splitEq] at readBase
+    exact runs_prefix_ne (by simp) readBase readRvc
+  · rename_i wideFlag
+    rw [ite_eq_right wideFlag] at readRvc
+    exact FetchResult.noConfusion (replyUnique readBase readRvc)
+
+theorem RetiresAny.deterministic {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    {config : RegionConfig napot pmaBase pmaSize} {action : SailM FetchResult} {memory : Physical}
+    {tail : BitVec 32 → SailM instruction} {cTail : BitVec 16 → SailM instruction}
+    {count : Nat} {initial left right : Machine}
+    (first : RetiresAny config action memory tail cTail count initial left)
+    (second : RetiresAny config action memory tail cTail count initial right) : left = right := by
   induction first generalizing right with
   | done => cases second; rfl
   | step read decoded prep executed tick _ ih =>
@@ -169,6 +231,27 @@ theorem Retires.deterministic {config : Config} {action : SailM FetchResult} {me
       cases (Effects.deterministic executed executed').2
       cases (Effects.deterministic tick tick').2
       exact ih rest
+    | rvcStep read' _ _ _ _ _ _ => exact False.elim (base_rvc_disjoint read read')
+  | rvcStep read decoded prep expand executed tick _ ih =>
+    cases second with
+    | step read' _ _ _ _ _ => exact False.elim (base_rvc_disjoint read' read)
+    | rvcStep read' decoded' prep' expand' executed' tick' rest =>
+      cases FetchResult.F_RVC.inj (replyUnique read read')
+      rw [decoded] at decoded'
+      cases decoded'
+      cases (Effects.deterministic prep prep').2
+      rw [expand] at expand'
+      cases ExecutionResult.ExecuteAs.inj expand'
+      cases (Effects.deterministic executed executed').2
+      cases (Effects.deterministic tick tick').2
+      exact ih rest
+
+theorem Retires.deterministic {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    {config : RegionConfig napot pmaBase pmaSize} {action : SailM FetchResult} {memory : Physical}
+    {tail : BitVec 32 → SailM instruction} {count : Nat} {initial left right : Machine}
+    (first : Retires config action memory tail count initial left)
+    (second : Retires config action memory tail count initial right) : left = right :=
+  RetiresAny.deterministic first second
 
 def rejecting : Handlers :=
   ⟨fun _ _ _ _ _ => throw Sail.Error.Exit, fun _ _ => throw Sail.Error.Exit,

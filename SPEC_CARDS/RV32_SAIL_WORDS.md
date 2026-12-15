@@ -326,8 +326,22 @@ model's own older toolchain is not the replay toolchain.
   the local run. `splitCertificate` checks XOR and return at `0x20002`.
   `Execution.dual` reuses the same local result for both configurations,
   preserving the stricter four-byte return alignment. The `*_dual` roots
-  check all nine register kernels. Data access, mixed-width execution and
-  the combined signer's code mapping remain outside this subset.
+  check all nine register kernels.
+* `CompressedExec`, `CompressedRefinement`, and `MixedCertificate` extend
+  C-enabled Sail fetch/decode/execute refinement to mixed-width RV32C and
+  32-bit streams over parameterized NAPOT code segments, including
+  `signerCodeConfig` (`0x5fff#32`, `[0x10000, 0x20000)`). `MapsRvc` and
+  `executeRvc` prove kernel agreement for all 17 compressed forms lowered
+  by local RV32 decode via generated `execute_C_*` expansion and
+  `prepareHalf` (`PC + 2`). `RetiresAny` retires mixed 2-byte and 4-byte
+  steps deterministically (`RetiresAny.deterministic`), `refineRunAny` and
+  `refineMixedListed` lift `RV32Permissions.run` runs over mixed listings,
+  `signerMixedCertificate` and `signerMixedRetires` check compressed plus
+  32-bit retirement in `[0x10000, 0x20000)`, and five negative controls
+  (`negative_odd_pc`, `negative_signer_upper_bound`,
+  `negative_pmp_signer_nonexec`, `negative_pma_nonexec`,
+  `negative_pma_signer_oob`) refute odd PCs, segment bound violations, and
+  revoked PMP/PMA permissions.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only

@@ -1,5 +1,4 @@
-import FetchExecution
-import LeanNative.Semantics.RV32Permissions
+import CompressedRefinement
 
 set_option autoImplicit false
 
@@ -9,90 +8,49 @@ open LeanRV32D LeanRV32D.Functions RV32Leaf RV32Scalar RV32Block RV32Words
 
 theorem compressedOn : profile fixtureConfig = true := rfl
 
-private theorem pairRead {code : Fetch} {pc : UInt32} {low high : UInt8}
-    (first : code pc = some low) (second : code (pc + 1) = some high) :
-    readBits (physical code) (pc.toBitVec.zeroExtend 34) 2 = some (high.toBitVec ++ low.toBitVec) := by
-  rw [read_half]
-  simp only [physical, BitVec.zeroExtend, BitVec.setWidth_add _ _ (by decide : 32 ≤ 34),
-    BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 34), BitVec.setWidth_eq]
-  change (match code (pc + 1), code pc with
-    | some hi, some lo => some (hi.toBitVec ++ lo.toBitVec)
-    | _, _ => none) = _
-  rw [first, second]
-
 theorem fetchBase (handlers : Handlers) {code : Fetch} {pc : UInt32}
     {low second third high : UInt8} (loaded : Loaded code pc [low, second, third, high])
     (full : Scheduler.base (second.toBitVec ++ low.toBitVec) true = true)
     (entry : aligned true pc) (lower : 0x20000 ≤ pc.toNat) (upper : pc.toNat + 4 ≤ 0x21000) :
     Scheduler.Runs (fetchReplies fixtureConfig (physical code) pc) handlers.fetch
-      (.F_Base (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec)) := by
-  simp only [Loaded, UInt32.add_assoc, UInt32.reduceAdd] at loaded
-  change pc.toNat % 2 = 0 at entry
-  by_cases wide : pc.toNat % 4 = 0
-  · rw [fetchReplies, ite_eq_right (by rw [wide]; decide +kernel)]
-    obtain ⟨valid, alignedPC⟩ := Scheduler.wideProfile pc.toBitVec (profile fixtureConfig) wide
-    refine wideTrace _ _ _ _ _ _ _ _ _ _ ?_ wide valid alignedPC ?_ ?_
-    · unfold Protected.Inside
-      rw [BitVec.zeroExtend, BitVec.toNat_setWidth_of_le (by decide)]
-      exact ⟨lower, upper⟩
-    · rw [read_word]
-      simp only [physical, BitVec.zeroExtend, BitVec.setWidth_add _ _ (by decide : 32 ≤ 34),
-        BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 34), BitVec.setWidth_eq]
-      change (match code (pc + 3), code (pc + 2), code (pc + 1), code pc with
-        | some four, some three, some two, some one =>
-          some (four.toBitVec ++ three.toBitVec ++ two.toBitVec ++ one.toBitVec)
-        | _, _, _, _ => none) = _
-      rw [loaded.1, loaded.2.1, loaded.2.2.1, loaded.2.2.2.1]
-    · rw [compressedOn, BitVec.append_assoc (x₁ := high.toBitVec ++ third.toBitVec)]
-      change Scheduler.base (BitVec.extractLsb' 0 16
-        ((high.toBitVec ++ third.toBitVec) ++ (second.toBitVec ++ low.toBitVec))) true = true
-      rw [BitVec.extractLsb'_append_eq_right]; exact full
-  · have splitPC : pc.toNat % 4 = 2 := by omega
-    obtain ⟨valid, narrow⟩ := Scheduler.splitProfile pc.toBitVec splitPC
-    have next : (pc + 2).toNat = pc.toNat + 2 := by
-      rw [UInt32.toNat_add, show (2 : UInt32).toNat = 2 by rfl, Nat.mod_eq_of_lt (by omega)]
-    have last : code (pc + 2 + 1) = some high := by
-      rw [UInt32.add_assoc]; exact loaded.2.2.2.1
-    have result := splitTrace handlers.walk handlers.guest handlers.fault handlers.device
-      handlers.exception handlers.external fixtureConfig (physical code) pc.toBitVec
-      (second.toBitVec ++ low.toBitVec) (high.toBitVec ++ third.toBitVec) valid narrow
-      (by unfold Protected.Inside; rw [BitVec.zeroExtend, BitVec.toNat_setWidth_of_le (by decide)]
-          exact ⟨lower, show pc.toNat + 2 ≤ 0x21000 by omega⟩)
-      (by unfold Protected.Inside; rw [BitVec.zeroExtend, BitVec.toNat_setWidth_of_le (by decide)]
-          change 0x20000 ≤ (pc + 2).toNat ∧ (pc + 2).toNat + 2 ≤ 0x21000
-          constructor <;> omega) entry (by change (pc + 2).toNat % 2 = 0; omega)
-      (pairRead loaded.1 loaded.2.1) (pairRead loaded.2.2.1 last) full
-    rw [fetchReplies, ite_eq_left (by rw [splitPC]; rfl),
-      BitVec.append_assoc (x₁ := high.toBitVec ++ third.toBitVec)]
-    simpa only [List.append_assoc, List.cons_append, List.nil_append] using! result
+      (.F_Base (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec)) :=
+  fetchBaseRegion fixtureConfig compressedOn handlers loaded full entry lower upper
 
 inductive Maps : Inst → instruction → Prop where
   | alu {inst assign} (found : assign? inst = some assign) (ok : supported assign.action = true) :
       Maps inst (expected assign)
   | ret : Maps (.jalr 0 1 0) (.JALR (0, index 1, index 0))
 
-def Covered (code : Fetch) (pc : UInt32) : Prop :=
-  aligned true pc ∧ 0x20000 ≤ pc.toNat ∧ pc.toNat + 4 ≤ 0x21000 ∧
+def CoveredBase (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Prop :=
+  aligned true pc ∧ StrictPmp.lower napot ≤ pc.toNat ∧ pc.toNat + 4 ≤ StrictPmp.upper napot ∧
   ∃ low second third high : UInt8, Loaded code pc [low, second, third, high] ∧
     Scheduler.base (second.toBitVec ++ low.toBitVec) true = true ∧
     ∃ inst decoded, fetchInst code pc = some inst ∧ Maps inst decoded ∧
       ∀ tail, decodePrefix decodeProfile tail
         (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec) = pure decoded
 
-private theorem localALU (cpu : State) {inst : Inst} {assign : Assignment}
+def Covered (code : Fetch) (pc : UInt32) : Prop :=
+  CoveredBase 0x81ff#32 code pc
+
+def CoveredAny (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Prop :=
+  CoveredBase napot code pc ∨ CoveredRvc napot code pc
+
+theorem localALU (cpu : State) {inst : Inst} {assign : Assignment}
     (found : assign? inst = some assign) (ok : supported assign.action = true) :
     execute cpu inst = ⟨cpu.pc + 4, update (fun _ => 0) cpu.regs assign⟩ := by
   cases inst <;> simp only [assign?, Option.some.injEq, reduceCtorEq] at found <;>
     first | contradiction | subst assign; first | rfl | contradiction
 
-theorem refineStep (handlers : Handlers) (tail : BitVec 32 → SailM instruction)
+theorem refineBaseStep {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (cOn : profile config = true)
+    (handlers : Handlers) (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction)
     {code : Fetch} {readable writable : RV32Memory.Writable} {start next : RV32Memory.Machine}
-    (covered : Covered code start.cpu.pc) (ran : RV32Permissions.step code readable writable start = some next)
-    (pending : UInt32) :
-    next.data = start.data ∧ Retires fixtureConfig handlers.fetch (physical code) tail 1
+    (covered : CoveredBase napot code start.cpu.pc)
+    (ran : RV32Permissions.step code readable writable start = some next) (pending : UInt32) :
+    next.data = start.data ∧ RetiresAny config handlers.fetch (physical code) tail cTail 1
       ⟨start.cpu, pending⟩ ⟨next.cpu, next.cpu.pc⟩ := by
   obtain ⟨entry, lower, upper, low, second, third, high, loaded, full, inst, decoded, found, mapped, decode⟩ := covered
-  have read := fetchBase handlers loaded full entry lower upper
+  have read := fetchBaseRegion config cOn handlers loaded full entry lower upper
   simp only [RV32Permissions.step, RV32Leaf.step, found, Option.map_some] at ran
   change some ⟨execute start.cpu inst, start.data⟩ = some next at ran
   cases Option.some.inj ran
@@ -101,23 +59,45 @@ theorem refineStep (handlers : Handlers) (tail : BitVec 32 → SailM instruction
   | alu found ok =>
     rw [localALU start.cpu found ok]
     have dispatched := (dispatch_correct start.cpu.pc start.cpu.regs _ ok).liftClock (start.cpu.pc + 4)
-    rw [← execute_expected (profile fixtureConfig) _ ok] at dispatched
+    rw [← execute_expected (profile config) _ ok] at dispatched
     exact .step read (decode _) (prepare _ _) dispatched (commitPC _ _) .done
   | ret =>
-    have valid : aligned (profile fixtureConfig) (start.cpu.regs 1 &&& 0xfffffffe) := by
-      rw [compressedOn, aligned, UInt32.toNat_and]
+    have valid : aligned (profile config) (start.cpu.regs 1 &&& 0xfffffffe) := by
+      rw [cOn, aligned, UInt32.toNat_and]
       change ((start.cpu.regs 1).toNat &&& 4294967294) % 2^1 = 0
       rw [Nat.and_mod_two_pow, show 4294967294 % 2^1 = 0 by rfl, Nat.and_zero]
     simp [execute, State.read, State.write]
     exact .step read (decode _) (prepare _ _) (return_correct _ _ valid) (commitPC _ _) .done
 
-theorem refineRun (handlers : Handlers) (tail : BitVec 32 → SailM instruction)
+theorem refineStepAny {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (cOn : profile config = true)
+    (handlers : Handlers) (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction)
+    {code : Fetch} {readable writable : RV32Memory.Writable} {start next : RV32Memory.Machine}
+    (covered : CoveredAny napot code start.cpu.pc)
+    (ran : RV32Permissions.step code readable writable start = some next) (pending : UInt32) :
+    next.data = start.data ∧ RetiresAny config handlers.fetch (physical code) tail cTail 1
+      ⟨start.cpu, pending⟩ ⟨next.cpu, next.cpu.pc⟩ := by
+  rcases covered with base | rvc
+  · exact refineBaseStep config cOn handlers tail cTail base ran pending
+  · exact refineRvcStep config cOn handlers tail cTail rvc ran pending
+
+theorem refineStep (handlers : Handlers) (tail : BitVec 32 → SailM instruction)
+    {code : Fetch} {readable writable : RV32Memory.Writable} {start next : RV32Memory.Machine}
+    (covered : Covered code start.cpu.pc) (ran : RV32Permissions.step code readable writable start = some next)
+    (pending : UInt32) :
+    next.data = start.data ∧ Retires fixtureConfig handlers.fetch (physical code) tail 1
+      ⟨start.cpu, pending⟩ ⟨next.cpu, next.cpu.pc⟩ :=
+  refineBaseStep fixtureConfig compressedOn handlers tail _ covered ran pending
+
+theorem refineRunAny {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (config : RegionConfig napot pmaBase pmaSize) (cOn : profile config = true)
+    (handlers : Handlers) (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction)
     {code : Fetch} {readable writable : RV32Memory.Writable} {start final : RV32Memory.Machine}
     {count : Nat} (ran : RV32Permissions.run code readable writable count start = some final)
     (covered : ∀ index, index < count → ∀ state,
-      RV32Permissions.run code readable writable index start = some state → Covered code state.cpu.pc)
+      RV32Permissions.run code readable writable index start = some state → CoveredAny napot code state.cpu.pc)
     (pending : UInt32) :
-    final.data = start.data ∧ Retires fixtureConfig handlers.fetch (physical code) tail count
+    final.data = start.data ∧ RetiresAny config handlers.fetch (physical code) tail cTail count
       ⟨start.cpu, pending⟩ ⟨final.cpu, if count = 0 then pending else final.cpu.pc⟩ := by
   induction count generalizing start pending with
   | zero =>
@@ -129,7 +109,7 @@ theorem refineRun (handlers : Handlers) (tail : BitVec 32 → SailM instruction)
     | none => rw [step] at ran; contradiction
     | some next =>
       rw [step] at ran
-      obtain ⟨same, first⟩ := refineStep handlers tail (covered 0 (by omega) start rfl) step pending
+      obtain ⟨same, first⟩ := refineStepAny config cOn handlers tail cTail (covered 0 (by omega) start rfl) step pending
       obtain ⟨unchanged, rest⟩ := ih (start := next) ran (by
         intro index lt state reached
         apply covered (index + 1) (by omega) state
@@ -141,9 +121,19 @@ theorem refineRun (handlers : Handlers) (tail : BitVec 32 → SailM instruction)
       rw [last] at rest
       refine ⟨unchanged.trans same, ?_⟩
       cases first with
-      | step read decode prep exec tick done =>
-        cases done
-        exact .step read decode prep exec tick rest
+      | step read decode prep exec tick done => cases done; exact .step read decode prep exec tick rest
+      | rvcStep read decode prep expand exec tick done => cases done; exact .rvcStep read decode prep expand exec tick rest
+
+theorem refineRun (handlers : Handlers) (tail : BitVec 32 → SailM instruction)
+    {code : Fetch} {readable writable : RV32Memory.Writable} {start final : RV32Memory.Machine}
+    {count : Nat} (ran : RV32Permissions.run code readable writable count start = some final)
+    (covered : ∀ index, index < count → ∀ state,
+      RV32Permissions.run code readable writable index start = some state → Covered code state.cpu.pc)
+    (pending : UInt32) :
+    final.data = start.data ∧ Retires fixtureConfig handlers.fetch (physical code) tail count
+      ⟨start.cpu, pending⟩ ⟨final.cpu, if count = 0 then pending else final.cpu.pc⟩ :=
+  refineRunAny fixtureConfig compressedOn handlers tail _ ran
+    (fun index lt state reached => .inl (covered index lt state reached)) pending
 
 def Listing (source : Fetch) : UInt32 → List UInt8 → Prop
   | pc, low :: second :: third :: high :: rest =>
@@ -190,8 +180,8 @@ theorem listedPrefix {base pc : UInt32} {bytes rest : List UInt8} {code : Fetch}
       | rw [RV32Permissions.run] at ran
         cases Option.some.inj ran
         change Covered code pc
-        exact ⟨entry, lower, by omega, low, second, third, high, word, tag, inst, expected assign,
-          found, .alu accepted ok, decoded⟩
+        exact ⟨entry, lower, by change pc.toNat + 4 ≤ 0x21000; omega, low, second, third, high, word, tag, inst,
+          expected assign, found, .alu accepted ok, decoded⟩
       | have next : (pc + 4).toNat = pc.toNat + 4 := by
           rw [UInt32.toNat_add, show (4 : UInt32).toNat = 4 by rfl, Nat.mod_eq_of_lt (by omega)]
         have even : aligned true (pc + 4) := by
@@ -209,7 +199,8 @@ theorem listedPrefix {base pc : UInt32} {bytes rest : List UInt8} {code : Fetch}
       | rw [RV32Permissions.run] at ran
         cases Option.some.inj ran
         change Covered code pc
-        exact ⟨entry, lower, by omega, low, second, third, high, word, tag, _, _, found, .ret, decoded⟩
+        exact ⟨entry, lower, by change pc.toNat + 4 ≤ 0x21000; omega, low, second, third, high, word, tag, _, _,
+          found, .ret, decoded⟩
       | simp only [List.length_nil] at lt; exfalso; omega
 
 def Certificate (pc : UInt32) (bytes : List UInt8) : Prop :=

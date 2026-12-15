@@ -87,11 +87,21 @@ theorem fault_priority (priv : Privilege) (addr : BitVec 34) (width : Nat) (regi
     rw [reply]
     cases pmp <;> rfl
 
-structure State where
-  protection : Protected.Executable 0x81ff#32
+structure RegionState (napot : BitVec 32) (pmaBase pmaSize : BitVec 64) where
+  protection : Protected.Executable napot
   attrs : PMA
   execute : attrs.executable = true
   tail : List PMA_Region
+  bound : pmaBase.toNat + pmaSize.toNat < 2^64 := by decide
+  pmaCovers : pmaBase.toNat ≤ Functions.StrictPmp.lower napot ∧
+    Functions.StrictPmp.upper napot ≤ pmaBase.toNat + pmaSize.toNat := by decide
+  belowClint : Functions.StrictPmp.upper napot ≤ 33554432 := by decide
+
+abbrev State := RegionState 0x81ff#32 0x20000#64 0x1000#64
+
+def RegionState.region {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (state : RegionState napot pmaBase pmaSize) : PMA_Region :=
+  segment pmaBase pmaSize state.attrs
 
 def read (memory : Physical) (state : Protected.Snapshot) (regions : List PMA_Region) : ReadBits :=
   fun addr width =>
@@ -100,8 +110,11 @@ def read (memory : Physical) (state : Protected.Snapshot) (regions : List PMA_Re
     | some info => Protected.readBits memory { state with split :=
         ⟨state.split.hart, fun _ _ => (info.granule_size_exp, info.splittable)⟩ } addr width
 
-def bits (memory : Physical) (state : State) : ReadBits :=
-  read memory state.protection.toSnapshot (page state.attrs :: state.tail)
+def regionBits {napot : BitVec 32} {pmaBase pmaSize : BitVec 64} (memory : Physical)
+    (state : RegionState napot pmaBase pmaSize) : ReadBits :=
+  read memory state.protection.toSnapshot (state.region :: state.tail)
+
+def bits (memory : Physical) (state : State) : ReadBits := regionBits memory state
 
 theorem denied (memory : Physical) (state : Protected.Snapshot) (regions : List PMA_Region)
     (addr : BitVec 34) (width : Nat) (err : ExceptionType)
@@ -120,19 +133,28 @@ theorem revoked (memory : Physical) (state : State) (width : Nat) (size : width 
   apply denied _ _ _ _ _ _ (pageDeny _ _ _ _ size (by decide) _ rfl)
   rcases size with rfl | rfl <;> decide
 
-theorem bits_eq (memory : Physical) (state : State) (addr : BitVec 34) (width : Nat)
-    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+theorem region_bits_eq {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
+    (memory : Physical) (state : RegionState napot pmaBase pmaSize) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside napot addr width)
     (aligned : addr.toNat % width = 0) :
-    bits memory state addr width = Protected.bits memory state.protection addr width := by
+    regionBits memory state addr width = Protected.bits memory state.protection addr width := by
   obtain ⟨next, action, done⟩ := respond state.protection.privilege addr width _ _
-    (pagePermit state.attrs state.tail addr width size contained.1 contained.2 state.execute aligned)
-  have ok : result (page state.attrs :: state.tail) (priority state.protection.privilege addr width) =
+    (segmentPermit pmaBase pmaSize state.attrs state.tail addr width state.bound size
+      (Nat.le_trans state.pmaCovers.1 contained.1) (Nat.le_trans contained.2 state.pmaCovers.2)
+      state.execute aligned)
+  have ok : result (state.region :: state.tail) (priority state.protection.privilege addr width) =
       some ⟨.CannotSplit, 0⟩ := by
     apply (result_iff ..).mpr
     rw [action]
     exact ReadsRegions.step done
-  simp only [bits, read, ok, Protected.bits, Protected.readBits, Protected.checked,
+  simp only [regionBits, read, ok, Protected.bits, Protected.readBits, Protected.checked,
     Split.onSingle_eq addr width _ _ _ aligned]
+
+theorem bits_eq (memory : Physical) (state : State) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (contained : Protected.Inside 0x81ff#32 addr width)
+    (aligned : addr.toNat % width = 0) :
+    bits memory state addr width = Protected.bits memory state.protection addr width :=
+  region_bits_eq memory state addr width size contained aligned
 
 theorem decode_eq {memory : Physical} {resolve : Resolve} {fetchBytes : Fetch} {ziccif : Bool} {pc : UInt32}
     (mapped : Protected.mappedWindow 0x81ff#32 memory resolve fetchBytes ziccif pc)
@@ -169,8 +191,10 @@ theorem linked {compressed : Bool} {pc : UInt32} {bytes : List UInt8}
     (low : 0x20000 ≤ pc.toNat) (high : pc.toNat + bytes.length ≤ 0x21000) :
     ScheduledResult bits (Protected.mappedWindow 0x81ff#32) compressed pc bytes
       (fun regs => invoke regs count 10 source) := by
-  let state : State := ⟨⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .User,
-    ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩, code true, rfl, []⟩
+  let state : State := {
+    protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .User,
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+    attrs := code true, execute := rfl, tail := [] }
   refine linked_schedule (reader := bits) (window := Protected.mappedWindow 0x81ff#32) state ?_
     reads proof ok ending mapped
   intro block matched

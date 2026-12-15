@@ -124,6 +124,8 @@ PY
 (cd "$work" && lean -DwarningAsError=true -o SailWordOps.olean SailWordOps.lean)
 python3 -B scripts/extract_rv32_sail_decoder.py "$model/LeanRV32D" > "$work/SailDecode.lean"
 (cd "$work" && lean -DwarningAsError=true -o SailDecode.olean SailDecode.lean)
+python3 -B scripts/extract_rv32_sail_rvc.py "$model/LeanRV32D" > "$work/SailRvc.lean"
+(cd "$work" && lean -DwarningAsError=true -o SailRvc.olean SailRvc.lean)
 {
   cat <<'END'
 import LeanRV32D.PmpControl
@@ -273,9 +275,12 @@ lean -DwarningAsError=true -o "$work/SchedulerTrace.olean" SchedulerTrace.lean
 lean -DwarningAsError=true -o "$work/ScheduledMemory.olean" ScheduledMemory.lean
 lean -DwarningAsError=true -o "$work/SchedulerProfile.olean" SchedulerProfile.lean
 lean -DwarningAsError=true -o "$work/FetchExecution.olean" FetchExecution.lean
+lean -DwarningAsError=true -o "$work/CompressedExec.olean" CompressedExec.lean
+lean -DwarningAsError=true -o "$work/CompressedRefinement.olean" CompressedRefinement.lean
 lean -DwarningAsError=true -o "$work/Refinement.olean" Refinement.lean
+lean -DwarningAsError=true -o "$work/MixedCertificate.olean" MixedCertificate.lean
 sed "s/^import SchedulerReference$/import $reference/;s/exception_context$/exception_context $rvfi/" <<'END' | lean -DwarningAsError=true --stdin
-import Refinement
+import MixedCertificate
 import SchedulerReference
 import LeanNative.Proofs.AxiomCone
 namespace LeanRV32D.Functions
@@ -368,7 +373,25 @@ run_cmd do
     ``Bare.Retires.deterministic, ``Bare.rejecting, ``Bare.Execution.agree, ``Bare.fetchReplies,
     ``Bare.compressedOn, ``Bare.fetchBase, ``Bare.Maps, ``Bare.Covered, ``Bare.refineStep, ``Bare.refineRun,
     ``Bare.Listing, ``Bare.listedPrefix, ``Bare.Certificate, ``Bare.refineListed, ``Bare.splitCertificate,
-    ``Bare.DualExecution, ``Bare.Execution.dual]
+    ``Bare.DualExecution, ``Bare.Execution.dual,
+    ``StrictPmp.signerBounds, ``StrictPma.segment, ``StrictPma.signerSegment,
+    ``StrictPma.segmentHit, ``StrictPma.segmentPermit, ``StrictPma.segmentDeny,
+    ``Attributes.region_bits_eq, ``Checked.region_issued_eq, ``Checked.region_bus_eq,
+    ``Checked.region_bits_eq, ``MemoryRead.region_issued_eq, ``MemoryRead.region_bus_eq,
+    ``MemoryRead.region_bits_eq, ``Bare.regionMemory, ``Bare.regionTail,
+    ``Bare.regionTransaction, ``Bare.region_bits_eq,
+    ``Scheduler.rvcTrue, ``Scheduler.rvcWide, ``Scheduler.rvcNarrow, ``Scheduler.rvcTag,
+    ``Bare.zcaEnabled, ``Bare.rvcWideTrace, ``Bare.rvcNarrowTrace, ``Bare.signerCodeConfig,
+    ``Bare.RetiresAny, ``Bare.RetiresAny.deterministic, ``Bare.runs_prefix_ne,
+    ``Bare.signerCompressedOn, ``Bare.fetchBaseRegion, ``Bare.fetchRvc,
+    ``Bare.prepareHalfRuns, ``Bare.utypeLui, ``Bare.jrRuns, ``Bare.jalZeroRuns, ``Bare.btypeZeroRuns,
+    ``Bare.creg_index, ``Bare.MapsRvc, ``Bare.executeRvc, ``Bare.CoveredRvc, ``Bare.refineRvcStep,
+    ``Bare.CoveredBase, ``Bare.CoveredAny, ``Bare.refineBaseStep, ``Bare.refineStepAny,
+    ``Bare.refineRunAny, ``Bare.MixedListing, ``Bare.MixedCertificate,
+    ``Bare.mixedListedPrefix, ``Bare.refineMixedListed,
+    ``Bare.signerMixedCertificate, ``Bare.signerMixedRetires,
+    ``Bare.negative_odd_pc, ``Bare.negative_signer_upper_bound,
+    ``Bare.negative_pmp_signer_nonexec, ``Bare.negative_pma_nonexec, ``Bare.negative_pma_signer_oob]
   for root in roots do
     let deps ← liftCoreM <| Lean.collectAxioms root
     for dep in deps do

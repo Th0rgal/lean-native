@@ -1,5 +1,5 @@
 import Return
-import SailDecode
+import SailRvc
 
 set_option autoImplicit false
 
@@ -11,6 +11,10 @@ noncomputable def decodeProfile : extension → SailM Bool
   | .Ext_Zicbop | .Ext_Zihintntl | .Ext_Zihintpause => pure true
   | .Ext_Zicfilp => pure false
   | _ => throw Sail.Error.Exit
+
+noncomputable def rvcDecodeProfile (compressed : Bool) : extension → SailM Bool
+  | .Ext_Zca => pure compressed
+  | ext => decodeProfile ext
 
 noncomputable def decodeWords (tail : BitVec 32 → SailM instruction) : List UInt8 → SailM (List instruction)
   | [] => pure []
@@ -39,6 +43,9 @@ noncomputable def executeDecoded (compressed : Bool) : instruction → SailM Exe
   | .RTYPE (right, left, dst, op) => execute_RTYPE right left dst op
   | .SHIFTIOP (amount, src, dst, op) => execute_SHIFTIOP amount src dst op
   | .ITYPE (imm, src, dst, op) => execute_ITYPE imm src dst op
+  | .UTYPE (imm, dst, op) => execute_UTYPE imm dst op
+  | .JAL (imm, dst) => jalProfile (jumpProfile (profile compressed)) imm dst
+  | .BTYPE (imm, rs2, rs1, op) => btypeProfile (jumpProfile (profile compressed)) imm rs2 rs1 op
   | .JALR (imm, src, dst) =>
     jalrProfile (jumpProfile (profile compressed)) (updateProfile (profile compressed)) imm src dst
   | _ => throw Sail.Error.Exit

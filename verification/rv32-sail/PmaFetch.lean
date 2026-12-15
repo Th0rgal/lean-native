@@ -54,44 +54,75 @@ theorem miss (regions : List PMA_Region) (addr : BitVec 34) (width : Nat)
   simp only [FreeM.bind, PreSail.instMonadLiftPreSailMPreSailME.lift, pure, bind, absent]
   rfl
 
-def page (attrs : PMA) : PMA_Region := ⟨0x20000#64, 0x1000#64, attrs, false⟩
+def segment (base size : BitVec 64) (attrs : PMA) : PMA_Region := ⟨base, size, attrs, false⟩
+def page (attrs : PMA) : PMA_Region := segment 0x20000#64 0x1000#64 attrs
+def signerSegment (attrs : PMA) : PMA_Region := segment 0x10000#64 0x10000#64 attrs
 
-private theorem subset (base size : BitVec 64) (low : 0x20000 ≤ base.toNat)
-    (high : base.toNat + size.toNat ≤ 0x21000) :
-    range_subset base size 0x20000#64 0x1000#64 = true := by
-  have sum := BitVec.toNat_add_of_lt (x := base) (y := size) (Nat.lt_of_le_of_lt high (by decide))
-  have start := BitVec.toNat_sub_of_le (x := base) (y := 0x20000#64) (BitVec.le_def.mpr low)
-  have finish := BitVec.toNat_sub_of_le (x := base + size) (y := 0x20000#64)
+private theorem segmentSubset (segBase segSize base size : BitVec 64)
+    (bound : segBase.toNat + segSize.toNat < 2^64)
+    (low : segBase.toNat ≤ base.toNat) (high : base.toNat + size.toNat ≤ segBase.toNat + segSize.toNat) :
+    range_subset base size segBase segSize = true := by
+  have sum := BitVec.toNat_add_of_lt (x := base) (y := size) (Nat.lt_of_le_of_lt high bound)
+  have segSum := BitVec.toNat_add_of_lt (x := segBase) (y := segSize) bound
+  have segEnd : (segBase + segSize - segBase).toNat = segSize.toNat := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (segSum.symm ▸ Nat.le_add_right _ _)), segSum,
+      Nat.add_sub_cancel_left]
+  have start := BitVec.toNat_sub_of_le (x := base) (y := segBase) (BitVec.le_def.mpr low)
+  have finish := BitVec.toNat_sub_of_le (x := base + size) (y := segBase)
     (BitVec.le_def.mpr (sum.symm ▸ Nat.le_trans low (Nat.le_add_right _ _)))
-  have ordered := Nat.sub_le_sub_right (Nat.le_add_right base.toNat size.toNat) 0x20000
-  have inside := Nat.sub_le_sub_right high 0x20000
+  have ordered := Nat.sub_le_sub_right (Nat.le_add_right base.toNat size.toNat) segBase.toNat
+  have inside := Nat.sub_le_sub_right high segBase.toNat
+  rw [Nat.add_sub_cancel_left] at inside
   have first := Nat.le_trans ordered inside
   unfold range_subset zopz0zIzJ_u
-  simp only [BitVec.toNatInt, start, finish, sum]
+  simp only [BitVec.toNatInt, start, finish, sum, segEnd]
   exact Bool.and_eq_true_iff.mpr ⟨decide_eq_true (Int.ofNat_le.mpr first),
     Bool.and_eq_true_iff.mpr ⟨decide_eq_true (Int.ofNat_le.mpr inside), decide_eq_true (Int.ofNat_le.mpr ordered)⟩⟩
 
-theorem pageHit (attrs : PMA) (tail : List PMA_Region) (addr : BitVec 34) (width : Nat)
-    (size : width = 2 ∨ width = 4) (low : 0x20000 ≤ addr.toNat) (high : addr.toNat + width ≤ 0x21000) :
-    matching_pma_region (page attrs :: tail) (.Physaddr addr) width = some (page attrs) := by
+theorem segmentHit (segBase segSize : BitVec 64) (attrs : PMA) (tail : List PMA_Region)
+    (addr : BitVec 34) (width : Nat) (bound : segBase.toNat + segSize.toNat < 2^64)
+    (size : width = 2 ∨ width = 4) (low : segBase.toNat ≤ addr.toNat)
+    (high : addr.toNat + width ≤ segBase.toNat + segSize.toNat) :
+    matching_pma_region (segment segBase segSize attrs :: tail) (.Physaddr addr) width =
+      some (segment segBase segSize attrs) := by
   have base : (zero_extend (m := 64) addr).toNat = addr.toNat :=
     BitVec.toNat_setWidth_of_le (b := addr) (w' := 64) (by decide)
   have bytes : (to_bits (l := 64) width).toNat = width := by rcases size with rfl | rfl <;> rfl
-  have fits := subset (zero_extend (m := 64) addr) (to_bits (l := 64) width)
-    (by rw [base]; exact low) (by rw [base, bytes]; exact high)
-  simp only [matching_pma_region, matching_pma_region_bits_range, bits_of_physaddr, page, fits]
+  have fits := segmentSubset segBase segSize (zero_extend (m := 64) addr) (to_bits (l := 64) width)
+    bound (by rw [base]; exact low) (by rw [base, bytes]; exact high)
+  simp only [matching_pma_region, matching_pma_region_bits_range, bits_of_physaddr, segment, fits]
   rfl
+
+theorem segmentPermit (segBase segSize : BitVec 64) (attrs : PMA) (tail : List PMA_Region)
+    (addr : BitVec 34) (width : Nat) (bound : segBase.toNat + segSize.toNat < 2^64)
+    (size : width = 2 ∨ width = 4) (low : segBase.toNat ≤ addr.toNat)
+    (high : addr.toNat + width ≤ segBase.toNat + segSize.toNat)
+    (exec : attrs.executable = true) (aligned : addr.toNat % width = 0) :
+    ReadsRegions (segment segBase segSize attrs :: tail) grant (fetch addr width) :=
+  permit _ _ _ _ (segmentHit segBase segSize attrs tail addr width bound size low high) exec aligned
+
+theorem segmentDeny (segBase segSize : BitVec 64) (attrs : PMA) (tail : List PMA_Region)
+    (addr : BitVec 34) (width : Nat) (bound : segBase.toNat + segSize.toNat < 2^64)
+    (size : width = 2 ∨ width = 4) (low : segBase.toNat ≤ addr.toNat)
+    (high : addr.toNat + width ≤ segBase.toNat + segSize.toNat) (exec : attrs.executable = false) :
+    ReadsRegions (segment segBase segSize attrs :: tail) fault (fetch addr width) :=
+  deny _ _ _ _ (segmentHit segBase segSize attrs tail addr width bound size low high) exec
+
+theorem pageHit (attrs : PMA) (tail : List PMA_Region) (addr : BitVec 34) (width : Nat)
+    (size : width = 2 ∨ width = 4) (low : 0x20000 ≤ addr.toNat) (high : addr.toNat + width ≤ 0x21000) :
+    matching_pma_region (page attrs :: tail) (.Physaddr addr) width = some (page attrs) :=
+  segmentHit 0x20000#64 0x1000#64 attrs tail addr width (by decide) size low high
 
 theorem pagePermit (attrs : PMA) (tail : List PMA_Region) (addr : BitVec 34) (width : Nat)
     (size : width = 2 ∨ width = 4) (low : 0x20000 ≤ addr.toNat) (high : addr.toNat + width ≤ 0x21000)
     (exec : attrs.executable = true) (aligned : addr.toNat % width = 0) :
     ReadsRegions (page attrs :: tail) grant (fetch addr width) :=
-  permit _ _ _ _ (pageHit attrs tail addr width size low high) exec aligned
+  segmentPermit 0x20000#64 0x1000#64 attrs tail addr width (by decide) size low high exec aligned
 
 theorem pageDeny (attrs : PMA) (tail : List PMA_Region) (addr : BitVec 34) (width : Nat)
     (size : width = 2 ∨ width = 4) (low : 0x20000 ≤ addr.toNat) (high : addr.toNat + width ≤ 0x21000)
     (exec : attrs.executable = false) : ReadsRegions (page attrs :: tail) fault (fetch addr width) :=
-  deny _ _ _ _ (pageHit attrs tail addr width size low high) exec
+  segmentDeny 0x20000#64 0x1000#64 attrs tail addr width (by decide) size low high exec
 
 def code (execute : Bool) : PMA where
   mem_type := .MainMemory
