@@ -81,6 +81,7 @@ import LeanNative.Proofs.SimdLoweringProofs
 import LeanNative.Proofs.Passes.DagEmbedProofs
 import LeanNative.Proofs.Passes.AiPccJoinProofs
 import LeanNative.Proofs.Passes.DagLandProofs
+import LeanNative.Proofs.Passes.DagStrategy
 import LeanNative.Proofs.Passes.GuardVectorProofs
 import LeanNative.Proofs.Passes.ModRefines
 import LeanNative.Proofs.Passes.ValNormPost
@@ -1242,6 +1243,27 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_sound
   , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn
   , ``LeanNative.Proofs.Passes.DagLandProofs.landDagModule_not_admitted
+  -- Certified finite DAG strategies composed with ownership optimization (#260)
+  , ``LeanNative.Proofs.Passes.DagStrategy.runDagStrategy_append
+  , ``LeanNative.Proofs.Passes.DagStrategy.landDagModule_modRefines
+  , ``LeanNative.Proofs.Passes.DagStrategy.runDagStrategy_modRefines
+  , ``LeanNative.Proofs.Passes.DagStrategy.runDagStrategy_modRefinesOn
+  , ``LeanNative.Proofs.Passes.DagStrategy.dagStrategy_optimize_modRefinesOn_own
+  , ``LeanNative.Proofs.Passes.DagStrategy.dagStrategy_then_optimize_modRefinesOn_own
+  , ``LeanNative.Proofs.Passes.DagStrategy.optimize_then_dagStrategy_modRefinesOn_own
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_pipeOwnOK
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_pre_pipeOwnOK
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_optimize_then_strategy_refines
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_strategy_then_optimize_refines
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_opt_keeps_nestedMask
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_stage2_alone_noop
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_stage1_accepts
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_stage2_accepts
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_composed_bodies
+  , ``LeanNative.Proofs.Passes.DagStrategy.stratWit_multistep_strict_progress
+  , ``LeanNative.Proofs.Passes.DagStrategy.lowMask4_rejected
+  , ``LeanNative.Proofs.Passes.DagStrategy.lowMask4_proposes_unmasked
+  , ``LeanNative.Proofs.Passes.DagStrategy.lowMask4_proposal_not_modRefinesOn
   -- Track A (Lean-Native Prover mission): ModRefines, ValNorm, WordPeephole rules/facts, PerceusRC
   , ``LeanNative.Proofs.Passes.ModRefines.ModRefines.refl
   , ``LeanNative.Proofs.Passes.ModRefines.ModRefines.trans
