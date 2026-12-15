@@ -124,10 +124,10 @@ theorem Placed.index_rejected (placed : Placed pc bytes base bits store) (loaded
   exact placed.source_rejected loaded initial extent (bad.imp_right Or.inl)
 
 private theorem source_valid (initial : Represents data base arena) (extent : arena.size = 2^bits.val)
-    {index : USize} (inside : index.toNat < arena.size) (ptr : regs 10 = base)
+    {index : USize} (inside : index.toNat < arena.size)
     (encoded : index64 regs = index.toNat) :
-    Valid base bits regs ∧ base + regs 11 = addr base index.toNat := by
-  refine ⟨⟨ptr, by rw [encoded, ← extent]; exact inside⟩, ?_⟩
+    index64 regs < 2^bits.val ∧ base + regs 11 = addr base index.toNat := by
+  refine ⟨by rw [encoded, ← extent]; exact inside, ?_⟩
   have fits := initial.fits
   unfold index64 at encoded
   rw [addr, show index.toNat = (regs 11).toNat by omega, UInt32.ofNat_toNat]
@@ -141,7 +141,8 @@ theorem Placed.uget_outcome (placed : Placed pc bytes base bits false) (loaded :
         some ⟨⟨regs 1 &&& 0xfffffffe, fun reg => if reg = 10 then (arena.uget index inside).toUInt32
           else if reg = 13 then base else regs reg⟩, data⟩
       else none := by
-  obtain ⟨good, pos⟩ := source_valid initial extent inside ptr encoded
+  obtain ⟨inRange, pos⟩ := source_valid initial extent inside encoded
+  have good : Valid base bits regs := ⟨ptr, inRange⟩
   rw [← pos]
   cases access : readable (base + regs 11) with
   | false => exact placed.denied loaded good access
@@ -165,7 +166,8 @@ theorem Placed.uset_outcome (placed : Placed pc bytes base bits true) (loaded : 
       else none) ∧
     Represents updated base (arena.uset index (regs 13).toUInt8 inside) ∧
     ∀ address, address ≠ addr base index.toNat → updated address = data address := by
-  obtain ⟨good, pos⟩ := source_valid initial extent inside ptr encoded
+  obtain ⟨inRange, pos⟩ := source_valid initial extent inside encoded
+  have good : Valid base bits regs := ⟨ptr, inRange⟩
   refine ⟨?_, put_set initial index.toNat (regs 13).toUInt8 inside⟩
   rw [← pos]
   cases access : writable (base + regs 11) with

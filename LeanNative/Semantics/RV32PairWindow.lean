@@ -76,14 +76,14 @@ private def Lane.valid (lane : Lane) : Prop :=
   lane.flag ≠ lane.tmp ∧ lane.out ≠ lane.tmp ∧ lane.out ≠ lane.flag
   deriving Decidable
 
-private theorem lane_run {lane : Lane} (valid : lane.valid)
+private theorem lane_run {lane : Lane} (hvalid : lane.valid)
     (checked : laneCheck code pc delta lane = true) (regs : Reg → UInt32) (data : Bytes)
     (accepted : let sum := regs 15 + regs lane.lo
                 let high := Op.add.eval (Op.add.eval (regs 16) (regs lane.hi)) (Op.sltu.eval sum (regs 15))
                 Op.or.eval high (sum >>> UInt32.ofNat (16 : Fin 32).val) = 0) :
     RV32Permissions.run code readable writable 7 ⟨⟨pc, regs⟩, data⟩ =
       some ⟨⟨pc + 28, laneRegs regs lane⟩, data⟩ := by
-  obtain ⟨alo, ahi, out, flag, tmp, lowOut, highOut, highFlag, hiOut, hiFlag, ft, ot, ofl⟩ := valid
+  obtain ⟨alo, ahi, out, flag, tmp, lowOut, highOut, highFlag, hiOut, hiFlag, ft, ot, ofl⟩ := hvalid
   obtain ⟨first, carry, high, combine, shift, test, branch⟩ := of_decide_eq_true checked
   simp only [Op.eval, UInt32.or_eq_zero_iff, UInt32.add_assoc] at accepted
   obtain ⟨upper, lower⟩ := accepted
