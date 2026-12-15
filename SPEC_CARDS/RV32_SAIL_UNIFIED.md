@@ -16,8 +16,9 @@ against the generated `LeanRV32D` originals by `Kernel.isDefEq` before proofs ru
   `ControlFlow` and `DataMemory` and audits all listed roots for `{propext, Quot.sound}` only,
   zero executable-cone violations, and zero patched-trigger dependencies.
 * `bash scripts/check_rv32_sail_unified.sh /path/to/Lean_RV32D [--full-fetch] [-- command ...]`
-  checks `SignerUnified`, `SignerStep`, `SignerDecode`, `SignerFetch`, and `SignerWindow` (plus
-  any downstream checker command executed with `RV32_SAIL_PATH` set to the temporary import path).
+  checks `SignerConfig`, `SignerUnified`, `SignerStep`, `SignerMapped`, `SignerDecode`,
+  `SignerFetch`, and `SignerWindow` (plus any downstream checker command executed with
+  `RV32_SAIL_PATH` set to the temporary import path).
 
 ## Control Flow and Bare Data Memory
 
@@ -51,18 +52,19 @@ against the generated `LeanRV32D` originals by `Kernel.isDefEq` before proofs ru
   * `signerSealedConfig` (post-capture locked snapshot): `pma = [rxCodeWindow, rwStackArenaWindow,
     roSnapshotWindow]`, `pmp0 = (0x9d#8, 0x5fff#32)`, `pmp1 = (0x99#8, 0x181ff#32)`
     (`[0x60000, 0x61000)` locked NAPOT R-only), `pmp2 = (0x9b#8, 0xffff#32)`.
-* `SignerUnified`, `SignerStep`, `SignerDecode`, `SignerFetch`, and `SignerWindow` compose
-  C-enabled Sail fetch (`misa = 0x4014112d`), 32-bit decoding (`CtrlMem.decodePrefix22`), 16-bit
-  RV32C decoding (`decodeCompressedPrefix` + 20 refined compressed forms: the 17 base compressed
-  forms plus `C.LWSP`, `C.SWSP`, and `C.LW`), and Machine-mode Bare data memory into unified
-  single-step (`SignerSail.Step`, `refine_step`) and multi-step (`SignerSail.Retires`,
-  `Retires.append`, `refine_run`) refinement theorems for `RV32Permissions.run` and
-  `RV32Permissions.mappedRun`.
+* `SignerConfig`, `SignerUnified`, `SignerStep`, `SignerMapped`, `SignerDecode`, `SignerFetch`,
+  and `SignerWindow` compose C-enabled Sail fetch (`misa = 0x4014112d`), 32-bit decoding
+  (`CtrlMem.decodePrefix37`, including RV32M `MUL` and `MULHU`), 16-bit RV32C decoding (`decodeCompressedPrefix` + 20 refined
+  compressed forms: the 17 base compressed forms plus `C.LWSP`, `C.SWSP`, and `C.LW`), and
+  Machine-mode Bare data memory into unified single-step (`SignerSail.Step`, `refine_step`,
+  `refine_mappedStep`) and multi-step (`SignerSail.Retires`, `Retires.append`, `refine_run`,
+  `refine_mappedRun`, `scanPCsIn`, `scanPCsIn_covered`) refinement theorems for
+  `RV32Permissions.run` and `RV32Permissions.mappedRun`.
 * `.rodata` word loads via `C.LW` (`compactAt` -> `.C_LW` -> `.LOAD`) rely on the `RomBacked`
   assumption (`forall a b, rom a = some b -> start.data a = b`, with every `rom` byte non-writable
   and contained in `[0x10000, 0x20000)`). Because `pmp0 = 0x9d#8` grants R+X with W=0, `RomBacked`
   is preserved across `mappedRun` steps while stores to `[0x10000, 0x20000)` fault deterministically.
-* `decodePrefix22_tail` and `decodeCompressed_tail` discharge universal decoder-fallback
+* `decodePrefix37_tail` and `decodeCompressed_tail` discharge universal decoder-fallback
   independence from pure kernel checks (`sailDecode32` / `sailDecode16`). `checkSlice`,
   `checkClosedSlices`, and `closed_refine_run` verify instruction-boundary coverage and
   control-flow closure (tracking `ra` across callees preserving `x1`) over arbitrary `Fetch`

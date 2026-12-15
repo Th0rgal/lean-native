@@ -26,6 +26,13 @@ def checkBase32Inst (code : Fetch) (pc : UInt32) (sailInst : instruction) : Bool
     | .SLL => decide (fetchInst code pc = some (.alu .sll (regOf rd) (regOf rs1) (regOf rs2)))
     | .SRL => decide (fetchInst code pc = some (.alu .srl (regOf rd) (regOf rs1) (regOf rs2)))
     | _ => false
+  | .MUL (rs2, rs1, rd, mulOp) =>
+    match mulOp with
+    | { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed } =>
+      decide (fetchInst code pc = some (.alu .mul (regOf rd) (regOf rs1) (regOf rs2)))
+    | { result_part := .High, signed_rs1 := .Unsigned, signed_rs2 := .Unsigned } =>
+      decide (fetchInst code pc = some (.alu .mulhu (regOf rd) (regOf rs1) (regOf rs2)))
+    | _ => false
   | .ITYPE (imm, rs1, rd, op) =>
     match op with
     | .ADDI => decide (fetchInst code pc = some (.immediate (regOf rd) (regOf rs1) (immWord imm)))
@@ -84,6 +91,11 @@ theorem checkBase32Inst_sound {code : Fetch} {pc : UInt32} {sailInst : instructi
     | SLL => rw [checkBase32Inst, decide_eq_true_eq] at ok; exact .inl ⟨_, ok, by rw [← index_regOf rd, ← index_regOf rs1, ← index_regOf rs2]; exact MapsBase.alu .sll⟩
     | SRL => rw [checkBase32Inst, decide_eq_true_eq] at ok; exact .inl ⟨_, ok, by rw [← index_regOf rd, ← index_regOf rs1, ← index_regOf rs2]; exact MapsBase.alu .srl⟩
     | _ => simp [checkBase32Inst] at ok
+  | MUL args =>
+    rcases args with ⟨rs2, rs1, rd, ⟨part, s1, s2⟩⟩
+    cases part <;> cases s1 <;> cases s2 <;> simp [checkBase32Inst] at ok
+    · exact .inl ⟨_, ok, by rw [← index_regOf rd, ← index_regOf rs1, ← index_regOf rs2]; exact MapsBase.mul .mulhu⟩
+    · exact .inl ⟨_, ok, by rw [← index_regOf rd, ← index_regOf rs1, ← index_regOf rs2]; exact MapsBase.mul .mul⟩
   | ITYPE args =>
     rcases args with ⟨imm, rs1, rd, op⟩
     cases op with
@@ -200,6 +212,10 @@ def checkRvc16Inst (code : Fetch) (pc : UInt32) (cInst : instruction) : Bool :=
   | .C_SWSP (uimm, rs2) =>
     decide (fetchInst code pc = none ∧ storeAt code pc = none ∧
       stackAt code pc = some ⟨true, regOf rs2, immWord (zero_extend (m := 12) (uimm +++ 0b00#2))⟩)
+  | .C_LW (uimm, rs1, rd) =>
+    decide (fetchInst code pc = none ∧ storeAt code pc = none ∧ stackAt code pc = none ∧
+      loadAt code pc = none ∧ wordAt code pc = none ∧
+      compactAt code pc = some ⟨Bare.creg rs1, Bare.creg rd, immWord (zero_extend (m := 12) (uimm +++ 0b00#2))⟩)
   | _ => false
 
 theorem checkRvc16Inst_sound {code : Fetch} {pc : UInt32} {cInst : instruction}
@@ -235,6 +251,7 @@ theorem checkRvc16Inst_sound {code : Fetch} {pc : UInt32} {cInst : instruction}
   | C_BNEZ args => rcases args with ⟨imm, rs⟩; rw [checkRvc16Inst, decide_eq_true_eq] at ok; exact .inl ⟨_, ok, Bare.MapsRvc.bnez⟩
   | C_LWSP args => rcases args with ⟨uimm, rd⟩; rw [checkRvc16Inst, decide_eq_true_eq] at ok; exact .inr (by rw [← index_regOf rd]; exact MapsStackRvc.lwsp ok.1 ok.2.1 ok.2.2)
   | C_SWSP args => rcases args with ⟨uimm, rs2⟩; rw [checkRvc16Inst, decide_eq_true_eq] at ok; exact .inr (by rw [← index_regOf rs2]; exact MapsStackRvc.swsp ok.1 ok.2.1 ok.2.2)
+  | C_LW args => rcases args with ⟨uimm, rs1, rd⟩; rw [checkRvc16Inst, decide_eq_true_eq] at ok; exact .inr (MapsStackRvc.clw ok.1 ok.2.1 ok.2.2.1 ok.2.2.2.1 ok.2.2.2.2.1 ok.2.2.2.2.2)
   | _ => simp [checkRvc16Inst] at ok
 
 noncomputable def checkAt (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Bool :=
@@ -301,7 +318,7 @@ theorem checkAt_sound {napot : BitVec 32} {code : Fetch} {pc : UInt32}
     rename_i sInst
     have hLoad : Loaded code pc [b0, b1, b2, b3] := by
       simp only [Loaded, UInt32.add_assoc, UInt32.reduceAdd]; exact ⟨h0, h1, h2, h3, trivial⟩
-    have hSail := decodePrefix22_tail _ sInst (pureOpt_eq_some hDec)
+    have hSail := decodePrefix37_tail _ sInst (pureOpt_eq_some hDec)
     have hWord : b3.toBitVec ++ b2.toBitVec ++ b1.toBitVec ++ b0.toBitVec =
         b3.toBitVec ++ b2.toBitVec ++ (b1.toBitVec ++ b0.toBitVec) :=
       BitVec.append_assoc (x₁ := b3.toBitVec ++ b2.toBitVec) (x₂ := b1.toBitVec) (x₃ := b0.toBitVec)

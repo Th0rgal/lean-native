@@ -209,7 +209,7 @@ theorem link_reader (reader : Physical → Attributes.State → ReadBits)
       (fun regs => invoke regs count 10 source) := by
   let state : Attributes.State := {
     protection := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 0x81ff#32, .User,
-      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, rfl, rfl⟩
+      ⟨0, fun _ _ => (0, .CannotSplit)⟩⟩, .inl rfl, rfl⟩
     attrs := Functions.StrictPma.code true, execute := rfl, tail := [] }
   refine linked_schedule (reader := reader) (window := Protected.mappedWindow 0x81ff#32) state ?_
     (fun windows mode config tail => reads windows mode (agree _ config) tail) proof ok ending mapped
