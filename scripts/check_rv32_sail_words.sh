@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-model=$(realpath "${1:?pass the generated Lean_RV32D directory}")
+src_model=$(realpath "${1:?pass the generated Lean_RV32D directory}")
 shift
 reference=BareReference
 if [[ ${1:-} == --full-fetch ]]; then reference=LeanRV32D.Fetch; shift; fi
@@ -10,122 +10,14 @@ if (( $# )); then
 fi
 caller=$PWD
 cd "$(dirname "$0")/.."
-export ELAN_TOOLCHAIN="$(<lean-toolchain)"
-[[ $(lean --version) == "Lean (version ${ELAN_TOOLCHAIN##*:v},"* ]] || {
-  echo "Replay requires $ELAN_TOOLCHAIN in both checkouts" >&2
-  exit 1
-}
-export LEAN_NUM_THREADS=${LEAN_NUM_THREADS:-2}
-(
-  cd "$model"
-  test "$(git -C .lake/packages/Sail rev-parse HEAD)" = c816ea7ad03cce98d51acee252540fd4215fede8
-  export LC_ALL=C
-  tree_hash=$({
-    find LeanRV32D .lake/packages/Sail/Sail -name '*.lean' -print0
-    printf '%s\0' LeanRV32D.lean .lake/packages/Sail/Sail.lean {,.lake/packages/Sail/}{lakefile.toml,lake-manifest.json,lean-toolchain}
-  } | sort -z | xargs -0 sha256sum | sha256sum)
-  [[ ${tree_hash%% *} == a9c7a42d1bc3d131e4b2042a5493708f106a8ea1b82f683491f1396ff7e20599 ]] || {
-    echo "Unexpected RV32D/Sail source or Lake input: $tree_hash" >&2
-    exit 1
-  }
-  sha256sum -c <<'END'
-bd4877931ee554d3e999b9311761df0a2e74f48612130b21b65f6e694cbffb79  .lake/packages/Sail/Sail/ArchSemSequential.lean
-eb9ec1b112a99133f6f628a22c896a135a1e7738fa3eae6852f65bd7722f4fa3  LeanRV32D/Defs.lean
-1cac9fd148fb69874573b044682517f1307774a46e17495ef2fa8ab23b5b32e6  LeanRV32D/Regs.lean
-d3a0ab4036f549faf3784f8f322efb974709bb9ce53dd5bb3e250dc3de63517f  LeanRV32D/BaseInsts.lean
-fe5e2ccf946adc68c540a8233bec92e789ed528ea3bac58c47524654d8446ab7  LeanRV32D/PlatformConfig.lean
-bfe4b51e8f799bb03cdc4aa83af2f2b005c14cbfb801749d58d3b12c6572c68a  LeanRV32D/ZicbopInsts.lean
-c3678e18ca3b7ed863109f73f4ac9d28bf4ca75d44214612562fe4caa1d54460  LeanRV32D/ZihintntlTypes.lean
-e5bf1378558f223db0e1059d14c1f37d7cb96dab012e771bda33978117639a25  LeanRV32D/InstsEnd.lean
-478045e21e3421c8d1f70bb732fd68fb230122d26b3a4f5797a8e312842f3fff  LeanRV32D/PcAccess.lean
-95a22352e93f01cb8aeafd8ed25d6c1f881f47220f68a519fc1d8e671e26c12b  LeanRV32D/Step.lean
-0d19af9bd1edd5f8b4165c8fe8dfa142759f76ff5c264994837f4cdb6d0311f4  LeanRV32D/ZicfilpRegs.lean
-51f3cd7405ad1ee046dd1dd587f812039a952d2884ec4a8a6de383d2946cba55  LeanRV32D/AddrChecks.lean
-END
-)
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/model/.lake/packages"
-sail="$work/model/.lake/packages/Sail"
-git clone -q --no-hardlinks --no-checkout "$model/.lake/packages/Sail" "$sail"
-git -C "$sail" remote set-url origin https://github.com/rems-project/lean-sail
-git -C "$sail" checkout -q --detach c816ea7ad03cce98d51acee252540fd4215fede8
-cp "$model/.lake/packages/Sail/Sail/ArchSemSequential.lean" "$sail/Sail/"
-cp -R "$model"/{LeanRV32D,LeanRV32D.lean,lakefile.toml,lake-manifest.json,lean-toolchain} "$work/model/"
-model="$work/model"
-(
-  cd "$model"
-  sed -i 's/{ modes with vs :=/{ modes with\n    vs :=/' LeanRV32D/SdtrigConfig.lean
-  sed -i 's/compare_value t.t_match t.size/compare_value (k_width := width.toNat) t.t_match t.size/g' LeanRV32D/SdtrigControl.lean
-  sha256sum -c <<'END'
-cb0e7b37817b2f702a779ad5f7bee91cbfe7ff1ecc88e547380714c0b391a8dd  LeanRV32D/SdtrigConfig.lean
-b16655afea56e9c1ffb010a513f089d77bc1e8324e7c49d3d1318a9512e23dd2  LeanRV32D/SdtrigControl.lean
-END
-  lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.Mem LeanRV32D.Vmem
-  if [[ $reference == LeanRV32D.Fetch ]]; then lake build LeanRV32D.Fetch; fi
-)
-lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded LeanNative.Semantics.RV32Permissions
-export LEAN_PATH="$work:$model/.lake/build/lib/lean:$model/.lake/packages/Sail/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
-python3 - "$model/LeanRV32D/InstsEnd.lean" > "$work/SailWordOps.lean" <<'PY'
-from pathlib import Path
-import sys
+# shellcheck source=scripts/rv32_sail_common.sh
+source scripts/rv32_sail_common.sh
+sail_init_toolchain
+extra_targets=""
+if [[ $reference == LeanRV32D.Fetch ]]; then extra_targets="LeanRV32D.Fetch"; fi
+sail_stage_model "$src_model" 0 "$extra_targets"
+sail_build_base_slices
 
-source = Path(sys.argv[1]).read_text()
-print('''import LeanRV32D.BaseInsts
-import LeanRV32D.ZicfilpRegs
-import Lean
-open Sail Sail.ArchSem
-noncomputable section
-namespace LeanRV32D.Functions
-open ExecutionResult instruction rop iop sop regidx Register''')
-for name in ['RTYPE', 'ITYPE', 'SHIFTIOP']:
-    marker = f'\ndef execute_{name} '
-    if source.count(marker) != 1:
-        raise ValueError(f'expected unique {name} clause')
-    start = source.index(marker)
-    print(source[start:source.index('\n\n', start)])
-step = Path(sys.argv[1]).with_name('Step.lean').read_text().splitlines()
-prepare, = [line.strip() for line in step if line.strip() == 'writeReg nextPC (BitVec.addInt (← readReg PC) 4)']
-print('def prepareWord : SailM Unit := do\n  ' + prepare + '\n  pure ()')
-print('open extension ExceptionType')
-clauses = []
-for filename, name, replacement in [
-    ('Fetch', 'isRVC', 'rvcProfile (currentlyEnabled : extension → SailM Bool)'),
-    ('BaseInsts', 'jump_to', 'jumpProfile (currentlyEnabled : extension → SailM Bool)'),
-    ('ZicfilpRegs', 'update_elp_state', 'updateProfile (currentlyEnabled : extension → SailM Bool)'),
-    ('InstsEnd', 'execute_JALR', 'jalrProfile (jump_to : BitVec 32 → SailM ExecutionResult) '
-     '(update_elp_state : regidx → SailM Unit)'),
-]:
-    text = source if filename == 'InstsEnd' else Path(sys.argv[1]).with_name(filename + '.lean').read_text()
-    marker = f'\ndef {name} '
-    if text.count(marker) != 1:
-        raise ValueError(f'expected unique {name} clause')
-    start = text.index(marker) + len(marker)
-    clauses.append(f'def {replacement} ' + text[start:text.index('\n\n', start)])
-    if name in ('execute_JALR', 'isRVC'):
-        print(text[start-len(marker):text.index('\n\n', start)].replace('def isRVC ', 'def wordIsRVC '))
-print('''
-local instance {width : Nat} : BEq (BitVec width) := ⟨fun left right => left.toNat == right.toNat⟩
-local instance : BEq regidx := ⟨fun left right => match left, right with
-  | .Regidx lhs, .Regidx rhs => lhs.toNat == rhs.toNat⟩''')
-print('\n'.join(clauses))
-print('''open Lean Elab Command in
-run_cmd do
-  let jump := mkApp (mkConst ``jumpProfile) (mkConst ``currentlyEnabled)
-  let update := mkApp (mkConst ``updateProfile) (mkConst ``currentlyEnabled)
-  let jalr := mkApp2 (mkConst ``jalrProfile) jump update
-  let rvc := mkApp (mkConst ``rvcProfile) (mkConst ``currentlyEnabled)
-  for (original, strict) in [(``wordIsRVC, rvc), (``jump_to, jump), (``update_elp_state, update), (``execute_JALR, jalr)] do
-    let .ok true := Kernel.isDefEq (← getEnv) {} (mkConst original) strict
-      | throwError "kernel equality failed for {original}"
-    logInfo m!"kernel equality with generated lookup: {original}"''')
-print('end LeanRV32D.Functions')
-PY
-(cd "$work" && lean -DwarningAsError=true -o SailWordOps.olean SailWordOps.lean)
-python3 -B scripts/extract_rv32_sail_decoder.py "$model/LeanRV32D" > "$work/SailDecode.lean"
-(cd "$work" && lean -DwarningAsError=true -o SailDecode.olean SailDecode.lean)
-python3 -B scripts/extract_rv32_sail_rvc.py "$model/LeanRV32D" > "$work/SailRvc.lean"
-(cd "$work" && lean -DwarningAsError=true -o SailRvc.olean SailRvc.lean)
 {
   cat <<'END'
 import LeanRV32D.PmpControl
@@ -152,6 +44,7 @@ run_cmd do
 END
 } > "$work/PmpSlice.lean"
 (cd "$work" && lean -DwarningAsError=true -o PmpSlice.olean PmpSlice.lean)
+
 {
   cat <<'END'
 import LeanRV32D.Mem
@@ -182,23 +75,12 @@ run_cmd do
 END
 } > "$work/PmaSlice.lean"
 (cd "$work" && lean -DwarningAsError=true -o PmaSlice.olean PmaSlice.lean)
+
 cd verification/rv32-sail
-lean -DwarningAsError=true -o "$work/PmaFetch.olean" PmaFetch.lean
-lean -DwarningAsError=true -o "$work/PmpFetch.olean" PmpFetch.lean
-lean -DwarningAsError=true -o "$work/RamEffect.olean" RamEffect.lean
-lean -DwarningAsError=true -o "$work/Registers.olean" Registers.lean
-lean -DwarningAsError=true -o "$work/Words.olean" Words.lean
-lean -DwarningAsError=true -o "$work/Body.olean" Body.lean
-lean -DwarningAsError=true -o "$work/Clock.olean" Clock.lean
-lean -DwarningAsError=true -o "$work/Return.olean" Return.lean
-lean -DwarningAsError=true -o "$work/Decode.olean" Decode.lean
-lean -DwarningAsError=true -o "$work/Fetch.olean" Fetch.lean
-lean -DwarningAsError=true -o "$work/RamFetch.olean" RamFetch.lean
-lean -DwarningAsError=true -o "$work/RamRoute.olean" RamRoute.lean
-lean -DwarningAsError=true -o "$work/RamSplit.olean" RamSplit.lean
-lean -DwarningAsError=true -o "$work/PmpRead.olean" PmpRead.lean
-lean -DwarningAsError=true -o "$work/PmaRead.olean" PmaRead.lean
-lean -DwarningAsError=true -o "$work/CheckedPrefix.olean" CheckedPrefix.lean
+for f in PmaFetch PmpFetch RamEffect Registers Words Body Clock Return Decode Fetch RamFetch RamRoute RamSplit PmpRead PmaRead CheckedPrefix; do
+  lean -DwarningAsError=true -o "$work/${f}.olean" "${f}.lean"
+done
+
 {
   cat <<'END'
 import CheckedPrefix
@@ -246,9 +128,10 @@ run_cmd do
 END
 } > "$work/ChunkSlice.lean"
 (cd "$work" && lean -DwarningAsError=true -o ChunkSlice.olean ChunkSlice.lean)
-lean -DwarningAsError=true -o "$work/ChunkRead.olean" ChunkRead.lean
-lean -DwarningAsError=true -o "$work/CheckedRead.olean" CheckedRead.lean
-lean -DwarningAsError=true -o "$work/MemoryRead.olean" MemoryRead.lean
+
+for f in ChunkRead CheckedRead MemoryRead; do
+  lean -DwarningAsError=true -o "$work/${f}.olean" "${f}.lean"
+done
 extractor="$PWD/../../scripts/rv32_sail_bare.py"
 (cd "$model" && python3 -B "$extractor" > "$work/BareSlice.lean")
 (cd "$work" && lean -DwarningAsError=true -o BareSlice.olean BareSlice.lean)
@@ -257,9 +140,9 @@ if [[ $reference == BareReference ]]; then
   (cd "$work" && lean -DwarningAsError=true -o BareReference.olean BareReference.lean)
 fi
 echo "fetch_bytes reference: $reference"
-lean -DwarningAsError=true -o "$work/BareRead.olean" BareRead.lean
-lean -DwarningAsError=true -o "$work/BareMemory.olean" BareMemory.lean
-lean -DwarningAsError=true -o "$work/BareLinked.olean" BareLinked.lean
+for f in BareRead BareMemory BareLinked; do
+  lean -DwarningAsError=true -o "$work/${f}.olean" "${f}.lean"
+done
 extractor="$PWD/../../scripts/rv32_sail_scheduler.py"
 (cd "$model" && python3 -B "$extractor" > "$work/SchedulerSlice.lean")
 (cd "$work" && lean -DwarningAsError=true -o SchedulerSlice.olean SchedulerSlice.lean)
@@ -271,14 +154,10 @@ if [[ $reference == BareReference ]]; then
 else
   rvfi=rvfi_fetch
 fi
-lean -DwarningAsError=true -o "$work/SchedulerTrace.olean" SchedulerTrace.lean
-lean -DwarningAsError=true -o "$work/ScheduledMemory.olean" ScheduledMemory.lean
-lean -DwarningAsError=true -o "$work/SchedulerProfile.olean" SchedulerProfile.lean
-lean -DwarningAsError=true -o "$work/FetchExecution.olean" FetchExecution.lean
-lean -DwarningAsError=true -o "$work/CompressedExec.olean" CompressedExec.lean
-lean -DwarningAsError=true -o "$work/CompressedRefinement.olean" CompressedRefinement.lean
-lean -DwarningAsError=true -o "$work/Refinement.olean" Refinement.lean
-lean -DwarningAsError=true -o "$work/MixedCertificate.olean" MixedCertificate.lean
+for f in SchedulerTrace ScheduledMemory SchedulerProfile FetchExecution CompressedExec CompressedRefinement Refinement MixedCertificate; do
+  lean -DwarningAsError=true -o "$work/${f}.olean" "${f}.lean"
+done
+
 sed "s/^import SchedulerReference$/import $reference/;s/exception_context$/exception_context $rvfi/" <<'END' | lean -DwarningAsError=true --stdin
 import MixedCertificate
 import SchedulerReference
@@ -411,15 +290,8 @@ cd ../..
 PYTHONPATH=scripts python3 -B - <<'PY'
 from check_rv32_crypto_words import replay
 from pathlib import Path
-import os
-import tempfile
-
+import os, tempfile
 with tempfile.TemporaryDirectory() as scratch:
     replay(Path(scratch), os.environ.pop('LEAN_PATH'))
 PY
-if (( $# )); then
-  cd "$caller"
-  export RV32_SAIL_PATH="$LEAN_PATH"
-  unset LEAN_PATH
-  "$@"
-fi
+sail_run_downstream "$@"

@@ -1,30 +1,26 @@
 # RV32 Sail register effects
 
-For downstream proofs, append `[--full-fetch] -- command args...` after
-the model path. Only after the shared and fixture audits succeed, the
-script runs this command in the caller's directory with `RV32_SAIL_PATH`
-set to the temporary import path. The downstream checker must audit its
-own roots. Its failure fails the gate; scratch artifacts are not retained.
+For downstream proofs, append `[--full-fetch] -- command args...` after the model path. Only after
+the shared and fixture audits succeed, the script runs this command in the caller's directory with
+`RV32_SAIL_PATH` set to the temporary import path. The downstream checker must audit its own roots.
+Its failure fails the gate; scratch artifacts are not retained.
 
-Run `bash scripts/check_rv32_sail_words.sh /path/to/Lean_RV32D` with
-Lean 4.36, Clang/LLD 18 and a built `lean-native` executable. Use the generated RV32D tree from the Verity Signer
-`receipts/sail/README.md` replay at `9e29959`, based on sail-riscv
-`f352d8b70e2ad3d0796c3771c57a42f60138057a`. Before building, the script
-pins the sorted paths and hashes of 195 inputs: both Lean source trees,
-their root modules, Lake configurations, manifests and toolchain files.
-It also checks selected hashes individually and the Sail library revision.
-It builds the model and Sail library in a fresh directory, copying the pinned
-`ArchSemSequential` change into a local clone. This does not authenticate the
-compiler or the separate lean-native build. For Lean 4.36 the scratch model
-breaks a record update after `with` in `SdtrigConfig` and supplies the width
-at five `compare_value` calls in `SdtrigControl`. Both edited hashes are
-checked. The dependency walk rejects `legalize_trigger_privilege_modes` and
-`match_mcontrol6` under the audited Sail roots. No trigger equivalence is claimed.
-It extracts the generated `execute_RTYPE`, `execute_ITYPE`, `execute_SHIFTIOP`
-and `execute_JALR` bodies. The return profile is described below. The script
-exports `ELAN_TOOLCHAIN` from the repository pin before entering the model
-or temporary directories and checks the active Lean version. The generated
-model's own older toolchain is not the replay toolchain.
+Run `bash scripts/check_rv32_sail_words.sh /path/to/Lean_RV32D` with Lean 4.36, Clang/LLD 18 and a
+built `lean-native` executable (using shared model staging in `scripts/rv32_sail_common.sh`). Use
+the generated RV32D tree from the Verity Signer `receipts/sail/README.md` replay at `9e29959`, based
+on sail-riscv `f352d8b70e2ad3d0796c3771c57a42f60138057a`. Before building, the script pins the
+sorted paths and hashes of 195 inputs: both Lean source trees, their root modules, Lake
+configurations, manifests and toolchain files. It also checks selected hashes individually and the
+Sail library revision. It builds the model and Sail library in a fresh directory, copying the pinned
+`ArchSemSequential` change into a local clone. This does not authenticate the compiler or the
+separate lean-native build. For Lean 4.36 the scratch model breaks a record update after `with` in
+`SdtrigConfig` and supplies the width at five `compare_value` calls in `SdtrigControl`. Both edited
+hashes are checked. The dependency walk rejects `legalize_trigger_privilege_modes` and
+`match_mcontrol6` under the audited Sail roots. No trigger equivalence is claimed. It extracts the
+generated `execute_RTYPE`, `execute_ITYPE`, `execute_SHIFTIOP` and `execute_JALR` bodies. The script
+exports `ELAN_TOOLCHAIN` from the repository pin before entering the model or temporary directories
+and checks the active Lean version. The generated model's own older toolchain is not the replay
+toolchain.
 
 * `ports` checks the generated reads and writes for all 32 register indices
   against named Sail register effects. Zero reads as zero and ignores writes.
@@ -291,106 +287,52 @@ model's own older toolchain is not the replay toolchain.
   the replugged projection against the imported original. Both check Zca,
   Ziccif, alignment and `isRVC`. Patched-trigger exclusions cover the
   generated fixture roots as well as the shared lemmas.
-* `Bare.Execution` connects generated fetch to execution for each of the
-  nine `*_execution` symbols. Unlike the independent C-enabled traces,
-  `machineIM` fixes Machine `misa = 0x40141129`, C off for both fetch and
-  return. `fetchLoaded` uses the generated alignment predicates and
-  derives the RAM word from any loaded code backing. `Retires.step` takes
-  its PC from the current `Machine`, checks the dependent fetch replies,
-  decodes that word, then threads `ClockRuns` through preparation,
-  execution and PC commit. Only the resulting state enters the next step.
-  The relation requires successful retirement, not just an instruction
-  count. It does not take a caller-supplied sequence of PCs or words.
-* `Bare.execution` supplies an image witness, exact four-byte step count,
-  result in x10, non-temporary frame, masked return and local memory-run
-  agreement. `Retires.deterministic` and `Execution.agree` use the fetch
-  and clock relations themselves to refute `wrong_execution` for the
-  decodable wrong-register mutation. Fetch handlers and decode tails are
-  universal, including explicit rejecting witnesses. This is a local
-  composition rule for straight-line register kernels and aligned returns,
-  not generated whole-machine `step`, platform CSR initialization, trap
+* `Bare.Execution` connects generated fetch to execution for each of the nine `*_execution`
+  symbols. Unlike the independent C-enabled traces, `machineIM` fixes Machine `misa = 0x40141129`,
+  C off for both fetch and return. `fetchLoaded` uses the generated alignment predicates and
+  derives the RAM word from any loaded code backing. `Retires.step` takes its PC from the current
+  `Machine`, checks the dependent fetch replies, decodes that word, then threads `ClockRuns`
+  through preparation, execution and PC commit. Only the resulting state enters the next step. The
+  relation requires successful retirement, not just an instruction count, and does not take a
+  caller-supplied sequence of PCs or words.
+* `Bare.execution` supplies an image witness, exact four-byte step count, result in x10,
+  non-temporary frame, masked return and local memory-run agreement. `Retires.deterministic` and
+  `Execution.agree` use the fetch and clock relations themselves to refute `wrong_execution` for
+  the decodable wrong-register mutation. Fetch handlers and decode tails are universal, including
+  explicit rejecting witnesses. This is a local composition rule for straight-line register kernels
+  and aligned returns, not generated whole-machine `step`, platform CSR initialization, trap
   semantics, general mutable code memory or a claim about the deployed ELF.
-* `Bare.refineRun` lifts any successful `RV32Permissions.run` with
-  `Covered` at each reached pre-step PC to the same final PC and registers
-  in `Retires fixtureConfig`, with unchanged data. The C bit is set
-  (`misa = 0x4014112d`). `fetchBase` derives either one four-byte read or
-  two ordered halfword reads at PC modulo four equal to two, including
-  nonwrapping bounds in `[0x20000,0x21000)`. Both paths require a base
-  instruction tag. They do not execute compressed instructions.
-* `Covered` checks bytes, local decode, supported assignment or exact
-  return, and generated decoder-prefix agreement for every fallback. It
-  does not assume execution agreement. `rv32_sail_listing` checks these
-  static facts for a straight-line listing ending in `jalr x0,x1,0`.
-  `listedPrefix` derives coverage for every reached prefix, so
-  `refineListed` needs only a certificate, loaded bytes, length bound and
-  the local run. `splitCertificate` checks XOR and return at `0x20002`.
-  `Execution.dual` reuses the same local result for both configurations,
-  preserving the stricter four-byte return alignment. The `*_dual` roots
-  check all nine register kernels.
-* `CompressedExec`, `CompressedRefinement`, and `MixedCertificate` extend
-  C-enabled Sail fetch/decode/execute refinement to mixed-width RV32C and
-  32-bit streams over parameterized NAPOT code segments, including
-  `signerCodeConfig` (`0x5fff#32`, `[0x10000, 0x20000)`). `MapsRvc` and
-  `executeRvc` prove kernel agreement for all 17 compressed forms lowered
-  by local RV32 decode via generated `execute_C_*` expansion and
-  `prepareHalf` (`PC + 2`). `RetiresAny` retires mixed 2-byte and 4-byte
-  steps deterministically (`RetiresAny.deterministic`), `refineRunAny` and
-  `refineMixedListed` lift `RV32Permissions.run` runs over mixed listings,
-  `signerMixedCertificate` and `signerMixedRetires` check compressed plus
-  32-bit retirement in `[0x10000, 0x20000)`, and five negative controls
-  (`negative_odd_pc`, `negative_signer_upper_bound`,
-  `negative_pmp_signer_nonexec`, `negative_pma_nonexec`,
-  `negative_pma_signer_oob`) refute odd PCs, segment bound violations, and
-  revoked PMP/PMA permissions.
-* `ControlFlow` and `DataMemory` (checked by `check_rv32_sail_ctrl_mem.sh`
-  and `extract_rv32_sail_ctrl_mem.py`) extend generated Sail execution
-  proofs to 32-bit immediate ALU (`ADDI`, `SLTIU`, `ANDI`, `ORI`, `XORI`),
-  upper immediates (`RISCV_LUI`, `RISCV_AUIPC`), signed/unsigned branches
-  (`BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`, plus
-  `btype_misaligned_rejected`), `JAL`, general `JALR`, and Machine-mode
-  Bare data memory (`DataExec` over `SysConfig` and `DataWindow`, with
-  concrete `rwDataWindow` `[0x2f000, 0x70000)`, `roSnapshotWindow`
-  `[0x60000, 0x61000)`, and `rxCodeWindow` `[0x10000, 0x20000)`).
-  `lbu_matches_permissions`, `sb_matches_permissions`, and
-  `word_stack_matches_permissions` prove `RV32Permissions.step` from local
-  `loadAt`, `storeAt`, `wordAt`, and `stackAt` decodes plus permission
-  checks (allowing read-only PMA windows when `saving = false`) and match
-  generated Sail `vmem_read`/`vmem_write` -> `translateAddr` ->
-  `mem_read`/`mem_write_ea`/`mem_write_value` -> PMA/PMP/MMIO-route -> RAM
-  with `noTriggerBefore`/`noTriggerAfter` trigger callbacks abstracted in
-  `BusHooks`. `store_denied_readonly_snapshot`, `store_denied_rx_code`, and
-  `misaligned_lw_sw_fault` prove deterministic `E_SAMO_Access_Fault` and
-  alignment faults via `SysOnly.unique`.   `extract_rv32_sail_ctrl_mem.py`
-  also verifies `decodePrefix22` via `Kernel.isDefEq` for downstream
-  unified fetch-decode-data composition; `DataMemory` itself checks
-  pre-decoded `sailLoad` and `sailStore`.
-* `SignerUnified`, `SignerStep`, `SignerDecode`, `SignerFetch`, and
-  `SignerWindow` (checked by `check_rv32_sail_unified.sh`, supporting
-  `[--full-fetch] [-- command ...]`) compose C-enabled Sail fetch
-  (`Bare.signerCodeConfig`, `[0x10000, 0x20000)`, `misa = 0x4014112d`),
-  32-bit (`CtrlMem.decodePrefix22`) and 16-bit RV32C
-  (`decodeCompressedPrefix` + 21 kernel-checked `execute_C_*`
-  expansions including `C.LWSP`, `C.SWSP`, `C.LW`, `C.SW`) decoding,
-  and Machine-mode Bare data memory (`DataExec` over `signerDataConfig`
-  and `signerDataWindow` `[0x2f000, 0x70000)`) into unified single-step
-  (`SignerSail.Step`, `refine_step`) and multi-step
-  (`SignerSail.Retires`, `Retires.append`, `refine_run`) refinement
-  theorems for `RV32Permissions.run`. `decodePrefix22_tail` and
-  `decodeCompressed_tail` discharge universal decoder-fallback
-  independence from pure kernel checks (`sailDecode32` /
-  `sailDecode16`). `checkSlice`, `checkClosedSlices`, and
-  `closed_refine_run` verify instruction-boundary coverage and
-  control-flow closure (tracking `ra` across callees that preserve
-  `x1`) over arbitrary `Fetch` extensions (`SubFetch`) of loaded code
-  slices. Scope boundaries remain identical to the underlying Sail
-  fetch and Bare data-memory profiles: Machine-mode Bare translation,
-  abstracted trigger hooks, no trap delivery or general CSR model.
-* This is a new effect interpretation, not a proof of equivalence to
-  Sail's sequential interpreter. That interpreter depends on `Classical.choice`
-  here and is not imported as a proof premise. The audited roots allow only
-  `propext` and `Quot.sound`. Rebuilding and resolving the generated modules,
-  compatibility edits, extraction and model configuration remain trusted.
-  Byte grouping, constructor dispatch and scheduling in `ClockRuns` are local. It uses the
-  active-hart PC fragments, not the whole step function, interrupt logic,
-  counters or general privilege checks. No general Sail fetch, decoder, trap handling,
-  memory, firmware or silicon claim follows.
+* `Bare.refineRun` lifts any successful `RV32Permissions.run` with `Covered` at each reached
+  pre-step PC to the same final PC and registers in `Retires fixtureConfig`, with unchanged data.
+  The C bit is set (`misa = 0x4014112d`). `fetchBase` derives either one four-byte read or two
+  ordered halfword reads at PC modulo four equal to two, including nonwrapping bounds in
+  `[0x20000,0x21000)`. Both paths require a base instruction tag and do not execute compressed
+  instructions. `Covered` checks bytes, local decode, supported assignment or exact return, and
+  generated decoder-prefix agreement for every fallback without assuming execution agreement.
+  `rv32_sail_listing` checks these static facts for a straight-line listing ending in
+  `jalr x0,x1,0`. `listedPrefix` derives coverage for every reached prefix, so `refineListed` needs
+  only a certificate, loaded bytes, length bound and the local run. `splitCertificate` checks XOR
+  and return at `0x20002`. `Execution.dual` reuses the same local result for both configurations,
+  preserving the stricter four-byte return alignment. The `*_dual` roots check all nine register
+  kernels.
+* `CompressedExec`, `CompressedRefinement`, and `MixedCertificate` extend C-enabled Sail
+  fetch/decode/execute refinement to mixed-width RV32C and 32-bit streams over parameterized NAPOT
+  code segments, including `signerCodeConfig` (`0x5fff#32`, `[0x10000, 0x20000)`). `MapsRvc` and
+  `executeRvc` prove kernel agreement for all 17 compressed forms lowered by local RV32 decode via
+  generated `execute_C_*` expansion and `prepareHalf` (`PC + 2`). `RetiresAny` retires mixed 2-byte
+  and 4-byte steps deterministically (`RetiresAny.deterministic`), `refineRunAny` and
+  `refineMixedListed` lift `RV32Permissions.run` runs over mixed listings, `signerMixedCertificate`
+  and `signerMixedRetires` check compressed plus 32-bit retirement in `[0x10000, 0x20000)`, and
+  five negative controls (`negative_odd_pc`, `negative_signer_upper_bound`,
+  `negative_pmp_signer_nonexec`, `negative_pma_nonexec`, `negative_pma_signer_oob`) refute odd PCs,
+  segment bound violations, and revoked PMP/PMA permissions.
+* Control-flow, Bare data-memory, and unified signer Sail refinement (`ControlFlow`, `DataMemory`,
+  `SignerUnified`, `SignerStep`, `SignerDecode`, `SignerFetch`, `SignerWindow`) are documented in
+  [`RV32_SAIL_UNIFIED.md`](RV32_SAIL_UNIFIED.md).
+* This is a new effect interpretation, not a proof of equivalence to Sail's sequential interpreter.
+  That interpreter depends on `Classical.choice` here and is not imported as a proof premise. The
+  audited roots allow only `propext` and `Quot.sound`. Rebuilding and resolving the generated
+  modules, compatibility edits, extraction and model configuration remain trusted. Byte grouping,
+  constructor dispatch and scheduling in `ClockRuns` are local. It uses the active-hart PC
+  fragments, not the whole step function, interrupt logic, counters or general privilege checks. No
+  general Sail fetch, decoder, trap handling, memory, firmware or silicon claim follows.

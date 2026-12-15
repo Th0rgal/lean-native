@@ -1828,6 +1828,7 @@ elab "#verify_lean_native_axioms" : command => do
       (`LeanNative.RV32CheckedStores).isPrefixOf name ||
       (`LeanNative.RV32StoreTrace).isPrefixOf name ||
       (`LeanNative.RV32Packet).isPrefixOf name ||
+      (`LeanNative.RV32Permissions).isPrefixOf name ||
       (`LeanNative.RV32Anf).isPrefixOf name ||
       (`LeanNative.Tests.RV32Anf).isPrefixOf name
   if writeRoots.isEmpty then throwError "[AxiomAudit] missing RV32 dynamic write roots"
