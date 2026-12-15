@@ -1,4 +1,63 @@
 import Lean
+import LeanNative.Proofs.AxiomCone
+import LeanNative.Proofs.RV32Leaf
+import LeanNative.Proofs.RV32Memory
+import LeanNative.Proofs.RV32Block
+import LeanNative.Proofs.RV32Scalar
+import LeanNative.Proofs.RV32Words
+import LeanNative.Proofs.RV32ByteCopy
+import LeanNative.Proofs.RV32Gather
+import LeanNative.Proofs.RV32GatherDenied
+import LeanNative.Proofs.RV32RoleGuard
+import LeanNative.Proofs.RV32CompressedSave
+import LeanNative.Proofs.RV32BoundedPair
+import LeanNative.Proofs.RV32MaxGuard
+import LeanNative.Semantics.RV32AffineInit
+import LeanNative.Proofs.RV32AffineMatch
+import LeanNative.Proofs.RV32PairUpdate
+import LeanNative.Semantics.RV32GatherLoop
+import LeanNative.Semantics.RV32FixedCall
+import LeanNative.Proofs.RV32LiteralStores
+import LeanNative.Proofs.RV32ByteStream
+import LeanNative.Proofs.RV32BytePath
+import LeanNative.Proofs.RV32ByteValue
+import LeanNative.Semantics.RV32FillSetup
+import LeanNative.Semantics.RV32PartialFill
+import LeanNative.Semantics.RV32FillLoop
+import LeanNative.Semantics.RV32FillFinish
+import LeanNative.Semantics.RV32CompressedRestore
+import LeanNative.Proofs.RV32GatherLoop
+import LeanNative.Proofs.RV32BufferMutants
+import LeanNative.Proofs.RV32ChecksumMutants
+import LeanNative.Proofs.RV32XorMutants
+import LeanNative.Proofs.RV32FoldBytesMutants
+import LeanNative.Proofs.RV32CounterCopies
+import LeanNative.Proofs.RV32WriteSource
+import LeanNative.Semantics.RV32WriteSetup
+import LeanNative.Proofs.RV32WriteLoopMutants
+import LeanNative.Proofs.RV32WriteDenied
+import LeanNative.Proofs.RV32ArenaImages
+import LeanNative.Semantics.RV32ArenaOutcomes
+import LeanNative.Semantics.RV32ArenaControl
+import LeanNative.Semantics.RV32ArenaLookup
+import LeanNative.Semantics.RV32ArenaUpdate
+import LeanNative.Semantics.RV32ForwardEntry
+import LeanNative.Semantics.RV32PairEntry
+import LeanNative.Semantics.RV32PairEntryDenied
+import LeanNative.Semantics.RV32PairIndex
+import LeanNative.Semantics.RV32PairWindow
+import LeanNative.Semantics.RV32PairSource
+import LeanNative.Semantics.RV32PairPrologue
+import LeanNative.Semantics.RV32PairKernel
+import LeanNative.Semantics.RV32CheckedStores
+import LeanNative.Semantics.RV32StoreQuad
+import LeanNative.Proofs.RV32PacketImages
+import LeanNative.Semantics.RV32ArenaRecurrence
+import LeanNative.Semantics.RV32RangeReject
+import LeanNative.Proofs.RV32LoopWrappers
+import LeanNative.Proofs.RV32CallStack
+import LeanNative.Proofs.RV32NestedStack
+import LeanNative.Proofs.RV32Spill
 import LeanNative.Proofs.LLVMAst.RoundtripProofs
 import LeanNative.Proofs.LLVMAst.ModuleRoundtripProofs
 import LeanNative.Proofs.LLVMAst.SemanticsProofs
@@ -63,6 +122,9 @@ import LeanNative.Proofs.Lowering.PipeLower
 import LeanNative.Proofs.Lowering.PipeLowerDecl
 import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Lowering.ObjDec
+import LeanNative.Semantics.RV32MappedPermissions
+import LeanNative.Semantics.RV32SymEval
+import LeanNative.Tests.RV32AnfTests
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -75,7 +137,7 @@ and two-sided mutant theorems, enforcing:
 - Disjoint accounting between pure-kernel theorems (`only [propext, Classical.choice, Quot.sound]`)
   and `bv_decide` LRAT-certificate theorems (`._native.bv_decide.ax_*`, line-locked in `TRUSTED.md`).
 - A direct `ConstantInfo` cone walk from the registered theorems, as defence in depth. It is
-  redundant with `Lean.collectAxioms`: in v4.36 `CollectAxioms.collect` already enters definition,
+  complementary to `Lean.collectAxioms`: in v4.36 `CollectAxioms.collect` already enters definition,
   theorem and opaque values and the axiom summaries of imported modules. The collector loops stay
   authoritative and must not be removed on the strength of the cone walk. The walk follows each
   constant's type, its value (`ConstantInfo.value?` with `allowOpaque := true`), the constructor
@@ -97,7 +159,670 @@ open Lean Elab Command
 
 /-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]` (0 `bv_decide`). -/
 def pureKernelTheorems : List Name :=
-  [ ``LeanNative.Semantics.ExternSerial.empty
+  [ ``LeanNative.RV32Leaf.alu_return
+  , ``LeanNative.RV32Block.validate
+  , ``LeanNative.RV32Scalar.compile_correct
+  , ``LeanNative.RV32Scalar.infer_correct
+  , ``LeanNative.RV32Scalar.source_correct
+  , ``LeanNative.RV32Scalar.Refines.loaded
+  , ``LeanNative.RV32Scalar.loaded_iff_bytes
+  , ``LeanNative.RV32Scalar.image_loaded
+  , ``LeanNative.RV32Scalar.aligned_mask
+  , ``LeanNative.RV32Scalar.BoundedImplements.abi
+  , ``LeanNative.RV32Scalar.BoundedImplements.place
+  , ``LeanNative.RV32Scalar.prefix_loaded
+  , ``LeanNative.RV32Scalar.Placed.firstExit
+  , ``LeanNative.RV32Scalar.FirstExit.unique
+  , ``LeanNative.RV32Kernels.reversed_minimum
+  , ``LeanNative.RV32Kernels.loop_extent
+  , ``LeanNative.RV32Kernels.rerouted_correct
+  , ``LeanNative.RV32Kernels.rejects_mutations
+  , ``LeanNative.RV32Scalar.Implements.loaded
+  , ``LeanNative.RV32Scalar.fetch_loaded
+  , ``LeanNative.RV32Scalar.Refines.bounded
+  , ``LeanNative.RV32Scalar.Implements.toBounded
+  , ``LeanNative.RV32Scalar.branch_correct
+  , ``LeanNative.RV32Scalar.branch_source_correct
+  , ``LeanNative.RV32Scalar.scalar_block
+  , ``LeanNative.RV32Scalar.run_loaded
+  , ``LeanNative.RV32Scalar.Bounded.loaded
+  , ``LeanNative.RV32Scalar.Bounded.firstExit
+  , ``LeanNative.RV32Scalar.FirstExitResult.agree
+  , ``LeanNative.RV32Words.validate
+  , ``LeanNative.RV32Words.Validated.firstExit
+  , ``LeanNative.RV32Words.disjoint
+  , ``LeanNative.RV32Words.distribute
+  , ``LeanNative.RV32Scalar.Bounded.prepend
+  , ``LeanNative.RV32Scalar.decision_correct
+  , ``LeanNative.RV32Scalar.prefix_source_correct
+  , ``LeanNative.RV32Kernels.cappedSum_correct
+  , ``LeanNative.RV32Kernels.mixedMax_correct
+  , ``LeanNative.RV32Kernels.rotate_correct
+  , ``LeanNative.RV32Kernels.maskedRotate_correct
+  , ``LeanNative.RV32Kernels.reorder_correct
+  , ``LeanNative.RV32Scalar.return_run
+  , ``LeanNative.RV32Scalar.counted_run
+  , ``LeanNative.RV32Scalar.decrements_correct
+  , ``LeanNative.RV32Scalar.counted_source_correct
+  , ``LeanNative.RV32Scalar.counted_bounded
+  , ``LeanNative.RV32Scalar.prefixed_counted_correct
+  , ``LeanNative.RV32Kernels.seededFold_correct
+  , ``LeanNative.RV32Kernels.boundedHash_correct
+  , ``LeanNative.RV32Kernels.wrong_seed
+  , ``LeanNative.RV32Kernels.foldDown_correct
+  , ``LeanNative.RV32Kernels.hashDown_correct
+  , ``LeanNative.RV32Kernels.foldDown_placed
+  , ``LeanNative.RV32Kernels.foldDown_firstExit
+  , ``LeanNative.RV32Kernels.stub_wrong_result
+  , ``LeanNative.RV32Kernels.alignment_boundary
+  , ``LeanNative.RV32ByteCopy.destination_eq
+  , ``LeanNative.RV32ByteCopy.frame
+  , ``LeanNative.RV32ByteCopy.reg_frame
+  , ``LeanNative.RV32ByteCopy.validate
+  , ``LeanNative.RV32ByteCopy.infer_correct
+  , ``LeanNative.RV32ByteCopy.decode_pair
+  , ``LeanNative.RV32ByteCopy.reject_pair
+  , ``LeanNative.RV32ByteCopy.alias_pair
+  , ``LeanNative.RV32ByteCopy.asymmetric_access
+  , ``LeanNative.RV32Permissions.step_same
+  , ``LeanNative.RV32Permissions.run_same
+  , ``LeanNative.RV32Permissions.copy_exact
+  , ``LeanNative.RV32Permissions.copy_failure
+  , ``LeanNative.RV32CopyRange.copy_separate
+  , ``LeanNative.RV32CopyRange.Prefix.protected_byte
+  , ``LeanNative.RV32CopyRange.code_preserved
+  , ``LeanNative.RV32CopyRange.run_prefix
+  , ``LeanNative.RV32Gather.split_loaded
+  , ``LeanNative.RV32Gather.scan_correct
+  , ``LeanNative.RV32Gather.execute
+  , ``LeanNative.RV32Gather.Progress.output
+  , ``LeanNative.RV32Gather.reversed_pair
+  , ``LeanNative.RV32Gather.last_use
+  , ``LeanNative.RV32Gather.reject_mutants
+  , ``LeanNative.RV32Gather.first_denied
+  , ``LeanNative.RV32Gather.failure_iff
+  , ``LeanNative.RV32ShiftTail.checked_run
+  , ``LeanNative.RV32RoleGuard.checked_run
+  , ``LeanNative.RV32RoleGuard.split_loaded
+  , ``LeanNative.RV32RoleGuard.zero_stop
+  , ``LeanNative.RV32RoleGuard.entry_run
+  , ``LeanNative.RV32RoleGuard.backward_entry
+  , ``LeanNative.RV32RoleGuard.backward_rejections
+  , ``LeanNative.RV32CompressedSave.scan_run
+  , ``LeanNative.RV32BoundedPair.checked_run
+  , ``LeanNative.RV32MaxGuard.checked_run
+  , ``LeanNative.RV32AffineInit.checked_run
+  , ``LeanNative.RV32AffineMatch.compare_run
+  , ``LeanNative.RV32AffineMatch.branch_run
+  , ``LeanNative.RV32AffineMatch.checked_run
+  , ``LeanNative.RV32PairUpdate.checked_run
+  , ``LeanNative.RV32GatherLoopInit.checked_run
+  , ``LeanNative.RV32GatherLoopCopy.checked_run
+  , ``LeanNative.RV32GatherSelect.checked_run
+  , ``LeanNative.RV32GatherLoop.checked_run
+  , ``LeanNative.RV32FixedCall.checked_run
+  , ``LeanNative.RV32LiteralStores.byte_at
+  , ``LeanNative.RV32LiteralStores.read_sound
+  , ``LeanNative.RV32LiteralStores.scan_sound
+  , ``LeanNative.RV32LiteralStores.checked_run
+  , ``LeanNative.RV32LiteralStores.accepts_overwrite
+  , ``LeanNative.RV32LiteralStores.rejects_unresolved
+  , ``LeanNative.RV32LiteralStores.rejects_wrong_summary
+  , ``LeanNative.RV32ByteStream.eval_combine
+  , ``LeanNative.RV32ByteStream.read_sound
+  , ``LeanNative.RV32ByteStream.constant_sound
+  , ``LeanNative.RV32ByteStream.advance_sound
+  , ``LeanNative.RV32ByteStream.scan_sound
+  , ``LeanNative.RV32ByteStream.loaded_run
+  , ``LeanNative.RV32ByteStream.accepts_copy
+  , ``LeanNative.RV32ByteStream.accepts_disjoint_reload
+  , ``LeanNative.RV32ByteStream.rejects_read_after_write
+  , ``LeanNative.RV32ByteStream.rejects_permissions
+  , ``LeanNative.RV32ByteStream.rejects_unknown_bases
+  , ``LeanNative.RV32ByteStream.rejects_unknown_source
+  , ``LeanNative.RV32ByteStream.rejects_nonconstant_arithmetic
+  , ``LeanNative.RV32ByteStream.rejects_truncated_store
+  , ``LeanNative.RV32BytePath.advance_sound
+  , ``LeanNative.RV32BytePath.scan_sound
+  , ``LeanNative.RV32BytePath.loaded_run
+  , ``LeanNative.RV32BytePath.accepts_taken
+  , ``LeanNative.RV32BytePath.accepts_fallthrough_jump
+  , ``LeanNative.RV32BytePath.accepts_backward_jump
+  , ``LeanNative.RV32BytePath.rejects_symbolic_branch
+  , ``LeanNative.RV32BytePath.rejects_permissions
+  , ``LeanNative.RV32BytePath.rejects_unknown_operands
+  , ``LeanNative.RV32BytePath.accepts_path_control
+  , ``LeanNative.RV32BytePath.accepts_symbolic_immediate
+  , ``LeanNative.RV32BytePath.rejects_symbolic_equality
+  , ``LeanNative.RV32ByteValue.toUInt8_or
+  , ``LeanNative.RV32ByteValue.toUInt8_xor
+  , ``LeanNative.RV32ByteValue.shiftRight_or
+  , ``LeanNative.RV32ByteValue.shiftRight_xor
+  , ``LeanNative.RV32ByteValue.toUInt8_byte_toUInt32
+  , ``LeanNative.RV32ByteValue.byte_shr_eq_zero
+  , ``LeanNative.RV32ByteValue.byte_shl_toUInt8
+  , ``LeanNative.RV32ByteValue.byte_shl_shr_eq
+  , ``LeanNative.RV32ByteValue.byte_shl_shr_gt
+  , ``LeanNative.RV32ByteValue.byte_shl_shr_lt
+  , ``LeanNative.RV32ByteValue.bit31_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr8_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr16_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr24_zero_toUInt8
+  , ``LeanNative.RV32ByteValue.bit31_shr24_one_toUInt8
+  , ``LeanNative.RV32ByteValue.packLow_xor_bytes
+  , ``LeanNative.RV32ByteValue.packHigh_xor_bytes
+  , ``LeanNative.RV32ByteValue.accepts_compact_shift_or
+  , ``LeanNative.RV32ByteValue.accepts_compact_xor
+  , ``LeanNative.RV32ByteValue.accepts_right_shifts
+  , ``LeanNative.RV32ByteValue.rejects_unknown_sources
+  , ``LeanNative.RV32ByteValue.accepts_pack_xor_store
+  , ``LeanNative.RV32ByteValue.eval_pack_xor_store
+  , ``LeanNative.RV32ByteValue.rejects_pack_xor_store
+  , ``LeanNative.RV32FillSetup.call_run
+  , ``LeanNative.RV32FillSetup.guard_run
+  , ``LeanNative.RV32FillSetup.checked_run
+  , ``LeanNative.RV32PartialFill.call_run
+  , ``LeanNative.RV32PartialFill.guard_run
+  , ``LeanNative.RV32PartialFill.checked_run
+  , ``LeanNative.RV32PartialFill.checked_fill
+  , ``LeanNative.RV32FillLoop.iteration
+  , ``LeanNative.RV32FillLoop.checked_run
+  , ``LeanNative.RV32FillFinish.checked_run
+  , ``LeanNative.RV32CompressedRestore.scan_run
+  , ``LeanNative.RV32CompressedRestore.checked_run
+  , ``LeanNative.RV32CompressedRestore.readback
+  , ``LeanNative.RV32GatherLoop.relocated_init
+  , ``LeanNative.RV32GatherLoop.relocated_init_rejections
+  , ``LeanNative.RV32GatherLoop.relocated_select
+  , ``LeanNative.RV32GatherLoop.relocated_select_rejections
+  , ``LeanNative.RV32GatherLoop.relocated_copy
+  , ``LeanNative.RV32GatherLoop.relocated_copy_rejections
+  , ``LeanNative.RV32PairUpdate.accepts_relocated
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_target
+  , ``LeanNative.RV32PairUpdate.rejects_truncated
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_increment
+  , ``LeanNative.RV32PairUpdate.rejects_inverted_zero_test
+  , ``LeanNative.RV32PairUpdate.rejects_signed_compare
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_split
+  , ``LeanNative.RV32PairUpdate.rejects_diverted_bne
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_join
+  , ``LeanNative.RV32PairUpdate.rejects_diverted_jump
+  , ``LeanNative.RV32PairUpdate.rejects_wrong_register
+  , ``LeanNative.RV32PairUpdate.rejects_inverted_final_test
+  , ``LeanNative.RV32AffineMatch.relocated_check
+  , ``LeanNative.RV32AffineMatch.relocated_rejections
+  , ``LeanNative.RV32MaxGuard.relocated_guard
+  , ``LeanNative.RV32MaxGuard.relocated_rejections
+  , ``LeanNative.RV32BoundedPair.relocated_pair
+  , ``LeanNative.RV32BoundedPair.relocated_pair_rejections
+  , ``LeanNative.RV32CompressedSave.checked_run
+  , ``LeanNative.RV32CompressedSave.checked_frame
+  , ``LeanNative.RV32CompressedSave.compressed_save_witness
+  , ``LeanNative.RV32CompressedSave.reject_duplicate
+  , ``LeanNative.RV32CompressedSave.reject_unaligned
+  , ``LeanNative.RV32CompressedSave.reject_out_of_frame
+  , ``LeanNative.RV32CompressedSave.reject_wrong_src
+  , ``LeanNative.RV32CompressedSave.reject_shortened
+  , ``LeanNative.RV32CompressedSave.reject_pc_wrap
+  , ``LeanNative.RV32Spill.save_unwritten
+  , ``LeanNative.RV32Spill.save_frame
+  , ``LeanNative.RV32Spill.load_save
+  , ``LeanNative.RV32CopyRange.copy_correct
+  , ``LeanNative.RV32CopyRange.copy_two_checked
+  , ``LeanNative.RV32CopyRange.copy_mutants
+  , ``LeanNative.RV32CopyRange.range_edges
+  , ``LeanNative.RV32CopyRange.checkCopy_loaded
+  , ``LeanNative.RV32CopyDenied.first_denied
+  , ``LeanNative.RV32CopyDenied.copy_failure
+  , ``LeanNative.RV32Permissions.run_frame
+  , ``LeanNative.RV32Permissions.run_widen
+  , ``LeanNative.RV32Permissions.code_preserved
+  , ``LeanNative.RV32Buffers.second_store_denied
+  , ``LeanNative.RV32ReadLoaded.step_loaded
+  , ``LeanNative.RV32WriteLoaded.step_loaded
+  , ``LeanNative.RV32Permissions.step_loaded
+  , ``LeanNative.RV32Permissions.run_loaded
+  , ``LeanNative.RV32Permissions.firstExit
+  , ``LeanNative.RV32Permissions.FirstExit.earliest
+  , ``LeanNative.RV32Permissions.FirstExit.unique
+  , ``LeanNative.RV32Call.prologue
+  , ``LeanNative.RV32Call.slot_bounds
+  , ``LeanNative.RV32Call.epilogue
+  , ``LeanNative.RV32Call.epilogue_loaded
+  , ``LeanNative.RV32Call.frame_push
+  , ``LeanNative.RV32Call.covers_mapped
+  , ``LeanNative.RV32Call.Chain.runs
+  , ``LeanNative.RV32Call.nested_correct
+  , ``LeanNative.RV32Call.Mapped.extends_overlay
+  , ``LeanNative.RV32Call.Nested.firstExit
+  , ``LeanNative.RV32Call.Nested.unique
+  , ``LeanNative.RV32Call.access_all
+  , ``LeanNative.RV32Permissions.step_extends
+  , ``LeanNative.RV32Permissions.run_extends
+  , ``LeanNative.RV32Permissions.Within.earliest
+  , ``LeanNative.RV32NestedImages.wrong_source
+  , ``LeanNative.RV32Call.callee_nonempty
+  , ``LeanNative.RV32Call.Chain.caller_lengths
+  , ``LeanNative.RV32NestedImages.invalid_nested_layout
+  , ``LeanNative.RV32NestedImages.short_inner_caller
+  , ``LeanNative.RV32NestedImages.wrong_outer_result
+  , ``LeanNative.RV32Call.Chain.length
+  , ``LeanNative.RV32Call.Chain.entry
+  , ``LeanNative.RV32Call.slotByte_nat
+  , ``LeanNative.RV32Call.slotByte_eq_iff
+  , ``LeanNative.RV32Call.access_iff_bytes
+  , ``LeanNative.RV32Call.access_iff_split
+  , ``LeanNative.RV32NestedImages.padded_sections
+  , ``LeanNative.RV32NestedImages.wrong_entry
+  , ``LeanNative.RV32NestedImages.wrong_inner_spill
+  , ``LeanNative.RV32NestedImages.mix_placed
+  , ``LeanNative.RV32NestedImages.mix2_placed
+  , ``LeanNative.RV32NestedImages.tagged_correct
+  , ``LeanNative.RV32NestedImages.adjusted_correct
+  , ``LeanNative.RV32NestedImages.tagged_wrong_result
+  , ``LeanNative.RV32NestedImages.adjusted_wrong_result
+  , ``LeanNative.RV32NestedImages.bumped_wrong_result
+  , ``LeanNative.RV32NestedImages.lowered_wrong_result
+  , ``LeanNative.RV32NestedImages.bumped_correct
+  , ``LeanNative.RV32NestedImages.lowered_correct
+  , ``LeanNative.RV32NestedImages.protected_nested
+  , ``LeanNative.RV32NestedImages.inner_spill_denied
+  , ``LeanNative.RV32NestedImages.misdirected_call
+  , ``LeanNative.RV32Permissions.failed_more
+  , ``LeanNative.RV32Call.contains_loaded
+  , ``LeanNative.RV32Call.source_correct
+  , ``LeanNative.RV32Call.validate
+  , ``LeanNative.RV32CallImages.mix_placed
+  , ``LeanNative.RV32CallImages.mix2_placed
+  , ``LeanNative.RV32CallImages.adjusted_correct
+  , ``LeanNative.RV32CallImages.tagged_correct
+  , ``LeanNative.RV32CallImages.adjusted_wrong_result
+  , ``LeanNative.RV32CallImages.tagged_wrong_result
+  , ``LeanNative.RV32CallImages.protected_call
+  , ``LeanNative.RV32CallImages.wrong_spill_not_implements
+  , ``LeanNative.RV32CallImages.wrapping_callee_not_implements
+  , ``LeanNative.RV32Checksum.internal_link
+  , ``LeanNative.RV32Checksum.Placed.firstExit
+  , ``LeanNative.RV32FoldBytes.source_correct
+  , ``LeanNative.RV32FoldBytes.prefixRep_iff
+  , ``LeanNative.RV32FoldBytes.prefix_of_represents
+  , ``LeanNative.RV32FoldBytes.mapped_reads
+  , ``LeanNative.RV32FoldBytes.mapped_denied
+  , ``LeanNative.RV32FoldBytes.mapped_prefix
+  , ``LeanNative.RV32Kernels.reroutedMv_correct
+  , ``LeanNative.RV32Kernels.preCopy_correct
+  , ``LeanNative.RV32Kernels.counter_copy_checks
+  , ``LeanNative.RV32WriteLoop.Recurrence.result
+  , ``LeanNative.RV32WriteLoop.copy_recurrence
+  , ``LeanNative.RV32WriteLoop.xor_recurrence
+  , ``LeanNative.RV32WriteLoop.xor_comm_recurrence
+  , ``LeanNative.RV32WriteLoop.xorBytesComm_placed
+  , ``LeanNative.RV32WriteLoop.xorBytesComm___redArg_placed
+  , ``LeanNative.RV32WriteLoop.reversed_xor
+  , ``LeanNative.RV32WriteLoop.store_correct
+  , ``LeanNative.RV32WriteLoop.stores_correct
+  , ``LeanNative.RV32WriteLoop.stores_frame
+  , ``LeanNative.RV32WriteLoop.zero_run
+  , ``LeanNative.RV32WriteLoop.setup_run
+  , ``LeanNative.RV32WriteLoop.finish_run
+  , ``LeanNative.RV32WriteLoop.iteration
+  , ``LeanNative.RV32Permissions.step_agrees
+  , ``LeanNative.RV32Permissions.run_agrees
+  , ``LeanNative.RV32WriteLoop.write_failure
+  , ``LeanNative.RV32WriteLoop.partial_run
+  , ``LeanNative.RV32WriteLoop.partial_xor
+  , ``LeanNative.RV32WriteLoop.run_isolated
+  , ``LeanNative.RV32WriteLoop.source_correct
+  , ``LeanNative.RV32WriteLoop.copyBytes_placed
+  , ``LeanNative.RV32WriteLoop.xorBytes_placed
+  , ``LeanNative.RV32WriteLoop.copyBytes___redArg_placed
+  , ``LeanNative.RV32WriteLoop.xorBytes___redArg_placed
+  , ``LeanNative.RV32WriteLoop.xor_not_copy
+  , ``LeanNative.RV32WriteLoop.Placed.prefix_execution
+  , ``LeanNative.RV32ArenaViews.extract_size
+  , ``LeanNative.RV32ArenaViews.extract_byte
+  , ``LeanNative.RV32ArenaViews.extract_represents
+  , ``LeanNative.RV32ArenaViews.extract_prefix
+  , ``LeanNative.RV32ArenaViews.separate_intervals
+  , ``LeanNative.RV32ArenaViews.extract_bounds
+  , ``LeanNative.RV32ArenaViews.extract_frame
+  , ``LeanNative.RV32ArenaViews.splice_size
+  , ``LeanNative.RV32ArenaViews.splice_byte
+  , ``LeanNative.RV32ArenaViews.addr_offset
+  , ``LeanNative.RV32ArenaViews.splice_represents
+  , ``LeanNative.RV32WriteLoop.Recurrence.arena_result
+  , ``LeanNative.RV32WriteLoop.Placed.arena_execution
+  , ``LeanNative.RV32WriteLoop.arena_xor
+  , ``LeanNative.RV32WriteLoop.empty_end_view
+  , ``LeanNative.RV32ArenaGuard.index_test
+  , ``LeanNative.RV32ArenaGuard.checked_run
+  , ``LeanNative.RV32ArenaGuard.reject
+  , ``LeanNative.RV32ArenaGuard.success
+  , ``LeanNative.RV32ArenaGuard.validate_correct
+  , ``LeanNative.RV32ArenaGuard.Placed.uget
+  , ``LeanNative.RV32ArenaGuard.Placed.uset
+  , ``LeanNative.RV32ArenaGuard.Placed.denied
+  , ``LeanNative.RV32ArenaGuard.Placed.failure
+  , ``LeanNative.RV32ArenaGuard.Placed.source_rejected
+  , ``LeanNative.RV32ArenaGuard.Placed.index_rejected
+  , ``LeanNative.RV32ArenaGuard.Placed.uget_outcome
+  , ``LeanNative.RV32ArenaGuard.Placed.uset_outcome
+  , ``LeanNative.RV32ArenaGuard.checked_widths
+  , ``LeanNative.RV32ArenaGuard.Placed.accepted_control
+  , ``LeanNative.RV32ArenaGuard.Placed.masked_first_exit
+  , ``LeanNative.RV32ArenaGuard.Placed.first_exit
+  , ``LeanNative.RV32ArenaGuard.Placed.rejected_control
+  , ``LeanNative.RV32ArenaGuard.lookup_correct
+  , ``LeanNative.RV32ArenaGuard.put_set
+  , ``LeanNative.RV32ArenaGuard.update_correct
+  , ``LeanNative.RV32ForwardBytes.forward_frame
+  , ``LeanNative.RV32ForwardBytes.forward_interval
+  , ``LeanNative.RV32ForwardBytes.Kernel.step_represents
+  , ``LeanNative.RV32ForwardBytes.Kernel.forward_represents
+  , ``LeanNative.RV32ForwardBytes.Cursor.advance_cursor
+  , ``LeanNative.RV32ForwardBytes.shift_zero
+  , ``LeanNative.RV32ForwardBytes.body_step
+  , ``LeanNative.RV32ForwardBytes.Range.bounds
+  , ``LeanNative.RV32ForwardBytes.Range.next
+  , ``LeanNative.RV32ForwardBytes.iterate_forward
+  , ``LeanNative.RV32ForwardBytes.pair_step
+  , ``LeanNative.RV32ForwardBytes.pair_run
+  , ``LeanNative.RV32ForwardBytes.pair_prefix
+  , ``LeanNative.RV32ForwardBytes.checkPair_loaded
+  , ``LeanNative.RV32ForwardBytes.pair_denied
+  , ``LeanNative.RV32ForwardBytes.pair_failure
+  , ``LeanNative.RV32ForwardBytes.pair_scan
+  , ``LeanNative.RV32ForwardBytes.pair_stage_bounds
+  , ``LeanNative.RV32ForwardBytes.pair_peel_first
+  , ``LeanNative.RV32ForwardBytes.loaded_pair_first
+  , ``LeanNative.RV32ForwardBytes.loaded_pair_later
+  , ``LeanNative.RV32ForwardBytes.loaded_pair_failure
+  , ``LeanNative.RV32ForwardBytes.loaded_pair_failure_frame
+  , ``LeanNative.RV32ForwardBytes.pair_stage
+  , ``LeanNative.RV32ForwardBytes.pair_peel
+  , ``LeanNative.RV32ForwardBytes.pair_setup
+  , ``LeanNative.RV32ForwardBytes.pair_short
+  , ``LeanNative.RV32ForwardBytes.pair_return
+  , ``LeanNative.RV32ForwardBytes.pair_entry
+  , ``LeanNative.RV32ForwardBytes.Kernel.loaded_pair_entry
+  , ``LeanNative.RV32PairIndex.index64_eq
+  , ``LeanNative.RV32PairIndex.zero_test
+  , ``LeanNative.RV32PairIndex.add_carry
+  , ``LeanNative.RV32PairIndex.add
+  , ``LeanNative.RV32PairIndex.decrement
+  , ``LeanNative.RV32PairIndex.guard_test
+  , ``LeanNative.RV32PairIndex.iteration_index
+  , ``LeanNative.RV32PairWindow.checked_run
+  , ``LeanNative.RV32PairWindow.indices
+  , ``LeanNative.RV32PairWindow.loaded_run
+  , ``LeanNative.RV32PairSource.Recurrence.represents
+  , ``LeanNative.RV32PairPrologue.finish
+  , ``LeanNative.RV32PairPrologue.empty
+  , ``LeanNative.RV32PairPrologue.nonempty
+  , ``LeanNative.RV32PairPrologue.first_window
+  , ``LeanNative.RV32PairIteration.body_run
+  , ``LeanNative.RV32PairIteration.iteration
+  , ``LeanNative.RV32PairIteration.iterate
+  , ``LeanNative.RV32PairIteration.entry
+  , ``LeanNative.RV32PairIteration.linked
+  , ``LeanNative.RV32CheckedStores.Kernel.apply_represents
+  , ``LeanNative.RV32CheckedStores.Kernel.stream_represents
+  , ``LeanNative.RV32CheckedStores.Policy.frame
+  , ``LeanNative.RV32StoreTrace.read_eval
+  , ``LeanNative.RV32StoreTrace.assign_step
+  , ``LeanNative.RV32StoreTrace.symbolic_frame
+  , ``LeanNative.RV32StoreTrace.scan_sound
+  , ``LeanNative.RV32StoreTrace.loaded_trace
+  , ``LeanNative.RV32StoreTrace.pointer_eval
+  , ``LeanNative.RV32StoreTrace.Lane.test_holds
+  , ``LeanNative.RV32StoreTrace.Lane.resolve_effect
+  , ``LeanNative.RV32StoreTrace.Lane.apply_effect
+  , ``LeanNative.RV32StoreTrace.bigEndian_requests
+  , ``LeanNative.RV32StoreTrace.Quad.loaded
+  , ``LeanNative.RV32StoreTrace.loaded_fields
+  , ``LeanNative.RV32Packet.header_correct
+  , ``LeanNative.RV32Packet.header_placed
+  , ``LeanNative.RV32Packet.header___redArg_placed
+  , ``LeanNative.RV32ForwardBytes.body_run
+  , ``LeanNative.RV32ForwardBytes.body_return
+  , ``LeanNative.RV32ForwardBytes.Kernel.loaded_suffix
+  , ``LeanNative.RV32ForwardBytes.stage_run
+  , ``LeanNative.RV32ForwardBytes.peel_run
+  , ``LeanNative.RV32ForwardBytes.prepared_cursor
+  , ``LeanNative.RV32ForwardBytes.prepared_frame
+  , ``LeanNative.RV32ForwardBytes.setup_run
+  , ``LeanNative.RV32ForwardBytes.short_return
+  , ``LeanNative.RV32ForwardBytes.empty_return
+  , ``LeanNative.RV32ForwardBytes.entry_run
+  , ``LeanNative.RV32ForwardBytes.Kernel.loaded_entry
+  , ``LeanNative.RV32WriteLoop.arenaUpdate_size
+  , ``LeanNative.RV32WriteLoop.ArenaRecurrence.result
+  , ``LeanNative.RV32WriteLoop.ArenaRecurrence.frame
+  , ``LeanNative.RV32WriteLoop.ArenaRecurrence.eq_arenaResult
+  , ``LeanNative.RV32RangeGuard.accepts_iff
+  , ``LeanNative.RV32RangeGuard.guard_run
+  , ``LeanNative.RV32RangeGuard.reject_run
+  , ``LeanNative.RV32RangeGuard.reject_denied
+  , ``LeanNative.RV32RangeGuard.reject_wrong_base
+  , ``LeanNative.RV32RangeGuard.empty_run
+  , ``LeanNative.RV32WriteLoop.boundary_prefix
+  , ``LeanNative.RV32LoopWrappers.direct_ok
+  , ``LeanNative.RV32LoopWrappers.fixed_ok
+  , ``LeanNative.RV32LoopWrappers.seeded_ok
+  , ``LeanNative.RV32LoopWrappers.nested_ok
+  , ``LeanNative.RV32LoopWrappers.alias_ok
+  , ``LeanNative.RV32WriteLoop.or_not_xor
+  , ``LeanNative.RV32WriteLoop.rejected_images
+  , ``LeanNative.RV32WriteLoop.zero_no_access
+  , ``LeanNative.RV32WriteLoop.overlap_excluded
+  , ``LeanNative.RV32WriteDenied.copy_first
+  , ``LeanNative.RV32WriteDenied.copy_partial
+  , ``LeanNative.RV32WriteDenied.xor_first
+  , ``LeanNative.RV32WriteDenied.xor_partial
+  , ``LeanNative.RV32FoldBytes.fold_failure
+  , ``LeanNative.RV32FoldBytes.validate
+  , ``LeanNative.RV32FoldBytes.Placed.unique
+  , ``LeanNative.RV32FoldBytes.sumBytes_placed
+  , ``LeanNative.RV32FoldBytes.xorBytes_placed
+  , ``LeanNative.RV32FoldBytes.sumBytes___redArg_placed
+  , ``LeanNative.RV32FoldBytes.xorBytes___redArg_placed
+  , ``LeanNative.RV32FoldBytes.mulBytes_placed
+  , ``LeanNative.RV32FoldBytes.mulBytes___redArg_placed
+  , ``LeanNative.RV32FoldBytes.commutedSum_placed
+  , ``LeanNative.RV32FoldBytes.commutedSum___redArg_placed
+  , ``LeanNative.RV32FoldBytes.xor_not_sum
+  , ``LeanNative.RV32FoldBytes.zero_no_read
+  , ``LeanNative.RV32FoldBytes.denied_second_read
+  , ``LeanNative.RV32Xor.Placed.firstExit
+  , ``LeanNative.RV32Xor.xor_failure
+  , ``LeanNative.RV32Xor.partial_write_before_denial
+  , ``LeanNative.RV32CopyRange.MappedPrefix.extend
+  , ``LeanNative.RV32Checksum.matches_correct
+  , ``LeanNative.RV32Transform.load_step
+  , ``LeanNative.RV32Transform.store_step
+  , ``LeanNative.RV32Transform.scan_correct
+  , ``LeanNative.RV32Xor.source_correct
+  , ``LeanNative.RV32Xor.swapped_spec
+  , ``LeanNative.RV32Xor.xorOne_placed
+  , ``LeanNative.RV32Xor.xorTwo_placed
+  , ``LeanNative.RV32Xor.xorFour_placed
+  , ``LeanNative.RV32Xor.xorEight_placed
+  , ``LeanNative.RV32Xor.xorOne___redArg_placed
+  , ``LeanNative.RV32Xor.xorTwo___redArg_placed
+  , ``LeanNative.RV32Xor.xorFour___redArg_placed
+  , ``LeanNative.RV32Xor.xorEight___redArg_placed
+  , ``LeanNative.RV32Xor.concrete
+  , ``LeanNative.RV32Xor.one_runs
+  , ``LeanNative.RV32Xor.protected_two
+  , ``LeanNative.RV32Xor.stale_a1
+  , ``LeanNative.RV32Xor.post_store_read
+  , ``LeanNative.RV32Xor.or_not_xor
+  , ``LeanNative.RV32Xor.wrong_source
+  , ``LeanNative.RV32Checksum.eval_append
+  , ``LeanNative.RV32Checksum.covers_correct
+  , ``LeanNative.RV32Checksum.Tracks.write
+  , ``LeanNative.RV32Checksum.xor_step
+  , ``LeanNative.RV32Checksum.load_step
+  , ``LeanNative.RV32Checksum.return_step
+  , ``LeanNative.RV32Checksum.scan_correct
+  , ``LeanNative.RV32Checksum.source_correct
+  , ``LeanNative.RV32Checksum.Placed.execution
+  , ``LeanNative.RV32Checksum.checksum_failure
+  , ``LeanNative.RV32Checksum.missing_second
+  , ``LeanNative.RV32Checksum.duplicate_wrong
+  , ``LeanNative.RV32Checksum.different_suffix
+  , ``LeanNative.RV32Checksum.balanced_placed
+  , ``LeanNative.RV32Checksum.reversed_placed
+  , ``LeanNative.RV32Checksum.shuffled_placed
+  , ``LeanNative.RV32Checksum.balanced___redArg_placed
+  , ``LeanNative.RV32Checksum.reversed___redArg_placed
+  , ``LeanNative.RV32Checksum.shuffled___redArg_placed
+  , ``LeanNative.RV32Checksum.coverage_order
+  , ``LeanNative.RV32Checksum.checksumOne_placed
+  , ``LeanNative.RV32Checksum.checksumTwo_placed
+  , ``LeanNative.RV32Checksum.checksumFour_placed
+  , ``LeanNative.RV32Checksum.checksumEight_placed
+  , ``LeanNative.RV32Checksum.checksumOne___redArg_placed
+  , ``LeanNative.RV32Checksum.checksumTwo___redArg_placed
+  , ``LeanNative.RV32Checksum.checksumFour___redArg_placed
+  , ``LeanNative.RV32Checksum.checksumEight___redArg_placed
+  , ``LeanNative.RV32Checksum.two_runs
+  , ``LeanNative.RV32Checksum.duplicate_read
+  , ``LeanNative.RV32Checksum.rejected
+  , ``LeanNative.RV32Buffers.source_correct
+  , ``LeanNative.RV32Buffers.placed_correct
+  , ``LeanNative.RV32Buffers.copyOne_placed
+  , ``LeanNative.RV32Buffers.copyTwo_placed
+  , ``LeanNative.RV32Buffers.copyFour_placed
+  , ``LeanNative.RV32Buffers.copyOne___redArg_placed
+  , ``LeanNative.RV32Buffers.copyTwo___redArg_placed
+  , ``LeanNative.RV32Buffers.copyFour___redArg_placed
+  , ``LeanNative.RV32Buffers.suffix_clobber
+  , ``LeanNative.RV32Buffers.partial_prefix
+  , ``LeanNative.RV32Buffers.invalid_placement
+  , ``LeanNative.RV32Buffers.Implements.protected_run
+  , ``LeanNative.RV32Buffers.protected_example
+  , ``LeanNative.RV32Buffers.copyOne_correct
+  , ``LeanNative.RV32Buffers.copyTwo_correct
+  , ``LeanNative.RV32Buffers.copyFour_correct
+  , ``LeanNative.RV32Buffers.wrong_source
+  , ``LeanNative.RV32Buffers.wrong_store
+  , ``LeanNative.RV32Buffers.wrong_definition
+  , ``LeanNative.RV32Buffers.rejected_images
+  , ``LeanNative.RV32Kernels.minimum_correct
+  , ``LeanNative.RV32Kernels.maximum_correct
+  , ``LeanNative.RV32Kernels.difference_correct
+  , ``LeanNative.RV32Kernels.wrong_direction
+  , ``LeanNative.RV32Kernels.rejected_branches
+  , ``LeanNative.RV32Kernels.mix_correct
+  , ``LeanNative.RV32Kernels.mix2_correct
+  , ``LeanNative.RV32Kernels.product_correct
+  , ``LeanNative.RV32Kernels.rejected_images
+  , ``LeanNative.RV32Kernels.wrong_operand
+  , ``LeanNative.RV32Spill.validate
+  , ``LeanNative.RV32Spill.spill_witness
+  , ``LeanNative.RV32Spill.spill_mutants
+  , ``LeanNative.RV32Block.block_witness
+  , ``LeanNative.RV32Block.shift_witness
+  , ``LeanNative.RV32Block.block_mutants
+  , ``LeanNative.RV32Block.mixed_reloads
+  , ``LeanNative.RV32Block.reload_mutants
+  , ``LeanNative.RV32Memory.lift_run
+  , ``LeanNative.RV32Memory.load_next
+  , ``LeanNative.RV32Memory.word_next
+  , ``LeanNative.RV32Memory.word_roundtrip
+  , ``LeanNative.RV32Memory.word_mutants
+  , ``LeanNative.RV32Memory.load_witness
+  , ``LeanNative.RV32Memory.load_x0_witness
+  , ``LeanNative.RV32Memory.load_denied
+  , ``LeanNative.RV32Memory.load_signed_opcode_mutant
+  , ``LeanNative.RV32Word.load_store
+  , ``LeanNative.RV32Word.store_other
+  , ``LeanNative.RV32Word.load_congr
+  , ``LeanNative.RV32Memory.stack_next
+  , ``LeanNative.RV32Memory.stack_roundtrip
+  , ``LeanNative.RV32Memory.stack_reject
+  , ``LeanNative.RV32Memory.stack_offset_mutant
+  , ``LeanNative.RV32Memory.reg_next
+  , ``LeanNative.RV32Memory.store_next
+  , ``LeanNative.RV32Memory.run_append
+  , ``LeanNative.RV32Memory.lift_mapped
+  , ``LeanNative.RV32Memory.mapped_append
+  , ``LeanNative.RV32Memory.compact_next
+  , ``LeanNative.RV32Memory.compact_jump
+  , ``LeanNative.RV32Memory.compact_fields
+  , ``LeanNative.RV32Memory.compact_mutants
+  , ``LeanNative.RV32Memory.run_frame
+  , ``LeanNative.RV32Memory.mappedRun_frame
+  , ``LeanNative.RV32Memory.executableView_preserved
+  , ``LeanNative.RV32Memory.liveRun_eq
+  , ``LeanNative.RV32Memory.run_widen
+  , ``LeanNative.RV32Memory.mappedRun_widen
+  , ``LeanNative.RV32Memory.widen_store_witness
+  , ``LeanNative.RV32Memory.mapped_widen_boundary
+  , ``LeanNative.RV32Memory.write_frame
+  , ``LeanNative.RV32Memory.store_witness
+  , ``LeanNative.RV32Memory.store_denied
+  , ``LeanNative.RV32Memory.store_mutant
+  , ``LeanNative.RV32Leaf.run_next
+  , ``LeanNative.RV32Leaf.advance
+  , ``LeanNative.RV32Leaf.ori_witness
+  , ``LeanNative.RV32Leaf.ori_mutants
+  , ``LeanNative.RV32Leaf.signedBranch_witness
+  , ``LeanNative.RV32Leaf.signedBranch_mutants
+  , ``LeanNative.RV32Leaf.signedBranch_step
+  , ``LeanNative.RV32Leaf.branch_step
+  , ``LeanNative.RV32Leaf.equality_step
+  , ``LeanNative.RV32Leaf.run_append
+  , ``LeanNative.RV32Leaf.equality_fields
+  , ``LeanNative.RV32Leaf.equality_mutant
+  , ``LeanNative.RV32Leaf.cli_witness
+  , ``LeanNative.RV32Leaf.cli_mutant
+  , ``LeanNative.RV32Leaf.clui_witness
+  , ``LeanNative.RV32Leaf.clui_mutant
+  , ``LeanNative.RV32Leaf.cadd_witness
+  , ``LeanNative.RV32Leaf.cadd_mutant
+  , ``LeanNative.RV32Leaf.auipc_witness
+  , ``LeanNative.RV32Leaf.srli_fields
+  , ``LeanNative.RV32Leaf.srli_invalid
+  , ``LeanNative.RV32Leaf.srli_witness
+  , ``LeanNative.RV32Leaf.srli_mutant
+  , ``LeanNative.RV32Leaf.shift_fields
+  , ``LeanNative.RV32Leaf.shift_invalid
+  , ``LeanNative.RV32Leaf.shift_witness
+  , ``LeanNative.RV32Leaf.aluImm_witness
+  , ``LeanNative.RV32Leaf.immediate_mutants
+  , ``LeanNative.RV32Leaf.auipc_mutant
+  , ``LeanNative.RV32Leaf.jal_step
+  , ``LeanNative.RV32Leaf.jal_fields
+  , ``LeanNative.RV32Leaf.jal_witness
+  , ``LeanNative.RV32Leaf.jal_mutants
+  , ``LeanNative.RV32Leaf.jal_zero
+  , ``LeanNative.RV32Leaf.jalr_alias_witness
+  , ``LeanNative.RV32Leaf.jalr_alias_mutant
+  , ``LeanNative.RV32Leaf.leaf_reserved_fields
+  , ``LeanNative.RV32Leaf.branch_taken
+  , ``LeanNative.RV32Leaf.branch_fallthrough
+  , ``LeanNative.RV32Leaf.inverted_branch
+  , ``LeanNative.RV32Leaf.backwards_branch
+  , ``LeanNative.RV32Leaf.immediate_fields
+  , ``LeanNative.RV32Leaf.caddi16sp_boundaries
+  , ``LeanNative.RV32Leaf.caddi16sp_fields
+  , ``LeanNative.RV32Leaf.caddi16sp_reserved_zero
+  , ``LeanNative.RV32Leaf.candi_witness
+  , ``LeanNative.RV32Leaf.candi_mutants
+  , ``LeanNative.RV32Leaf.arithmetic_witness
+  , ``LeanNative.RV32Leaf.arithmetic_mutants
+  , ``LeanNative.RV32Leaf.caddi16sp_field_mutants
+  , ``LeanNative.RV32Leaf.caddi16sp_witness
+  , ``LeanNative.RV32Leaf.caddi16sp_mutant
+  , ``LeanNative.RV32Leaf.jump_mutant
+  , ``LeanNative.RV32Leaf.validate
+  , ``LeanNative.RV32Leaf.compare_witness
+  , ``LeanNative.RV32Leaf.reversed_operands
+  , ``LeanNative.RV32Leaf.invalid_return
+  , ``LeanNative.RV32Leaf.missing_byte
+  , ``LeanNative.Semantics.ExternSerial.empty
   , ``LeanNative.Semantics.ExternDet.empty
   , ``LeanNative.Semantics.OmniEval.mono
   , ``LeanNative.Semantics.OmniEval.nonempty
@@ -996,6 +1721,51 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Lowering.LowerSim.lower_sim_call_closed
   , ``LeanNative.Proofs.Ingest.ingest_validated_unique
   , ``LeanNative.Proofs.Lowering.ObjRel.rtOracle_shimOwn
+  , ``LeanNative.RV32Permissions.lift_mapped
+  , ``LeanNative.RV32Permissions.mapped_append
+  , ``LeanNative.RV32Permissions.mappedRun_frame
+  , ``LeanNative.RV32Permissions.mappedRun_widen
+  , ``LeanNative.RV32Permissions.code_preserved_mapped
+  , ``LeanNative.RV32Permissions.mappedStep_extends
+  , ``LeanNative.RV32Permissions.mappedRun_extends
+  , ``LeanNative.RV32Permissions.mappedRun_loaded
+  , ``LeanNative.RV32Anf.Anf.eval_not
+  , ``LeanNative.RV32Anf.Anf.eval_xor
+  , ``LeanNative.RV32Anf.Anf.eval_and?
+  , ``LeanNative.RV32Anf.Anf.eval_or?
+  , ``LeanNative.RV32Anf.SymByte.eval_xor
+  , ``LeanNative.RV32Anf.SymByte.eval_and?
+  , ``LeanNative.RV32Anf.SymByte.eval_or?
+  , ``LeanNative.RV32Anf.SymWord.eval_xor?
+  , ``LeanNative.RV32Anf.SymWord.eval_and?
+  , ``LeanNative.RV32Anf.SymWord.eval_or?
+  , ``LeanNative.RV32Anf.SymWord.eval_shl?
+  , ``LeanNative.RV32Anf.SymWord.eval_shr?
+  , ``LeanNative.RV32Anf.SymWord.eval_evalOp?
+  , ``LeanNative.RV32Anf.Tree.get_ofFn
+  , ``LeanNative.RV32Anf.Tree.get_set
+  , ``LeanNative.RV32Anf.Tree.get_ofList
+  , ``LeanNative.RV32Anf.fetchTree_extends_of_loaded
+  , ``LeanNative.RV32Anf.pack4_eq_rv32word
+  , ``LeanNative.RV32Anf.byteOf_eq_extract
+  , ``LeanNative.RV32Anf.stepInst_sound
+  , ``LeanNative.RV32Anf.stepSym_sound
+  , ``LeanNative.RV32Anf.scanSym_sound
+  , ``LeanNative.RV32Anf.loaded_scanSym
+  , ``LeanNative.RV32Anf.loaded_ret_step
+  , ``LeanNative.Tests.RV32Anf.anf_xor_cancel
+  , ``LeanNative.Tests.RV32Anf.anf_chi_degree2
+  , ``LeanNative.Tests.RV32Anf.anf_degree3_rejected
+  , ``LeanNative.Tests.RV32Anf.anf_quad_cancel
+  , ``LeanNative.Tests.RV32Anf.symWord_chi_byte
+  , ``LeanNative.Tests.RV32Anf.symWord_shift_roundtrip
+  , ``LeanNative.Tests.RV32Anf.testLayout_valid
+  , ``LeanNative.Tests.RV32Anf.overlapLayout_rejected
+  , ``LeanNative.Tests.RV32Anf.chiProg_scan
+  , ``LeanNative.Tests.RV32Anf.symBranch_rejected
+  , ``LeanNative.Tests.RV32Anf.oobLoad_rejected
+  , ``LeanNative.Tests.RV32Anf.unalignedWord_rejected
+  , ``LeanNative.Tests.RV32Anf.chiMutant_rejected
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
@@ -1018,101 +1788,53 @@ def bvDecideTheorems : List Name :=
   , ``LeanNative.Proofs.veir_xorDirect_refines_xorViaArith
   ]
 
-def allowedPureAxioms : List Name :=
-  [``propext, ``Classical.choice, ``Quot.sound]
-
-def isAllowedBvDecideAxiom (ax : Name) : Bool :=
-  allowedPureAxioms.contains ax ||
-  ((ax.toString.splitOn "._native.bv_decide.").length > 1)
-
-/-- Module roots shipped with the toolchain distribution. Constants defined in these modules are
-accepted at the boundary and not traversed into; everything else (this repository's own modules,
-and locally elaborated constants, whose module index is `none`) is walked and screened. The
-exemption is based on the module name only, not on where the module came from. -/
-def sysrootRoots : List Name := [`Init, `Lean, `Std, `Lake]
-
-/-- The defining module of a constant, when it was imported. -/
-def moduleOf? (env : Environment) (n : Name) : Option Name :=
-  match env.getModuleIdxFor? n with
-  | some idx => env.header.moduleNames[idx]?
-  | none => none
-
-/-- A constant sits inside the toolchain boundary when its defining module's name has one of
-`sysrootRoots` as its root (a name check, not a provenance check). A locally elaborated constant
-is outside the boundary. -/
-def isSysrootConst (env : Environment) (n : Name) : Bool :=
-  match moduleOf? env n with
-  | some m => sysrootRoots.contains m.getRoot
-  | none => false
-
-/-- Flag screening for a constant outside the toolchain boundary: declarations the kernel admits
-without a checked witness for their equations must not be reachable from a registered theorem. -/
-def screenFlagged (ci : ConstantInfo) : Option String :=
-  if ci.isUnsafe then some "u-flagged declaration"
-  else if ci.isPartial then some "p-flagged declaration"
-  else none
-
-/-- Axiom-grade screening, applied wherever the cone walk reaches a constant, including inside
-opaque and theorem values. This duplicates the collector's own traversal (defence in depth).
-Only the registered pure axioms and the LRAT certificate pattern are admitted. -/
-def screenAxiomGrade (ci : ConstantInfo) : Option String :=
-  match ci with
-  | .axiomInfo v =>
-    if allowedPureAxioms.contains v.name || isAllowedBvDecideAxiom v.name then none
-    else some "unregistered axiom-grade declaration"
-  | _ => none
-
-/-- Fueled worklist walk from the worklist through types, values (read with
-`allowOpaque := true`, as the collector also does), inductive constructor lists and recursor
-`all` lists; recursor rule right-hand sides are not walked. Toolchain-boundary constants are classified
-and not entered; budget exhaustion is itself a reported violation. `implemented_by` and `extern`
-targets are not followed (runtime, not kernel, dependencies). -/
-def coneViolations (env : Environment) :
-    Nat → List Name → NameSet → List (Name × String) → List (Name × String)
-  | 0, worklist, _, acc =>
-    if worklist.isEmpty then acc.reverse
-    else ((`fuel, "walk budget exhausted with constants left to screen") :: acc).reverse
-  | _ + 1, [], _, acc => acc.reverse
-  | fuel + 1, n :: rest, visited, acc =>
-    if visited.contains n then
-      coneViolations env fuel rest visited acc
-    else
-      let visited := visited.insert n
-      match env.find? n with
-      | none => coneViolations env fuel rest visited ((n, "no declaration found") :: acc)
-      | some ci =>
-        match screenAxiomGrade ci with
-        | some reason => coneViolations env fuel rest visited ((n, reason) :: acc)
-        | none =>
-          if isSysrootConst env n then
-            coneViolations env fuel rest visited acc
-          else
-            match screenFlagged ci with
-            | some reason => coneViolations env fuel rest visited ((n, reason) :: acc)
-            | none =>
-              let fromType := ci.type.getUsedConstants.toList
-              let fromValue :=
-                match ci.value? (allowOpaque := true) with
-                | some v => v.getUsedConstants.toList
-                | none => []
-              let fromDecl :=
-                match ci with
-                | .inductInfo v => v.ctors
-                | .recInfo v => v.all
-                | _ => []
-              coneViolations env fuel (fromType ++ fromValue ++ fromDecl ++ rest) visited acc
-
-/-- Run the cone walk (type, value, constructor-list and recursor-`all` edges) from `roots`, sharing one visited set across roots. -/
-def auditCone (env : Environment) (roots : List Name) : List (Name × String) :=
-  coneViolations env 1000000 roots {} []
-
-/-- Render cone violations for the audit error message. -/
-def renderConeViolations (vs : List (Name × String)) : String :=
-  String.intercalate ", " (vs.map fun p => s!"{p.1} ({p.2})")
-
 elab "#verify_lean_native_axioms" : command => do
   let env ← getEnv
   let mut seen : List Name := []
+  let writeRoots := pureKernelTheorems.filter fun name =>
+    (`LeanNative.RV32WriteLoop).isPrefixOf name || (`LeanNative.RV32WriteDenied).isPrefixOf name ||
+      (`LeanNative.RV32ArenaViews).isPrefixOf name || (`LeanNative.RV32ArenaGuard).isPrefixOf name ||
+      (`LeanNative.RV32ForwardBytes).isPrefixOf name ||
+      (`LeanNative.RV32RangeGuard).isPrefixOf name ||
+      (`LeanNative.RV32RoleGuard).isPrefixOf name || (`LeanNative.RV32ShiftTail).isPrefixOf name ||
+      (`LeanNative.RV32CompressedSave).isPrefixOf name ||
+      (`LeanNative.RV32BoundedPair).isPrefixOf name ||
+      (`LeanNative.RV32MaxGuard).isPrefixOf name ||
+      (`LeanNative.RV32AffineInit).isPrefixOf name || (`LeanNative.RV32AffineMatch).isPrefixOf name ||
+      (`LeanNative.RV32PairUpdate).isPrefixOf name ||
+      (`LeanNative.RV32GatherLoopInit).isPrefixOf name ||
+      (`LeanNative.RV32GatherLoopCopy).isPrefixOf name ||
+      (`LeanNative.RV32GatherSelect).isPrefixOf name ||
+      (`LeanNative.RV32GatherLoop).isPrefixOf name ||
+      (`LeanNative.RV32FixedCall).isPrefixOf name ||
+      (`LeanNative.RV32LiteralStores).isPrefixOf name ||
+      (`LeanNative.RV32ByteStream).isPrefixOf name ||
+      (`LeanNative.RV32BytePath).isPrefixOf name ||
+      (`LeanNative.RV32ByteValue).isPrefixOf name ||
+      (`LeanNative.RV32FillSetup).isPrefixOf name ||
+      (`LeanNative.RV32PartialFill).isPrefixOf name ||
+      (`LeanNative.RV32FillLoop).isPrefixOf name ||
+      (`LeanNative.RV32FillFinish).isPrefixOf name ||
+      (`LeanNative.RV32CompressedRestore).isPrefixOf name ||
+      (`LeanNative.RV32PairIndex).isPrefixOf name || (`LeanNative.RV32PairWindow).isPrefixOf name ||
+      (`LeanNative.RV32PairSource).isPrefixOf name ||
+      (`LeanNative.RV32PairPrologue).isPrefixOf name ||
+      (`LeanNative.RV32PairIteration).isPrefixOf name ||
+      (`LeanNative.RV32Words).isPrefixOf name ||
+      name == ``LeanNative.RV32Memory.executableView_preserved ||
+      name == ``LeanNative.RV32Memory.liveRun_eq ||
+      name == ``LeanNative.RV32Scalar.Bounded.firstExit ||
+      name == ``LeanNative.RV32Scalar.FirstExitResult.agree ||
+      (`LeanNative.RV32CheckedStores).isPrefixOf name ||
+      (`LeanNative.RV32StoreTrace).isPrefixOf name ||
+      (`LeanNative.RV32Packet).isPrefixOf name ||
+      (`LeanNative.RV32Permissions).isPrefixOf name ||
+      (`LeanNative.RV32Anf).isPrefixOf name ||
+      (`LeanNative.Tests.RV32Anf).isPrefixOf name
+  if writeRoots.isEmpty then throwError "[AxiomAudit] missing RV32 dynamic write roots"
+  let writeViolations := auditExecutableCone env writeRoots
+  unless writeViolations.isEmpty do
+    throwError "[AxiomAudit] dynamic write cone rejected {renderConeViolations writeViolations}"
   for thm in pureKernelTheorems do
     if seen.contains thm then
       throwError "[AxiomAudit] duplicate theorem {thm}"
@@ -1121,6 +1843,8 @@ elab "#verify_lean_native_axioms" : command => do
       throwError "[AxiomAudit] missing theorem {thm}"
     let axs ← liftCoreM <| Lean.collectAxioms thm
     for ax in axs do
+      if writeRoots.contains thm && ![``propext, ``Quot.sound].contains ax then
+        throwError "[AxiomAudit] dynamic write theorem {thm} depends on {ax}"
       if !allowedPureAxioms.contains ax then
         throwError "[AxiomAudit] pure-kernel theorem {thm} depends on non-standard axiom {ax}"
   for thm in bvDecideTheorems do
