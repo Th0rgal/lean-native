@@ -7,7 +7,7 @@ import sys
 C_OPS = [
     'C_ADDI', 'C_LI', 'C_ADDI16SP', 'C_LUI', 'C_SRLI', 'C_ANDI',
     'C_SUB', 'C_XOR', 'C_OR', 'C_AND', 'C_J', 'C_BEQZ', 'C_BNEZ',
-    'C_SLLI', 'C_JR', 'C_MV', 'C_ADD',
+    'C_SLLI', 'C_LWSP', 'C_SWSP', 'C_LW', 'C_SW', 'C_JR', 'C_MV', 'C_ADD',
 ]
 
 
@@ -111,6 +111,14 @@ def spec_C_BNEZ (imm : BitVec 8) (rs : cregidx) : ExecutionResult :=
   .ExecuteAs (.BTYPE (sign_extend (m := 13) (imm +++ 0#1), zreg, creg2reg_idx rs, .BNE))
 def spec_C_SLLI (shamt : BitVec 6) (rsd : regidx) : ExecutionResult :=
   .ExecuteAs (.SHIFTIOP (shamt, rsd, rsd, .SLLI))
+def spec_C_LWSP (uimm : BitVec 6) (rd : regidx) : ExecutionResult :=
+  .ExecuteAs (.LOAD (zero_extend (m := 12) (uimm +++ 0b00#2), sp, rd, false, 4))
+def spec_C_SWSP (uimm : BitVec 6) (rs2 : regidx) : ExecutionResult :=
+  .ExecuteAs (.STORE (zero_extend (m := 12) (uimm +++ 0b00#2), rs2, sp, 4))
+def spec_C_LW (uimm : BitVec 5) (rsc rdc : cregidx) : ExecutionResult :=
+  .ExecuteAs (.LOAD (zero_extend (m := 12) (uimm +++ 0b00#2), creg2reg_idx rsc, creg2reg_idx rdc, false, 4))
+def spec_C_SW (uimm : BitVec 5) (rsc1 rsc2 : cregidx) : ExecutionResult :=
+  .ExecuteAs (.STORE (zero_extend (m := 12) (uimm +++ 0b00#2), creg2reg_idx rsc2, creg2reg_idx rsc1, 4))
 def spec_C_JR (rs1 : regidx) : ExecutionResult :=
   .ExecuteAs (.JALR (zeros (n := 12), rs1, zreg))
 def spec_C_MV (rd rs2 : regidx) : ExecutionResult :=
@@ -133,6 +141,10 @@ def executeCompressed : instruction → ExecutionResult
   | .C_BEQZ (imm, rs) => execute_C_BEQZ imm rs
   | .C_BNEZ (imm, rs) => execute_C_BNEZ imm rs
   | .C_SLLI (shamt, rsd) => execute_C_SLLI shamt rsd
+  | .C_LWSP (uimm, rd) => execute_C_LWSP uimm rd
+  | .C_SWSP (uimm, rs2) => execute_C_SWSP uimm rs2
+  | .C_LW (uimm, rsc, rdc) => execute_C_LW uimm rsc rdc
+  | .C_SW (uimm, rsc1, rsc2) => execute_C_SW uimm rsc1 rsc2
   | .C_JR rs1 => execute_C_JR rs1
   | .C_MV (rd, rs2) => execute_C_MV rd rs2
   | .C_ADD (rsd, rs2) => execute_C_ADD rsd rs2
@@ -152,7 +164,7 @@ run_cmd do
     print(f'''  for (extracted, expected) in [{checks}] do
     let .ok true := Kernel.isDefEq (← getEnv) {{}} (mkConst extracted) (mkConst expected)
       | throwError "kernel equality failed for {{extracted}}"
-  logInfo "kernel equality for 17 execute_C_* ExecuteAs expansions"
+  logInfo "kernel equality for 21 execute_C_* ExecuteAs expansions"
 end LeanRV32D.Functions''')
 
 

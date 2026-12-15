@@ -360,10 +360,31 @@ model's own older toolchain is not the replay toolchain.
   with `noTriggerBefore`/`noTriggerAfter` trigger callbacks abstracted in
   `BusHooks`. `store_denied_readonly_snapshot`, `store_denied_rx_code`, and
   `misaligned_lw_sw_fault` prove deterministic `E_SAMO_Access_Fault` and
-  alignment faults via `SysOnly.unique`. `extract_rv32_sail_ctrl_mem.py`
+  alignment faults via `SysOnly.unique`.   `extract_rv32_sail_ctrl_mem.py`
   also verifies `decodePrefix22` via `Kernel.isDefEq` for downstream
   unified fetch-decode-data composition; `DataMemory` itself checks
   pre-decoded `sailLoad` and `sailStore`.
+* `SignerUnified`, `SignerStep`, `SignerDecode`, `SignerFetch`, and
+  `SignerWindow` (checked by `check_rv32_sail_unified.sh`, supporting
+  `[--full-fetch] [-- command ...]`) compose C-enabled Sail fetch
+  (`Bare.signerCodeConfig`, `[0x10000, 0x20000)`, `misa = 0x4014112d`),
+  32-bit (`CtrlMem.decodePrefix22`) and 16-bit RV32C
+  (`decodeCompressedPrefix` + 21 kernel-checked `execute_C_*`
+  expansions including `C.LWSP`, `C.SWSP`, `C.LW`, `C.SW`) decoding,
+  and Machine-mode Bare data memory (`DataExec` over `signerDataConfig`
+  and `signerDataWindow` `[0x2f000, 0x70000)`) into unified single-step
+  (`SignerSail.Step`, `refine_step`) and multi-step
+  (`SignerSail.Retires`, `Retires.append`, `refine_run`) refinement
+  theorems for `RV32Permissions.run`. `decodePrefix22_tail` and
+  `decodeCompressed_tail` discharge universal decoder-fallback
+  independence from pure kernel checks (`sailDecode32` /
+  `sailDecode16`). `checkSlice`, `checkClosedSlices`, and
+  `closed_refine_run` verify instruction-boundary coverage and
+  control-flow closure (tracking `ra` across callees that preserve
+  `x1`) over arbitrary `Fetch` extensions (`SubFetch`) of loaded code
+  slices. Scope boundaries remain identical to the underlying Sail
+  fetch and Bare data-memory profiles: Machine-mode Bare translation,
+  abstracted trigger hooks, no trap delivery or general CSR model.
 * This is a new effect interpretation, not a proof of equivalence to
   Sail's sequential interpreter. That interpreter depends on `Classical.choice`
   here and is not imported as a proof premise. The audited roots allow only
