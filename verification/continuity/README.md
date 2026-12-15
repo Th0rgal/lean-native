@@ -29,20 +29,20 @@ registered in `LeanNative/Proofs/AxiomAudit.lean`'s `pureKernelTheorems`
 
 Maturity levels are strictly separated:
 
-- **L0** — Unverified boundary (explicit TCB).
-- **L1** — Syntactic per-run translation validation or differential evidence (`ingest`:
+- **L0**: Unverified boundary (explicit TCB).
+- **L1**: Syntactic per-run translation validation or differential evidence (`ingest`:
   `IngestCert.validateDecl = true` across all 8 `SipRound.lean` and `SipMain.lean`
   declarations in `LeanNative/Tests/ContinuitySliceTests.lean`).
-- **L2** — Independently verified transformation/model under explicit interface assumptions
+- **L2**: Independently verified transformation/model under explicit interface assumptions
   (`heap`: `sipRoundV1Boxed_omni_distinct` and `sipRoundV1Boxed_aliased_rc1_rejected` on
   `l_sipRoundV1___boxed` in `OmniEval`).
-- **L3** — Compositionally verified production path with discharged preconditions in the
-  pure Lean 4 kernel (`lnir0_to_emitted_llvm_ir`: `opt` → `cone` → `lower` → `attrs` →
+- **L3**: Compositionally verified production path with discharged preconditions in the
+  pure Lean 4 kernel (`lnir0_to_emitted_llvm_ir`: `opt` -> `cone` -> `lower` -> `attrs` ->
   `print`, connecting universal 64-bit `SipRound` source specifications and `LNIR0`
   `OmniEval` through `optimizeModuleCore`, `BuildExe.closeNativeCone` (`selected`),
   DAG `.jp`/`.jmp` + default-`cases` SSA lowering, `ExtAttrs.emitModuleLLVMExtAttr?`, and
   `LLVMAst.parseModule` to `LLVMAst.execFn` for all `2^128` 64-bit input pairs).
-- **L4** — Validated final executable artifact bound to exact SHA-256 digests and an
+- **L4**: Validated final executable artifact bound to exact SHA-256 digests and an
   explicitly bounded TCB (`lnir0_to_validated_x86_64_elf`, awarded **only** when
   `validate_artifact.py` produces a `continuity.artifact.v1` receipt).
 
