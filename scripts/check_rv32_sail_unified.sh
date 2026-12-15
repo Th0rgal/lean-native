@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 # shellcheck source=scripts/rv32_sail_common.sh
 source scripts/rv32_sail_common.sh
 sail_init_toolchain
-sail_check_lean_files verification/rv32-sail/SignerUnified.lean verification/rv32-sail/SignerStep.lean verification/rv32-sail/SignerDecode.lean verification/rv32-sail/SignerFetch.lean verification/rv32-sail/SignerWindow.lean
+sail_check_lean_files verification/rv32-sail/SignerConfig.lean verification/rv32-sail/SignerUnified.lean verification/rv32-sail/SignerStep.lean verification/rv32-sail/SignerMapped.lean verification/rv32-sail/SignerDecode.lean verification/rv32-sail/SignerFetch.lean verification/rv32-sail/SignerWindow.lean
 extra_targets="LeanRV32D.VmemUtils"
 if [[ $reference == LeanRV32D.Fetch ]]; then extra_targets="$extra_targets LeanRV32D.Fetch"; fi
 sail_stage_model "$src_model" 1 "$extra_targets"
@@ -155,7 +155,7 @@ if [[ $reference == BareReference ]]; then
 else
   rvfi=rvfi_fetch
 fi
-for f in SchedulerTrace ScheduledMemory SchedulerProfile FetchExecution CompressedExec CompressedRefinement Refinement MixedCertificate ControlFlow DataMemory SignerUnified SignerStep SignerDecode SignerFetch SignerWindow; do
+for f in SchedulerTrace ScheduledMemory SchedulerProfile FetchExecution CompressedExec CompressedRefinement Refinement MixedCertificate ControlFlow DataMemory SignerConfig SignerUnified SignerStep SignerMapped SignerDecode SignerFetch SignerWindow; do
   lean -DwarningAsError=true -o "$work/${f}.olean" "${f}.lean"
 done
 
@@ -212,15 +212,23 @@ run_cmd do
       | throwError "kernel equality failed between {lhs} and {rhs}"
     logInfo m!"kernel equality verified: {lhs} == {rhs}"
   let roots : List Name := [
-    ``executeBase, ``SignerSail.Step, ``SignerSail.Retires, ``SignerSail.Retires.append, ``rtype_runs,
+    ``Bare.toSysConfig, ``toSysConfig_coherent,
+    ``signerCaptureConfig, ``signerSealedConfig,
+    ``signerCapture_profile, ``signerSealed_profile,
+    ``signerCapture_coherent, ``signerSealed_coherent,
+    ``capture_dataRegion, ``capture_rodataRegion,
+    ``sealed_rwRegion, ``sealed_roSnapshotRegion, ``sealed_rodataRegion,
+    ``store_denied_rx_on_capture, ``store_denied_rx_on_sealed, ``store_denied_snapshot_on_sealed,
+    ``mDecodeProfile, ``signerDecode32, ``executeBase, ``SignerSail.Step, ``SignerSail.Retires, ``SignerSail.Retires.append, ``rtype_runs, ``MulKind, ``mul_runs,
     ``MapsBase, ``executeBase_maps, ``MapsMemBase, ``MapsStackRvc,
-    ``CoveredBase32, ``CoveredRvc16, ``CoveredAt, ``DataBounds,
-    ``refine_step, ``refine_run,
-    ``pureOpt, ``pureOpt_eq_some, ``decodePrefix22_tail, ``decodeCompressed_tail,
+    ``CoveredBase32, ``CoveredRvc16, ``CoveredAt, ``DataBounds, ``RomBacked, ``RomBounds,
+    ``ReadCover, ``readCover_of_region, ``sealed_readCover,
+    ``refine_step, ``refine_run, ``refine_mappedStep, ``refine_mappedRun,
+    ``scanPCsIn, ``scanPCsIn_covered,
+    ``pureOpt, ``pureOpt_eq_some, ``decodePrefix37_tail, ``decodeCompressed_tail,
     ``sailDecode32, ``sailDecode16, ``regOf, ``index_regOf,
     ``checkBase32Inst, ``checkBase32Inst_sound, ``checkRvc16Inst, ``checkRvc16Inst_sound,
     ``checkAt, ``checkAt_sound,
-    ``signerDataConfig, ``signerDataWindow, ``signerDataWritable,
     ``SubFetch, ``CodeSlice, ``slicesFetch, ``AllLoaded, ``slicesFetch_sub,
     ``CoveredAt.mono, ``step_mono, ``memU32, ``walkSlice, ``isStuck, ``isStuck_step,
     ``checkMainTarget, ``checkCalleeTarget, ``checkSlice, ``checkClosedSlices,

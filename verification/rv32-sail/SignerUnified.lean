@@ -1,5 +1,5 @@
 import Refinement
-import DataMemory
+import SignerConfig
 
 set_option autoImplicit false
 
@@ -8,57 +8,63 @@ namespace LeanNative.RV32Sail.SignerSail
 open Sail Sail.ArchSem LeanRV32D LeanRV32D.Functions LeanRV32D.Functions.CtrlMem
 open RV32Leaf RV32Scalar RV32Memory RV32Permissions
 
+noncomputable def mDecodeProfile : extension → SailM Bool
+  | .Ext_M => pure true | .Ext_Zmmul => pure false | ext => decodeProfile ext
+
+noncomputable abbrev signerDecode32 :=
+  CtrlMem.decodePrefix37 mDecodeProfile (fun _ _ _ _ => throw Sail.Error.Exit) (fun _ => throw Sail.Error.Exit)
+
 noncomputable def executeBase (h : DataMem.BusHooks) : instruction → SailM ExecutionResult
   | .RTYPE (rs2, rs1, rd, op) => execute_RTYPE rs2 rs1 rd op
+  | .MUL (rs2, rs1, rd, mulOp) => CtrlMem.execute_MUL rs2 rs1 rd mulOp
   | .SHIFTIOP (shamt, rs1, rd, op) => execute_SHIFTIOP shamt rs1 rd op
   | .ITYPE (imm, rs1, rd, op) => CtrlMem.execute_ITYPE imm rs1 rd op
   | .UTYPE (imm, rd, op) => CtrlMem.execute_UTYPE imm rd op
   | .BTYPE (imm, rs2, rs1, op) => CtrlMem.btypeProfile (jumpProfile (profile true)) imm rs2 rs1 op
   | .JAL (imm, rd) => CtrlMem.jalProfile (jumpProfile (profile true)) imm rd
-  | .JALR (imm, rs1, rd) =>
-      CtrlMem.jalrProfile (jumpProfile (profile true)) (updateProfile (profile true)) imm rs1 rd
+  | .JALR (imm, rs1, rd) => CtrlMem.jalrProfile (jumpProfile (profile true)) (updateProfile (profile true)) imm rs1 rd
   | .LOAD (imm, rs1, rd, isUnsigned, width) => DataMem.sailLoad h imm rs1 rd isUnsigned width
   | .STORE (imm, rs2, rs1, width) => DataMem.sailStore h imm rs2 rs1 width
   | _ => throw Sail.Error.Exit
 
 inductive Step {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
-    (codeCfg : Bare.RegionConfig napot pmaBase pmaSize) (dataCfg : DataMem.SysConfig)
+    (codeCfg : Bare.RegionConfig napot pmaBase pmaSize)
     (fetchAct : SailM FetchResult) (codeMem : Physical) (hooks : DataMem.BusHooks)
     (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction) :
     RV32Sail.Machine × Bytes → RV32Sail.Machine × Bytes → Prop where
   | base {st fin word inst}
       (read : Scheduler.Runs (Bare.fetchReplies codeCfg codeMem st.1.cpu.pc) fetchAct (.F_Base word))
-      (decode : CtrlMem.decodePrefix22 decodeProfile (tail word) word = pure inst)
-      (exec : DataMem.DataExec dataCfg
+      (decode : signerDecode32 (tail word) word = pure inst)
+      (exec : DataMem.DataExec (Bare.toSysConfig codeCfg)
         (CtrlMem.prepareStep 4 >>= fun _ => stepClock (executeBase hooks inst)) st RETIRE_SUCCESS fin) :
-      Step codeCfg dataCfg fetchAct codeMem hooks tail cTail st fin
+      Step codeCfg fetchAct codeMem hooks tail cTail st fin
   | rvc {st fin half cInst baseInst}
       (read : Scheduler.Runs (Bare.rvcFetchReplies codeCfg codeMem st.1.cpu.pc) fetchAct (.F_RVC half))
       (decode : decodeCompressedPrefix (rvcDecodeProfile (Bare.profile codeCfg)) (cTail half) half = pure cInst)
       (expand : executeCompressed cInst = .ExecuteAs baseInst)
-      (exec : DataMem.DataExec dataCfg
+      (exec : DataMem.DataExec (Bare.toSysConfig codeCfg)
         (CtrlMem.prepareStep 2 >>= fun _ => stepClock (executeBase hooks baseInst)) st RETIRE_SUCCESS fin) :
-      Step codeCfg dataCfg fetchAct codeMem hooks tail cTail st fin
+      Step codeCfg fetchAct codeMem hooks tail cTail st fin
 
 inductive Retires {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
-    (codeCfg : Bare.RegionConfig napot pmaBase pmaSize) (dataCfg : DataMem.SysConfig)
+    (codeCfg : Bare.RegionConfig napot pmaBase pmaSize)
     (fetchAct : SailM FetchResult) (codeMem : Physical) (hooks : DataMem.BusHooks)
     (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction) :
     Nat → RV32Sail.Machine × Bytes → RV32Sail.Machine × Bytes → Prop where
-  | done {st} : Retires codeCfg dataCfg fetchAct codeMem hooks tail cTail 0 st st
+  | done {st} : Retires codeCfg fetchAct codeMem hooks tail cTail 0 st st
   | cons {count st mid fin}
-      (first : Step codeCfg dataCfg fetchAct codeMem hooks tail cTail st mid)
-      (rest : Retires codeCfg dataCfg fetchAct codeMem hooks tail cTail count mid fin) :
-      Retires codeCfg dataCfg fetchAct codeMem hooks tail cTail (count + 1) st fin
+      (first : Step codeCfg fetchAct codeMem hooks tail cTail st mid)
+      (rest : Retires codeCfg fetchAct codeMem hooks tail cTail count mid fin) :
+      Retires codeCfg fetchAct codeMem hooks tail cTail (count + 1) st fin
 
 theorem Retires.append {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
-    {codeCfg : Bare.RegionConfig napot pmaBase pmaSize} {dataCfg : DataMem.SysConfig}
+    {codeCfg : Bare.RegionConfig napot pmaBase pmaSize}
     {fetchAct : SailM FetchResult} {codeMem : Physical} {hooks : DataMem.BusHooks}
     {tail : BitVec 32 → SailM instruction} {cTail : BitVec 16 → SailM instruction}
     {n m : Nat} {s1 s2 s3 : RV32Sail.Machine × Bytes}
-    (h1 : Retires codeCfg dataCfg fetchAct codeMem hooks tail cTail n s1 s2)
-    (h2 : Retires codeCfg dataCfg fetchAct codeMem hooks tail cTail m s2 s3) :
-    Retires codeCfg dataCfg fetchAct codeMem hooks tail cTail (n + m) s1 s3 := by
+    (h1 : Retires codeCfg fetchAct codeMem hooks tail cTail n s1 s2)
+    (h2 : Retires codeCfg fetchAct codeMem hooks tail cTail m s2 s3) :
+    Retires codeCfg fetchAct codeMem hooks tail cTail (n + m) s1 s3 := by
   induction h1 with
   | done => simpa only [Nat.zero_add] using h2
   | cons step _ ih => rw [Nat.succ_add]; exact .cons step (ih h2)
@@ -134,9 +140,60 @@ theorem rtype_runs {kind : rop} {op : Op} (ok : RTypeOp kind op)
     exact Runs.bind (Runs.done (value := (Op.srl.eval (state.read left) (state.read right)).toBitVec))
       (Runs.bind (write state dst _) .done)
 
+inductive MulKind : mul_op → Op → Prop where
+  | mul : MulKind { result_part := .Low, signed_rs1 := .Signed, signed_rs2 := .Signed } .mul
+  | mulhu : MulKind { result_part := .High, signed_rs1 := .Unsigned, signed_rs2 := .Unsigned } .mulhu
+
+private theorem mul_low_bits (a b : UInt32) :
+    mult_to_bits_half (l := Functions.xlen) .Signed .Signed a.toBitVec b.toBitVec .Low = (Op.mul.eval a b).toBitVec := by
+  have h1 : (mult_to_bits_half (l := 32) .Signed .Signed a.toBitVec b.toBitVec .Low) =
+      BitVec.ofInt 32 (a.toBitVec.toInt * b.toBitVec.toInt) := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [mult_to_bits_half, to_bits_truncate, Sail.get_slice_int, Sail.BitVec.extractLsb,
+      BitVec.extractLsb, BitVec.extractLsb', BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+      Nat.shiftRight_zero, BitVec.toNat_ofInt]
+    change ((a.toBitVec.toInt * b.toBitVec.toInt) % (2 ^ 65 : Nat)).toNat % 2 ^ 64 % 2 ^ 32 % 2 ^ 32 =
+      ((a.toBitVec.toInt * b.toBitVec.toInt) % (2 ^ 32 : Nat)).toNat
+    rw [Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64), Nat.mod_mod]
+    have z65 := Int.emod_nonneg (a.toBitVec.toInt * b.toBitVec.toInt) (by decide : ((2 ^ 65 : Nat) : Int) ≠ 0)
+    have z32 := Int.emod_nonneg (a.toBitVec.toInt * b.toBitVec.toInt) (by decide : ((2 ^ 32 : Nat) : Int) ≠ 0)
+    apply Int.ofNat.inj
+    change (((a.toBitVec.toInt * b.toBitVec.toInt % (2 ^ 65 : Nat)).toNat % (2 ^ 32 : Nat) : Nat) : Int) =
+      (((a.toBitVec.toInt * b.toBitVec.toInt % (2 ^ 32 : Nat)).toNat : Nat) : Int)
+    rw [Int.natCast_emod, Int.toNat_of_nonneg z65, Int.toNat_of_nonneg z32]
+    exact Int.emod_emod_of_dvd _ ⟨2 ^ 33, by decide⟩
+  show (mult_to_bits_half (l := 32) .Signed .Signed a.toBitVec b.toBitVec .Low : BitVec 32) = (Op.mul.eval a b).toBitVec
+  apply BitVec.eq_of_toInt_eq
+  rw [h1, Op.eval, UInt32.toBitVec_mul, BitVec.toInt_mul, ← BitVec.toInt_ofInt]
+
+private theorem mulhu_high_bits (a b : UInt32) :
+    mult_to_bits_half (l := Functions.xlen) .Unsigned .Unsigned a.toBitVec b.toBitVec .High = (Op.mulhu.eval a b).toBitVec := by
+  apply BitVec.eq_of_toNat_eq
+  change (mult_to_bits_half (l := 32) .Unsigned .Unsigned a.toBitVec b.toBitVec .High).toNat = (Op.mulhu.eval a b).toBitVec.toNat
+  simp only [mult_to_bits_half, to_bits_truncate, Sail.get_slice_int, Sail.BitVec.extractLsb,
+    Sail.BitVec.toNatInt, BitVec.extractLsb, BitVec.extractLsb', BitVec.toNat_setWidth,
+    BitVec.toNat_ofNat, Nat.shiftRight_zero, BitVec.toNat_ofInt, Op.eval, UInt32.toNat_toBitVec, UInt32.toNat_ofNat']
+  change ((((a.toNat : Int) * (b.toNat : Int)) % (2 ^ 65 : Nat)).toNat % 2 ^ 64) >>> 32 % 2 ^ 32 % 2 ^ 32 =
+    a.toNat * b.toNat / 2 ^ 32 % 4294967296
+  have hprod : a.toNat * b.toNat < 2 ^ 64 := Nat.lt_of_lt_of_eq (Nat.mul_lt_mul'' a.toNat_lt b.toNat_lt) (by decide)
+  have hcast : ((a.toNat : Int) * (b.toNat : Int)) % (2 ^ 65 : Nat) = ((a.toNat * b.toNat : Nat) : Int) := by
+    rw [← Int.natCast_mul]; exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (Int.ofNat_lt.mpr (by omega))
+  rw [hcast, Int.toNat_natCast, Nat.mod_eq_of_lt hprod, Nat.shiftRight_eq_div_pow, Nat.mod_mod]
+
+theorem mul_runs {kind : mul_op} {op : Op} (ok : MulKind kind op) (state : State) (dst left right : Reg) :
+    Runs (CtrlMem.execute_MUL (index right) (index left) (index dst) kind) state RETIRE_SUCCESS
+      (state.write dst (op.eval (state.read left) (state.read right))) := by
+  cases ok
+  · unfold CtrlMem.execute_MUL; apply Runs.bind (read state left); apply Runs.bind (read state right)
+    dsimp only; rw [mul_low_bits]; exact Runs.bind (write state dst _) .done
+  · unfold CtrlMem.execute_MUL; apply Runs.bind (read state left); apply Runs.bind (read state right)
+    dsimp only; rw [mulhu_high_bits]; exact Runs.bind (write state dst _) .done
+
 inductive MapsBase : Inst → instruction → Prop where
   | alu {kind op dst s1 s2} (ok : RTypeOp kind op) :
       MapsBase (.alu op dst s1 s2) (.RTYPE (index s2, index s1, index dst, kind))
+  | mul {kind op dst s1 s2} (ok : MulKind kind op) :
+      MapsBase (.alu op dst s1 s2) (.MUL (index s2, index s1, index dst, kind))
   | imm {kind ctor dst src imm} (ok : ImmOp kind ctor) :
       MapsBase (ctor dst src (immWord imm)) (.ITYPE (imm, index src, index dst, kind))
   | slli {dst src shamt} :
@@ -197,6 +254,7 @@ theorem executeBase_maps {inst : Inst} {sailInst : instruction} (h : DataMem.Bus
       ⟨execute cpu inst, (execute cpu inst).pc⟩ := by
   cases mapped with
   | alu ok => exact Effects.bind ((rtype_runs ok cpu _ _ _).liftClock (cpu.pc + 4)) (Effects.bind (commitPC _ _) .done)
+  | mul ok => exact Effects.bind ((mul_runs ok cpu _ _ _).liftClock (cpu.pc + 4)) (Effects.bind (commitPC _ _) .done)
   | imm ok =>
     cases ok with
     | addi => exact itype_execute_4 .addi cpu _ _ _
@@ -250,6 +308,11 @@ inductive MapsStackRvc (code : Fetch) (pc : UInt32) : instruction → Prop where
       (noReg : fetchInst code pc = none) (noSt : storeAt code pc = none)
       (dec : stackAt code pc = some ⟨true, rs2, immWord (zero_extend (m := 12) (uimm +++ 0b00#2))⟩) :
       MapsStackRvc code pc (.C_SWSP (uimm, index rs2))
+  | clw {rs1 rd : cregidx} {uimm : BitVec 5}
+      (noReg : fetchInst code pc = none) (noSt : storeAt code pc = none) (noStk : stackAt code pc = none)
+      (noLd : loadAt code pc = none) (noW : wordAt code pc = none)
+      (dec : compactAt code pc = some ⟨Bare.creg rs1, Bare.creg rd, immWord (zero_extend (m := 12) (uimm +++ 0b00#2))⟩) :
+      MapsStackRvc code pc (.C_LW (uimm, rs1, rd))
 
 def CoveredBase32 (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Prop :=
   aligned true pc ∧ StrictPmp.lower napot ≤ pc.toNat ∧ pc.toNat + 4 ≤ StrictPmp.upper napot ∧
@@ -257,7 +320,7 @@ def CoveredBase32 (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Prop :=
     Scheduler.base (second.toBitVec ++ low.toBitVec) true = true ∧
     ∃ sailInst,
       ((∃ inst, fetchInst code pc = some inst ∧ MapsBase inst sailInst) ∨ MapsMemBase code pc sailInst) ∧
-      ∀ tail, CtrlMem.decodePrefix22 decodeProfile tail
+      ∀ tail, signerDecode32 tail
         (high.toBitVec ++ third.toBitVec ++ second.toBitVec ++ low.toBitVec) = pure sailInst
 
 def CoveredRvc16 (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Prop :=
@@ -273,8 +336,14 @@ def CoveredRvc16 (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Prop :=
 def CoveredAt (napot : BitVec 32) (code : Fetch) (pc : UInt32) : Prop :=
   CoveredBase32 napot code pc ∨ CoveredRvc16 napot code pc
 
-structure DataBounds (readable writable : Writable) (base size : BitVec 64) : Prop where
-  readIn : ∀ a : UInt32, readable a = true → base.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ base.toNat + size.toNat
-  writeIn : ∀ a : UInt32, writable a = true → base.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ base.toNat + size.toNat
+structure DataBounds (readable writable : Writable) (rBase rSize wBase wSize : BitVec 64) : Prop where
+  readIn : ∀ a : UInt32, readable a = true → rBase.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ rBase.toNat + rSize.toNat
+  writeIn : ∀ a : UInt32, writable a = true → wBase.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ wBase.toNat + wSize.toNat
+
+def RomBacked (rom : Fetch) (data : Bytes) : Prop :=
+  ∀ a b, rom a = some b → data a = b
+
+structure RomBounds (rom : Fetch) (writable : Writable) (roBase roSize : BitVec 64) : Prop where
+  roProtect : ∀ a, rom a ≠ none → writable a = false ∧ roBase.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ roBase.toNat + roSize.toNat
 
 end LeanNative.RV32Sail.SignerSail

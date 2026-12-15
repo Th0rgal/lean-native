@@ -75,9 +75,9 @@ cb0e7b37817b2f702a779ad5f7bee91cbfe7ff1ecc88e547380714c0b391a8dd  LeanRV32D/Sdtr
 b16655afea56e9c1ffb010a513f089d77bc1e8324e7c49d3d1318a9512e23dd2  LeanRV32D/SdtrigControl.lean
 END
     # shellcheck disable=SC2086
-    lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.Mem LeanRV32D.Vmem $extra_targets
+    lake build LeanRV32D.BaseInsts LeanRV32D.ZicfilpRegs LeanRV32D.ZicbopInsts LeanRV32D.ZihintntlTypes LeanRV32D.ZaamoInsts LeanRV32D.MextInsts LeanRV32D.Mem LeanRV32D.Vmem $extra_targets
   )
-  lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded LeanNative.Semantics.RV32Permissions
+  lake build LeanNative.Proofs.RV32Words LeanNative.Proofs.AxiomCone LeanNative.Semantics.RV32MemoryLocality LeanNative.Semantics.RV32ScalarLoaded LeanNative.Semantics.RV32Permissions LeanNative.Semantics.RV32MappedPermissions LeanNative.Semantics.RV32SymEval
   export LEAN_PATH="$work:$model/.lake/build/lib/lean:$model/.lake/packages/Sail/.lake/build/lib/lean:$PWD/.lake/build/lib/lean"
 }
 

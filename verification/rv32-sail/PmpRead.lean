@@ -28,7 +28,7 @@ theorem no_execute (memory : Physical) (state : Snapshot) (addr : BitVec 34) (wi
   rfl
 
 structure Executable (entry : BitVec 32) extends Snapshot where
-  locked : cfg[0]! = 0x9c#8
+  locked : cfg[0]! = 0x9c#8 ∨ cfg[0]! = 0x9d#8
   encoding : addresses[0]! = entry
 
 def readBits (memory : Physical) (state : Snapshot) : ReadBits := fun addr width =>
@@ -144,7 +144,7 @@ theorem linked (entry : BitVec 32) {compressed : Bool} {pc : UInt32} {bytes : Li
     ScheduledResult (bits (entry := entry)) (mappedWindow entry) compressed pc bytes
       (fun regs => invoke regs count 10 source) := by
   let state : Executable entry := ⟨⟨Vector.replicate 64 0x9c#8, Vector.replicate 64 entry, .User,
-    ⟨0, fun _ _ => (0, .CanSplit)⟩⟩, rfl, rfl⟩
+    ⟨0, fun _ _ => (0, .CanSplit)⟩⟩, .inl rfl, rfl⟩
   refine linked_schedule (reader := bits (entry := entry)) (window := mappedWindow entry) state ?_
     reads proof ok ending mapped
   intro block matched

@@ -1,4 +1,5 @@
 import SignerFetch
+import SignerMapped
 
 set_option autoImplicit false
 
@@ -279,16 +280,18 @@ private theorem next_callee {code : Fetch} {mainPCs calleePCs exits : List UInt3
 
 theorem closed_refine_run {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
     (codeCfg : Bare.RegionConfig napot pmaBase pmaSize) (cOn : Bare.profile codeCfg = true)
-    (handlers : Bare.Handlers) {dataCfg : DataMem.SysConfig} {dBase dSize : BitVec 64} {attrs : PMA}
-    (win : DataMem.DataWindow dataCfg dBase dSize attrs) (hw : attrs.writable = true)
+    (handlers : Bare.Handlers) {wBase wSize : BitVec 64}
+    {readable writable : Writable}
+    (rCov : ReadCover (Bare.toSysConfig codeCfg) readable)
+    (wReg : DataMem.DataRegion (Bare.toSysConfig codeCfg) wBase wSize true)
+    (wPin : ∀ a : UInt32, writable a = true → wBase.toNat ≤ a.toNat ∧ a.toNat + 1 ≤ wBase.toNat + wSize.toNat)
     (hooks : DataMem.BusHooks) (tail : BitVec 32 → SailM instruction) (cTail : BitVec 16 → SailM instruction)
     {code1 code2 : Fetch} {mainPCs calleePCs exits : List UInt32}
     (closed : checkClosedSlices napot code1 mainPCs calleePCs exits = true) (sub : SubFetch code1 code2)
-    {readable writable : Writable} (bounds : DataBounds readable writable dBase dSize)
     {start final : RV32Memory.Machine} {count : Nat}
     (entry : InRegion mainPCs calleePCs start)
     (ran : RV32Permissions.run code1 readable writable count start = some final) (pending : UInt32) :
-    Retires codeCfg dataCfg handlers.fetch (Bare.physical code2) hooks tail cTail count
+    Retires codeCfg handlers.fetch (Bare.physical code2) hooks tail cTail count
       (⟨start.cpu, pending⟩, start.data) (⟨final.cpu, if count = 0 then pending else final.cpu.pc⟩, final.data) := by
   simp only [checkClosedSlices, Bool.and_eq_true] at closed
   obtain ⟨⟨hMain, hCal⟩, hExits⟩ := closed
@@ -305,7 +308,7 @@ theorem closed_refine_run {napot : BitVec 32} {pmaBase pmaSize : BitVec 64}
         · exact checkAt_sound (Bool.and_eq_true_iff.mp (all_mem hMain _ hM)).1
         · exact checkAt_sound (Bool.and_eq_true_iff.mp (all_mem hCal _ hC)).1
       have step2 := step_mono sub cov1 hstep
-      have first := refine_step codeCfg cOn handlers win hw hooks tail cTail bounds
+      have first := refine_step codeCfg cOn handlers rCov wReg wPin hooks tail cTail
         (cov1.mono sub) step2 pending
       cases count with
       | zero => cases Option.some.inj ran; exact .cons first .done

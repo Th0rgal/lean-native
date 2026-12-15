@@ -34,6 +34,11 @@ def main() -> None:
             f"unexpected decoder prefix counts: match={dec_clauses.count('match (← do')}, "
             f"none={dec_clauses.count('| none =>')}"
         )
+    mul_pos = insts.index("(MUL\n", dec_body_start)
+    dec37_end = insts.index("| none =>", mul_pos) + len("| none =>")
+    dec_clauses37 = insts[dec_body_start:dec37_end]
+    if dec_clauses37.count("match (← do") != 37 or dec_clauses37.count("| none =>") != 37:
+        raise ValueError("unexpected 37-clause MUL decoder prefix counts")
 
     exec_names = [
         "execute_UTYPE",
@@ -43,6 +48,7 @@ def main() -> None:
         "execute_JALR",
         "execute_LOAD",
         "execute_STORE",
+        "execute_MUL",
     ]
     exec_blocks = {name: unique_block(insts, f"\ndef {name} ").lstrip("\n") for name in exec_names}
 
@@ -59,6 +65,8 @@ def main() -> None:
 import LeanRV32D.ZicfilpRegs
 import LeanRV32D.ZicbopInsts
 import LeanRV32D.ZihintntlTypes
+import LeanRV32D.ZaamoInsts
+import LeanRV32D.MextInsts
 import LeanRV32D.Mem
 import LeanRV32D.VmemUtils
 import Lean
@@ -69,7 +77,7 @@ set_option match.ignoreUnusedAlts true
 open Sail Sail.ArchSem
 noncomputable section
 namespace LeanRV32D.Functions.CtrlMem
-open ExecutionResult instruction rop iop sop bop uop regidx extension
+open ExecutionResult instruction rop ropw iop sop sopw bop uop regidx extension
 open Register ExceptionType MemoryAccessType page_based_mem_type mem_payload"""
     )
 
@@ -82,6 +90,13 @@ open Register ExceptionType MemoryAccessType page_based_mem_type mem_payload"""
         + dec_clauses
         + " tail"
         + ")" * 21
+    )
+    print(
+        "def decodePrefix37 (currentlyEnabled : extension → SailM Bool) "
+        "(tail : SailM instruction) (arg_ : BitVec 32) : SailM instruction := do"
+        + dec_clauses37
+        + " tail"
+        + ")" * 36
     )
     print("def prepare4 : SailM Unit := do\n  " + prepare_lines[0] + "\n  pure ()")
     print("end Orig\n")
@@ -100,12 +115,25 @@ local instance : BEq Int := ⟨fun left right => @decide (left = right) (Int.dec
         r"\bencdec_reg_backwards_matches\b", "strict_encdec_reg_backwards_matches", dec_clauses
     )
     strict_dec = re.sub(r"\bencdec_reg_backwards\b", "strict_encdec_reg_backwards", strict_dec)
+    strict_dec37 = re.sub(
+        r"\bencdec_reg_backwards_matches\b", "strict_encdec_reg_backwards_matches", dec_clauses37
+    )
+    strict_dec37 = re.sub(r"\bencdec_reg_backwards\b", "strict_encdec_reg_backwards", strict_dec37)
     print(
         "def decodePrefix22 (currentlyEnabled : extension → SailM Bool) "
         "(tail : SailM instruction) (arg_ : BitVec 32) : SailM instruction := do"
         + strict_dec
         + " tail"
         + ")" * 21
+    )
+    print(
+        "def decodePrefix37 (currentlyEnabled : extension → SailM Bool) "
+        "(amo_encoding_valid : Nat → amoop → regidx → regidx → SailM Bool) "
+        "(virtual_memory_supported : Unit → SailM Bool) "
+        "(tail : SailM instruction) (arg_ : BitVec 32) : SailM instruction := do"
+        + strict_dec37
+        + " tail"
+        + ")" * 36
     )
 
     print(
@@ -116,6 +144,7 @@ local instance : BEq Int := ⟨fun left right => @decide (left = right) (Int.dec
 
     print(exec_blocks["execute_UTYPE"])
     print(exec_blocks["execute_ITYPE"])
+    print(exec_blocks["execute_MUL"])
     print(
         exec_blocks["execute_BTYPE"].replace(
             "def execute_BTYPE ", "def btypeProfile (jump_to : BitVec 32 → SailM ExecutionResult) "
@@ -154,6 +183,8 @@ local instance : BEq Int := ⟨fun left right => @decide (left = right) (Int.dec
         """end
 
 def prepare4Orig := prepareStep 4
+def decodePrefix37Orig (currentlyEnabled : extension → SailM Bool) :=
+  decodePrefix37 currentlyEnabled Functions.amo_encoding_valid Functions.virtual_memory_supported
 def btypeOrig := btypeProfile Functions.jump_to
 def jalOrig := jalProfile Functions.jump_to
 def jalrOrig := jalrProfile Functions.jump_to Functions.update_elp_state
@@ -166,9 +197,11 @@ run_cmd do
     (``Functions.encdec_reg_backwards, ``strict_encdec_reg_backwards),
     (``Functions.encdec_reg_backwards_matches, ``strict_encdec_reg_backwards_matches),
     (``Orig.decodePrefix22, ``decodePrefix22),
+    (``Orig.decodePrefix37, ``decodePrefix37Orig),
     (``Orig.prepare4, ``prepare4Orig),
     (``Orig.execute_UTYPE, ``execute_UTYPE),
     (``Orig.execute_ITYPE, ``execute_ITYPE),
+    (``Orig.execute_MUL, ``execute_MUL),
     (``Orig.execute_BTYPE, ``btypeOrig),
     (``Orig.execute_JAL, ``jalOrig),
     (``Orig.execute_JALR, ``jalrOrig),
