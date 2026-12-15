@@ -123,9 +123,19 @@ import LeanNative.Proofs.Lowering.PipeLower
 import LeanNative.Proofs.Lowering.PipeLowerDecl
 import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Lowering.ObjDec
+import LeanNative.Proofs.Lowering.ObjPipe
 import LeanNative.Semantics.RV32MappedPermissions
 import LeanNative.Semantics.RV32SymEval
 import LeanNative.Tests.RV32AnfTests
+import LeanNative.Proofs.Lowering.LowerJPSubst
+import LeanNative.Proofs.Lowering.LowerJPBlocks
+import LeanNative.Proofs.Lowering.LowerJPDag
+import LeanNative.Proofs.Lowering.PipeLowerJP
+import LeanNative.Proofs.Continuity.SelectionAndLookup
+import LeanNative.Proofs.Continuity.AttrContinuity
+import LeanNative.Proofs.Continuity.EmitContinuity
+import LeanNative.Proofs.Continuity.TwoWordAdmission
+import LeanNative.Proofs.Continuity.SipRoundSlice
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -1788,6 +1798,80 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Tests.RV32Anf.oobLoad_rejected
   , ``LeanNative.Tests.RV32Anf.unalignedWord_rejected
   , ``LeanNative.Tests.RV32Anf.chiMutant_rejected
+  , ``LeanNative.Proofs.Lowering.LowerSim.altsJ_sim
+  , ``LeanNative.Proofs.Lowering.LowerSim.jCode_sim
+  , ``LeanNative.Proofs.Lowering.LowerSim.jCode_decl_sim
+  , ``LeanNative.Proofs.Lowering.LowerSim.jCode_execFn
+  , ``LeanNative.Proofs.Lowering.LowerSim.lower_sim_callJ_closed
+  , ``LeanNative.Proofs.Lowering.LowerSim.omni_restrictJ
+  , ``LeanNative.Proofs.Lowering.LowerSim.pipeline_lower_sim_declJ
+  , ``LeanNative.Proofs.Lowering.LowerSim.pipeline_lower_sim_fnJ
+  , ``LeanNative.Proofs.Lowering.LowerSim.jpInlWit_not_pipeLowerFnOK
+  , ``LeanNative.Proofs.Lowering.LowerSim.jpInlWit_pipeLowerFnJOK
+  , ``LeanNative.Proofs.Continuity.cone_sublist
+  , ``LeanNative.Proofs.Continuity.hybrid_sublist
+  , ``LeanNative.Proofs.Continuity.selected_fields
+  , ``LeanNative.Proofs.Continuity.selected_sublist
+  , ``LeanNative.Proofs.Continuity.find_unique_decl
+  , ``LeanNative.Proofs.Continuity.retained_lookup
+  , ``LeanNative.Proofs.Continuity.selected_nodup
+  , ``LeanNative.Proofs.Continuity.lookup_of_hit
+  , ``LeanNative.Proofs.Continuity.guarded_lookup
+  , ``LeanNative.Proofs.Continuity.guarded_nodup
+  , ``LeanNative.Proofs.Continuity.missing_refused
+  , ``LeanNative.Proofs.Continuity.reachable_refused
+  , ``LeanNative.Proofs.Continuity.duplicate_drop_changes_lookup
+  , ``LeanNative.Proofs.Continuity.extern_only_helper_refused
+  , ``LeanNative.Proofs.Continuity.execution_eq
+  , ``LeanNative.Proofs.Continuity.emitExtAttr_continuity
+  , ``LeanNative.Proofs.Continuity.attr_controls
+  , ``LeanNative.Proofs.Continuity.execFn_congr_on
+  , ``LeanNative.Proofs.Continuity.lowerDeclToFn_sigSwap
+  , ``LeanNative.Proofs.Continuity.superset_execFn_eq
+  , ``LeanNative.Proofs.Continuity.pipeline_emit_llvm_sim_decl
+  , ``LeanNative.Proofs.Continuity.pipeline_emit_llvm_sim_fn
+  , ``LeanNative.Proofs.Continuity.closeNativeCone_eq_fastCone
+  , ``LeanNative.Proofs.Continuity.annotateExtAttrs_eq_of_wide
+  , ``LeanNative.Proofs.Continuity.pipeEmitFnOK_of_fast
+  , ``LeanNative.Proofs.Continuity.jpHybridWit_rejected_controls
+  , ``LeanNative.Proofs.Continuity.jpHybridWit_twice_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.jpHybridWit_emitted_end_to_end
+  , ``LeanNative.Proofs.Continuity.twoWordAdmission
+  , ``LeanNative.Proofs.Continuity.twoWordDuplicateRejected
+  , ``LeanNative.Proofs.Continuity.twoBoxedWordAdmission
+  , ``LeanNative.Proofs.Continuity.boxedTwoI64Body_omni_distinct
+  , ``LeanNative.Proofs.Continuity.twoBoxedAliasedRc1_rejected
+  , ``LeanNative.Proofs.Continuity.wellFormed_of_check
+  , ``LeanNative.Proofs.Continuity.verifyModuleRoundtrip_of_checkWellFormed
+  , ``LeanNative.Proofs.Continuity.lowerModuleFrag_isSome_of_check
+  , ``LeanNative.Proofs.Continuity.callSiteExtAttrSafe_of_checkConeWide
+  , ``LeanNative.Proofs.Continuity.pipeEmitFnOK_of_shared_cone
+  , ``LeanNative.Proofs.Continuity.sipRound_cone_wide
+  , ``LeanNative.Proofs.Continuity.sipRound_scalar_ownOK
+  , ``LeanNative.Proofs.Continuity.sipRound_rotl64Sip_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.sipRound_sipRoundV0_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.sipRound_sipRoundV1_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.sipRound_rotl32Chacha_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.rotl64Sip_omni
+  , ``LeanNative.Proofs.Continuity.sipRoundV0_omni
+  , ``LeanNative.Proofs.Continuity.sipRoundV1_omni
+  , ``LeanNative.Proofs.Continuity.rotl64Sip_emitted_llvm_correct
+  , ``LeanNative.Proofs.Continuity.sipRoundV0_emitted_llvm_correct
+  , ``LeanNative.Proofs.Continuity.sipRoundV1_emitted_llvm_correct
+  , ``LeanNative.Proofs.Continuity.sipRoundV1Boxed_omni_distinct
+  , ``LeanNative.Proofs.Continuity.sipRoundV1Boxed_aliased_rc1_rejected
+  , ``LeanNative.Proofs.Continuity.x86Rotl64Sip_correct
+  , ``LeanNative.Proofs.Continuity.x86SipRoundV1_correct
+  , ``LeanNative.Proofs.Continuity.x86Rotl64SipBytes_decoded_correct
+  , ``LeanNative.Proofs.Continuity.x86SipRoundV1Bytes_decoded_correct
+  , ``LeanNative.Proofs.Continuity.sipRoundV1_test_vectors
+  , ``LeanNative.Proofs.Continuity.sipRoundV1Rot18Mutant_refuted
+  , ``LeanNative.Proofs.Continuity.x86SipRoundV1ByteMutant18_refuted
+  , ``LeanNative.Proofs.Continuity.rotl64SipUnguarded64ShiftMutant_refuted
+  , ``LeanNative.Proofs.Continuity.sipRoundDroppedHelperMutant_rejected
+  , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj
+  , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj_mem
+  , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/

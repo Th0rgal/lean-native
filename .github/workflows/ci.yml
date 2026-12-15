@@ -303,6 +303,14 @@ jobs:
           python3 scripts/check_runtime_abi_sync.py --self-test
           python3 scripts/check_runtime_abi_sync.py
 
+      - name: Verify executable proof-continuity map & SipRound L4 ELF artifact
+        run: |
+          set -euo pipefail
+          python3 -B verification/continuity/test_report.py
+          python3 -B verification/continuity/validate_artifact.py --self-test
+          python3 -B verification/continuity/validate_artifact.py --require-l4 --out "$RUNNER_TEMP/sip_l4_receipt.json"
+          python3 -B verification/continuity/report.py --artifact-receipt "$RUNNER_TEMP/sip_l4_receipt.json" --require-l3 --require-certified > "$RUNNER_TEMP/continuity_report.json"
+
       - name: Save native C object cache (main push)
         if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

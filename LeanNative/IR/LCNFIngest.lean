@@ -269,8 +269,8 @@ def isInitOrClosedSym (sym : String) : Bool :=
   sym.startsWith "meta_initialize_" ||
   sym.startsWith "_init_l_" ||
   sym.startsWith "_init_lp_" ||
-  (sym.splitOn "_closed_").length > 1 ||
-  (sym.splitOn "___init_").length > 1
+  (List.range (sym.toList.length + 1)).any (fun i => "_closed_".toList.isPrefixOf (sym.toList.drop i)) ||
+  (List.range (sym.toList.length + 1)).any (fun i => "___init_".toList.isPrefixOf (sym.toList.drop i))
 
 /-- The `lean_native_rt_*` shim forwarding to the standard `@[extern]` C function `cName`. -/
 def externShimSym (cName : String) : String :=

@@ -11,3 +11,4 @@ import LeanNative.Tests.AxiomConeTests
 import LeanNative.Tests.GuardPrimVectors
 import LeanNative.Tests.Wave3SubConeTests
 import LeanNative.Tests.TelemetryTests
+import LeanNative.Tests.ContinuitySliceTests

@@ -387,7 +387,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     let _ ← runCheckedCmd clangBin linkArgs
     return (nativeMod, llOutPath, receipt)
   finally
-    try IO.FS.removeDirAll workDir catch _ => pure ()
+    match ← IO.getEnv "LEAN_NATIVE_KEEP_WORK_DIR" with | some d => try IO.FS.rename workDir d catch _ => pure () | none => try IO.FS.removeDirAll workDir catch _ => pure ()
 
 /-- Compile and link a `.lean` source file to a native binary at `outBin` under `mode`. -/
 def buildExecutable (filePath outBin : String) (mode : BackendMode)
