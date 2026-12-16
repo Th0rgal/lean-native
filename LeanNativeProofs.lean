@@ -34,4 +34,5 @@ import LeanNative.Proofs.Continuity.EmitContinuity
 import LeanNative.Proofs.Continuity.TwoWordAdmission
 import LeanNative.Proofs.Continuity.SipRoundSlice
 import LeanNative.Proofs.Continuity.ZeroEmitCDispatch
+import LeanNative.Proofs.Continuity.X86TranslationValidation
 import LeanNative.Proofs.AxiomAudit

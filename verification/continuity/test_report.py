@@ -61,6 +61,9 @@ def sample_valid_l4_receipt():
             'rotl64Sip_text_bytes_hex': report.X86_ROTL64_SIP_HEX,
             'sipRoundV1_reloc_count': 0,
             'rotl64Sip_reloc_count': 0,
+            'sipRoundV0_text_bytes_hex': report.X86_SIP_ROUND_V0_HEX,
+            'rotl32Chacha_text_bytes_hex': report.X86_ROTL32_CHACHA_HEX,
+            'lean_main_call_rel32_resolved': True,
         },
         'execution_checks': {
             'pinned_vectors': [

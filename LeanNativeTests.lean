@@ -15,3 +15,4 @@ import LeanNative.Tests.ContinuitySliceTests
 import LeanNative.Tests.ZeroEmitCLnirSpecLock
 import LeanNative.Tests.ZeroBvSpecLock
 import LeanNative.Tests.CallSiteExtAttrSpecLock
+import LeanNative.Tests.WaveT5aX86TVSpecLock
