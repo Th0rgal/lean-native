@@ -107,8 +107,7 @@ class ContinuityTests(unittest.TestCase):
         data = report.report()
         nodes = data['boundaries']
         self.assertEqual(nodes['ingest']['slice_level'], 'L1')
-        self.assertEqual(nodes['heap']['slice_level'], 'L2')
-        for k in ('opt', 'cone', 'lower', 'attrs', 'print'):
+        for k in ('opt', 'cone', 'lower', 'heap', 'attrs', 'print'):
             self.assertEqual(nodes[k]['slice_level'], 'L3')
             self.assertTrue(nodes[k]['slice_proofs'])
             for thm in nodes[k]['slice_proofs'] + nodes[k]['related_contracts']:
@@ -131,7 +130,7 @@ class ContinuityTests(unittest.TestCase):
             self.assertEqual(nodes[k]['slice_level'], 'L0')
             self.assertFalse(nodes[k]['observed'])
         self.assertEqual(nodes['ingest']['slice_level'], 'L1')
-        self.assertEqual(nodes['heap']['slice_level'], 'L2')
+        self.assertEqual(nodes['heap']['slice_level'], 'L3')
         for k in ('stock', 'object', 'link', 'run'):
             self.assertEqual(nodes[k]['slice_level'], 'L4')
             self.assertTrue(nodes[k]['observed'])

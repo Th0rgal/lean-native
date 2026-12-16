@@ -49,10 +49,9 @@ host CPU hardware.
     The Wave 1 shims' slot types were read from each `@[extern]` declaration's impure signature in
     the 4.36 toolchain, the same signature `LCNFIngest` lowers the call site from.
   - The 11 `libleanshared` prototypes match the declarations `EmitC` emits for the same functions
-    (world tokens erased).
-  - `lean_native_rt_is_exclusive_obj` checks `!lean_is_scalar(a0) && lean_is_exclusive(a0)` before
-    reading `m_rc`, matching `OmniEval`'s `evalPrimOp .isShared` and `evalGuard .isUniqueObj` on
-    both heap pointers and tagged scalar immediates.
+    (world tokens erased), and `clang -O2 -DNDEBUG` lowers `runtime/lean_native_rt.c` faithfully to the
+    LLVM IR whose core `box`/`unbox`, `is_scalar`, tagged-scalar-safe `is_exclusive_obj`, and
+    `ctor_get_uint64`/`ctor_set_uint64` bodies are proved in `RuntimeShimLLVMProofs`.
 - **Not tested:** Concurrent multi-threaded `m_rc < 0` (`MT`) atomic reference-count transitions
   inside `OmniEval`, which models single-threaded positive reference counts (`rc ≥ 1`).
 
@@ -134,6 +133,11 @@ Checked directly in the pure Lean 4 kernel (`only [propext, Classical.choice, Qu
   `lowerModuleChecked_parse_pp`, `lowerDeclChecked_parse_pp`),
 - Closed `RuntimeAbi` registry uniqueness and fail-closed validation (`allRuntimeShimAbis_noDup`,
   `validateRuntimeShimCall_sound`, `validateRuntimeShimCall_rejects_bad_arity_and_ret`),
+- Interprocedural `ObjPipe` `ByteMem` (`HeapMemS`) simulation across internal scalar DAG callees and
+  parsed `<lean/lean.h>` core runtime shim LLVM IR (`pipeline_lower_sim_fn_obj_calls_mem`,
+  `sipRoundV1Boxed_emitted_llvm_bytemem_correct`, `rt_llvm_box_unbox_uint32_roundtrip`,
+  `rt_llvm_is_exclusive_obj_tagged_scalar_safe`, `rt_llvm_ctor_set_get_uint64_roundtrip`,
+  `rt_llvm_is_exclusive_unmasked_mutant_refuted`),
 - Two-sided mutant refutation (`forcedTrueGuardMutant_not_refines`),
 - External formal bisimulation bridges (`verification/lean-mlir-bridge` against `opencompl/lean-mlir`,
   `verification/lnsym-bridge` against `leanprover/LNSym`, and `verification/sail-riscv-bridge`

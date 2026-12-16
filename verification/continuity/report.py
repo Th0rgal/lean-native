@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 'ffe1a2c8f29dffc3f9849770d76ac4516a9a8ad8'
+BASE = 'fbaf0e1bfd7b84af12dba6e1cbbe0b807f5af9b9'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -111,6 +111,11 @@ CONTRACTS = {
               (PROOF + 'PipeLowerJP', 'pipeline_lower_sim_fnJ'),
               (CONT + 'EmitContinuity', 'superset_execFn_eq')],
     'heap': [(PROOF + 'ObjPipe', 'pipeline_lower_sim_fn_obj_mem'),
+             (CONT + 'ObjInterproc', 'pipeline_lower_sim_fn_obj_calls_mem'),
+             (CONT + 'RuntimeShimLLVMProofs', 'rt_llvm_box_unbox_uint32_roundtrip'),
+             (CONT + 'RuntimeShimLLVMProofs', 'rt_llvm_is_exclusive_obj_tagged_scalar_safe'),
+             (CONT + 'RuntimeShimLLVMProofs', 'rt_llvm_ctor_set_get_uint64_roundtrip'),
+             (CONT + 'RuntimeShimLLVMProofs', 'rt_llvm_is_exclusive_unmasked_mutant_refuted'),
              (CONT + 'TwoWordAdmission', 'twoBoxedWordAdmission'),
              (CONT + 'TwoWordAdmission', 'boxedTwoI64Body_omni_distinct'),
              (CONT + 'TwoWordAdmission', 'twoBoxedAliasedRc1_rejected')],
@@ -196,10 +201,12 @@ SLICE_INSTANCES = {
          'superset_execFn_eq from subOf to production selected module'],
     ),
     'heap': (
-        'L2',
-        [(CONT + 'SipRoundSlice', 'sipRoundV1Boxed_omni_distinct'),
+        'L3',
+        [(CONT + 'ObjInterproc', 'sipRoundV1Boxed_emitted_llvm_bytemem_correct'),
+         (CONT + 'SipRoundSlice', 'sipRoundV1Boxed_omni_distinct'),
          (CONT + 'SipRoundSlice', 'sipRoundV1Boxed_aliased_rc1_rejected')],
-        ['distinct rc=1 boxed UInt64 cells unboxed, freed, and freshly boxed in OmniEval',
+        ['distinct rc=1 boxed UInt64 cells unboxed, freed, and freshly boxed across internal scalar DAG calls in ByteMem (HeapMemS)',
+         'parsed Clang -O2 -DNDEBUG <lean/lean.h> box/unbox, is_exclusive, and ctor field shims verified in pure kernel',
          'aliased a0=a1=0 at rc=1 rejected both by pipeOwnAdm and OmniEval'],
     ),
     'attrs': (
@@ -249,10 +256,10 @@ EDGES = [
      'Pure-kernel lower_sim_callJ_closed + pipeline_lower_sim_fnJ + superset_execFn_eq', 'kernel', 'high',
      'Extend lowering simulation to recursive functions, closures, and mixed scalar/object calls.'),
     ('heap', ['cone'], 'Backend/RuntimeAbi', 'lookupRuntimeShim?', 'LNIR0 heap', 'ByteMem / execBlockBy',
-     'Boxed wrapper ownership/aliasing in OmniEval vs call-free ByteMem shim lowering',
-     'Pure-kernel sipRoundV1Boxed_omni_distinct + aliased rc=1 refutation; ByteMem restricted to call-free bodies',
+     'Boxed wrapper ByteMem HeapMemS across internal scalar DAG calls + parsed <lean/lean.h> shim IR',
+     'Pure-kernel sipRoundV1Boxed_emitted_llvm_bytemem_correct + RuntimeShimLLVMProofs + aliased rc=1 refutation',
      'runtime', 'high',
-     'Compose ObjPipe ByteMem shim simulation across internal scalar helper calls.'),
+     'Extend parsed C runtime shim proofs to recursive multi-field lean_dec_ref traversal.'),
     ('attrs', ['lower'], ATTRS, 'annotateExtAttrs', 'LLVM AST / execFn', 'annotated LLVM AST',
      'x86-64 narrow return/parameter and call conventions; unknown host rejected',
      'Pure-kernel emitExtAttr_continuity + callSiteExtAttrSafe_annotateExtAttrs', 'abi', 'high',
@@ -301,16 +308,6 @@ PROOF_GAP_LEDGER = [
         'blocking_tcb': 'frontend',
         'summary': 'Lean source elaboration remains trusted; .impure LCNF now has a big-step semantics (LCNFEval) with ingest_sound_final proving lowering preserves evaluation into OmniEval for the conforming fragment (witnessed end-to-end on inc64, del rejected), but the universal SipRound ingest instance and non-conforming inputs remain open.',
         'closure_criteria': 'Close InputsConform for production-ingested SipRound declarations and connect source elaboration to the LCNF value/heap model.',
-    },
-    {
-        'id': 'gap-boxed-shim-interproc-bytemem',
-        'boundaries': ['heap'],
-        'severity': 'high',
-        'current_level': 'L2',
-        'target_level': 'L3',
-        'blocking_tcb': 'runtime',
-        'summary': 'sipRoundV1Boxed_omni_distinct and aliased rc=1 rejection are proved at LNIR0/OmniEval (L2), while ObjPipe ByteMem shim lowering currently requires call-free entry bodies.',
-        'closure_criteria': 'Compose ObjPipe HeapMemS frame preservation across internal scalar helper calls so lowered ___boxed wrappers reach L3 ByteMem simulation.',
     },
     {
         'id': 'gap-general-clang-x86-translation-validation',
