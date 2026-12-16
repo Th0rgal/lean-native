@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = '483cd319a417bdd5c20866a5386c03d2be015cc9'
+BASE = 'b4aa7df51a7704424c9afeddc601687bd8157616'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -130,6 +130,13 @@ CONTRACTS = {
                (CONT + 'X86TranslationValidation', 'x86_linked_call_and_branch_tv_correct'),
                (CONT + 'X86TranslationValidation', 'x86_bad_reloc_mutant_refuted'),
                (CONT + 'X86TranslationValidation', 'x86_flip_cmov_mutant_refuted')],
+    'front': [(CONT + 'ExprToLCNFContinuity', 'rotl64Sip_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'sipRoundV0_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'sipRoundV1_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'rotl32Chacha_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'sipRoundV1_kernel_expr_to_x86_bytes_end_to_end'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_swapped_bvar_mutant_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_wrong_const_mutant_refuted')],
 }
 
 # Concrete discharged instance theorems & elaboration checks for the SipRound vertical slice.

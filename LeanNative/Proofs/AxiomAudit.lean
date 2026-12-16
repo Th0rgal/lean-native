@@ -1,5 +1,6 @@
 import Lean
 import LeanNative.Proofs.AxiomCone
+import LeanNative.Proofs.Continuity.ExprToLCNFContinuity
 import LeanNative.Proofs.RV32Leaf
 import LeanNative.Proofs.RV32Memory
 import LeanNative.Proofs.RV32Block
@@ -1883,6 +1884,13 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.x86_flip_cmov_mutant_refuted
   , ``LeanNative.Proofs.Continuity.x86_backward_call_and_branch_tv_correct
   , ``LeanNative.Proofs.Continuity.x86_underflow_target_pc_faults
+  , ``LeanNative.Proofs.Continuity.rotl64Sip_kernel_expr_correct
+  , ``LeanNative.Proofs.Continuity.sipRoundV0_kernel_expr_correct
+  , ``LeanNative.Proofs.Continuity.sipRoundV1_kernel_expr_correct
+  , ``LeanNative.Proofs.Continuity.rotl32Chacha_kernel_expr_correct
+  , ``LeanNative.Proofs.Continuity.sipRoundV1_kernel_expr_to_x86_bytes_end_to_end
+  , ``LeanNative.Proofs.Continuity.expr_swapped_bvar_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.expr_wrong_const_mutant_refuted
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj_mem
   , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp
