@@ -33,4 +33,5 @@ import LeanNative.Proofs.Continuity.AttrContinuity
 import LeanNative.Proofs.Continuity.EmitContinuity
 import LeanNative.Proofs.Continuity.TwoWordAdmission
 import LeanNative.Proofs.Continuity.SipRoundSlice
+import LeanNative.Proofs.Continuity.ZeroEmitCDispatch
 import LeanNative.Proofs.AxiomAudit

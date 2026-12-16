@@ -136,6 +136,7 @@ import LeanNative.Proofs.Continuity.AttrContinuity
 import LeanNative.Proofs.Continuity.EmitContinuity
 import LeanNative.Proofs.Continuity.TwoWordAdmission
 import LeanNative.Proofs.Continuity.SipRoundSlice
+import LeanNative.Proofs.Continuity.ZeroEmitCDispatch
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -1872,6 +1873,8 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj_mem
   , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp
+  , ``LeanNative.Proofs.Continuity.lnir_zero_emitc_dispatch_closed
+  , ``LeanNative.Proofs.Continuity.lnir_rejects_any_fallback
   ]
 
 /-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
