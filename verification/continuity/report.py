@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = '5dcfaa6dbcc4bc80ffa05413c4c98ff973405fd8'
+BASE = 'ffe1a2c8f29dffc3f9849770d76ac4516a9a8ad8'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -96,7 +96,9 @@ CONT = 'Proofs/Continuity/'
 
 # General conditional / compositional contracts (must all be registered in AxiomAudit.pureKernelTheorems).
 CONTRACTS = {
-    'ingest': [('Proofs/Ingest/IngestCert', 'ingest_validated_unique')],
+    'ingest': [('Proofs/Ingest/IngestCert', 'ingest_validated_unique'),
+               ('Proofs/Ingest/IngestSoundFinal', 'ingest_sound_final'),
+               (CONT + 'IngestEmitContinuity', 'lcnf_pipeline_emit_llvm_sim_fn')],
     'opt': [(PIPE, 'optimizeModuleCore_eq'),
             ('Proofs/Passes/InlComp', 'optimizeModule_modRefinesOn_own')],
     'cone': [(CONT + 'SelectionAndLookup', 'retained_lookup'),
@@ -156,9 +158,15 @@ CONTRACTS = {
 SLICE_INSTANCES = {
     'ingest': (
         'L1',
-        [('Proofs/Ingest/IngestCert', 'ingest_validated_unique')],
+        [('Proofs/Ingest/IngestCert', 'ingest_validated_unique'),
+         ('Proofs/Ingest/IngestSoundFinal', 'ingest_sound_final'),
+         (CONT + 'IngestEmitContinuity', 'lcnf_pipeline_emit_llvm_sim_fn'),
+         (CONT + 'IngestEmitContinuity', 'inc64_lcnf_emitted_end_to_end'),
+         (CONT + 'IngestEmitContinuity', 'del_lcnf_rejected_both')],
         ['live Elab.process + ingestLocalImpureModule == sipRoundRawModule (ContinuitySliceTests)',
-         'IngestCert.validateDecl = true across all 8 SipRound & SipMain declarations'],
+         'IngestCert.validateDecl = true across all 8 SipRound & SipMain declarations',
+         'LCNFEval -> OmniEval simulation: inc64 lcnf_pipeline_emit_llvm_sim_fn / inc64_lcnf_emitted_end_to_end',
+         'shallow Code.del rejected by lowerImpureCode (del_lcnf_rejected_both)'],
     ),
     'opt': (
         'L3',
@@ -224,8 +232,10 @@ EDGES = [
      'frontend', 'critical', 'Formalize Lean source-to-.impure LCNF operational semantics.'),
     ('ingest', ['lcnf'], INGEST, 'lowerImpureDecl', 'impureExt', 'LNIR0 / OmniEval',
      'Mangling, erased arguments, signatures, layouts, closed constants and failed declarations',
-     'IngestCert.validateDecl syntactic uniqueness check across all 8 SipRound decls', 'frontend', 'critical',
-     'Connect syntactic IngestCert normalizer to a formal .impure LCNF operational semantics.'),
+     'IngestCert.validateDecl syntactic uniqueness check across all 8 SipRound decls; '
+     'impure LCNF operational semantics (LCNFEval) with pure-kernel ingest_sound_final, '
+     'lcnf_pipeline_emit_llvm_sim_fn, inc64_lcnf_emitted_end_to_end', 'frontend', 'critical',
+     'Connect ingest_sound_final to production-ingested SipRound declarations and widen the conforming fragment.'),
     ('opt', ['ingest'], PIPE, 'optimizeModuleCore', 'LNIR0 / OmniEval', 'optimized LNIR0 / OmniEval',
      'ExtRename, ExtNorm, ExtOwnSig, ExternDet, pipeOwnOK, pipeOwnAdm and ObsClosed',
      'Pure-kernel optimizeModule_modRefinesOn_own instantiated on sipRoundRawModule', 'kernel', 'high',
@@ -289,8 +299,8 @@ PROOF_GAP_LEDGER = [
         'current_level': 'L0/L1',
         'target_level': 'L3',
         'blocking_tcb': 'frontend',
-        'summary': 'No formal operational semantics in Lean 4 for Lean source elaboration or .impure LCNF; IngestCert validates syntactic 1-to-1 lowering uniqueness (L1) but not semantic preservation from source.',
-        'closure_criteria': 'Define an executable/relational .impure LCNF semantics for the pure/IO subset and prove IngestCert.normDecl preserves evaluation into LNIR0.OmniEval.',
+        'summary': 'Lean source elaboration remains trusted; .impure LCNF now has a big-step semantics (LCNFEval) with ingest_sound_final proving lowering preserves evaluation into OmniEval for the conforming fragment (witnessed end-to-end on inc64, del rejected), but the universal SipRound ingest instance and non-conforming inputs remain open.',
+        'closure_criteria': 'Close InputsConform for production-ingested SipRound declarations and connect source elaboration to the LCNF value/heap model.',
     },
     {
         'id': 'gap-boxed-shim-interproc-bytemem',
