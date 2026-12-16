@@ -569,15 +569,20 @@ def validate_zero_emitc_lnir_artifact() -> dict:
             raise ValueError('expected unique occurrence of 29-byte l_sipRoundV1 machine sequence in lnir ELF')
         if elf_bytes[idx + 24] != 0x11:
             raise ValueError(f'lnir ELF byte 24 of <l_sipRoundV1> is {elf_bytes[idx + 24]:#x}, expected 0x11')
+        _, lean_main_bytes, _ = parse_objdump_fn_bytes_and_relocs(out_bin, '_lean_main')
+        main_elf_off = elf_bytes.find(lean_main_bytes)
+        if main_elf_off < 0:
+            raise ValueError('could not locate <_lean_main> .text bytes in final lnir ELF')
         rot_sites = []
-        pos = elf_bytes.find(b'\xc1\xe2\x11')
-        while pos >= 0:
-            rot_sites.append(pos)
-            pos = elf_bytes.find(b'\xc1\xe2\x11', pos + 1)
+        for pat in (b'\x48\xc1\xe0\x11', b'\xc1\xe2\x11', b'\x48\xc1\xc0\x11'):
+            sub = lean_main_bytes.find(pat)
+            while sub >= 0:
+                rot_sites.append(main_elf_off + sub + len(pat) - 1)
+                sub = lean_main_bytes.find(pat, sub + 1)
         if not rot_sites:
-            raise ValueError('no inlined rot-17 (shl $0x11,%edx) site found in the lnir ELF')
+            raise ValueError('no inlined rot-17 immediate site found inside <_lean_main> in the lnir ELF')
         for site in rot_sites:
-            elf_bytes[site + 2] = 0x12
+            elf_bytes[site] = 0x12
         mutant_elf = keep_dir / 'pure_sip_lnir_rot18_mutant'
         mutant_elf.write_bytes(bytes(elf_bytes))
         mutant_elf.chmod(0o755)
