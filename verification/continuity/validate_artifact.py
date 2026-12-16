@@ -457,7 +457,9 @@ def validate_zero_emitc_lnir_artifact() -> dict:
     sip = (ROOT / report.SIP).read_text(encoding='utf-8')
     program = sip + (
         '\ndef main (args : List String) : IO UInt32 := do\n'
-        '  let x : UInt64 := if args.isEmpty then 1 else 2\n'
+        '  let x : UInt64 := match args with\n'
+        '    | [] => 1\n'
+        '    | _ :: _ => 2\n'
         '  return ((sipRoundV1 x 2) % 251).toUInt32\n'
     )
     program_sha256 = hashlib.sha256(program.encode('utf-8')).hexdigest()
@@ -522,6 +524,13 @@ def validate_zero_emitc_lnir_artifact() -> dict:
         for sym in ('_lean_main', 'l_sipRoundV1', 'l_rotl64Sip'):
             if lnir_syms.get(sym) != 'T':
                 raise ValueError(f'lnir.o missing exact T {sym}: {lnir_syms}')
+        lnir_undef_lean = [
+            line.split()[-1]
+            for line in subprocess.check_output(['nm', '-u', str(lnir_o_path)], text=True).splitlines()
+            if line.split() and line.split()[-1].startswith('l_')
+        ]
+        if lnir_undef_lean:
+            raise ValueError(f'lnir.o calls external stock-EmitC Lean symbols: {lnir_undef_lean}')
         driver_syms: dict[str, str] = {}
         for line in subprocess.check_output(['nm', str(driver_o_path)], text=True).splitlines():
             parts = line.split()
@@ -595,6 +604,8 @@ def validate_zero_emitc_lnir_artifact() -> dict:
         'stock_o_linked': False,
         'driver_main_o_linked': True,
         'link_inputs': ['driver_main.o', 'lnir.o'],
+        'shared_runtime_libs': ['libleanshared.so'],
+        'undefined_lean_fn_symbols': [],
         'compiled_decls': compiled_decls,
         'compiled_decl_count': len(compiled_decls),
         'lnir_o_t_symbols': ['_lean_main', 'l_sipRoundV1', 'l_rotl64Sip'],
