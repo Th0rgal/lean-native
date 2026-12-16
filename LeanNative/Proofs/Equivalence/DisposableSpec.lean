@@ -1,4 +1,3 @@
-import Std.Tactic.BVDecide
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 import LeanNative.Semantics.HeapAndPrim
@@ -17,7 +16,7 @@ Implements Tacit Research's Disposable Intermediate Specification pattern:
   2. `SatisfiesOn progOpt Admitted cOpt Phi` (`cOpt |= Phi`)
   3. `PhiDetObsOn Admitted Phi` (`Phi` uniquely determines `observe roots v h'`)
 - Then `equiv_of_disposable_spec` proves `EquivOn progRef progOpt Admitted cRef cOpt`
-  (`RefinesOn` in BOTH directions) in the pure Lean 4 kernel (`0 bv_decide`, `0 sorryAx`),
+  (`RefinesOn` in BOTH directions) in the pure Lean 4 kernel (`0 sorryAx`),
   with `Phi` completely erased from the final theorem statement — **`Phi` never enters the TCB**!
 -/
 
@@ -149,7 +148,24 @@ private theorem diffSquares_algebra_ref (a b : BitVec 64) :
 
 private theorem diffSquares_algebra_opt (a b : BitVec 64) :
     (a * b) <<< (2#64 &&& 63#64) = 4#64 * a * b := by
-  bv_decide
+  have h2 : (2#64 &&& 63#64) = (2 : BitVec 64) := by decide
+  rw [h2]
+  have hsh : (a * b) <<< (2 : BitVec 64) = BitVec.ofNat 64 ((a * b).toNat <<< 2) := rfl
+  rw [hsh]
+  have h4 : (4#64 : BitVec 64) = BitVec.ofNat 64 4 := rfl
+  rw [h4]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (show 4 < 2^64 from by decide)]
+  rw [Nat.shiftLeft_eq]
+  have hpow : (2:Nat)^2 = 4 := rfl
+  rw [hpow]
+  have hL : (a.toNat * b.toNat % 2^64) * 4 % 2^64 = a.toNat * b.toNat * 4 % 2^64 := by
+    rw [← Nat.mod_mul_mod (a.toNat * b.toNat) 4 (2^64)]
+  have hR : (4 * a.toNat % 2^64 * b.toNat) % 2^64 = a.toNat * b.toNat * 4 % 2^64 := by
+    rw [Nat.mod_mul_mod (4 * a.toNat) b.toNat (2^64), Nat.mul_assoc 4 a.toNat b.toNat,
+        Nat.mul_comm 4 (a.toNat * b.toNat)]
+  rw [hL, hR]
 
 theorem diffSquares_equiv_via_phi :
     EquivOn {} {} AdmittedPair64 diffSquaresRefCode diffSquaresOptCode := by

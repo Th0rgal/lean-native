@@ -146,8 +146,8 @@ and two-sided mutant theorems, enforcing:
 - `0 sorryAx`
 - `0 native_decide` (`Lean.ofReduceBool`, `Lean.ofReduceNat`, `._native.native_decide.*`)
 - `0 Lean.trustCompiler`
-- Disjoint accounting between pure-kernel theorems (`only [propext, Classical.choice, Quot.sound]`)
-  and `bv_decide` LRAT-certificate theorems (`._native.bv_decide.ax_*`, line-locked in `TRUSTED.md`).
+- Every registered theorem lives in `pureKernelTheorems` and must depend only on
+  `[propext, Classical.choice, Quot.sound]`; the audit fails closed on any other axiom.
 - A direct `ConstantInfo` cone walk from the registered theorems, as defence in depth. It is
   complementary to `Lean.collectAxioms`: in v4.36 `CollectAxioms.collect` already enters definition,
   theorem and opaque values and the axiom summaries of imported modules. The collector loops stay
@@ -169,7 +169,7 @@ namespace LeanNative.Proofs
 
 open Lean Elab Command
 
-/-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]` (0 `bv_decide`). -/
+/-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]`. -/
 def pureKernelTheorems : List Name :=
   [ ``LeanNative.RV32Leaf.alu_return
   , ``LeanNative.RV32Block.validate
@@ -1875,11 +1875,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp
   , ``LeanNative.Proofs.Continuity.lnir_zero_emitc_dispatch_closed
   , ``LeanNative.Proofs.Continuity.lnir_rejects_any_fallback
-  ]
-
-/-- Theorems allowed to use standard axioms plus `bv_decide` LRAT certificate axioms (`._native.bv_decide.*`). -/
-def bvDecideTheorems : List Name :=
-  [ ``LeanNative.Proofs.xorSwapFirstCode_correct
+  , ``LeanNative.Proofs.xorSwapFirstCode_correct
   , ``LeanNative.Proofs.safeSDiv1_eq_evalPrimOp
   , ``LeanNative.Proofs.safeSRem1_eq_evalPrimOp
   , ``LeanNative.Proofs.loweredInc64_omni_sound
@@ -1956,20 +1952,10 @@ elab "#verify_lean_native_axioms" : command => do
         throwError "[AxiomAudit] dynamic write theorem {thm} depends on {ax}"
       if !allowedPureAxioms.contains ax then
         throwError "[AxiomAudit] pure-kernel theorem {thm} depends on non-standard axiom {ax}"
-  for thm in bvDecideTheorems do
-    if seen.contains thm then
-      throwError "[AxiomAudit] duplicate theorem {thm}"
-    seen := thm :: seen
-    if !env.contains thm then
-      throwError "[AxiomAudit] missing theorem {thm}"
-    let axs ← liftCoreM <| Lean.collectAxioms thm
-    for ax in axs do
-      if !isAllowedBvDecideAxiom ax then
-        throwError "[AxiomAudit] bv_decide theorem {thm} depends on forbidden axiom {ax}"
-  let coneVs := auditCone env (pureKernelTheorems ++ bvDecideTheorems)
+  let coneVs := auditCone env pureKernelTheorems
   unless coneVs.isEmpty do
     throwError "[AxiomAudit] cone audit rejected {coneVs.length} reachable constant(s): {renderConeViolations coneVs}"
-  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems + {bvDecideTheorems.length} bv_decide-LRAT theorems (0 sorryAx, 0 native_decide, 0 trustCompiler) + cone audit (defence in depth) over type/value/ctor/rec edges"
+  logInfo m!"[AxiomAudit] Verified {pureKernelTheorems.length} pure-kernel theorems (0 sorryAx, 0 native_decide, 0 trustCompiler) + cone audit (defence in depth) over type/value/ctor/rec edges"
 
 #verify_lean_native_axioms
 

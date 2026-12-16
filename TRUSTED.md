@@ -112,43 +112,10 @@ host CPU hardware.
   inductive reaching it through its constructor list. A regression smoke test also checks that the
   walk reaches it from the inductive's recursor; this does not isolate the `recInfo.all` edge,
   because the recursor's type already names the inductive.
-- **Trusted:** The axiom is a test fixture only. It is not in `pureKernelTheorems` or
-  `bvDecideTheorems`, and no shipped or registered declaration depends on it.
+- **Trusted:** The axiom is a test fixture only. It is not in `pureKernelTheorems`,
+  and no shipped or registered declaration depends on it.
 - **Not tested:** Nothing beyond the probes above; the fixture is not imported by
   `LeanNative` or `LeanNativeProofs`.
-
-## Bitvector SAT + LRAT kernel certificates (`bv_decide`)
-
-### `lnir_wp`, lowering, Two-Mode Equivalence witnesses, word peepholes, and `VeIR` leaf LLVM proofs
-
-`LeanNative/Proofs/WP.lean`, 97 lines\
-`LeanNative/Proofs/IngestAndLoweringProofs.lean`, 405 lines\
-`LeanNative/Proofs/Equivalence/CutpointSim.lean`, 196 lines\
-`LeanNative/Proofs/Equivalence/DisposableSpec.lean`, 218 lines\
-`LeanNative/Proofs/Passes/PassProofsAndMutants.lean`, 692 lines\
-`LeanNative/Proofs/VeIRValidatorProofs.lean`, 232 lines
-
-- **Does:**
-  - `WP.lean` defines the `lnir_wp` weakest-precondition tactic over `OmniEval`.
-  - `IngestAndLoweringProofs.lean` proves `LLVMLower` roundtrip soundness, runtime-ABI uniqueness,
-    shift/division/signed-division lowering equivalence, lexical `jp` scoping, 1-to-1 `LCNF -> LNIR0`
-    lowering soundness, and two-sided pre-mutation `guard` refinement vs. `forcedTrueGuardMutant` refutation.
-  - `CutpointSim.lean` & `DisposableSpec.lean` prove the pure-kernel Cutpoint Simulation and
-    Disposable Intermediate Specification `Phi` (`equiv_of_disposable_spec`) harnesses plus concrete
-    64-bit `bv_decide` witnesses (`hashConeOpt_refines_parametric`, `diffSquares_equiv_via_phi`).
-  - `PassProofsAndMutants.lean` proves pass soundness across `InlineCases`, `UnboxScalarTuple`,
-    `PerceusReuse`, `WordPeephole` (`bv_decide` strength-reduction & bitwise identities), composed
-    multi-pass `RefinesOn.trans`, and two-sided `aliasedReuseMutant_not_refines`.
-  - `VeIRValidatorProofs.lean` proves `VeIRValidator ↔ LLVMAst.stepInstr` instruction agreement,
-    symbolic `bv_decide` leaf `LLVMFn` refinement, and `veir_unmaskedShiftMutant_not_refines`.
-- **Trusted:** Lean 4.36's `bv_decide` LRAT certificate checker (`Lean.Elab.Tactic.BVDecide`),
-  which checks the SAT solver's unsatisfiability proof in Lean and records a scoped
-  `._native.bv_decide.ax_*` kernel axiom (`0 Lean.ofReduceBool`, `0 Lean.trustCompiler`).
-  `LeanNative/Proofs/AxiomAudit.lean` (`#verify_lean_native_axioms`) separates `pureKernelTheorems`
-  (`only [propext, Classical.choice, Quot.sound]`, including `equiv_of_disposable_spec`,
-  `cutpoint_extern_call_step`, `aliasedReuseMutant_not_refines`, and `veir_unmaskedShiftMutant_not_refines`)
-  from `bvDecideTheorems` so `bv_decide` usage is explicitly accounted for per theorem.
-- **Not tested:** Bitwidths beyond 64 bits (excluded from Core `LNIR0` scalar types by design).
 
 ## Not trusted
 

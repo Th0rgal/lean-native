@@ -23,7 +23,7 @@ Five implementation mutants are refuted against the same contracts
 
 Every candidate runs the LLVM evaluator (`execInstrsBy`) on the emitted
 instructions; the proofs simulate those runs lane by lane. All theorems are
-pure-kernel (no `bv_decide`, no `native_decide`): the shift-lane identity
+pure-kernel (no `native_decide`): the shift-lane identity
 `shiftLane_facts` is proved bit by bit (`shlLane`, `lshrLane`, `ashrLane`,
 `signExtendTo64_eq`).
 -/

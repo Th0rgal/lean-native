@@ -1,7 +1,9 @@
 import copy
 import hashlib
+from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -210,6 +212,52 @@ class ContinuityTests(unittest.TestCase):
         for gap in out['proof_gap_ledger']:
             self.assertIn(gap['severity'], ('critical', 'high'))
             self.assertTrue(gap['closure_criteria'])
+
+    def test_trust_ratchet_blocks_growth(self):
+        self.assertEqual(report.TRUST_RATCHET, {
+            'max_bv_decide_theorems': 0,
+            'max_trusted_sections': 3,
+            'max_trusted_subsections': 5,
+            'max_trusted_file_entries': 6,
+            'max_open_gaps': 5,
+        })
+        counts = report.trust_ratchet_counts()
+        self.assertEqual(counts['bv_decide_theorems'], 0)
+        self.assertEqual(counts['trusted_sections'], report.TRUST_RATCHET['max_trusted_sections'])
+        self.assertEqual(counts['trusted_subsections'], report.TRUST_RATCHET['max_trusted_subsections'])
+        self.assertEqual(counts['trusted_file_entries'], report.TRUST_RATCHET['max_trusted_file_entries'])
+        self.assertEqual(counts['open_gaps'], report.TRUST_RATCHET['max_open_gaps'])
+        data = report.report()
+        report.validate(data)
+        for metric in ('bv_decide_theorems', 'trusted_sections', 'trusted_subsections',
+                       'trusted_file_entries', 'open_gaps'):
+            bad = dict(counts, **{metric: counts[metric] + 1})
+            with self.subTest(metric=metric), patch.object(report, 'trust_ratchet_counts', return_value=bad):
+                with self.assertRaisesRegex(ValueError, 'TRUST_RATCHET'):
+                    report.validate(data)
+        more_gaps = copy.deepcopy(data)
+        more_gaps['proof_gap_ledger'].append(dict(data['proof_gap_ledger'][0], id='gap-extra'))
+        with self.assertRaisesRegex(ValueError, 'TRUST_RATCHET'):
+            report.validate(more_gaps)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            for rel in (*report.BV_DECIDE_FORBIDDEN_FILES, 'TRUSTED.md'):
+                dst = tmp_root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text((report.ROOT / rel).read_text(encoding='utf-8'), encoding='utf-8')
+            for rel, snippet in (
+                ('LeanNative/Proofs/AxiomAudit.lean', '\ndef bvDecideTheorems : List Name := [``foo]\n'),
+                ('LeanNative/Proofs/AxiomCone.lean', '\n-- re-admit _native.bv_decide.ax_1\n'),
+                ('turbo-lean.toml', '\nallow = ["*._native.bv_decide.ax_*"]\n'),
+            ):
+                orig = (tmp_root / rel).read_text(encoding='utf-8')
+                try:
+                    (tmp_root / rel).write_text(orig + snippet, encoding='utf-8')
+                    with patch.object(report, 'ROOT', tmp_root):
+                        with self.assertRaisesRegex(ValueError, 'TRUST_RATCHET'):
+                            report.validate(data)
+                finally:
+                    (tmp_root / rel).write_text(orig, encoding='utf-8')
 
 
 if __name__ == '__main__':

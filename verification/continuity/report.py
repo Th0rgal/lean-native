@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 'e5a6b852a1c02523322f1a6c7e44185fbe51f1ca'
+BASE = 'd61b4f76a7a61768ba3673b7b39f71764f17e1d8'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -82,7 +82,7 @@ def program():
     return data
 
 
-TREE = '788f178666e312c7b02c9799798ca3213fad688d3e304875ca12fb6a6c0f2b94'
+TREE = '44b3cb86d0924bbb359c32e060aafb40d6309eaa04181d4bc4b0ce6f3bc9b775'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -415,8 +415,58 @@ L3_CHAIN = ['opt', 'cone', 'lower', 'attrs', 'print']
 L4_ONLY_NODES = ('stock', 'object', 'link', 'run')
 NEVER_VERIFIED_FRONTEND = ('front', 'lcnf')
 
+# Monotonic TCB ratchet: trust may shrink, never grow. Any change must tighten or justify these.
+TRUST_RATCHET = {
+    'max_bv_decide_theorems': 0,
+    'max_trusted_sections': 3,
+    'max_trusted_subsections': 5,
+    'max_trusted_file_entries': 6,
+    'max_open_gaps': 5,
+}
+
+BV_DECIDE_FORBIDDEN_FILES = (
+    'LeanNative/Proofs/AxiomAudit.lean',
+    'LeanNative/Proofs/AxiomCone.lean',
+    'turbo-lean.toml',
+)
+
+
+def trust_ratchet_counts():
+    """Measure current trust surface so `validate` can reject TCB growth fail-closed."""
+    bv_tokens = 0
+    for rel in BV_DECIDE_FORBIDDEN_FILES:
+        txt = (ROOT / rel).read_text(encoding='utf-8')
+        bv_tokens += len(re.findall(r'bvDecideTheorems|_native\.bv_decide', txt))
+    trusted_text = (ROOT / 'TRUSTED.md').read_text(encoding='utf-8')
+    if '\n## Not trusted\n' not in trusted_text:
+        raise ValueError('TRUSTED.md missing ## Not trusted boundary heading for TRUST_RATCHET')
+    trusted_body = trusted_text.split('\n## Not trusted\n', 1)[0]
+    trusted_sections = [ln for ln in trusted_body.splitlines() if ln.startswith('## ')]
+    trusted_subsections = [ln for ln in trusted_body.splitlines() if ln.startswith('### ')]
+    trusted_file_entries = re.findall(r'^`[^`]+`,\s+\d+\s+lines\b', trusted_body, re.M)
+    return {
+        'bv_decide_theorems': bv_tokens,
+        'trusted_sections': len(trusted_sections),
+        'trusted_subsections': len(trusted_subsections),
+        'trusted_file_entries': len(trusted_file_entries),
+        'open_gaps': len(PROOF_GAP_LEDGER),
+    }
+
 
 def validate(data):
+    ratchet = trust_ratchet_counts()
+    for metric, limit_key in (
+        ('bv_decide_theorems', 'max_bv_decide_theorems'),
+        ('trusted_sections', 'max_trusted_sections'),
+        ('trusted_subsections', 'max_trusted_subsections'),
+        ('trusted_file_entries', 'max_trusted_file_entries'),
+    ):
+        if ratchet[metric] > TRUST_RATCHET[limit_key]:
+            raise ValueError(f"{metric} count {ratchet[metric]} exceeds TRUST_RATCHET ({TRUST_RATCHET[limit_key]})")
+    open_gaps = max(ratchet['open_gaps'], len(data['proof_gap_ledger']))
+    if open_gaps > TRUST_RATCHET['max_open_gaps']:
+        raise ValueError(f"open gap count {open_gaps} exceeds TRUST_RATCHET ({TRUST_RATCHET['max_open_gaps']})")
+
     nodes = data['boundaries']
     if {k: n['upstream'] for k, n in nodes.items()} != PARENTS:
         raise ValueError('changed production dependencies')

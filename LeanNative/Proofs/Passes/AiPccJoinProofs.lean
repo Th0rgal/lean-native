@@ -5,7 +5,7 @@ import LeanNative.Proofs.Passes.AiPccProofs
 /-!
 # Soundness of `AiPcc` at `LNIR0` join points (`LeanNative.Proofs.Passes.AiPccJoinProofs`)
 
-Kernel-checked (`0 sorryAx`, `0 native_decide`, `0 bv_decide`) theorems for
+Kernel-checked (`0 sorryAx`, `0 native_decide`, ordinary kernel axioms only) theorems for
 `LeanNative.Analysis.AiPccJoin`, stated against the clean-room `OmniEval` big-step semantics:
 
 * `ana_sound`: if the single-pass checker accepts `c` (returning the guard-elided `c'`) under a

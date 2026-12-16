@@ -7,10 +7,6 @@ open Lean
 def allowedPureAxioms : List Name :=
   [``propext, ``Classical.choice, ``Quot.sound]
 
-def isAllowedBvDecideAxiom (ax : Name) : Bool :=
-  allowedPureAxioms.contains ax ||
-  ((ax.toString.splitOn "._native.bv_decide.").length > 1)
-
 /-- Module roots shipped with the toolchain distribution. Constants defined in these modules are
 accepted at the boundary and not traversed into; everything else (this repository's own modules,
 and locally elaborated constants, whose module index is `none`) is walked and screened. The
@@ -46,11 +42,11 @@ def screenExecutable (env : Environment) (ci : ConstantInfo) : Option String :=
 
 /-- Axiom-grade screening, applied wherever the cone walk reaches a constant, including inside
 opaque and theorem values. This duplicates the collector's own traversal (defence in depth).
-Only the registered pure axioms and the LRAT certificate pattern are admitted. -/
+Only the registered pure axioms are admitted. -/
 def screenAxiomGrade (ci : ConstantInfo) : Option String :=
   match ci with
   | .axiomInfo v =>
-    if allowedPureAxioms.contains v.name || isAllowedBvDecideAxiom v.name then none
+    if allowedPureAxioms.contains v.name then none
     else some "unregistered axiom-grade declaration"
   | _ => none
 

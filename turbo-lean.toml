@@ -21,11 +21,8 @@ forbid_namespaces = [
   "LNSym",
 ]
 
-# `bv_decide` LRAT-certificate axioms, already trusted and line-locked in TRUSTED.md
-# ("Bitvector SAT + LRAT kernel certificates") and checked per theorem by
-# LeanNative/Proofs/AxiomAudit.lean. The cache producer's kernel gate needs them listed.
 [axioms]
-allow = ["*._native.bv_decide.ax_*"]
+allow = []
 
 # Test modules assert over the environment with top-level `run_cmd`; turbo-lean builds them
 # (never cached) instead of refusing them. Only listed modules may import them.

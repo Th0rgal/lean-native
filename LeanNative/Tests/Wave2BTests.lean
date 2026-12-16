@@ -19,7 +19,7 @@ Exercises at compile time via `#guard`:
 3. `BuildExe.stripOverriddenCDefs` C definition body stripping (preventing intra-TU C inlining and
    macOS duplicate symbols) and fail-closed `--lto` validation.
 4. Offline `Optimize` fail-closed `<1 ms` `FastCheck` filter, call-expanding Stage-1 `@[csimp]` pure-Lean
-   renderer, Stage-2/3 `private theorem` `bv_decide` renderer, and fail-closed `parseBenchStdout`.
+   renderer, Stage-2/3 `private theorem` certificate renderer, and fail-closed `parseBenchStdout`.
 -/
 
 namespace LeanNative.Tests.Wave2B

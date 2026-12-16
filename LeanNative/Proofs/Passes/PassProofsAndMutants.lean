@@ -1,4 +1,3 @@
-import Std.Tactic.BVDecide
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 import LeanNative.Transform.InlineCases
@@ -22,7 +21,7 @@ Kernel-checked theorems (`0 sorryAx`, `0 native_decide`, `0 trustCompiler`) veri
 3. **Pass 3 (`PerceusReuse`)**: RC borrow pair cancellation (`rcBorrowCancel_refines`) & Perceus
    `rc == 1` `reuse` soundness (`perceusSafeUpdate_refines`), paired with the two-sided
    `aliasedReuseMutant` (`aliasedReuseMutant_not_refines`).
-4. **Pass 4 (`WordPeephole`)**: `bv_decide` algebraic, bitwise, and power-of-2 strength-reduction theorems
+4. **Pass 4 (`WordPeephole`)**: pure-kernel algebraic, bitwise, and power-of-2 strength-reduction theorems
    (`peephole_mul8_eq_shl3`, `peephole_udiv8_eq_lshr3`, `peephole_urem8_eq_band7`, `peephole_xor_cancel_right`,
    `peephole_not_not_neg_neg`) + sequential multi-pass composition (`multiPassPipeline_refines`) via `RefinesOn.trans`!
 -/
@@ -490,27 +489,69 @@ theorem perceusInPlaceExec_refines (prog : ProgEnv) :
                 simp [ObsEquiv, observe, denote, denoteAux, denoteListAux, Heap.lookup?]
               exact hObs _ _ _ _ hObsEq hQ
 
-/-! ## Pass 4: `bv_decide` Word Peephole & Full Executable `Transform.optimizeModule` 4-Pass Pipeline -/
+/-! ## Pass 4: Pure-Kernel Word Peephole & Full Executable `Transform.optimizeModule` 4-Pass Pipeline -/
 
 theorem peephole_mul8_eq_shl3 (x : BitVec 64) :
     x * 8#64 = x <<< (3#64 &&& 63#64) := by
-  bv_decide
+  have h3 : (3#64 &&& 63#64) = (3 : BitVec 64) := by decide
+  rw [h3]
+  have hsh : x <<< (3 : BitVec 64) = BitVec.ofNat 64 (x.toNat <<< 3) := rfl
+  rw [hsh]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul]
+  change x.toNat * (8#64).toNat % 2^64 = (x.toNat <<< 3) % 2^64
+  have h8 : (8#64).toNat = 8 := by decide
+  rw [Nat.shiftLeft_eq, h8]
 
 theorem peephole_udiv8_eq_lshr3 (x : BitVec 64) :
     (if (8#64 == 0#64) = true then 0#64 else x / 8#64) = x >>> (3#64 &&& 63#64) := by
-  bv_decide
+  have h8 : (8#64 == 0#64) = false := by decide
+  rw [h8]
+  have h3 : (3#64 &&& 63#64) = (3 : BitVec 64) := by decide
+  rw [h3]
+  have hsh : x >>> (3 : BitVec 64) = BitVec.ofNat 64 (x.toNat >>> 3) := by
+    apply BitVec.eq_of_toNat_eq
+    have h1 : x >>> (3 : BitVec 64) = BitVec.ushiftRight x 3 := rfl
+    rw [h1]
+    have h2 : (BitVec.ushiftRight x 3).toNat = x.toNat >>> 3 := BitVec.toNat_ushiftRight x 3
+    rw [h2, BitVec.toNat_ofNat]
+    have hx := x.isLt
+    have hle : x.toNat >>> 3 < 2^64 := by
+      rw [Nat.shiftRight_eq_div_pow]
+      exact Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hx
+    rw [Nat.mod_eq_of_lt hle]
+  rw [hsh]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_udiv]
+  change x.toNat / (8#64).toNat = (x.toNat >>> 3) % 2^64
+  have h8' : (8#64).toNat = 8 := by decide
+  rw [h8', Nat.shiftRight_eq_div_pow]
+  have hx := x.isLt
+  have hlt : x.toNat / 8 < 2^64 := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hx
+  rw [Nat.mod_eq_of_lt hlt]
 
 theorem peephole_urem8_eq_band7 (x : BitVec 64) :
     (if (8#64 == 0#64) = true then x else x % 8#64) = x &&& 7#64 := by
-  bv_decide
+  have h8 : (8#64 == 0#64) = false := by decide
+  rw [h8]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_umod, BitVec.toNat_and]
+  change x.toNat % (8#64).toNat = x.toNat &&& (7#64).toNat
+  have h8' : (8#64).toNat = 8 := by decide
+  have h7' : (7#64).toNat = 2^3 - 1 := by decide
+  rw [h8', h7', Nat.and_two_pow_sub_one_eq_mod]
 
 theorem peephole_xor_cancel_right (x y : BitVec 64) :
     (x ^^^ y) ^^^ y = x := by
-  bv_decide
+  simp [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
 theorem peephole_not_not_neg_neg (x : BitVec 64) :
     ~~~(~~~x) = x ∧ -(-x) = x := by
-  constructor <;> bv_decide
+  constructor
+  · simp
+  · simp
 
 /-- End-to-end sequential pass composition (`InlineCases -> WordPeephole`) via `RefinesOn.trans`! -/
 def callerCtorCasesPeepholeOpt : Code :=
@@ -557,7 +598,17 @@ theorem callerCtorCasesOpt_to_peephole :
             have h5L : ((((env.bind 10 (.word .i64 x)).bind 11 (.word .i64 (x + x))).bind 2 (.word .i64 (x + x))).bind 5 (.word .i64 (x + x))).lookup? 5 =
                 some (.word .i64 (x + x)) := rfl
             rw [h5L] at hR5; injection hR5 with ev5; subst ev5
-            have hShl1 : x + x = x <<< (1#64 &&& 63#64) := by bv_decide
+            have hShl1 : x + x = x <<< (1#64 &&& 63#64) := by
+              have h1 : (1#64 &&& 63#64) = (1 : BitVec 64) := by decide
+              rw [h1]
+              have hsh : x <<< (1 : BitVec 64) = BitVec.ofNat 64 (x.toNat <<< 1) := rfl
+              rw [hsh]
+              apply BitVec.eq_of_toNat_eq
+              rw [BitVec.toNat_add]
+              change (x.toNat + x.toNat) % 2^64 = (x.toNat <<< 1) % 2^64
+              rw [Nat.shiftLeft_eq]
+              have hx := x.isLt
+              omega
             rw [hShl1] at hQ5 hWf5
             unfold callerCtorCasesPeepholeOpt
             apply OmniEval.letLit
