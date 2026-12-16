@@ -41,11 +41,11 @@ def instrInSubset : LLVMInstr → Bool
   | .icmp _ _ (.int _) a b => operandInSubset a && operandInSubset b
   | .select _ c (.int _) t e =>
       operandInSubset c && operandInSubset t && operandInSubset e
-  | .call _ (.int _) _ args _ => args.all fun p =>
+  | .call _ (.int _) _ args _ _ _ => args.all fun p =>
       match p.1 with
       | .int _ => operandInSubset p.2
       | _ => false
-  | .call _ .void _ args _ => args.all fun p =>
+  | .call _ .void _ args _ _ _ => args.all fun p =>
       match p.1 with
       | .int _ => operandInSubset p.2
       | _ => false

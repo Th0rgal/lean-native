@@ -14,3 +14,4 @@ import LeanNative.Tests.TelemetryTests
 import LeanNative.Tests.ContinuitySliceTests
 import LeanNative.Tests.ZeroEmitCLnirSpecLock
 import LeanNative.Tests.ZeroBvSpecLock
+import LeanNative.Tests.CallSiteExtAttrSpecLock

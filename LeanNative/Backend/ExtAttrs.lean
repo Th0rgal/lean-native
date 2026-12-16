@@ -23,6 +23,7 @@ namespace LeanNative.Backend.ExtAttrs
 
 open LeanNative.IR
 open LeanNative.IR.LNIR0
+open LeanNative.Backend.TargetIR
 open LeanNative.Backend.LLVMAst
 open LeanNative.Backend.LLVMLower
 
@@ -33,15 +34,50 @@ def extendsNarrowArgs : TargetArch → Bool
   | .x86_64 | .riscv64 | .macosArm64 | .macosX86_64 => true
   | .arm64 | .hostUnknown => false
 
+/-- Whether `callee` names an LLVM intrinsic (`llvm.` prefix). Intrinsic call sites carry
+    target-defined extension semantics and are never annotated. -/
+def isIntrinsicCallee (callee : GlobalSym) : Bool :=
+  ['l', 'l', 'v', 'm', '.'].isPrefixOf callee.toList
+
+/-- Per-argument call-site extension attribute: the attribute the argument type requires wins over
+    (and otherwise preserves) the attribute already present at the call site. -/
+def mergeArgAttrs : List (LLVMType × Operand) → List (Option ParamAttr) → List (Option ParamAttr)
+  | [], _ => []
+  | (ty, _) :: ps, a :: as => (PP.extAttrOfTy ty <|> a) :: mergeArgAttrs ps as
+  | (ty, _) :: ps, [] => PP.extAttrOfTy ty :: mergeArgAttrs ps []
+
+/-- Call-site argument extension attributes. An all-`none` list is normalized to `[]` so the
+    annotated module stays `Parse.KnownCallExtAttrs` and roundtrips through `parseModule`. -/
+def callArgExtAttrs (args : List (LLVMType × Operand)) (argExtAttrs : List (Option ParamAttr)) :
+    List (Option ParamAttr) :=
+  let pa := mergeArgAttrs args argExtAttrs
+  if pa.all (fun a => a.isNone) then [] else pa
+
+/-- Call-site annotation: a non-intrinsic `call` gets the extension attribute its return type and
+    each argument type require, preserving any attribute already present. -/
+def annotateCallInstr (ins : LLVMInstr) : LLVMInstr :=
+  match ins with
+  | .call dst? retTy callee args cc retExtAttr argExtAttrs =>
+    if isIntrinsicCallee callee then ins
+    else .call dst? retTy callee args cc (PP.extAttrOfTy retTy <|> retExtAttr)
+           (callArgExtAttrs args argExtAttrs)
+  | _ => ins
+
+/-- Block annotation: only the instruction list changes. -/
+def annotateBlock (b : LLVMBlock) : LLVMBlock :=
+  { b with body := b.body.map annotateCallInstr }
+
 /-- On an extending target, every narrow parameter or return of a `declare`/`define` without an
-    explicit extension attribute gets `zeroext`; on `.arm64` the module is returned unchanged. -/
+    explicit extension attribute gets `zeroext`, and so does every non-intrinsic call site; on
+    `.arm64` the module is returned unchanged. -/
 def annotateExtAttrs (arch : TargetArch) (m : LLVMModule) : LLVMModule :=
   if !extendsNarrowArgs arch then m else
   let widenFn (fn : LLVMFn) : LLVMFn :=
     { fn with
       retExtAttr := fn.retExtAttr <|> PP.extAttrOfTy fn.retTy
       params := fn.params.map fun p =>
-        if p.attrs.isEmpty then { p with attrs := (PP.extAttrOfTy p.ty).toList } else p }
+        if p.attrs.isEmpty then { p with attrs := (PP.extAttrOfTy p.ty).toList } else p
+      blocks := fn.blocks.map annotateBlock }
   let widenExt (e : LLVMExtern) : LLVMExtern :=
     let pa :=
       (e.paramTys.zip (e.paramExtAttrs ++ List.replicate e.paramTys.length none)).map

@@ -199,7 +199,8 @@ inductive LLVMInstr where
       (as_ : AddrSpace := 0) → LLVMInstr
   | select : RegName → Operand → LLVMType → Operand → Operand → LLVMInstr
   | call : Option RegName → LLVMType → GlobalSym → List (LLVMType × Operand) →
-      (cc : CallingConv := .ccc) → LLVMInstr
+      (cc : CallingConv := .ccc) → (retExtAttr : Option ParamAttr := none) →
+      (argExtAttrs : List (Option ParamAttr) := []) → LLVMInstr
   | atomicrmw : RegName → AtomicRMWOp → Operand → LLVMType → Operand → AtomicOrdering → Nat →
       (as_ : AddrSpace := 0) → LLVMInstr
   | insertelement : RegName → Nat → LLVMType → Operand → Operand → IntWidth → Operand → LLVMInstr

@@ -154,7 +154,7 @@ theorem stepInstrBy_mono
     (hfin : stepInstrBy rc1 st ins ≠ .inl .outOfFuel) :
     stepInstrBy rc2 st ins = stepInstrBy rc1 st ins := by
   cases ins with
-  | call dst? retTy callee args cc =>
+  | call dst? retTy callee args cc _ _ =>
     simp only [stepInstrBy] at hfin ⊢
     exact hrc st dst? cc retTy callee (args.map fun pair => evalTypedOperand st pair.fst pair.snd) hfin
   | _ => rfl

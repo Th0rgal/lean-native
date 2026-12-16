@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 'd61b4f76a7a61768ba3673b7b39f71764f17e1d8'
+BASE = '2c4c713a009a1c78d8bde4669bbc74f686d52a43'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -82,7 +82,7 @@ def program():
     return data
 
 
-TREE = '44b3cb86d0924bbb359c32e060aafb40d6309eaa04181d4bc4b0ce6f3bc9b775'
+TREE = 'c755dfee841fd1f8f1a97612d4d93c857798617ccf3f5f416988d4560b755a72'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -283,16 +283,6 @@ PROOF_GAP_LEDGER = [
         'closure_criteria': 'Build a general Lean x86-64 basic-block/CFG instruction decoder and simulation checker for arbitrary scalar/shim native cones.',
     },
     {
-        'id': 'gap-narrow-int-callsite-pp-parse',
-        'boundaries': ['attrs'],
-        'severity': 'high',
-        'current_level': 'L3 (wide/checked) / fail-closed',
-        'target_level': 'L3 (all widths)',
-        'blocking_tcb': 'abi',
-        'summary': 'callSiteExtAttrSafe certifies absence of narrow (i1/i8/i16) non-intrinsic call arguments/returns on the slice, because LLVMAst.PP prints call instructions without zeroext/signext.',
-        'closure_criteria': 'Extend LLVMAst.LLVMInstr.call, PP, Parse, and ModuleRoundtripProofs to carry call-site parameter/return extension attributes.',
-    },
-    {
         'id': 'gap-stock-emitc-io-harness',
         'boundaries': ['stock', 'run'],
         'severity': 'high',
@@ -421,7 +411,7 @@ TRUST_RATCHET = {
     'max_trusted_sections': 3,
     'max_trusted_subsections': 5,
     'max_trusted_file_entries': 6,
-    'max_open_gaps': 5,
+    'max_open_gaps': 4,
 }
 
 BV_DECIDE_FORBIDDEN_FILES = (

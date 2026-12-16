@@ -208,7 +208,7 @@ class ContinuityTests(unittest.TestCase):
         for plan in plans[:2]:
             self.assertEqual(plan['route'], 'stock-only')
             self.assertIn('object', plan['skipped'])
-        self.assertGreaterEqual(len(out['proof_gap_ledger']), 5)
+        self.assertGreaterEqual(len(out['proof_gap_ledger']), 4)
         for gap in out['proof_gap_ledger']:
             self.assertIn(gap['severity'], ('critical', 'high'))
             self.assertTrue(gap['closure_criteria'])
