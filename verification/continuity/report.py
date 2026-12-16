@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 'b4aa7df51a7704424c9afeddc601687bd8157616'
+BASE = '5dcfaa6dbcc4bc80ffa05413c4c98ff973405fd8'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',

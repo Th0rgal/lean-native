@@ -139,6 +139,7 @@ import LeanNative.Proofs.Continuity.TwoWordAdmission
 import LeanNative.Proofs.Continuity.SipRoundSlice
 import LeanNative.Proofs.Continuity.ZeroEmitCDispatch
 import LeanNative.Proofs.Continuity.X86TranslationValidation
+import LeanNative.Proofs.Continuity.RV32EmitSailBridge
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -1899,6 +1900,15 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.expr_overapplied_beq_refuted
   , ``LeanNative.Proofs.Continuity.expr_wrong_instance_beq_refuted
   , ``LeanNative.Proofs.Continuity.expr_wrong_instance_ofnat_refuted
+  , ``LeanNative.Proofs.Continuity.rv32I32Admission
+  , ``LeanNative.Proofs.Continuity.rv32I32ValLL
+  , ``LeanNative.Proofs.Continuity.bits_eq
+  , ``LeanNative.Proofs.Continuity.core_emit_fn
+  , ``LeanNative.Proofs.Continuity.RV32Mutant.rv32SwappedDifference_bounded
+  , ``LeanNative.Proofs.Continuity.rv32_mix_lnir_to_elf_firstExit
+  , ``LeanNative.Proofs.Continuity.rv32_difference_lnir_to_elf_firstExit
+  , ``LeanNative.Proofs.Continuity.rv32_maskedRotate_lnir_to_elf_firstExit
+  , ``LeanNative.Proofs.Continuity.rv32_difference_branch_mutant_refuted
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj_mem
   , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp
