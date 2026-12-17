@@ -28,17 +28,17 @@
   "proofs": {
     "files": [
       "LeanNative/Transform/CertifiedGate.lean",
-      "LeanNative/Transform/Pipeline.lean"
+      "LeanNative/Proofs/Passes/CongruenceDagProofs.lean"
     ],
-    "main_theorem": "LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn",
-    "theorem_file": "LeanNative/Proofs/Passes/DagLandProofs.lean",
-    "theorem_line": 890,
+    "main_theorem": "LeanNative.Proofs.Passes.CongruenceDagProofs.withFallback_sound",
+    "theorem_file": "LeanNative/Proofs/Passes/CongruenceDagProofs.lean",
+    "theorem_line": 41,
     "axiom_basis": [
       "propext",
       "Classical.choice",
       "Quot.sound"
     ],
-    "notes": "Proposed contract, not yet landed. `pass_soundness` is `none` because no G10 theorem, checker, or receipt exists on `main` yet; `main_theorem`/`theorem_file`/`theorem_line` anchor the existing `LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn` whose untrusted-producer / kernel-checked-witness pattern this record reuses (`CertifiedGate.withFallback` at `LeanNative/Transform/CertifiedGate.lean:29`, `runPassWithReceipts` at `LeanNative/Transform/Pipeline.lean:34`). The proposed target G10 theorem is `LeanNative.Dataflow.checkedSound : Dataflow.execute df facts (checked df facts sched) = Dataflow.evalPlan df` (with exact `checkScheduleLegal df facts sched = true -> Dataflow.execute df facts sched = Dataflow.evalPlan df`), planned for `LeanNative/Proofs/Dataflow/ScheduleProofs.lean` when TASK-G10-002 lands; this record is then re-anchored to it."
+    "notes": "Proposed contract (`pass_soundness: none`), not yet landed on `main`. Because `optimization.schema.json` requires an existing declaration anchor, `main_theorem` points to `CongruenceDagProofs.withFallback_sound` (the generic `CertifiedGate.withFallback` meta-theorem reused by G10), NOT a G10 schedule theorem; once `LeanNative.Dataflow.checkedSound` merges, this record is re-anchored to it."
   },
   "verification_level": {
     "pass_soundness": "none",
