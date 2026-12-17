@@ -54,9 +54,20 @@ def unmaskedExclusiveMutantMod : LLVMModule :=
         ] }
     ] }
 
+private theorem str_eq_of_bytes {s₁ s₂ : String}
+    (h : s₁.toByteArray.data.toList = s₂.toByteArray.data.toList) : s₁ = s₂ := by
+  cases s₁; cases s₂
+  have hd : _ = _ := Array.ext' h
+  have hb : _ = _ := ByteArray.ext hd
+  subst hb
+  rfl
+
 theorem unmaskedExclusiveMutantLL_parses :
     parseModule unmaskedExclusiveMutantLL = some unmaskedExclusiveMutantMod := by
-  decide +kernel
+  have htext : unmaskedExclusiveMutantLL = PP.ppModule unmaskedExclusiveMutantMod :=
+    str_eq_of_bytes (by decide +kernel)
+  rw [htext]
+  exact ppModule_roundtrip unmaskedExclusiveMutantMod (wellFormed_of_check (by decide +kernel))
 
 /-- Negative control: `is_exclusive_obj` with the tag-bit test removed. -/
 def unmaskedExclusiveMutantFn : LLVMFn := unmaskedExclusiveMutantMod.fns.head!
@@ -231,104 +242,9 @@ entry:
   ret void
 }"
 
-private theorem pp_fn_0 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨0, by decide⟩) =
-"define ccc ptr @lean_native_rt_box(i64 %0) {
-entry:
-  %2 = shl i64 %0, 1
-  %3 = or i64 %2, 1
-  %4 = inttoptr i64 %3 to ptr
-  ret ptr %4
-}" := by decide +kernel
-
-private theorem pp_fn_1 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨1, by decide⟩) =
-"define ccc i64 @lean_native_rt_unbox(ptr %0) {
-entry:
-  %2 = ptrtoint ptr %0 to i64
-  %3 = lshr i64 %2, 1
-  ret i64 %3
-}" := by decide +kernel
-
-private theorem pp_fn_2 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨2, by decide⟩) =
-"define ccc zeroext i8 @lean_native_rt_is_scalar(ptr %0) {
-entry:
-  %2 = ptrtoint ptr %0 to i64
-  %3 = trunc i64 %2 to i8
-  %4 = and i8 %3, 1
-  ret i8 %4
-}" := by decide +kernel
-
-private theorem pp_fn_3 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨3, by decide⟩) =
-"define ccc ptr @lean_native_rt_box_uint32(i32 %0) {
-entry:
-  %2 = zext i32 %0 to i64
-  %3 = shl nsw nuw i64 %2, 1
-  %4 = or i64 %3, 1
-  %5 = inttoptr i64 %4 to ptr
-  ret ptr %5
-}" := by decide +kernel
-
-private theorem pp_fn_4 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨4, by decide⟩) =
-"define ccc i32 @lean_native_rt_unbox_uint32(ptr %0) {
-entry:
-  %2 = ptrtoint ptr %0 to i64
-  %3 = lshr i64 %2, 1
-  %4 = trunc i64 %3 to i32
-  ret i32 %4
-}" := by decide +kernel
-
-private theorem pp_fn_5 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨5, by decide⟩) =
-"define ccc zeroext i8 @lean_native_rt_is_exclusive_obj(ptr %0) {
-entry:
-  %2 = ptrtoint ptr %0 to i64
-  %3 = and i64 %2, 1
-  %4 = icmp eq i64 %3, 0
-  br i1 %4, label %5, label %9
-5:
-  %6 = load i32, ptr %0, align 4
-  %7 = icmp eq i32 %6, 1
-  %8 = zext i1 %7 to i8
-  br label %9
-9:
-  %10 = phi i8 [ 0, %entry ], [ %8, %5 ]
-  ret i8 %10
-}" := by decide +kernel
-
-private theorem pp_fn_6 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨6, by decide⟩) =
-"define ccc i64 @lean_native_rt_ctor_get_uint64(ptr readonly %0, i32 %1) {
-entry:
-  %2 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
-  %3 = zext i32 %1 to i64
-  %4 = getelementptr inbounds i8, ptr %2, i64 %3
-  %5 = load i64, ptr %4, align 8
-  ret i64 %5
-}" := by decide +kernel
-
-private theorem pp_fn_7 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨7, by decide⟩) =
-"define ccc void @lean_native_rt_ctor_set_uint64(ptr writeonly %0, i32 %1, i64 %2) {
-entry:
-  %3 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
-  %4 = zext i32 %1 to i64
-  %5 = getelementptr inbounds i8, ptr %3, i64 %4
-  store i64 %2, ptr %5, align 8
-  ret void
-}" := by decide +kernel
-
 private theorem shims_mod_parse : parseModule coreRuntimeShimsLL = some coreRuntimeShimsMod := by
-  have htext : coreRuntimeShimsLL = PP.ppModule coreRuntimeShimsMod := by
-    have hf0 := pp_fn_0; have hf1 := pp_fn_1; have hf2 := pp_fn_2; have hf3 := pp_fn_3
-    have hf4 := pp_fn_4; have hf5 := pp_fn_5; have hf6 := pp_fn_6; have hf7 := pp_fn_7
-    change _ = String.intercalate "\n"
-      ["target datalayout = \"\"", "target triple = \"x86_64-pc-linux-gnu\"",
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨0, by decide⟩),
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨1, by decide⟩),
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨2, by decide⟩),
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨3, by decide⟩),
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨4, by decide⟩),
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨5, by decide⟩),
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨6, by decide⟩),
-       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨7, by decide⟩)]
-    rw [hf0, hf1, hf2, hf3, hf4, hf5, hf6, hf7]
-    decide +kernel
+  have htext : coreRuntimeShimsLL = PP.ppModule coreRuntimeShimsMod :=
+    str_eq_of_bytes (by decide +kernel)
   rw [htext]
   exact ppModule_roundtrip coreRuntimeShimsMod (wellFormed_of_check (by decide +kernel))
 
@@ -2112,7 +2028,7 @@ private theorem step_gep_i8_off (st : ExecState) (dst src idx : RegName) (b : Bi
       rw [hnb]
       have hpos : ¬ (Int.ofNat b.toNat + Int.ofNat off.toNat < 0) := by
         rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast]; omega
-      rw [ite_eq_right.mpr (by decide), ite_eq_right.mpr (by decide), ite_eq_right.mpr (fun h => absurd h hpos)]
+      rw [if_neg (by decide), if_neg (by decide), if_neg hpos]
       have hto : (Int.ofNat b.toNat + Int.ofNat off.toNat).toNat = b.toNat + off.toNat := by
         rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast]; omega
       rw [hto]

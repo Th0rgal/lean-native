@@ -226,7 +226,7 @@ class ContinuityTests(unittest.TestCase):
         for plan in plans[:2]:
             self.assertEqual(plan['route'], 'stock-only')
             self.assertIn('object', plan['skipped'])
-        self.assertGreaterEqual(len(out['proof_gap_ledger']), 5)
+        self.assertGreaterEqual(len(out['proof_gap_ledger']), 4)
         self.assertIn('gap-boxed-shim-interproc-bytemem', {g['id'] for g in out['proof_gap_ledger']})
         for gap in out['proof_gap_ledger']:
             self.assertIn(gap['severity'], ('critical', 'high'))

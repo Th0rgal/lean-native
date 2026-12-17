@@ -1350,7 +1350,7 @@ theorem step_congr_of_RC {oracle : Oracle} {k : Nat} {m1 m2 : LLVMModule}
     (σ : ExecState) (i : LLVMInstr) :
     stepInstrBy (RC oracle m1 k) σ i = stepInstrBy (RC oracle m2 k) σ i := by
   cases i with
-  | call dst retTy callee args cc =>
+  | call dst retTy callee args cc _ _ =>
     show RC oracle m1 k σ dst cc retTy callee _ = RC oracle m2 k σ dst cc retTy callee _
     exact hrc _ _ _ _ _ _
   | _ => rfl
@@ -1434,12 +1434,13 @@ theorem block_congr_of_RC {oracle : Oracle} {k : Nat} {m1 m2 : LLVMModule}
 
 theorem emitted_exec_congr {oracle : Oracle} (k : Nat) (fnRaw fnAnn : LLVMFn)
     (hAnn : fnAnn = annotated .x86_64 fnRaw) (fuel : Nat) (σ : ExecState) (b : LLVMBlock) :
-    execBlockBy (RC oracle (annotateExtAttrs .x86_64 sipLL) k) fnAnn fuel σ b =
+    execBlockBy (RC oracle (annotateExtAttrs .x86_64 sipLL) k) fnAnn fuel σ (annotBlockOf .x86_64 b) =
     execBlockBy (RC oracle sipLL k) fnRaw fuel σ b := by
+  rw [hAnn, blocks_exec_eq .x86_64 (RC oracle (annotateExtAttrs .x86_64 sipLL) k) fnRaw fuel σ b]
   apply block_congr_of_RC (m1 := annotateExtAttrs .x86_64 sipLL) (m2 := sipLL)
   · intro σ d c t f a
     exact calls_exec_eq .x86_64 sipLL (k+1) oracle σ d c t f a
-  · rw [hAnn, annotated_blocks]
+  · rfl
 
 theorem sipRoundV1Boxed_emitted_llvm_bytemem_correct :
     ∃ llText llEmit fnBoxed,
@@ -1507,9 +1508,10 @@ theorem sipRoundV1Boxed_emitted_llvm_bytemem_correct :
     | scalar s => cases s <;> simp [llvmTypeOfLNIR, intWidthOfScalar] at hTy
     | unit => simp [llvmTypeOfLNIR] at hTy
   subst hTyObj
-  refine ⟨entry, σ, lv, mem', v', h', φ', ?_, ?_, ?_, hQ, hVRel, hHM'⟩
-  · have hb2 : (annotated .x86_64 llfn).blocks = llfn.blocks := annotated_blocks .x86_64 llfn
-    rw [hb2, hblocks]
+  refine ⟨annotBlockOf .x86_64 entry, σ, lv, mem', v', h', φ', ?_, ?_, ?_, hQ, hVRel, hHM'⟩
+  · have hb2 : (annotated .x86_64 llfn).blocks = llfn.blocks.map (annotBlockOf .x86_64) :=
+      annotated_blocks .x86_64 llfn
+    rw [hb2, hblocks]; rfl
   · have hb2 : bindArgs { mem := mem, globals := globals } (annotated .x86_64 llfn).params [p0, p1] =
         bindArgs { mem := mem, globals := globals } llfn.params [p0, p1] :=
       binding_eq .x86_64 llfn [p0, p1] { mem := mem, globals := globals }
@@ -1520,39 +1522,72 @@ theorem sipRoundV1Boxed_emitted_llvm_bytemem_correct :
 
 /-! ## 5. Non-vacuous concrete instantiation of `pipeline_lower_sim_fn_obj_calls_mem` on `m0'` -/
 
-/-- `m0'` with its internal scalar callees marked `recursive := true` (a non-inlining hint for
-    `InlineCases`, preserving `OmniEval` semantics identically), so `optimizeModule` preserves the
-    interprocedural call edge `l_sipRoundV1___boxed → l_sipRoundV1 → l_rotl64Sip` into the lowered
-    LLVM module and exercises `pipeline_lower_sim_fn_obj_calls_mem` non-vacuously. -/
+/-- The 3-declaration `SipRound` slice (`l_rotl64Sip`, `l_sipRoundV1___boxed`, `l_sipRoundV1`)
+    with `l_sipRoundV1` marked `recursive := true` (a non-inlining hint for `InlineCases`,
+    preserving `OmniEval` semantics identically), so `optimizeModule` inlines `l_rotl64Sip` into
+    `l_sipRoundV1` while preserving the interprocedural boxed-to-scalar call edge
+    `l_sipRoundV1___boxed → l_sipRoundV1` into the lowered LLVM module and exercising
+    `pipeline_lower_sim_fn_obj_calls_mem` non-vacuously. -/
 def m0Pipe' : Module :=
   { moduleName := m0'.moduleName
-    decls := m0'.decls.map fun d =>
-      if d.name == "l_sipRoundV1" || d.name == "l_rotl64Sip" then { d with recursive := true } else d
+    decls := (m0'.decls.filter fun d =>
+        d.name == "l_sipRoundV1___boxed" || d.name == "l_sipRoundV1" || d.name == "l_rotl64Sip").map fun d =>
+      if d.name == "l_sipRoundV1" then { d with recursive := true } else d
     externSigs := [] }
 
+def sipBoxedOptCore : Module :=
+  optimizeModuleCore m0Pipe'
+
+def sipBoxedOptMod : Module :=
+  (optimizeModule m0Pipe').1
+
+def sipBoxedT : List String :=
+  closeOver "l_sipRoundV1___boxed" sipBoxedOptMod
+
 def sipBoxedSubMod : Module :=
-  subOf (optimizeModule m0Pipe').1 (closeOver "l_sipRoundV1___boxed" (optimizeModule m0Pipe').1)
+  subOf sipBoxedOptMod sipBoxedT
 
 def sipBoxedScMod : Module :=
-  scSubMod sipBoxedSubMod ["l_sipRoundV1", "l_rotl64Sip"]
+  scSubMod sipBoxedSubMod ["l_sipRoundV1"]
 
-def checkSipBoxedPipeOnce : Bool :=
-  let mOpt := (optimizeModule m0Pipe').1
-  let T := closeOver "l_sipRoundV1___boxed" mOpt
-  let sub := subOf mOpt T
-  let sc := scSubMod sub ["l_sipRoundV1", "l_rotl64Sip"]
-  let okSc : String → Bool := fun f => decide (sc.decls.find? (·.name == f) ≠ none)
+private theorem sipBoxedOptCore_eq : sipBoxedOptCore = sipBoxedOptMod :=
+  optimizeModuleCore_eq m0Pipe'
+
+private theorem sipBoxedScCore_names :
+    (scSubMod (subOf sipBoxedOptCore (closeOver "l_sipRoundV1___boxed" sipBoxedOptCore))
+      ["l_sipRoundV1"]).decls.map (·.name) = ["l_sipRoundV1"] := by
+  decide +kernel
+
+private theorem sipBoxedScMod_okSc_eq (f : String) :
+    decide (sipBoxedScMod.decls.find? (·.name == f) ≠ none) = ("l_sipRoundV1" == f) := by
+  have h : sipBoxedScMod.decls.map (·.name) = ["l_sipRoundV1"] := by
+    unfold sipBoxedScMod sipBoxedSubMod sipBoxedT
+    rw [← sipBoxedOptCore_eq]
+    exact sipBoxedScCore_names
+  cases hDs : sipBoxedScMod.decls with
+  | nil => rw [hDs] at h; simp at h
+  | cons d rest =>
+    cases rest with
+    | cons _ _ => rw [hDs] at h; simp at h
+    | nil =>
+      rw [hDs] at h
+      simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at h
+      simp only [List.find?_cons, List.find?_nil, h]
+      cases ("l_sipRoundV1" == f) <;> rfl
+
+def checkSipBoxedPipeAux (m mOpt sub sc : Module) (T : List String) : Bool :=
+  let okSc : String → Bool := fun f => "l_sipRoundV1" == f
   ["l_sipRoundV1___boxed", "l_sipRoundV1", "l_rotl64Sip"].contains "l_sipRoundV1___boxed" &&
   T.contains "l_sipRoundV1___boxed" &&
-  pipeOwnOK emptyExtSig m0Pipe' ["l_sipRoundV1___boxed", "l_sipRoundV1", "l_rotl64Sip"] &&
+  pipeOwnOK emptyExtSig m ["l_sipRoundV1___boxed", "l_sipRoundV1", "l_rotl64Sip"] &&
   closedBJ T mOpt &&
-  ["l_sipRoundV1", "l_rotl64Sip"].all T.contains &&
+  ["l_sipRoundV1"].all T.contains &&
   hasNoDupStr (sub.decls.map (·.name)) &&
   sub.externSigs.all (fun e => !okSc e.1) &&
-  ["l_sipRoundV1", "l_rotl64Sip"].all okSc &&
-  closedBJ ["l_sipRoundV1", "l_rotl64Sip"] sub &&
+  ["l_sipRoundV1"].all okSc &&
+  closedBJ ["l_sipRoundV1"] sub &&
   callModJOK sc && modTysNoUsize sc && lfModule sc &&
-  ((topoJ sc).length == 2) &&
+  ((topoJ sc).length == 1) &&
   (match mOpt.decls.find? (·.name == "l_sipRoundV1___boxed") with
    | some d => allocBudget d.body ≤ 4096 && (d.retTy == .obj)
    | none => false) &&
@@ -1568,83 +1603,102 @@ def checkSipBoxedPipeOnce : Bool :=
      sc.decls.all (fun dSc => ll.fns.find? (·.name == dSc.name) == llSc.fns.find? (·.name == dSc.name))
    | _, _ => false)
 
-private theorem sipBoxed_pipe_once : checkSipBoxedPipeOnce = true := by
-  decide +kernel
-
-private theorem sipBoxed_pipe_extra :
-    (topoJ sipBoxedScMod).length = 2 ∧
-    (match (optimizeModule m0Pipe').1.decls.find? (·.name == "l_sipRoundV1___boxed") with
+private theorem extra_of_aux {m mOpt sub sc : Module} {T : List String}
+    (hmOpt : (optimizeModule m).1 = mOpt)
+    (hTeq : closeOver "l_sipRoundV1___boxed" mOpt = T)
+    (hSub : subOf mOpt T = sub)
+    (hSc : scSubMod sub ["l_sipRoundV1"] = sc)
+    (h : checkSipBoxedPipeAux m mOpt sub sc T = true) :
+    (topoJ (scSubMod (subOf (optimizeModule m).1
+      (closeOver "l_sipRoundV1___boxed" (optimizeModule m).1)) ["l_sipRoundV1"])).length = 1 ∧
+    (match (optimizeModule m).1.decls.find? (·.name == "l_sipRoundV1___boxed") with
      | some d => allocBudget d.body ≤ 4096 && (d.retTy == .obj)
      | none => false) = true := by
-  have h := sipBoxed_pipe_once
-  unfold checkSipBoxedPipeOnce at h
+  rw [hmOpt, hTeq, hSub, hSc]
+  unfold checkSipBoxedPipeAux at h
   dsimp only at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
   exact ⟨h.1.1.2, h.1.2⟩
 
-theorem sipRoundV1Boxed_pipeLowerFnObjCallsOK :
-    pipeLowerFnObjCallsOK emptyExtSig m0Pipe'
+private theorem pipeLowerFnObjCallsOK_of_aux {m mOpt sub sc : Module} {T : List String}
+    (hmOpt : (optimizeModule m).1 = mOpt)
+    (hTeq : closeOver "l_sipRoundV1___boxed" mOpt = T)
+    (hSub : subOf mOpt T = sub)
+    (hSc : scSubMod sub ["l_sipRoundV1"] = sc)
+    (hOk : ∀ f, decide (sc.decls.find? (·.name == f) ≠ none) = ("l_sipRoundV1" == f))
+    (h : checkSipBoxedPipeAux m mOpt sub sc T = true) :
+    pipeLowerFnObjCallsOK emptyExtSig m
       ["l_sipRoundV1___boxed", "l_sipRoundV1", "l_rotl64Sip"]
-      "l_sipRoundV1___boxed" ["l_sipRoundV1", "l_rotl64Sip"] .x86_64 = true := by
-  have h := sipBoxed_pipe_once
-  unfold checkSipBoxedPipeOnce at h
+      "l_sipRoundV1___boxed" ["l_sipRoundV1"] .x86_64 = true := by
+  unfold checkSipBoxedPipeAux at h
   dsimp only at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hS, hT⟩, hOwn⟩, hClT⟩, hScT⟩, hNd⟩, hExt⟩, hAllSc⟩, hClSc⟩, hCall⟩, hMt⟩, hLfSc⟩, _⟩, _⟩, hAsm⟩ := h
-  cases hAs : assembleModule sipBoxedSubMod .x86_64 with
-  | none =>
-    change (match assembleModule sipBoxedSubMod .x86_64, assembleModule sipBoxedScMod .x86_64 with
-      | some ll, some llSc => _ | _, _ => false) = true at hAsm
-    rw [hAs] at hAsm; cases hAsm
+  cases hAs : assembleModule sub .x86_64 with
+  | none => rw [hAs] at hAsm; cases hAsm
   | some ll =>
-    cases hAsSc : assembleModule sipBoxedScMod .x86_64 with
-    | none =>
-      change (match assembleModule sipBoxedSubMod .x86_64, assembleModule sipBoxedScMod .x86_64 with
-        | some ll, some llSc => _ | _, _ => false) = true at hAsm
-      rw [hAs, hAsSc] at hAsm; cases hAsm
+    cases hAsSc : assembleModule sc .x86_64 with
+    | none => rw [hAs, hAsSc] at hAsm; cases hAsm
     | some llSc =>
-      change (match assembleModule sipBoxedSubMod .x86_64, assembleModule sipBoxedScMod .x86_64 with
-        | some ll, some llSc => _ | _, _ => false) = true at hAsm
       rw [hAs, hAsSc] at hAsm
       simp only [Bool.and_eq_true] at hAsm
       obtain ⟨⟨⟨⟨⟨hWf, hWfSc⟩, hNs⟩, hBody⟩, hFree⟩, hAgree⟩ := hAsm
-      have hL : lowerModuleChecked sipBoxedSubMod .x86_64 = some ll :=
+      have hL : lowerModuleChecked sub .x86_64 = some ll :=
         lowerModuleChecked_of_assemble hAs hWf
-      have hF : lowerModuleFrag sipBoxedScMod = some llSc :=
+      have hF : lowerModuleFrag sc = some llSc :=
         lowerModuleFrag_of_check hLfSc hAsSc hWfSc
-      have hLow : lowerFnObjCallsOK sipBoxedSubMod .x86_64 "l_sipRoundV1___boxed"
-          ["l_sipRoundV1", "l_rotl64Sip"] = true := by
+      have hLow : lowerFnObjCallsOK sub .x86_64 "l_sipRoundV1___boxed" ["l_sipRoundV1"] = true := by
         unfold lowerFnObjCallsOK
         dsimp only
-        change hasNoDupStr (sipBoxedSubMod.decls.map (·.name)) &&
-          (sipBoxedSubMod.externSigs.all fun e => !decide (sipBoxedScMod.decls.find? (·.name == e.1) ≠ none)) &&
-          ["l_sipRoundV1", "l_rotl64Sip"].all (fun f => decide (sipBoxedScMod.decls.find? (·.name == f) ≠ none)) &&
-          closedBJ ["l_sipRoundV1", "l_rotl64Sip"] sipBoxedSubMod &&
-          callModJOK sipBoxedScMod && modTysNoUsize sipBoxedScMod &&
-          (match lowerModuleChecked sipBoxedSubMod .x86_64 with
-            | some ll0 => noShimNames ll0 &&
-                (match sipBoxedSubMod.decls.find? (·.name == "l_sipRoundV1___boxed") with
-                  | some d => sCodeO (fun f => decide (sipBoxedScMod.decls.find? (·.name == f) ≠ none)) d.body && noUsizeUnitDecl d
-                  | none => false) &&
-                sipBoxedScMod.decls.all (fun dSc => match ll0.fns.find? (·.name == dSc.name) with
-                  | some fng => memFreeFn (fun f => decide (sipBoxedScMod.decls.find? (·.name == f) ≠ none)) fng
-                  | none => false) &&
-                (match lowerModuleFrag sipBoxedScMod with
-                  | some llSc0 =>
-                      sipBoxedScMod.decls.all (fun dSc => ll0.fns.find? (·.name == dSc.name) == llSc0.fns.find? (·.name == dSc.name))
-                  | none => false)
-            | none => false) = true
-        rw [hL, hF]
-        simp only [Bool.and_eq_true]
+        simp only [hSc, hOk, hL, hF, Bool.and_eq_true]
         exact ⟨⟨⟨⟨⟨⟨hNd, hExt⟩, hAllSc⟩, hClSc⟩, hCall⟩, hMt⟩, ⟨⟨⟨hNs, hBody⟩, hFree⟩, hAgree⟩⟩
-      simp only [pipeLowerFnObjCallsOK, Bool.and_eq_true]
+      unfold pipeLowerFnObjCallsOK
+      dsimp only
+      rw [hmOpt, hTeq, hSub]
+      simp only [Bool.and_eq_true]
       exact ⟨⟨⟨⟨⟨hS, hT⟩, hOwn⟩, hClT⟩, hScT⟩, hLow⟩
+
+def checkSipBoxedPipeCore : Bool :=
+  let mOpt := sipBoxedOptCore
+  let T := closeOver "l_sipRoundV1___boxed" mOpt
+  let sub := subOf mOpt T
+  let sc := scSubMod sub ["l_sipRoundV1"]
+  checkSipBoxedPipeAux m0Pipe' mOpt sub sc T
+
+private theorem sipBoxed_pipe_core : checkSipBoxedPipeCore = true := by
+  decide +kernel
+
+private theorem sipBoxed_pipe_once :
+    checkSipBoxedPipeAux m0Pipe' sipBoxedOptMod sipBoxedSubMod sipBoxedScMod sipBoxedT = true := by
+  have h : checkSipBoxedPipeAux m0Pipe' sipBoxedOptCore
+      (subOf sipBoxedOptCore (closeOver "l_sipRoundV1___boxed" sipBoxedOptCore))
+      (scSubMod (subOf sipBoxedOptCore (closeOver "l_sipRoundV1___boxed" sipBoxedOptCore))
+        ["l_sipRoundV1"])
+      (closeOver "l_sipRoundV1___boxed" sipBoxedOptCore) = true := sipBoxed_pipe_core
+  unfold sipBoxedSubMod sipBoxedScMod sipBoxedT
+  rw [← sipBoxedOptCore_eq]
+  exact h
+
+private theorem sipBoxed_pipe_extra :
+    (topoJ (scSubMod (subOf (optimizeModule m0Pipe').1
+      (closeOver "l_sipRoundV1___boxed" (optimizeModule m0Pipe').1)) ["l_sipRoundV1"])).length = 1 ∧
+    (match (optimizeModule m0Pipe').1.decls.find? (·.name == "l_sipRoundV1___boxed") with
+     | some d => allocBudget d.body ≤ 4096 && (d.retTy == .obj)
+     | none => false) = true :=
+  extra_of_aux rfl rfl rfl rfl sipBoxed_pipe_once
+
+theorem sipRoundV1Boxed_pipeLowerFnObjCallsOK :
+    pipeLowerFnObjCallsOK emptyExtSig m0Pipe'
+      ["l_sipRoundV1___boxed", "l_sipRoundV1", "l_rotl64Sip"]
+      "l_sipRoundV1___boxed" ["l_sipRoundV1"] .x86_64 = true :=
+  pipeLowerFnObjCallsOK_of_aux rfl rfl rfl rfl sipBoxedScMod_okSc_eq sipBoxed_pipe_once
 
 private theorem obsClosed_denote_node (t : Nat) (scs : List (ScalarTy × BitVec 64)) :
     ObsClosed [] (fun v h => denote h v = some (.node t [] scs)) := by
-  intro v1 v2 h1 h2 hObs h1eq
-  rw [← hObs.1]
-  exact h1eq
+  intro v1 h1 v2 h2 hE hQ
+  simp only [ObsEquiv, observe, List.map_nil, Prod.mk.injEq, and_true] at hE
+  rw [← hE]
+  exact hQ
 
 private theorem m0Pipe_boxed_omni (v0 v1 : UInt64) :
     OmniEval (progOf (fun _ _ _ _ => False) m0Pipe') twoBoxedDistinctEnv []
@@ -1695,7 +1749,7 @@ theorem sipRoundV1Boxed_pipeline_bytemem_correct :
     pipeline_lower_sim_fn_obj_calls_mem
       (ext := fun _ _ _ _ => False) (extSig := emptyExtSig) (m := m0Pipe')
       ["l_sipRoundV1___boxed", "l_sipRoundV1", "l_rotl64Sip"]
-      "l_sipRoundV1___boxed" ["l_sipRoundV1", "l_rotl64Sip"] .x86_64
+      "l_sipRoundV1___boxed" ["l_sipRoundV1"] .x86_64
       LeanNative.Proofs.Passes.UnboxSim.extRename_false
       LeanNative.Proofs.Passes.WordPeepholePass.extNorm_false
       (fun _ _ _ _ _ hF _ => hF.elim)
@@ -1711,9 +1765,9 @@ theorem sipRoundV1Boxed_pipeline_bytemem_correct :
   obtain ⟨d0', fnBoxed, hd0', -, hllFn, -⟩ :=
     hSim sipRoundV1BoxedDecl [] twoBoxedDistinctEnv (twoBoxedHeap (0 : UInt64).toBitVec (0 : UInt64).toBitVec)
       (fun v h => denote h v = some (.node 0 [] [(.i64, (sipRoundV1Spec 0 0).toBitVec)]))
-      [.ptr 0, .ptr 1] [.ptr 0#64, .ptr 0#64] (fun _ => 0#64)
+      [.ptr 0, .ptr 1] [.ptr 0#64, .ptr 0#64] (fun _ => 0)
       hfind0 hAdm0 (obsClosed_denote_node 0 [(.i64, (sipRoundV1Spec 0 0).toBitVec)])
-      rfl ⟨rfl, rfl, trivial⟩ hV0' (m0Pipe_boxed_omni 0 0)
+      rfl ⟨⟨0#64, rfl, rfl⟩, ⟨0#64, rfl, rfl⟩, trivial⟩ hV0' (m0Pipe_boxed_omni 0 0)
   refine ⟨ll, fnBoxed, hl, hllFn, ?_⟩
   intro v0 v1 φ mem globals p0 p1 _h0 hV0 hV1 hHM hInv hBud k hk
   have hAdm := twoBoxedWordAdmission "l_sipRoundV1___boxed" v0.toBitVec v1.toBitVec
@@ -1735,16 +1789,19 @@ theorem sipRoundV1Boxed_pipeline_bytemem_correct :
   injection hll' with hfnEq
   subst hfnEq
   have hEx := sipBoxed_pipe_extra
-  have hTopo : 4097 * (topoJ sipBoxedScMod).length ≤ k := by
-    have hlen : (topoJ sipBoxedScMod).length = 2 := hEx.1
-    omega
+  have hTopo : 4097 * (topoJ (scSubMod (subOf (optimizeModule m0Pipe').1
+      (closeOver "l_sipRoundV1___boxed" (optimizeModule m0Pipe').1)) ["l_sipRoundV1"])).length ≤ k := by
+    rw [hEx.1]
+    exact Nat.le_trans (by decide : 4097 * 1 ≤ 16384) hk
   have hBudRet : allocBudget d'.body ≤ 4096 ∧ d'.retTy = .obj := by
     have h2 := hEx.2
     rw [hd'] at h2
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h2
     exact h2
+  have hBud' : mem.nextAlloc + allocBudget d'.body < 2 ^ 63 :=
+    Nat.lt_of_le_of_lt (Nat.add_le_add_left hBudRet.1 mem.nextAlloc) hBud
   obtain ⟨entry, σ, lv, mem', v', ty, h', φ', hbl, hbind, hexec, hQ, hVRel, hHM', hTy⟩ :=
-    hRun k mem globals hTopo hHM hInv (by omega)
+    hRun k mem globals hTopo hHM hInv hBud'
   have hTyObj : ty = .obj := by
     rw [hBudRet.2] at hTy
     cases ty with
