@@ -1,0 +1,340 @@
+{
+  "schema_version": "lean-native.benchmark_result.v1",
+  "generated_at_utc": "2026-12-17T18:22:10Z",
+  "suite": "baseline",
+  "runs": 11,
+  "workload_id": "WL-CRYPTO-SIPROUND",
+  "workload_name": "SipHash SipRound + ChaCha quarter-fold harness over SipRound.lean (2,000,000 iterations)",
+  "source_path": "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean",
+  "source_sha256": "003fa31c3b83c12cb91f43459902efd4fd56d5a5e52af9efa52767b00e839871",
+  "pair_id": "backend-hybrid",
+  "pair_kind": "backend",
+  "description": "Stock Lean backend (--backend=lake-llvm) vs lean-native LNIR0->LLVMAst backend (--backend=hybrid)",
+  "applicable": true,
+  "gate_passed": false,
+  "evidence_quality": "promotion_grade",
+  "tree_clean": true,
+  "tree_clean_detail": "clean",
+  "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+  "environment": {
+    "cpu_model": "AMD EPYC",
+    "arch": "x86_64",
+    "os": "Linux",
+    "kernel": "7.0.0-44-generic",
+    "core_count": 16,
+    "governor": null,
+    "mem_total_kb": 32857984,
+    "python_version": "3.12.3",
+    "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+    "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "lean_sysroot_present": true,
+    "lean_native_version": "lean-native v2.0.0",
+    "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+    "bench_pin_cpu": "0"
+  },
+  "ref": {
+    "label": "stock Lean --backend=lake-llvm",
+    "backend": "lake-llvm",
+    "opt_flag": "-O3",
+    "lto": "off"
+  },
+  "opt": {
+    "label": "lean-native --backend=hybrid",
+    "backend": "hybrid",
+    "opt_flag": "-O3",
+    "lto": "off"
+  },
+  "ref_backend_receipt": {
+    "backend": "lake-llvm",
+    "module": "/tmp/benchlab-work/WL-CRYPTO-SIPROUND/SipRoundHarness.lean",
+    "lto_mode": "off",
+    "proved_decls": [],
+    "ast_roundtrip_verified_decls": [],
+    "compiled_decls": [],
+    "fallback_decls": [
+      "l_rotl32Chacha___boxed",
+      "l_runSipLoop",
+      "l_sipCompressWord___boxed",
+      "l_main___boxed",
+      "l_sipRoundV0",
+      "l_rotl64Sip___boxed",
+      "l_runSipLoop___boxed",
+      "l_rotl64Sip",
+      "l_IO_println___at___00main_spec__0___boxed",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+      "l_chachaQuarterFold___boxed",
+      "l_sipRoundV0___boxed",
+      "l_IO_println___at___00main_spec__0",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+      "l_sipRoundV1___boxed",
+      "l_sipRoundV1",
+      "l_rotl32Chacha",
+      "_lean_main",
+      "l_sipCompressWord",
+      "l_chachaQuarterFold"
+    ],
+    "proved_count": 0,
+    "compiled_count": 0,
+    "fallback_count": 20,
+    "fully_proved_closure": false,
+    "policy_excluded_fallbacks": [
+      {
+        "name": "_lean_main",
+        "class": "stock_entry"
+      }
+    ],
+    "unexplained_fallbacks": [
+      "l_rotl32Chacha___boxed",
+      "l_runSipLoop",
+      "l_sipCompressWord___boxed",
+      "l_main___boxed",
+      "l_sipRoundV0",
+      "l_rotl64Sip___boxed",
+      "l_runSipLoop___boxed",
+      "l_rotl64Sip",
+      "l_IO_println___at___00main_spec__0___boxed",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+      "l_chachaQuarterFold___boxed",
+      "l_sipRoundV0___boxed",
+      "l_IO_println___at___00main_spec__0",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+      "l_sipRoundV1___boxed",
+      "l_sipRoundV1",
+      "l_rotl32Chacha",
+      "l_sipCompressWord",
+      "l_chachaQuarterFold"
+    ],
+    "policy_excluded_fallback_count": 1,
+    "unexplained_fallback_count": 19,
+    "row4_gate_holds": false
+  },
+  "opt_backend_receipt": {
+    "backend": "hybrid",
+    "module": "/tmp/benchlab-work/WL-CRYPTO-SIPROUND/SipRoundHarness.lean",
+    "lto_mode": "off",
+    "proved_decls": [
+      "l_rotl32Chacha___boxed",
+      "l_runSipLoop",
+      "l_sipCompressWord___boxed",
+      "l_main___boxed",
+      "l_sipRoundV0",
+      "l_rotl64Sip___boxed",
+      "l_runSipLoop___boxed",
+      "l_rotl64Sip",
+      "l_IO_println___at___00main_spec__0___boxed",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+      "l_chachaQuarterFold___boxed",
+      "l_sipRoundV0___boxed",
+      "l_IO_println___at___00main_spec__0",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+      "l_sipRoundV1___boxed",
+      "l_sipRoundV1",
+      "l_rotl32Chacha",
+      "l_sipCompressWord",
+      "l_chachaQuarterFold"
+    ],
+    "ast_roundtrip_verified_decls": [
+      "l_rotl32Chacha___boxed",
+      "l_runSipLoop",
+      "l_sipCompressWord___boxed",
+      "l_main___boxed",
+      "l_sipRoundV0",
+      "l_rotl64Sip___boxed",
+      "l_runSipLoop___boxed",
+      "l_rotl64Sip",
+      "l_IO_println___at___00main_spec__0___boxed",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+      "l_chachaQuarterFold___boxed",
+      "l_sipRoundV0___boxed",
+      "l_IO_println___at___00main_spec__0",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+      "l_sipRoundV1___boxed",
+      "l_sipRoundV1",
+      "l_rotl32Chacha",
+      "l_sipCompressWord",
+      "l_chachaQuarterFold"
+    ],
+    "compiled_decls": [
+      "l_rotl32Chacha___boxed",
+      "l_runSipLoop",
+      "l_sipCompressWord___boxed",
+      "l_main___boxed",
+      "l_sipRoundV0",
+      "l_rotl64Sip___boxed",
+      "l_runSipLoop___boxed",
+      "l_rotl64Sip",
+      "l_IO_println___at___00main_spec__0___boxed",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+      "l_chachaQuarterFold___boxed",
+      "l_sipRoundV0___boxed",
+      "l_IO_println___at___00main_spec__0",
+      "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+      "l_sipRoundV1___boxed",
+      "l_sipRoundV1",
+      "l_rotl32Chacha",
+      "l_sipCompressWord",
+      "l_chachaQuarterFold"
+    ],
+    "fallback_decls": [
+      "_lean_main"
+    ],
+    "proved_count": 19,
+    "compiled_count": 19,
+    "fallback_count": 1,
+    "fully_proved_closure": false,
+    "policy_excluded_fallbacks": [
+      {
+        "name": "_lean_main",
+        "class": "stock_entry"
+      }
+    ],
+    "unexplained_fallbacks": [],
+    "policy_excluded_fallback_count": 1,
+    "unexplained_fallback_count": 0,
+    "row4_gate_holds": true
+  },
+  "compile_ref_ms": 369.111,
+  "compile_opt_ms": 624.755,
+  "aa_ref1_median_ns": 12771986,
+  "aa_ref2_median_ns": 12653811,
+  "aa_spread_permille": 9,
+  "ab_ref_median_ns": 12810574,
+  "ab_opt_median_ns": 12847799,
+  "ab_gain_permille": 0,
+  "speedup_ratio": 0.997,
+  "peak_rss_ref_kb": 19432,
+  "peak_rss_opt_kb": 19460,
+  "code_size_ref_bytes": 18048,
+  "code_size_opt_bytes": 19272,
+  "code_size": {
+    "ref_binary_bytes": 18048,
+    "opt_binary_bytes": 19272,
+    "ref_text_bytes": 19804,
+    "opt_text_bytes": 41488,
+    "ref_text_kind": "c",
+    "opt_text_kind": "ll"
+  },
+  "cert_check_ms": null,
+  "cert_check_kind": null,
+  "correctness": {
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true,
+    "digest_u64": 3886207224923293643,
+    "work_units": 2000000,
+    "observation_count": 46
+  },
+  "raw_samples": {
+    "aa_pairs_ns": [
+      [
+        13314392,
+        13143187
+      ],
+      [
+        12772347,
+        12640120
+      ],
+      [
+        12771986,
+        12653811
+      ],
+      [
+        12779638,
+        13102427
+      ],
+      [
+        12755291,
+        12559601
+      ],
+      [
+        12624438,
+        12556396
+      ],
+      [
+        12682614,
+        12582445
+      ],
+      [
+        12504800,
+        12631878
+      ],
+      [
+        12804304,
+        12779969
+      ],
+      [
+        12767580,
+        12845005
+      ],
+      [
+        12969800,
+        12978663
+      ]
+    ],
+    "ab_pairs_ns": [
+      [
+        12628343,
+        12994467
+      ],
+      [
+        13541720,
+        13138160
+      ],
+      [
+        14386385,
+        15373412
+      ],
+      [
+        13214083,
+        14619902
+      ],
+      [
+        13037290,
+        12884263
+      ],
+      [
+        12814250,
+        12843313
+      ],
+      [
+        12596585,
+        12234658
+      ],
+      [
+        12395397,
+        12382537
+      ],
+      [
+        12506221,
+        12334006
+      ],
+      [
+        12810574,
+        12572069
+      ],
+      [
+        12430539,
+        12847799
+      ]
+    ],
+    "warmup_ns": [
+      14321729,
+      13464665
+    ]
+  },
+  "gate": {
+    "runs_ok": true,
+    "beats_control_2x": false,
+    "passed": false,
+    "reason": "ab_gain_permille = 0"
+  },
+  "stderr_notes": [],
+  "schema_errors": [],
+  "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+  "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-CRYPTO-SIPROUND --runs 11",
+  "validator_smoke_ms": 28.635,
+  "validator_smoke_kind": "lean-native fast-check --json",
+  "validator_smoke_passed": true
+}

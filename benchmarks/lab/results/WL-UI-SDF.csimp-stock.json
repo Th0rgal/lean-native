@@ -1,0 +1,191 @@
+{
+  "schema_version": "lean-native.benchmark_result.v1",
+  "generated_at_utc": "2026-12-17T18:22:04Z",
+  "suite": "baseline",
+  "runs": 11,
+  "workload_id": "WL-UI-SDF",
+  "workload_name": "Rounded-rectangle SDF rasteriser (Wave 3 dogfood kernel)",
+  "source_path": "benchmarks/Wave3Dogfood/SdfLayout.lean",
+  "source_sha256": "0174e71f86ca990b6a93cbb15262a3d316549b3683a3b7852a793e0112e70aa2",
+  "pair_id": "csimp-stock",
+  "pair_kind": "csimp_stock",
+  "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution",
+  "applicable": true,
+  "gate_passed": true,
+  "evidence_quality": "promotion_grade",
+  "tree_clean": true,
+  "tree_clean_detail": "clean",
+  "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+  "environment": {
+    "cpu_model": "AMD EPYC",
+    "arch": "x86_64",
+    "os": "Linux",
+    "kernel": "7.0.0-44-generic",
+    "core_count": 16,
+    "governor": null,
+    "mem_total_kb": 32857984,
+    "python_version": "3.12.3",
+    "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+    "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "lean_sysroot_present": true,
+    "lean_native_version": "lean-native v2.0.0",
+    "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+    "bench_pin_cpu": "0"
+  },
+  "ref": {
+    "label": "stock Lean (lean -> C -> leanc -O3), @[csimp] stripped",
+    "variant": "strip_csimp"
+  },
+  "opt": {
+    "label": "stock Lean (lean -> C -> leanc -O3), source with @[csimp]",
+    "variant": "source"
+  },
+  "compile_command_ref": "lean <Stem>Ref.lean -c <Stem>Ref.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Ref.c -o <Stem>Ref",
+  "compile_command_opt": "lean <Stem>Opt.lean -c <Stem>Opt.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Opt.c -o <Stem>Opt",
+  "compile_ref_ms": 1271.161,
+  "compile_opt_ms": 1377.328,
+  "aa_ref1_median_ns": 78925535,
+  "aa_ref2_median_ns": 78892786,
+  "aa_spread_permille": 0,
+  "ab_ref_median_ns": 78294447,
+  "ab_opt_median_ns": 46218390,
+  "ab_gain_permille": 409,
+  "speedup_ratio": 1.694,
+  "peak_rss_ref_kb": 5848,
+  "peak_rss_opt_kb": 5600,
+  "code_size_ref_bytes": 5507208,
+  "code_size_opt_bytes": 5507912,
+  "code_size": {
+    "ref_binary_bytes": 5507208,
+    "opt_binary_bytes": 5507912,
+    "ref_text_bytes": 183449,
+    "opt_text_bytes": 183449,
+    "ref_text_kind": "c",
+    "opt_text_kind": "c"
+  },
+  "cert_check_ms": null,
+  "cert_check_kind": null,
+  "correctness": {
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true,
+    "digest_u64": 16670035283432416697,
+    "work_units": 976096,
+    "observation_count": 46
+  },
+  "raw_samples": {
+    "aa_pairs_ns": [
+      [
+        78925535,
+        78216982
+      ],
+      [
+        77676879,
+        78201900
+      ],
+      [
+        76338441,
+        87767942
+      ],
+      [
+        80502548,
+        86119272
+      ],
+      [
+        77800874,
+        79092984
+      ],
+      [
+        82293599,
+        78892786
+      ],
+      [
+        77176496,
+        78058437
+      ],
+      [
+        79103579,
+        85053099
+      ],
+      [
+        77776658,
+        87217044
+      ],
+      [
+        79627368,
+        77022657
+      ],
+      [
+        79386439,
+        78097345
+      ]
+    ],
+    "ab_pairs_ns": [
+      [
+        77918208,
+        46218390
+      ],
+      [
+        77392278,
+        44822096
+      ],
+      [
+        75766371,
+        44650451
+      ],
+      [
+        76247076,
+        47891405
+      ],
+      [
+        89980551,
+        47429189
+      ],
+      [
+        81600510,
+        47566744
+      ],
+      [
+        78813138,
+        44971758
+      ],
+      [
+        78046529,
+        46215585
+      ],
+      [
+        78294447,
+        47543549
+      ],
+      [
+        79036590,
+        46236768
+      ],
+      [
+        78729845,
+        45187808
+      ]
+    ],
+    "warmup_ns": [
+      94806871,
+      46469282
+    ]
+  },
+  "gate": {
+    "runs_ok": true,
+    "beats_control_2x": true,
+    "passed": true,
+    "reason": "ok"
+  },
+  "ref_compiled_source_sha256": "c1d843e704cd21b6ea91be5e4d378d9880b30b202c40f73fd2e2ea45501957b9",
+  "opt_compiled_source_sha256": "0174e71f86ca990b6a93cbb15262a3d316549b3683a3b7852a793e0112e70aa2",
+  "stderr_notes": [],
+  "schema_errors": [],
+  "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+  "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-UI-SDF --runs 11",
+  "validator_smoke_ms": 29.498,
+  "validator_smoke_kind": "lean-native fast-check --json",
+  "validator_smoke_passed": true
+}
