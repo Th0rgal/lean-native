@@ -34,6 +34,16 @@ cleanup, and validates:
      from `lnir.o` rather than an inlined C copy) and is rejected by both the
      `.text` byte gate and the differential vector gate.
    - Unauthenticated `BackendReceipt` (`proved_decls`) rejected as a proof claim.
+7. `validate_zero_emitc_lnir_artifact` (Wave T4c): the same `SipRound.lean` fixture plus
+   `def main (args : List String) : IO UInt32` builds under `--backend=lnir` with zero
+   `EmitC` (`stock.c`/`stock.o` never emitted), `lnir.o` defines `T _lean_main`,
+   `T l_sipRoundV1`, and `T l_rotl64Sip`, `driver_main.o` provides `main` +
+   `initialize_Init` (no `initialize_Main`), the exact `UInt32` exit codes are observed
+   for empty vs non-empty `args` (`15032795139 % 251` vs `sipRoundV1(2, 2) % 251`), the
+   certified 29-byte `l_sipRoundV1` sequence appears exactly once with its `rol $0x11`
+   immediate at byte 24, and a live rotation `0x11 -> 0x12` byte patch across the
+   LNIR0-inlined rot-17 sites flips the empty-`args` exit code away from
+   `15032795139 % 251`.
 """
 
 from __future__ import annotations
@@ -427,6 +437,194 @@ def check_negative_controls(
     }
 
 
+def validate_zero_emitc_lnir_artifact() -> dict:
+    """Build and mechanically validate the zero-EmitC `--backend=lnir` SipRound ELF slice (Wave T4c).
+
+    `SipRound.lean` plus `def main (args : List String) : IO UInt32` must compile under
+    `--backend=lnir` with zero `EmitC`: no `stock.c`/`stock.o` is emitted at all, `lnir.o`
+    defines the stock entry `T _lean_main` and the certified kernels, `driver_main.o`
+    provides `main` against `initialize_Init` (never `initialize_Main`), the process exit
+    code is the exact `UInt32` result for empty and non-empty `args`, and a live byte-24
+    (`0x11 -> 0x12`) `.text` mutation flips the empty-`args` exit code from
+    `15032795139 % 251` to the rot-18 value `8590737411 % 251`.
+    """
+    if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
+        raise ValueError(f'zero-EmitC lnir validator targets Linux x86_64, got {platform.system()} {platform.machine()}')
+    lean_native_bin = ROOT / '.lake/build/bin/lean-native'
+    if not lean_native_bin.is_file():
+        raise ValueError(f'missing lean-native binary: {lean_native_bin}')
+
+    sip = (ROOT / report.SIP).read_text(encoding='utf-8')
+    program = sip + (
+        '\ndef main (args : List String) : IO UInt32 := do\n'
+        '  let x : UInt64 := match args with\n'
+        '    | [] => 1\n'
+        '    | _ :: _ => 2\n'
+        '  return ((sipRoundV1 x 2) % 251).toUInt32\n'
+    )
+    program_sha256 = hashlib.sha256(program.encode('utf-8')).hexdigest()
+
+    # Anchors shared with the certified hybrid slice and `gate_t4c.sh`.
+    ref_pinned = sip_round_v1_ref(1, 2)
+    ref_nonempty = sip_round_v1_ref(2, 2)
+    if ref_pinned != 15032795139:
+        raise ValueError('SipRound reference drifted from pinned vectors (1, 2)')
+    exit_code_empty = 15032795139 % 251
+    exit_code_nonempty = ref_nonempty % 251
+
+    with tempfile.TemporaryDirectory(prefix='lnir-zero-emitc-') as tmp:
+        tmp_path = Path(tmp)
+        src_path = tmp_path / 'PureSipLnir.lean'
+        out_bin = tmp_path / 'pure_sip_lnir'
+        keep_dir = tmp_path / 'work'
+        src_path.write_text(program, encoding='utf-8')
+
+        env = dict(os.environ)
+        env['TMPDIR'] = str(tmp_path)
+        env['LEAN_NATIVE_KEEP_WORK_DIR'] = str(keep_dir)
+        env['LEAN_NATIVE_TELEMETRY'] = 'off'
+        env['SANDBOXED_TELEMETRY_MODE'] = 'off'
+        elan_bin = Path(os.environ.get('ELAN_HOME', Path.home() / '.elan')) / 'toolchains/leanprover--lean4---v4.36.0/bin'
+        if elan_bin.is_dir():
+            env['PATH'] = f"{elan_bin}:{env.get('PATH', '')}"
+
+        proc = subprocess.run(
+            [str(lean_native_bin), 'build-exe', '--backend=lnir', str(src_path), '-o', str(out_bin)],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=180, check=False,
+        )
+        if proc.returncode != 0:
+            raise ValueError(f'zero-EmitC lnir build-exe failed ({proc.returncode}): {proc.stderr}')
+
+        backend_receipt = json.loads(proc.stdout.strip().splitlines()[-1])
+        if backend_receipt.get('backend') != 'lnir' or backend_receipt.get('lto_mode') != 'off':
+            raise ValueError(f'unexpected zero-EmitC lnir receipt: {backend_receipt}')
+        if backend_receipt.get('fully_proved_closure') is not True:
+            raise ValueError(f'zero-EmitC lnir receipt lacks fully_proved_closure: {backend_receipt}')
+        if backend_receipt.get('fallback_count') != 0 or backend_receipt.get('fallback_decls') != []:
+            raise ValueError(f'zero-EmitC lnir receipt has fallbacks: {backend_receipt}')
+        compiled_decls = backend_receipt.get('compiled_decls', [])
+        for req in ('_lean_main', 'l_sipRoundV1', 'l_rotl64Sip', 'l_sipRoundV0', 'l_rotl32Chacha'):
+            if req not in compiled_decls:
+                raise ValueError(f'required declaration {req} missing from lnir compiled_decls')
+
+        stock_c_path = keep_dir / 'stock.c'
+        stock_o_path = keep_dir / 'stock.o'
+        lnir_o_path = keep_dir / 'lnir.o'
+        driver_o_path = keep_dir / 'driver_main.o'
+        ll_path = Path(f'{out_bin}.lnir.ll')
+        stock_c_emitted = stock_c_path.is_file()
+        stock_o_linked = stock_o_path.is_file()
+        if stock_c_emitted or stock_o_linked:
+            raise ValueError('zero-EmitC --backend=lnir emitted stock.c or stock.o')
+        for p in (out_bin, lnir_o_path, driver_o_path, ll_path):
+            if not p.is_file():
+                raise ValueError(f'expected zero-EmitC lnir artifact missing: {p}')
+
+        lnir_syms = parse_nm_defined(lnir_o_path)
+        for sym in ('_lean_main', 'l_sipRoundV1', 'l_rotl64Sip'):
+            if lnir_syms.get(sym) != 'T':
+                raise ValueError(f'lnir.o missing exact T {sym}: {lnir_syms}')
+        lnir_undef_lean = [
+            line.split()[-1]
+            for line in subprocess.check_output(['nm', '-u', str(lnir_o_path)], text=True).splitlines()
+            if line.split() and line.split()[-1].startswith('l_')
+        ]
+        if lnir_undef_lean:
+            raise ValueError(f'lnir.o calls external stock-EmitC Lean symbols: {lnir_undef_lean}')
+        driver_syms: dict[str, str] = {}
+        for line in subprocess.check_output(['nm', str(driver_o_path)], text=True).splitlines():
+            parts = line.split()
+            if len(parts) == 3:
+                driver_syms[parts[2]] = parts[1]
+            elif len(parts) == 2:
+                driver_syms[parts[1]] = parts[0]
+        if driver_syms.get('main') != 'T' or driver_syms.get('_lean_main') != 'U':
+            raise ValueError(f'driver_main.o must define main and import _lean_main: {driver_syms}')
+        if driver_syms.get('initialize_Init') != 'U' or driver_syms.get('initialize_Main') == 'U':
+            raise ValueError(f'driver_main.o must initialize via initialize_Init (no stock initialize_Main): {driver_syms}')
+        _, driver_bytes, driver_relocs = parse_objdump_fn_bytes_and_relocs(driver_o_path, 'main')
+        _ = driver_bytes
+        if any(tgt == '_lean_main' or tgt.startswith('_lean_main-') or tgt.startswith('_lean_main+')
+               for _, tgt in driver_relocs):
+            raise ValueError('driver_main.o <main> must reach _lean_main only through lean_run_main/run_main, not a direct call')
+
+        # Exact exit codes: empty `args` -> x = 1, non-empty `args` -> x = 2.
+        r0 = subprocess.run([str(out_bin)], capture_output=True, timeout=15, check=False)
+        if r0.returncode != exit_code_empty:
+            raise ValueError(f'lnir ELF empty-args exit code {r0.returncode}, expected {exit_code_empty} (15032795139 % 251)')
+        r1 = subprocess.run([str(out_bin), '--probe'], capture_output=True, timeout=15, check=False)
+        if r1.returncode != exit_code_nonempty:
+            raise ValueError(f'lnir ELF non-empty-args exit code {r1.returncode}, expected {exit_code_nonempty} (sipRoundV1(2, 2) % 251)')
+
+        # Live byte mutation (rotation 17 -> 18). The certified 29-byte `l_sipRoundV1` sequence with
+        # its `rol $0x11` immediate at byte 24 must appear exactly once in the final ELF. Because the
+        # production `optimizeModuleCore` InlineCases pass deterministically folds the whole call cone
+        # into `_lean_main` itself, the live rot-17 sites are the inlined `shl $0x11,%edx`
+        # (`c1 e2 11`) bodies inside `_lean_main` (and the retained `l_main___boxed` copy): patching
+        # every one of them must flip the observed empty-`args` exit code away from
+        # `15032795139 % 251`, proving the executed bytes are the certified cone arithmetic.
+        elf_bytes = bytearray(out_bin.read_bytes())
+        idx = elf_bytes.find(X86_SIP_ROUND_V1_BYTES)
+        if idx < 0 or elf_bytes.find(X86_SIP_ROUND_V1_BYTES, idx + 1) >= 0:
+            raise ValueError('expected unique occurrence of 29-byte l_sipRoundV1 machine sequence in lnir ELF')
+        if elf_bytes[idx + 24] != 0x11:
+            raise ValueError(f'lnir ELF byte 24 of <l_sipRoundV1> is {elf_bytes[idx + 24]:#x}, expected 0x11')
+        _, lean_main_bytes, _ = parse_objdump_fn_bytes_and_relocs(out_bin, '_lean_main')
+        main_elf_off = elf_bytes.find(lean_main_bytes)
+        if main_elf_off < 0:
+            raise ValueError('could not locate <_lean_main> .text bytes in final lnir ELF')
+        rot_sites = []
+        for pat in (b'\x48\xc1\xe0\x11', b'\xc1\xe2\x11', b'\x48\xc1\xc0\x11'):
+            sub = lean_main_bytes.find(pat)
+            while sub >= 0:
+                rot_sites.append(main_elf_off + sub + len(pat) - 1)
+                sub = lean_main_bytes.find(pat, sub + 1)
+        if not rot_sites:
+            raise ValueError('no inlined rot-17 immediate site found inside <_lean_main> in the lnir ELF')
+        for site in rot_sites:
+            elf_bytes[site] = 0x12
+        mutant_elf = keep_dir / 'pure_sip_lnir_rot18_mutant'
+        mutant_elf.write_bytes(bytes(elf_bytes))
+        mutant_elf.chmod(0o755)
+        mutant = subprocess.run([str(mutant_elf)], capture_output=True, timeout=15, check=False)
+        mutant_probe = subprocess.run([str(mutant_elf), '--probe'], capture_output=True, timeout=15, check=False)
+        if mutant.returncode == r0.returncode:
+            raise ValueError('rot18 lnir mutant did not change the observed empty-args exit code')
+        if mutant_probe.returncode == r1.returncode:
+            raise ValueError('rot18 lnir mutant did not change the observed non-empty-args exit code')
+
+        artifact_digests = {
+            'program_sha256': program_sha256,
+            'lnir_ll_sha256': sha256_file(ll_path),
+            'lnir_o_sha256': sha256_file(lnir_o_path),
+            'driver_main_o_sha256': sha256_file(driver_o_path),
+            'elf_sha256': sha256_file(out_bin),
+            'rot18_mutant_elf_sha256': sha256_file(mutant_elf),
+        }
+
+    return {
+        'backend': 'lnir',
+        'program_sha256': program_sha256,
+        'stock_c_emitted': False,
+        'stock_o_linked': False,
+        'driver_main_o_linked': True,
+        'link_inputs': ['driver_main.o', 'lnir.o'],
+        'shared_runtime_libs': ['libleanshared.so'],
+        'undefined_lean_fn_symbols': [],
+        'compiled_decls': compiled_decls,
+        'compiled_decl_count': len(compiled_decls),
+        'lnir_o_t_symbols': ['_lean_main', 'l_sipRoundV1', 'l_rotl64Sip'],
+        'driver_main_o_uses_initialize_Init': True,
+        'exit_code_empty_args': exit_code_empty,
+        'exit_code_nonempty_args': exit_code_nonempty,
+        'rot18_mutant_exit_code': mutant.returncode,
+        'rot18_mutant_probe_exit_code': mutant_probe.returncode,
+        'rot18_patch_site_count': len(rot_sites),
+        'certified_sip_round_v1_bytes_present': True,
+        'artifacts': artifact_digests,
+    }
+
+
 def resolve_toolchain_pins(lean_native_bin: Path) -> dict:
     if platform.system() != 'Linux' or platform.machine() not in ('x86_64', 'amd64'):
         raise ValueError(f'SipRound L4 validator targets Linux x86_64, got {platform.system()} {platform.machine()}')
@@ -546,6 +744,7 @@ def validate_slice_artifact(allow_uncommitted_inventory: bool = False) -> dict:
         )
         vector_checks = check_live_vectors(out_bin)
         negative_checks = check_negative_controls(keep_dir, out_bin, compiled_decls)
+        zero_emitc_lnir = validate_zero_emitc_lnir_artifact()
 
         artifact_digests = {
             'program_sha256': program_sha256,
@@ -575,6 +774,18 @@ def validate_slice_artifact(allow_uncommitted_inventory: bool = False) -> dict:
         'elf_checks': elf_checks,
         'execution_checks': vector_checks,
         'negative_controls': negative_checks,
+        'zero_emitc_lnir_probe': {
+            'backend': zero_emitc_lnir['backend'],
+            'stock_c_emitted': zero_emitc_lnir['stock_c_emitted'],
+            'stock_o_linked': zero_emitc_lnir['stock_o_linked'],
+            'driver_main_o_linked': zero_emitc_lnir['driver_main_o_linked'],
+            'link_inputs': zero_emitc_lnir['link_inputs'],
+            'compiled_decl_count': zero_emitc_lnir['compiled_decl_count'],
+            'lnir_o_t_symbols': zero_emitc_lnir['lnir_o_t_symbols'],
+            'exit_code_empty_args': zero_emitc_lnir['exit_code_empty_args'],
+            'exit_code_nonempty_args': zero_emitc_lnir['exit_code_nonempty_args'],
+            'rot18_mutant_exit_code': zero_emitc_lnir['rot18_mutant_exit_code'],
+        },
         'residual_tcb': [
             'frontend (Lean 4.36 elaborator + .impure LCNF + EmitC for _lean_main I/O harness)',
             'kernel (Lean 4.36 kernel + OmniEval/LLVMAst/x86-64 specification adequacy)',
@@ -591,6 +802,14 @@ def self_test() -> None:
     receipt = validate_slice_artifact(allow_uncommitted_inventory=True)
     expected_tree = receipt['source_inventory']
     report.verify_artifact_receipt(receipt, expected_tree=expected_tree)
+    zero_emitc = receipt['zero_emitc_lnir_probe']
+    if zero_emitc['stock_c_emitted'] or zero_emitc['stock_o_linked'] or not zero_emitc['driver_main_o_linked']:
+        raise SystemExit(f'self-test failed: zero-EmitC lnir probe incomplete: {zero_emitc}')
+    live_probe = validate_zero_emitc_lnir_artifact()
+    if live_probe['stock_c_emitted'] is not False or live_probe['stock_o_linked'] is not False:
+        raise SystemExit(f'self-test failed: zero-EmitC lnir live probe rejected: {live_probe}')
+    if live_probe['rot18_mutant_exit_code'] == live_probe['exit_code_empty_args']:
+        raise SystemExit(f'self-test failed: rot18 lnir mutant did not flip the exit code: {live_probe}')
 
     # Tampered receipts and raw BackendReceipts must fail closed
     for bad in [

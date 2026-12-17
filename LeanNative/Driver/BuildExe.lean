@@ -22,6 +22,12 @@ Implements `--backend=lnir|lake-llvm|hybrid` end-to-end compilation:
    `-Wl,--allow-multiple-definition`), compiles `LNIR0` `.ll` + `runtime/lean_native_rt.c` (with
    validated `--lto=off|thin`), verifies exact symbol sets on both `stock.o` and `lnir.o` via `nm`,
    and links against Lean's runtime.
+4. In `--backend=lnir` (zero-`EmitC`), classification fails closed unless every declaration —
+   including the stock entry `_lean_main` — lowers natively with no `initFallbacks`,
+   `isInitOrClosedSym` decls, or `constReads`; no `stock.c`/`stock.o` is emitted or compiled at all,
+   `driver_main.c` initializes the Lean runtime directly (`initialize_Init(1)`, no
+   `initialize_Main`) and dispatches the native `_lean_main` in `lnir.o` through `lean_run_main`,
+   returning the exact `UInt32` exit code, and only `driver_main.o` + `lnir.o` are linked.
 -/
 
 namespace LeanNative.Driver.BuildExe
@@ -221,14 +227,29 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     return ({ moduleName := filePath, decls := [] }, recp)
   | .lnir =>
     let optMod := optimizeModuleCore rawMod
-    let allSigs := optMod.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
-    let modOk := (lowerModuleChecked optMod arch).isSome
+    let pureMod : LNIR0.Module := { optMod with externSigs := [], constReads := [] }
+    let allSigs := pureMod.decls.map fun d => (d.name, d.params.map (·.ty), d.retTy)
+    let localNames := pureMod.decls.map (·.name)
+    let resolvesPure (c : String) : Bool :=
+      (c.startsWith "lean_native_rt_" && (LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? c).isSome) ||
+      localNames.contains c
+    let hasValidMain : Bool :=
+      match pureMod.decls.find? (·.name == "_lean_main") with
+      | some md => md.params.length ≤ 1
+      | none => false
+    let modOk := hasValidMain && rawMod.constReads.isEmpty && (lowerModuleChecked pureMod arch).isSome
     let mut summaries : List BackendDeclSummary := []
     for (fbName, fbWhy) in initFallbacks do
       summaries := summaries ++ [{ name := fbName, proved := false, compiledNative := false, fallbackReason? := some fbWhy }]
-    for d in optMod.decls do
-      let ok := !isInitOrClosedSym d.name && d.name != "_lean_main" && modOk &&
-        (lowerDeclToFn allSigs d (externSigs := optMod.externSigs)).isSome
+    if !hasValidMain then
+      summaries := summaries ++ [{
+        name := "_lean_main", proved := false, compiledNative := false,
+        fallbackReason? := some "lnir_missing_or_unsupported_main_entry"
+      }]
+    for d in pureMod.decls do
+      let ok := !isInitOrClosedSym d.name && modOk &&
+        d.body.callees.all resolvesPure &&
+        (lowerDeclToFn allSigs d (externSigs := [])).isSome
       summaries := summaries ++ [{
         name := d.name
         proved := ok
@@ -236,7 +257,7 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
         fallbackReason? := if ok then none else some "lnir_unsupported_entry_or_construct"
       }]
     let recp ← IO.ofExcept (planBackendDispatch .lnir filePath summaries ltoMode)
-    return (optMod, recp)
+    return (pureMod, recp)
   | .hybrid =>
     let optMod := optimizeModuleCore rawMod
     let (closedDecls, allFallbacks) :=
@@ -256,7 +277,12 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") : IO (LNIR0.Module × BackendReceipt × String) := do
   withElaboratedFile filePath `Main do
-    let cOut ← Lean.Compiler.LCNF.emitC `Main
+    if mode == .lnir then
+      let env ← Lean.getEnv
+      if env.header.imports.any (fun imp => imp.module != `Init) then
+        Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
+    -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
+    let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
     let (rawMod, initFallbacks) ← ingestLocalImpureModule filePath ""
     let (closedMod, recp) ← classifyFromIngested filePath rawMod initFallbacks mode arch ltoMode
     return (closedMod, recp, cOut)
@@ -276,6 +302,74 @@ def runCheckedCmd (cmd : String) (args : Array String) : IO String := do
   if out.exitCode != 0 then
     throw <| IO.userError s!"[lean-native] command failed ({cmd} {args.toList}): {out.stderr}"
   return out.stdout
+
+/-- Zero-EmitC `--backend=lnir` process entry (`driver_main.c`). Initializes the Lean runtime
+    directly (`lean_initialize_runtime_module` + `initialize_Init(1)` — no `initialize_Main` from a
+    stock `EmitC` `main.c`), then hands control to `lean_run_main(&run_main, argc, argv)` where the
+    `run_main` shim invokes the natively-lowered `_lean_main` in `lnir.o` (building its `List String`
+    argument as `lean_alloc_ctor(1,2,0)` nodes of `lean_mk_string(argv[i])` when the ingested `main`
+    takes 1 parameter). `main` returns `(int)lean_unbox_uint32(lean_io_result_get_value(res))`: the
+    exact `UInt32` exit code for `IO UInt32`, and `0` for `IO Unit` (`Unit.unit` is `lean_box(0)`). -/
+def lnirDriverMainC (arityOne : Bool) : String :=
+  let mainDecl : String :=
+    if arityOne then "extern lean_object * _lean_main(lean_object * args);\n"
+    else "extern lean_object * _lean_main(void);\n"
+  let runMain : String :=
+    if arityOne then
+      "static lean_object * run_main(int argc, char ** argv) {\n" ++
+      "  lean_object * lst = lean_box(0);\n" ++
+      "  int i = argc;\n" ++
+      "  while (i > 1) {\n" ++
+      "    lean_object * node;\n" ++
+      "    i--;\n" ++
+      "    node = lean_alloc_ctor(1, 2, 0);\n" ++
+      "    lean_ctor_set(node, 0, lean_mk_string(argv[i]));\n" ++
+      "    lean_ctor_set(node, 1, lst);\n" ++
+      "    lst = node;\n" ++
+      "  }\n" ++
+      "  return _lean_main(lst);\n" ++
+      "}\n"
+    else
+      "static lean_object * run_main(int argc, char ** argv) {\n" ++
+      "  (void)argc;\n" ++
+      "  (void)argv;\n" ++
+      "  return _lean_main();\n" ++
+      "}\n"
+  let runRes : String :=
+    "  lean_object * mres = lean_run_main(&run_main, argc, argv);\n" ++
+    "  lean_finalize_task_manager();\n" ++
+    "  if (lean_io_result_is_ok(mres)) {\n" ++
+    "    int code = (int)lean_unbox_uint32(lean_io_result_get_value(mres));\n" ++
+    "    lean_dec_ref(mres);\n" ++
+    "    return code;\n" ++
+    "  }\n" ++
+    "  lean_io_result_show_error(mres);\n" ++
+    "  lean_dec_ref(mres);\n" ++
+    "  return 1;\n"
+  "#include <lean/lean.h>\n" ++
+  "extern void lean_initialize_runtime_module(void);\n" ++
+  "extern void lean_io_mark_end_initialization(void);\n" ++
+  "extern void lean_init_task_manager(void);\n" ++
+  "extern void lean_finalize_task_manager(void);\n" ++
+  "extern lean_object * initialize_Init(uint8_t builtin);\n" ++
+  mainDecl ++
+  "char ** lean_setup_args(int argc, char ** argv);\n" ++
+  runMain ++
+  "int main(int argc, char ** argv) {\n" ++
+  "  argv = lean_setup_args(argc, argv);\n" ++
+  "  lean_initialize_runtime_module();\n" ++
+  "  lean_object * res = initialize_Init(1);\n" ++
+  "  lean_io_mark_end_initialization();\n" ++
+  "  if (!lean_io_result_is_ok(res)) {\n" ++
+  "    lean_io_result_show_error(res);\n" ++
+  "    lean_dec_ref(res);\n" ++
+  "    lean_finalize_task_manager();\n" ++
+  "    return 1;\n" ++
+  "  }\n" ++
+  "  lean_dec_ref(res);\n" ++
+  "  lean_init_task_manager();\n" ++
+  runRes ++
+  "}\n"
 
 /-- Compile and link an already-classified `(nativeMod, receipt, stockC)` bundle to a native binary at `outBin`. -/
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
@@ -299,52 +393,70 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
   IO.FS.createDirAll workDir
   try
     let overriddenNames := nativeMod.decls.map (·.name)
-    let effectiveStockC := stripOverriddenCDefs stockC overriddenNames ++
-      constReadWrappers nativeMod
     let stockCPath := (workDir / "stock.c").toString
     let mainWrapperPath := (workDir / "driver_main.c").toString
-    IO.FS.writeFile stockCPath effectiveStockC
-    IO.FS.writeFile mainWrapperPath (
-      "#include <lean/lean.h>\n" ++
-      "extern void lean_initialize_runtime_module(void);\n" ++
-      "extern void lean_initialize(void);\n" ++
-      "extern void lean_io_mark_end_initialization(void);\n" ++
-      "extern void lean_init_task_manager(void);\n" ++
-      "extern void lean_finalize_task_manager(void);\n" ++
-      "extern lean_object * initialize_Main(uint8_t builtin);\n" ++
-      "extern lean_object * _lean_main(void);\n" ++
-      "char ** lean_setup_args(int argc, char ** argv);\n" ++
-      "int main(int argc, char ** argv) {\n" ++
-      "  argv = lean_setup_args(argc, argv);\n" ++
-      "  lean_initialize_runtime_module();\n" ++
-      "  lean_set_panic_messages(false);\n" ++
-      "  lean_object * res = initialize_Main(1);\n" ++
-      "  lean_io_mark_end_initialization();\n" ++
-      "  if (lean_io_result_is_ok(res)) {\n" ++
-      "    lean_dec_ref(res);\n" ++
-      "    lean_init_task_manager();\n" ++
-      "    res = _lean_main();\n" ++
-      "  }\n" ++
-      "  lean_finalize_task_manager();\n" ++
-      "  if (lean_io_result_is_ok(res)) {\n" ++
-      "    lean_dec_ref(res);\n" ++
-      "    return 0;\n" ++
-      "  } else {\n" ++
-      "    lean_io_result_show_error(res);\n" ++
-      "    lean_dec_ref(res);\n" ++
-      "    return 1;\n" ++
-      "  }\n" ++
-      "}\n"
-    )
     let stockObj := (workDir / "stock.o").toString
     let mainObj := (workDir / "driver_main.o").toString
-    let stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
-    let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
-    if !stockHasMain then
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
-
     let llOutPath := s!"{outBin}.lnir.ll"
-    let mut linkInputs : Array String := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
+    let mut linkInputs : Array String := #[]
+    let mut stockHasMain := false
+    if receipt.mode == .lnir then
+      -- Zero-EmitC `--backend=lnir`: neither `stock.c` nor `stock.o` is emitted or compiled. The
+      -- stock entry `_lean_main` lowered natively (see `classifyFromIngested`), so `driver_main.c`
+      -- initializes the Lean runtime directly (`initialize_Init(1)`, no `initialize_Main`) and
+      -- dispatches `_lean_main` in `lnir.o` through `lean_run_main`.
+      let arityOne ←
+        match nativeMod.decls.find? (fun d => d.name == "_lean_main") with
+        | some md =>
+          if md.params.length == 1 then pure true
+          else if md.params.length == 0 then pure false
+          else throw <| IO.userError "[lean-native] --backend=lnir requires _lean_main with arity 0 or 1"
+        | none => throw <| IO.userError "[lean-native] --backend=lnir requires compiled native _lean_main"
+      IO.FS.writeFile mainWrapperPath (lnirDriverMainC arityOne)
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
+      linkInputs := #[mainObj]
+    else
+      let effectiveStockC := stripOverriddenCDefs stockC overriddenNames ++
+        constReadWrappers nativeMod
+      IO.FS.writeFile stockCPath effectiveStockC
+      IO.FS.writeFile mainWrapperPath (
+        "#include <lean/lean.h>\n" ++
+        "extern void lean_initialize_runtime_module(void);\n" ++
+        "extern void lean_initialize(void);\n" ++
+        "extern void lean_io_mark_end_initialization(void);\n" ++
+        "extern void lean_init_task_manager(void);\n" ++
+        "extern void lean_finalize_task_manager(void);\n" ++
+        "extern lean_object * initialize_Main(uint8_t builtin);\n" ++
+        "extern lean_object * _lean_main(void);\n" ++
+        "char ** lean_setup_args(int argc, char ** argv);\n" ++
+        "int main(int argc, char ** argv) {\n" ++
+        "  argv = lean_setup_args(argc, argv);\n" ++
+        "  lean_initialize_runtime_module();\n" ++
+        "  lean_set_panic_messages(false);\n" ++
+        "  lean_object * res = initialize_Main(1);\n" ++
+        "  lean_io_mark_end_initialization();\n" ++
+        "  if (lean_io_result_is_ok(res)) {\n" ++
+        "    lean_dec_ref(res);\n" ++
+        "    lean_init_task_manager();\n" ++
+        "    res = _lean_main();\n" ++
+        "  }\n" ++
+        "  lean_finalize_task_manager();\n" ++
+        "  if (lean_io_result_is_ok(res)) {\n" ++
+        "    lean_dec_ref(res);\n" ++
+        "    return 0;\n" ++
+        "  } else {\n" ++
+        "    lean_io_result_show_error(res);\n" ++
+        "    lean_dec_ref(res);\n" ++
+        "    return 1;\n" ++
+        "  }\n" ++
+        "}\n"
+      )
+      stockHasMain := (effectiveStockC.splitOn "\nint main(").length > 1 || effectiveStockC.startsWith "int main("
+      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[stockCPath, "-o", stockObj])
+      if !stockHasMain then
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[mainWrapperPath, "-o", mainObj])
+      linkInputs := if stockHasMain then #[stockObj] else #[mainObj, stockObj]
+
     let ltoFlags : Array String := if ltoMode == "thin" then #["-flto=thin"] else #[]
 
     if !nativeMod.decls.isEmpty then
@@ -362,13 +474,15 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
       let _ ← runCheckedCmd clangBin (#["-c", "-emit-llvm", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtBc])
       let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
         "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ ltoFlags)
-      -- Verify exact token-level `nm` symbols on BOTH `stock.o` (0 overridden definitions remain!)
-      -- and `lnir.o` (when not bitcode LTO: every native decl is `T` and 0 init/closed symbols leaked).
-      let nmArgsStock := if arch.isDarwin then #["-g", stockObj] else #["--defined-only", stockObj]
-      let stockSyms := parseNmSymbols (← runCheckedCmd "nm" nmArgsStock) arch.isDarwin
-      for d in nativeMod.decls do
-        if stockSyms.any (fun (ty, s) => ty != "U" && ty != "u" && s == d.name) then
-          throw <| IO.userError s!"[lean-native] stock.o still defines overridden symbol {d.name}"
+      -- Verify exact token-level `nm` symbols: `stock.o` keeps 0 overridden definitions (hybrid
+      -- only), and `lnir.o` (when not bitcode LTO) defines every native decl as `T` with 0
+      -- init/closed symbols leaked.
+      if receipt.mode != .lnir then
+        let nmArgsStock := if arch.isDarwin then #["-g", stockObj] else #["--defined-only", stockObj]
+        let stockSyms := parseNmSymbols (← runCheckedCmd "nm" nmArgsStock) arch.isDarwin
+        for d in nativeMod.decls do
+          if stockSyms.any (fun (ty, s) => ty != "U" && ty != "u" && s == d.name) then
+            throw <| IO.userError s!"[lean-native] stock.o still defines overridden symbol {d.name}"
       if ltoMode == "off" then
         let nmArgsLnir := if arch.isDarwin then #["-g", lnirObj] else #["--defined-only", lnirObj]
         let lnirSyms := parseNmSymbols (← runCheckedCmd "nm" nmArgsLnir) arch.isDarwin
@@ -378,8 +492,14 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         for (ty, s) in lnirSyms do
           if ty != "U" && ty != "u" && isInitOrClosedSym s then
             throw <| IO.userError s!"[lean-native] forbidden init/closed symbol {s} leaked into lnir.o"
-      let mainPrefix : Array String := if stockHasMain then #[] else #[mainObj]
-      linkInputs := mainPrefix ++ #[lnirObj, stockObj]
+        if receipt.mode == .lnir then
+          let undefSyms := parseNmSymbols (← runCheckedCmd "nm" #["-u", lnirObj]) arch.isDarwin
+          for (_, s) in undefSyms do
+            if s.startsWith "l_" then
+              throw <| IO.userError s!"[lean-native] --backend=lnir lnir.o references external stock-EmitC Lean symbol {s}"
+      linkInputs :=
+        if receipt.mode == .lnir then #[mainObj, lnirObj]
+        else (if stockHasMain then #[] else #[mainObj]) ++ #[lnirObj, stockObj]
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
