@@ -26,18 +26,32 @@
       "CUDA.mapDoubleKernel_eval": 1,
       "Dataflow.MapReduceFusionLaw": 1,
       "Dataflow.addLaw": 1,
+      "Dataflow.affineMonoidLaw": 1,
+      "Dataflow.affineNonComm": 1,
+      "Dataflow.affineReversedMutant_refuted": 1,
+      "Dataflow.balancedSound": 1,
       "Dataflow.bandLaw": 1,
       "Dataflow.borLaw": 1,
       "Dataflow.checkedSound": 1,
       "Dataflow.chunkCoverage": 1,
       "Dataflow.chunkFold": 1,
       "Dataflow.chunkedSound": 1,
+      "Dataflow.chunkedUserSound": 1,
+      "Dataflow.droppedKTile_refuted": 1,
       "Dataflow.foldHom": 1,
       "Dataflow.foldSeed": 1,
+      "Dataflow.gridWellFormed": 1,
       "Dataflow.indexSafe": 1,
+      "Dataflow.legalSound": 1,
+      "Dataflow.lowerGPUSound": 1,
+      "Dataflow.mappedCoverage": 1,
+      "Dataflow.matmulTiled_eq_ref": 1,
       "Dataflow.mulLaw": 1,
       "Dataflow.subNonAssoc": 1,
       "Dataflow.sumOfSquaresSound": 1,
+      "Dataflow.tileStripSound": 1,
+      "Dataflow.treeUserSound": 1,
+      "Dataflow.twoPhaseSound": 1,
       "Dataflow.xorLaw": 1,
       "GPU.DSL": 2,
       "GPU.Tile": 46,
@@ -845,8 +859,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2300,
-    "pure_kernel_theorem_unique": 2300,
+    "pure_kernel_theorem_entries": 2314,
+    "pure_kernel_theorem_unique": 2314,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -866,7 +880,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "2fb74bfd67be2254e9454b983e35013efcfd2e259d31e4e4bd41fdf53e6b03ed",
+  "continuity_tree_sha256": "2e59abe9f5409c73b86bd4fc1c2bf2ba14df0b272d8cd782e84850ffed0be9db",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -2014,7 +2028,7 @@
       }
     ]
   },
-  "git_revision": "091cb1601a059108284612d17e49d5fcc1c1569a",
+  "git_revision": "301a2d31c3fd2bbba5ab44619328a2b022936e02",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",

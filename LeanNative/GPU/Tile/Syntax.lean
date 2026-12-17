@@ -100,8 +100,8 @@ def IntMat.at (M : IntMat) (i j : Nat) : Int :=
   if i < M.rows ∧ j < M.cols then M.get i j else 0
 
 /-- The bounded `Tile m n` view of a matrix whose shape is `(m, n)`. -/
-def IntMat.tile (M : IntMat) (m n : Nat) (_h : M.rows = m ∧ M.cols = n) : Tile m n :=
-  fun i j => M.at i.val j.val
+def IntMat.tile (M : IntMat) (m n : Nat) (h : M.rows = m ∧ M.cols = n) : Tile m n :=
+  fun i j => M.at (i.cast h.1.symm).val (j.cast h.2.symm).val
 
 /-- Tile operand shapes are consistent with `(m, n, k)`. -/
 def TileOperands.matches (a b c : IntMat) (m n k : Nat) : Prop :=
@@ -253,9 +253,6 @@ def mbarrierInit (count : Nat) : MBarrier :=
 def mbarrierArrive (b : MBarrier) : MBarrier :=
   { b with arrived := b.arrived + 1 }
 
-/-- The current phase has received all its expected arrivals. -/
-def MBarrier.phaseReady (b : MBarrier) : Prop := b.arrived ≥ b.expected
-
 /-- `mbarrier.try_wait.parity`: a `try_wait` reports success only when the named parity names
     the completed phase. On success the barrier retires the phase (phase toggled, arrival count
     reset); otherwise it reports `false` and returns no barrier. -/
@@ -265,6 +262,9 @@ def mbarrierTryWait (b : MBarrier) (parity : Bool) : Option MBarrier × Bool :=
       (some { expected := b.expected, arrived := 0, phase := !b.phase }, true)
     else (none, false)
   else (none, false)
+
+/-- Readiness is observed by waiting on the current parity. -/
+def MBarrier.phaseReady (b : MBarrier) : Prop := (mbarrierTryWait b b.phase).2 = true
 
 /-- A waiter correlates a shared-memory load with the buffer's barrier phase: the load is
     permitted only after `mbarrierTryWait` has succeeded for the phase in which TMA arrived.
@@ -295,7 +295,9 @@ theorem mbarrier_arrive_count_ready (count : Nat) :
 
 /-- The barrier is ready exactly after its expected number of arrivals. -/
 theorem mbarrier_phase_ready_iff (b : MBarrier) :
-    MBarrier.phaseReady b ↔ b.arrived ≥ b.expected := Iff.rfl
+    MBarrier.phaseReady b ↔ b.arrived ≥ b.expected := by
+  unfold MBarrier.phaseReady mbarrierTryWait
+  split <;> simp_all
 
 /-- A `mbarrier.try_wait.parity` that has not reached the expected arrival count never reports
     success. -/

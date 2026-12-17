@@ -1,5 +1,7 @@
 import Lean
 import LeanNative.Proofs.Dataflow.ScheduleSoundness
+import LeanNative.Proofs.Dataflow.TiledMatmulSoundness
+import LeanNative.Proofs.Dataflow.GPUBridgeSoundness
 import LeanNative.Proofs.AxiomCone
 import LeanNative.Proofs.Continuity.ExprToLCNFContinuity
 import LeanNative.Proofs.RV32Leaf
@@ -235,6 +237,20 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Dataflow.indexSafe
   , ``LeanNative.Dataflow.chunkedSound
   , ``LeanNative.Dataflow.checkedSound
+  , ``LeanNative.Dataflow.legalSound
+  , ``LeanNative.Dataflow.affineMonoidLaw
+  , ``LeanNative.Dataflow.mappedCoverage
+  , ``LeanNative.Dataflow.chunkedUserSound
+  , ``LeanNative.Dataflow.balancedSound
+  , ``LeanNative.Dataflow.treeUserSound
+  , ``LeanNative.Dataflow.affineNonComm
+  , ``LeanNative.Dataflow.affineReversedMutant_refuted
+  , ``LeanNative.Dataflow.twoPhaseSound
+  , ``LeanNative.Dataflow.tileStripSound
+  , ``LeanNative.Dataflow.matmulTiled_eq_ref
+  , ``LeanNative.Dataflow.droppedKTile_refuted
+  , ``LeanNative.Dataflow.gridWellFormed
+  , ``LeanNative.Dataflow.lowerGPUSound
   , ``LeanNative.Dataflow.sumOfSquaresSound
   , ``LeanNative.AMDGPU.HsacoTV.llvm_vec_add_i32
   , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx1036

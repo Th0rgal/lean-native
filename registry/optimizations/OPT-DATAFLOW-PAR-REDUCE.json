@@ -9,6 +9,9 @@
     "files": [
       "LeanNative/Dataflow/Schedule.lean",
       "LeanNative/Dataflow/Partition.lean",
+      "LeanNative/Dataflow/Progressive.lean",
+      "LeanNative/Dataflow/TiledMatmul.lean",
+      "LeanNative/Dataflow/GPUBridge.lean",
       "LeanNative/Dataflow/Lower.lean",
       "LeanNative/Transform/CertifiedGate.lean",
       "runtime/lean_native_par_rt.c"
@@ -17,30 +20,33 @@
       {
         "symbol": "checkScheduleLegal",
         "file": "LeanNative/Dataflow/Schedule.lean",
-        "line": 29
+        "line": 30
       },
       {
         "symbol": "checked",
         "file": "LeanNative/Dataflow/Schedule.lean",
-        "line": 38
+        "line": 42
       }
     ]
   },
   "proofs": {
     "files": [
       "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
+      "LeanNative/Proofs/Dataflow/ProgressiveSoundness.lean",
+      "LeanNative/Proofs/Dataflow/TiledMatmulSoundness.lean",
+      "LeanNative/Proofs/Dataflow/GPUBridgeSoundness.lean",
       "LeanNative/Dataflow/Partition.lean",
       "LeanNative/Dataflow/Algebra.lean"
     ],
     "main_theorem": "LeanNative.Dataflow.checkedSound",
     "theorem_file": "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
-    "theorem_line": 36,
+    "theorem_line": 66,
     "axiom_basis": [
       "propext",
       "Classical.choice",
       "Quot.sound"
     ],
-    "notes": "Vertical Slice 1 (#288, `4ceb837`) landed `LeanNative.Dataflow.checkedSound` (`ScheduleSoundness.lean:36`, 15 pure-kernel theorems in `AxiomAudit.lean`) proving `execute p facts (checked p facts s) = evalPlan p` for `parChunked` reductions under `MonoidLaw` without commutativity, plus standalone `runtime/lean_native_par_rt.c` (`L1` differential scaling receipt `LN-G10-01_sumsq_scaling.json`). Full `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool integration (`TASK-G10-003`), SIMD lowering (`TASK-G10-004`), and GPU schedule lowering (`TASK-G10-005`) remain in development."
+    "notes": "Vertical Slices 1 and 2 (#288 + G10 Slice 2, 29 pure-kernel Dataflow theorems in `AxiomAudit.lean`) prove `LeanNative.Dataflow.checkedSound` (`ScheduleSoundness.lean:66`: `execute p facts (checked p facts s) = evalPlan p`) across `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, plus `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64`), `matmulTiled_eq_ref`, and `lowerGPUSound` over `VectorPlan` (separate from `checkScheduleLegal`, which still rejects `.gpuGrid`: proving all-input semantic agreement for `Metal` via `evalMetalBackend_*_eq_ref` and per-input translation validation via `validateArtifacts` for `CUDA`, `SPIR-V`, and `AMDGPU`). Full `ExprDenote` or `OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool integration (`TASK-G10-003`), and SIMD schedule lowering (`TASK-G10-004`) remain in development."
   },
   "verification_level": {
     "pass_soundness": "checker_sound",
@@ -64,9 +70,27 @@
         "value": 4.79,
         "unit": "x",
         "evidence": "benchmarks/results/LN-G10-01_sumsq_scaling.json"
+      },
+      {
+        "metric": "affineU64_noncomm_15core_speedup_n8388608",
+        "value": 14.57,
+        "unit": "x",
+        "evidence": "benchmarks/results/LN-G10-02_progressive_scaling.json"
+      },
+      {
+        "metric": "matmulTiled_10core_self_scaling_383x397x389",
+        "value": 9.25,
+        "unit": "x",
+        "evidence": "benchmarks/results/LN-G10-02_progressive_scaling.json"
+      },
+      {
+        "metric": "twoPhasePrefixScan_15core_speedup_n8388608",
+        "value": 1.94,
+        "unit": "x",
+        "evidence": "benchmarks/results/LN-G10-02_progressive_scaling.json"
       }
     ],
-    "note": "Standalone `LeanNative.Dataflow` + `runtime/lean_native_par_rt.c` Vertical Slice 1 receipt (#288, `4ceb837`: `25.18 ms -> 5.27 ms` on 16 cores at `n = 100000000` over `W in {1, 2, 4, 8, 16}`, exact modular digest `662921401752298880`). The separate canonical `WL-PAR-SUMSQ` fixture (`n = 4194304`, digest `6148905895144194048`) and default `lean-native build-exe` sequential pipeline integration remain tracked under `TASK-G10-003`."
+    "note": "Standalone `LeanNative.Dataflow` Vertical Slice 1 (#288, `4ceb837`: `sumOfSquares` `4.79x` on 16 cores at `n = 100000000` over `W in {1, 2, 4, 8, 16}`, exact digest `662921401752298880`) and Vertical Slice 2 (`LN-G10-02_progressive_scaling.json` from untrusted OpenMP microbenchmark `benchmarks/g10_progressive.c` over `W = 1..16`, recorded without host or commit fields and verified against serial C outputs: non-commutative `AffineU64` peaks at `14.57x` at `W = 15` and `6.33x` at `W = 16`; K-tiled in-place C GEMM reaches `9.25x` self-relative worker scaling vs its own `W = 1` baseline at `W = 10` (`3.55x` at `W = 16`), whereas absolute `W = 10` runtime is `0.772 ms` tiled vs `0.658 ms` plain (`7.14 ms` vs `4.89 ms` at `W = 1`), and `g10_progressive.c` is not code generated from `matmulTiled`; two-phase `prefixScan` reaches `1.94x` at `W = 15`; and `N = 256` unprofitable workload retains `.seq` at all worker counts). The separate canonical `WL-PAR-SUMSQ` fixture (`n = 4194304`, digest `6148905895144194048`) and default `lean-native build-exe` sequential pipeline integration remain tracked under `TASK-G10-003`."
   },
   "workloads": [
     "WL-PAR-SUMSQ"
