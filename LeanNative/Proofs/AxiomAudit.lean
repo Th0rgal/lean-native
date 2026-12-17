@@ -181,6 +181,9 @@ import LeanNative.Semantics.Wave4ClosureSpecs
 import LeanNative.Proofs.Lowering.ClosureApplyProofs
 import LeanNative.Semantics.MultiIsaReloc
 import LeanNative.Proofs.Continuity.MultiIsaCFGTV
+import LeanNative.SPIRV.Proofs
+import LeanNative.GPU.Tile.Proofs
+import LeanNative.GPU.LaunchProofs
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -2337,6 +2340,159 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_inv_branch_dec_3
   , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_inv_branch_witness
   , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_inv_branch_mutant_refuted
+  , ``LeanNative.SPIRV.decodeHeader_encodeHeader
+  , ``LeanNative.SPIRV.UInt32_shiftLeft16
+  , ``LeanNative.SPIRV.uint32_0xffff_toNat
+  , ``LeanNative.SPIRV.instrHeaderWord_eq_add
+  , ``LeanNative.SPIRV.instrHeaderWord_high
+  , ``LeanNative.SPIRV.instrHeaderWord_low
+  , ``LeanNative.SPIRV.decodeInstr_nil
+  , ``LeanNative.SPIRV.decodeInstr_cons
+  , ``LeanNative.SPIRV.decodeInstr_encodeInstr
+  , ``LeanNative.SPIRV.decodeInstr_zeroWordCount_rejected
+  , ``LeanNative.SPIRV.badMagic_refuted
+  , ``LeanNative.SPIRV.zeroWordCount_refuted
+  , ``LeanNative.SPIRV.zeroWordCountModule_decode_none
+  , ``LeanNative.SPIRV.duplicateResultId_refuted
+  , ``LeanNative.SPIRV.duplicateResultId_rejected
+  , ``LeanNative.SPIRV.decodeSPV_encodeSPV_example
+  , ``LeanNative.SPIRV.decodeInstrNonEmpty_append
+  , ``LeanNative.SPIRV.decodeInstr_append_of_decodeInstr
+  , ``LeanNative.SPIRV.decodeInstrs_encodeInstrs_aux
+  , ``LeanNative.SPIRV.decodeInstrsAll_encodeInstrs
+  , ``LeanNative.SPIRV.evalSPIRVKernel_badHeader
+  , ``LeanNative.SPIRV.evalSPIRVKernel_noEntryPoint
+  , ``LeanNative.SPIRV.badMagicModule_rejected
+  , ``LeanNative.SPIRV.zeroWordCountModule_decodeSPV_none
+  , ``LeanNative.SPIRV.constant_overwrites_seed
+  , ``LeanNative.SPIRV.duplicateResultId_module_rejected
+  , ``LeanNative.SPIRV.codecDistinctOpcodes
+  , ``LeanNative.SPIRV.spvVecAddModule_header
+  , ``LeanNative.SPIRV.spvVecAddModule_checked
+  , ``LeanNative.SPIRV.spvVecAddModule_entryPoint
+  , ``LeanNative.SPIRV.decodeSPV_encodeSPV_vecAddModule
+  , ``LeanNative.SPIRV.evalSPIRVKernel_decodeSPV_vecAdd_witness
+  , ``LeanNative.SPIRV.spvVecAddSubMutant_disagrees
+  , ``LeanNative.SPIRV.opFunctionEnd_code_eq
+  , ``LeanNative.SPIRV.opTypeVoid_code_eq
+  , ``LeanNative.SPIRV.opTypeInt_code_eq
+  , ``LeanNative.SPIRV.opTypeVector_code_eq
+  , ``LeanNative.SPIRV.opTypeRuntimeArray_code_eq
+  , ``LeanNative.SPIRV.opTypePointer_code_eq
+  , ``LeanNative.SPIRV.opTypeFunction_code_eq
+  , ``LeanNative.SPIRV.opConstant_code_eq
+  , ``LeanNative.SPIRV.opVariable_code_eq
+  , ``LeanNative.SPIRV.opFunction_code_eq
+  , ``LeanNative.SPIRV.opLabel_code_eq
+  , ``LeanNative.SPIRV.opIAdd_code_eq
+  , ``LeanNative.SPIRV.opISub_code_eq
+  , ``LeanNative.SPIRV.opIMul_code_eq
+  , ``LeanNative.SPIRV.opBitwiseAnd_code_eq
+  , ``LeanNative.SPIRV.opBitwiseOr_code_eq
+  , ``LeanNative.SPIRV.opBitwiseXor_code_eq
+  , ``LeanNative.SPIRV.opULessThan_code_eq
+  , ``LeanNative.SPIRV.opControlBarrier_code_eq
+  , ``LeanNative.SPIRV.opBranch_code_eq
+  , ``LeanNative.SPIRV.opBranchConditional_code_eq
+  , ``LeanNative.SPIRV.opSelectionMerge_code_eq
+  , ``LeanNative.SPIRV.opReturn_code_eq
+  , ``LeanNative.SPIRV.opMemoryModel_code_eq
+  , ``LeanNative.SPIRV.opEntryPoint_code_eq
+  , ``LeanNative.SPIRV.opExecutionMode_code_eq
+  , ``LeanNative.SPIRV.opDecorate_code_eq
+  , ``LeanNative.SPIRV.opExtension_code_eq
+  , ``LeanNative.SPIRV.opExtInstImport_code_eq
+  , ``LeanNative.GPU.DSL.vecAddKernel_wellFormed
+  , ``LeanNative.GPU.DSL.axpyKernel_wellFormed
+  , ``LeanNative.GPU.bmod32
+  , ``LeanNative.GPU.i32Signed_i32Bits_bmod
+  , ``LeanNative.GPU.i32Signed_i32Bits
+  , ``LeanNative.GPU.decodeHeader_append
+  , ``LeanNative.GPU.decodeSPV_roundtrip
+  , ``LeanNative.GPU.decodeSPV_lower
+  , ``LeanNative.GPU.lowerToSPIRV_vecAdd_checked
+  , ``LeanNative.GPU.lowerToSPIRV_axpy_checked
+  , ``LeanNative.GPU.dec_vecAdd
+  , ``LeanNative.GPU.dec_axpy
+  , ``LeanNative.GPU.mapM_some_map
+  , ``LeanNative.GPU.mapM_eq_of_pointwise
+  , ``LeanNative.GPU.metal_vecAdd_idx
+  , ``LeanNative.GPU.metal_axpy_idx
+  , ``LeanNative.GPU.evalMetalArtifact_vecAdd_eq
+  , ``LeanNative.GPU.evalMetalArtifact_axpy_eq
+  , ``LeanNative.GPU.evalMetalBackend_vecAdd_eq_ref
+  , ``LeanNative.GPU.evalMetalBackend_axpy_eq_ref
+  , ``LeanNative.GPU.canonLaunch_wellFormed
+  , ``LeanNative.GPU.canonLaunch_wellFormed_axpy
+  , ``LeanNative.GPU.overflowLaunch_agrees
+  , ``LeanNative.GPU.metalMissingParam_rejected
+  , ``LeanNative.GPU.canonLaunch_launchRef_vecAdd
+  , ``LeanNative.GPU.canonLaunch_launchRef_axpy
+  , ``LeanNative.GPU.canonLaunch_cuda_vecAdd
+  , ``LeanNative.GPU.canonLaunch_metal_vecAdd
+  , ``LeanNative.GPU.canonLaunch_spirv_vecAdd
+  , ``LeanNative.GPU.canonLaunch_amdgpu_vecAdd
+  , ``LeanNative.GPU.canonLaunch_cuda_axpy
+  , ``LeanNative.GPU.canonLaunch_metal_axpy
+  , ``LeanNative.GPU.canonLaunch_spirv_axpy
+  , ``LeanNative.GPU.canonLaunch_amdgpu_axpy
+  , ``LeanNative.GPU.vecAdd_crossBackend_agrees
+  , ``LeanNative.GPU.axpy_i32_crossBackend_agrees
+  , ``LeanNative.GPU.cudaSubMutant_disagrees
+  , ``LeanNative.GPU.metalSubMutant_disagrees
+  , ``LeanNative.GPU.spirvSubMutant_disagrees
+  , ``LeanNative.GPU.amdgpuBadEntryMutant_rejected
+  , ``LeanNative.GPU.aliasedOutLaunch_not_wellFormed
+  , ``LeanNative.GPU.oobLaunch_not_wellFormed
+  , ``LeanNative.GPU.aliased_launch_rejected
+  , ``LeanNative.GPU.oob_launch_rejected
+  , ``LeanNative.GPU.launchResultHeap_at
+  , ``LeanNative.GPU.Tile.evalTileInstr_target_irrel
+  , ``LeanNative.GPU.Tile.evalTileInstr_hopper
+  , ``LeanNative.GPU.Tile.evalTileInstr_cdna3
+  , ``LeanNative.GPU.Tile.evalTileProgram_nil
+  , ``LeanNative.GPU.Tile.evalTileProgram_single_hopper
+  , ``LeanNative.GPU.Tile.mbarrier_one_arrival_not_ready
+  , ``LeanNative.GPU.Tile.evalTileInstr_crossTarget_agrees
+  , ``LeanNative.GPU.Tile.wgmma_mfma_witness
+  , ``LeanNative.GPU.Tile.hopperShape_k
+  , ``LeanNative.GPU.Tile.cdna3Shape_k
+  , ``LeanNative.GPU.Tile.hopperShape_mn
+  , ``LeanNative.GPU.Tile.cdna3Shape_mn
+  , ``LeanNative.GPU.Tile.hopperDescriptor_matches
+  , ``LeanNative.GPU.Tile.cdna3Descriptor_matches
+  , ``LeanNative.GPU.Tile.hopperDescriptor_lanes
+  , ``LeanNative.GPU.Tile.cdna3Descriptor_lanes
+  , ``LeanNative.GPU.Tile.tmaCopyTile_eq_elementwise
+  , ``LeanNative.GPU.Tile.tmaCopyTile_below
+  , ``LeanNative.GPU.Tile.tmaCopyTile_above
+  , ``LeanNative.GPU.Tile.mbarrierInit_arrived
+  , ``LeanNative.GPU.Tile.mbarrierInit_expected
+  , ``LeanNative.GPU.Tile.mbarrier_arrive_count_ready
+  , ``LeanNative.GPU.Tile.mbarrier_phase_ready_iff
+  , ``LeanNative.GPU.Tile.mbarrierTryWait_not_ready
+  , ``LeanNative.GPU.Tile.mbarrierTryWait_success
+  , ``LeanNative.GPU.Tile.mbarrier_phase_prevents_read_before_arrive
+  , ``LeanNative.GPU.Tile.mbarrierInit_read_refused
+  , ``LeanNative.GPU.Tile.mbarrier_after_wait_read_ok
+  , ``LeanNative.GPU.Tile.wgmma_eq_tileGemm
+  , ``LeanNative.GPU.Tile.mfma_eq_tileGemm
+  , ``LeanNative.GPU.Tile.wgmma_agrees_with_cdna3_mfma
+  , ``LeanNative.GPU.Tile.tileGemmRef_succ
+  , ``LeanNative.GPU.Tile.tileGemmRef_shift
+  , ``LeanNative.GPU.Tile.tileGemmRef_zero
+  , ``LeanNative.GPU.Tile.wgmma_witness_00
+  , ``LeanNative.GPU.Tile.wgmma_witness_01
+  , ``LeanNative.GPU.Tile.wgmma_witness_10
+  , ``LeanNative.GPU.Tile.wgmma_witness_11
+  , ``LeanNative.GPU.Tile.mfma_witness_11
+  , ``LeanNative.GPU.Tile.witness_crossTarget_11_value
+  , ``LeanNative.GPU.Tile.readSharedTileBeforeWaitMutant_disagrees
+  , ``LeanNative.GPU.Tile.readSharedTileBeforeWaitMutant_refuted
+  , ``LeanNative.GPU.Tile.wgmmaBeforeWaitMutant_refuted
+  , ``LeanNative.GPU.Tile.staleTile_disagrees
+  , ``LeanNative.GPU.Tile.wgmmaBeforeWaitMutant_witness
+  , ``LeanNative.GPU.Tile.mbarrier_two_arrivals_phase
   ]
 
 elab "#verify_lean_native_axioms" : command => do

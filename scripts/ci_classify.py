@@ -23,6 +23,8 @@ OPTIN_ROOTS = {
     "metal": "LeanNativeMetal",
     "tpu": "LeanNativeTPU",
     "embedded": "LeanNativeEmbedded",
+    "spirv": "LeanNativeSPIRV",
+    "gpu": "LeanNativeGPU",
 }
 
 OPTIN_PREFIXES = {
@@ -30,6 +32,8 @@ OPTIN_PREFIXES = {
     "metal": "LeanNative/Metal/",
     "tpu": "LeanNative/TPU/",
     "embedded": "LeanNative/Embedded/",
+    "spirv": "LeanNative/SPIRV/",
+    "gpu": "LeanNative/GPU/",
 }
 
 GLOBAL_OPTIN = {
@@ -169,6 +173,8 @@ def classify(files: list[str], event_name: str, graph: dict[str, list[str]]) -> 
         "optin_metal": optin["metal"],
         "optin_tpu": optin["tpu"],
         "optin_embedded": optin["embedded"],
+        "optin_spirv": optin["spirv"],
+        "optin_gpu": optin["gpu"],
         "optin_any": optin_any,
         "bridges": bridges,
         "benchmark": benchmark,
@@ -246,6 +252,27 @@ def self_test(root: Path) -> None:
     deleted_root = classify(["LeanNativeCUDA.lean"], "pull_request", {})
     if not deleted_root["optin_cuda"]:
         raise SystemExit(f"deleted cuda root: {deleted_root}")
+    spirv_unimported = classify(["LeanNative/SPIRV/NewUnimported.lean"], "pull_request", graph)
+    if not (spirv_unimported["optin_spirv"] and spirv_unimported["tier1"]
+            and not spirv_unimported["optin_cuda"]):
+        raise SystemExit(f"unimported spirv file: {spirv_unimported}")
+    gpu_unimported = classify(["LeanNative/GPU/NewUnimported.lean"], "pull_request", graph)
+    if not (gpu_unimported["optin_gpu"] and gpu_unimported["tier1"]
+            and not gpu_unimported["optin_spirv"]):
+        raise SystemExit(f"unimported gpu file: {gpu_unimported}")
+    spirv_root = classify(["LeanNativeSPIRV.lean"], "pull_request", {})
+    if not spirv_root["optin_spirv"]:
+        raise SystemExit(f"spirv root: {spirv_root}")
+    gpu_root = classify(["LeanNativeGPU.lean"], "pull_request", {})
+    if not gpu_root["optin_gpu"]:
+        raise SystemExit(f"gpu root: {gpu_root}")
+    spirv_dep = classify(
+        ["LeanNative/GPU/Tile/NewDep.lean"],
+        "pull_request",
+        {"LeanNativeGPU.lean": ["LeanNative/GPU/Tile/NewDep.lean"]},
+    )
+    if not spirv_dep["optin_gpu"]:
+        raise SystemExit(f"deleted gpu imported dep: {spirv_dep}")
     deleted_dep = classify(
         ["LeanNative/Backend/DeletedDep.lean"],
         "pull_request",

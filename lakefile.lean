@@ -58,6 +58,17 @@ lean_lib «LeanNativeTPU» where
   roots := #[`LeanNativeTPU]
   globs := #[.one `LeanNativeTPU, .submodules `LeanNative.TPU]
 
+/-- Opt-in direct binary SPIR-V 1.5 compute target (`lake build LeanNativeSPIRV`). -/
+lean_lib «LeanNativeSPIRV» where
+  roots := #[`LeanNativeSPIRV]
+  globs := #[.one `LeanNativeSPIRV, .submodules `LeanNative.SPIRV]
+
+/-- Opt-in GPU tensor tile primitives (Hopper `sm_90` / CDNA3 `gfx942`) and the unified
+    `@[gpu_kernel]` host-launch DSL (`lake build LeanNativeGPU`). -/
+lean_lib «LeanNativeGPU» where
+  roots := #[`LeanNativeGPU]
+  globs := #[.one `LeanNativeGPU, .submodules `LeanNative.GPU]
+
 /-- Opt-in freestanding 32-bit embedded MCU target (`lake build LeanNativeEmbedded`). -/
 lean_lib «LeanNativeEmbedded» where
   roots := #[`LeanNativeEmbedded]
