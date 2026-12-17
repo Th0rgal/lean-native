@@ -1,0 +1,119 @@
+{
+  "schema": "lean-native.verification_coverage.v1",
+  "id": "COV-G10-SCHEDULE",
+  "scope": "Trust boundary and initial Vertical Slice 1 (#288, `4ceb837`) coverage for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution). Vertical Slice 1 landed `LeanNative.Dataflow` + `checkedSound` (15 pure-kernel theorems, `L2`) and standalone `runtime/lean_native_par_rt.c` (`L1` differential scaling receipt `LN-G10-01_sumsq_scaling.json` over `W in {1, 2, 4, 8, 16}` up to `n = 100000000`), while `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool wiring (`TASK-G10-003`), SIMD lowering (`TASK-G10-004`), and GPU lowering (`TASK-G10-005`) remain open. In `continuity_contract`, `reviewed_base` records `verification/continuity/report.py` `BASE` (`b0d32bc8`) while `trusted_contract`, `source_inventory_sha256`, and `axiom_audit_pure_theorem_count` (`2300`) match `main` at `4ceb837`.",
+  "evidence_kind": "pure-kernel schedule legality theorems (ScheduleSoundness.lean, 15 theorems) + standalone pthread differential scaling receipt (LN-G10-01_sumsq_scaling.json); extraction correspondence and compiler-driver wiring still open",
+  "planned_only": false,
+  "supports": [
+    "model",
+    "execution"
+  ],
+  "continuity_contract": {
+    "schema": "continuity.v3",
+    "reviewed_base": "b0d32bc8754f4982c6f6bda44d9a2096a4869e87",
+    "trusted_contract": "54961784edd038ee29da82d2daef7f13a289d8d5",
+    "source_inventory_sha256": "19e9160cc8e84158e3cbf72e2f2acbd839e604c1e1b2fb2ecf71078c6eff7de9",
+    "axiom_audit_pure_theorem_count": 2300
+  },
+  "proof_layers": [
+    {
+      "name": "dataflow-extract",
+      "level": "L0",
+      "mechanism": "syntactic matcher over elaborated `Lean.Expr` (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`) with negative dependent-loop rejection tests, but formal extraction correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` against `ExprDenote`/`OmniEval` (`TASK-G10-001`) is not yet proved",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "dataflow-schedule",
+      "level": "L2",
+      "mechanism": "Vertical Slice 1 (#288, `4ceb837`): untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:36`) + `chunkedSound` + `chunkCoverage` + `foldSeed` + `chunkFold` + `indexSafe` under `MonoidLaw` (`IsAssociative` + `HasIdentity`, zero commutativity assumption; `u64Sub` rejected via `subNonAssoc`) wired through `CertifiedGate.withFallback`; progressive `UserMonoid`, `prefixScan`, `treeReduce`, `taskPair`, tiling, and GPU schedules tracked in `TASK-G10-002`..`005`",
+      "observed": true,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "dataflow-runtime",
+      "level": "L1",
+      "mechanism": "Vertical Slice 1 (#288, `4ceb837`) standalone `runtime/lean_native_par_rt.c` (81 lines, listed under `Not trusted` standalone demonstrator in `TRUSTED.md`): compiler-emitted `chunkBounds` (`q = n / W`, `r = n % W`) over pure `UInt64` scalar ranges (`0` `lean_object*` or borrowed `ByteArray` slices cross worker boundaries; future read-only buffer kernels require mandatory parent pre-dispatch `lean_inc_ref`, read-only `const` worker slice views with zero worker RC calls, disjoint parent-allocated output slots, and matching post-join `lean_dec_ref`); faithful C execution of emitted `[lo, hi)` bounds verified by `L1` differential scaling receipt (`benchmarks/results/LN-G10-01_sumsq_scaling.json`, `W in {1, 2, 4, 8, 16}`, `4.79x` at `n = 100000000`); POSIX pthread create and join, CAS `atomic_compare_exchange_strong` nested-oversubscription guard, and release-acquire publication remain CPU runtime and OS TCB, and GPU host buffer management, H2D and D2H transfers, driver launch, and device sync remain external GPU runtime, driver, and hardware TCB",
+      "observed": true,
+      "contract_ceiling": "L1"
+    }
+  ],
+  "hardware_targets": [
+    {
+      "target": "x86_64-linux-multicore",
+      "arch": "x86_64",
+      "status": "partial",
+      "proof_mechanism": "kernel-checked `LeanNative.Dataflow.checkedSound` (`L2`) over `parChunked` reductions + standalone `runtime/lean_native_par_rt.c` `W in {1, 2, 4, 8, 16}` differential test receipt (`L1`); default `lean-native build-exe` sequential `LNIR0` path unchanged",
+      "checked_artifact": false,
+      "simd_capability": "planned reuse of `F2Simd`/`SimdChoose` lane selection from the same schedule (`TASK-G10-004`); not yet wired to dataflow",
+      "lowering_supported": true,
+      "verification_level": "L1",
+      "evidence": [
+        "docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md",
+        "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
+        "SPEC_CARDS/DataflowScheduleSynthesis.md",
+        "runtime/lean_native_par_rt.c",
+        "benchmarks/results/LN-G10-01_sumsq_scaling.json"
+      ],
+      "notes": "Standalone Vertical Slice 1 (#288, `4ceb837`) landed (`4.79x` on 16 cores at `n = 100000000` over `W in {1, 2, 4, 8, 16}`). Compiler-integrated pipeline extraction (`TASK-G10-001`) and `runtime/lean_native_rt.c` pool (`TASK-G10-003`) remain open; 13-constructor `LNIR0.Code` is unchanged."
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap-g10-dataflow-extract",
+      "severity": "high",
+      "current_level": "L0",
+      "target_level": "L2",
+      "blocking_tcb": "frontend",
+      "summary": "A syntactic matcher over elaborated `Lean.Expr` (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`), but formal extraction semantic correspondence against `ExprDenote` or `OmniEval` does not yet exist and `LNIR0` compiler pipeline loops remain sequential `jp`-loops.",
+      "closure_criteria": "Land `TASK-G10-001`: pure `LeanNative.Dataflow` extraction from unannotated pure kernels with `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` proved under the kernel axiom basis, plus positive and negative extraction tests whose dropped-dependency and replicated-`init` mutants violate `SourceEval = Dataflow.evalPlan` directly."
+    },
+    {
+      "id": "gap-g10-schedule-extensions",
+      "severity": "medium",
+      "current_level": "L0",
+      "target_level": "L2",
+      "blocking_tcb": "kernel",
+      "summary": "Exact `checkScheduleLegal` and `checkedSound` (`L2`, 15 pure-kernel theorems) landed in #288 (`4ceb837`) for `parChunked` reductions over built-in `UInt64` monoids, but schedule legality for `UserMonoid` custom execution, `treeReduce`, two-phase `prefixScan`, `taskPair` DAGs, 2D tiling, `@[gpu_kernel]` dispatch, and deferred `checkApproxScheduleLegal` (`ApproxContract`) remains open.",
+      "closure_criteria": "Extend `TASK-G10-002` and `TASK-G10-005`: prove `checkedSound` across custom associative (including non-commutative) monoids, `treeReduce`, two-phase `prefixScan`, recursive `taskPair` DAGs, tiled reductions, and legality-gated GPU schedules with concrete mutant refutations."
+    },
+    {
+      "id": "gap-g10-compiler-integrated-pool",
+      "severity": "high",
+      "current_level": "L0",
+      "target_level": "L1",
+      "blocking_tcb": "runtime",
+      "summary": "Standalone `runtime/lean_native_par_rt.c` (81 lines) landed in #288 (`4ceb837`) for the `sumOfSquares` demonstrator, but `runtime/lean_native_rt.c` inside `lean-native build-exe` still has no integrated pthread worker pool or read-only buffer retention wrapper.",
+      "closure_criteria": "Land `TASK-G10-003` (Track B, touching `runtime/**` and `TRUSTED.md`): integrate the bounded pthread pool into the compiler runtime executing compiler-emitted `[lo, hi)` bounds in disjoint per-worker slots, serializing nested regions inline, enforcing mandatory pre-dispatch `lean_inc_ref` and post-join `lean_dec_ref` with read-only `const` slice views when buffer kernels are admitted, and documenting the TCB boundary in `docs/VERIFICATION.md` and `TRUSTED.md`."
+    },
+    {
+      "id": "gap-g10-multi-target-lowering",
+      "severity": "medium",
+      "current_level": "L0",
+      "target_level": "L2",
+      "blocking_tcb": "abi",
+      "summary": "Standalone C-job lowering (`LeanNative/Dataflow/Lower.lean`) landed in #288 (`4ceb837`), while compiler-integrated lowering from one verified dataflow schedule to sequential `LNIR0`, portable SIMD (`F2Simd` and `SimdChoose`), and `@[gpu_kernel]` targets remains unimplemented.",
+      "closure_criteria": "Land `TASK-G10-004` and `TASK-G10-005`: heterogeneous lowering preserving `LNIR0.Code` at 13 constructors and GPU lowering gated by the same legality certificate (`L2` schedule legality and lowered kernel correspondence only, with GPU host buffer management, H2D and D2H transfers, driver launch, and device sync explicitly outside the pure-kernel theorem as runtime and driver TCB evidenced by `L1` differential or hardware receipts)."
+    },
+    {
+      "id": "gap-g10-canonical-workload-sweep",
+      "severity": "medium",
+      "current_level": "L1",
+      "target_level": "L2",
+      "blocking_tcb": "measurement",
+      "summary": "Standalone scaling receipt `LN-G10-01_sumsq_scaling.json` (`W in {1, 2, 4, 8, 16}`, `n` up to `100000000`, `4.79x` on 16 cores) landed in #288 (`4ceb837`), while the compiler-integrated `WL-PAR-SUMSQ` (`n = 4194304`) full `W = 1..16` promotion sweep through `lean-native build-exe` remains open.",
+      "closure_criteria": "Land `TASK-G10-003` compiler-integrated benchmark receipts on `WL-PAR-SUMSQ` (`n = 4194304`, exact digest `6148905895144194048`) with `N >= 11` interleaved pairs across worker counts, matching `work_units` and digest, and an automatic sequential fallback receipt."
+    }
+  ],
+  "regeneration": {
+    "commands": [
+      "python3 -B registry/validate_registry.py --check-index",
+      "python3 -B verification/continuity/report.py --require-l3"
+    ],
+    "inputs": [
+      "registry/coverage/COV-G10-SCHEDULE.json",
+      "docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md",
+      "docs/VERIFICATION.md"
+    ]
+  }
+}

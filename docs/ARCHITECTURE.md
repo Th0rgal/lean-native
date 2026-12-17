@@ -39,6 +39,8 @@ flowchart LR
     Passes --> TPU
     LLVM --> AMDGPU
     Passes --> SPIRV
+    Passes -.->|"G10 (proposed)"| DF["LeanNative.Dataflow: Semantic Dataflow IR + checked Schedule"]
+    DF -.-> Par["Multicore CPU / SIMD / @[gpu_kernel] (proposed)"]
 ```
 
 ---
@@ -56,8 +58,9 @@ flowchart LR
 | `LeanNativeMetal` | Opt-in | `LeanNative.Metal` | Apple Metal 3.0 AST, SIMT evaluator, and kernel lowering proofs. |
 | `LeanNativeTPU` | Opt-in | `LeanNative.TPU` | OpenXLA StableHLO tensor IR, reference evaluator, and algebraic rewrite proofs. |
 | `LeanNativeEmbedded` | Opt-in | `LeanNative.Embedded` | Freestanding 32-bit MCU profiles (`thumbv6m`, `thumbv8m.main`, `riscv32imac`). |
-| `LeanNativeAMDGPU` *(in flight: Wave Next-2)* | Planned opt-in | `LeanNative.AMDGPU` | AMD `GPUOpen` RDNA2/CDNA3 ISA semantics and `.hsaco` ELF64 translation validator. |
-| `LeanNativeSPIRV` / `LeanNativeGPU` *(in flight: Wave Next-5)* | Planned opt-in | `LeanNative.{SPIRV,GPU}` | Khronos binary `.spv` encoder/decoder/evaluator and unified `@[gpu_kernel]` multi-vendor lowering. |
+| `LeanNativeAMDGPU` *(merged opt-in target, Wave Next-2)* | Opt-in | `LeanNative.AMDGPU` | AMD `GPUOpen` RDNA2/CDNA3 ISA semantics and `.hsaco` ELF64 translation validator. |
+| `LeanNativeSPIRV` / `LeanNativeGPU` *(merged opt-in target, Wave Next-5)* | Opt-in | `LeanNative.{SPIRV,GPU}` | Khronos binary `.spv` encoder/decoder/evaluator and unified `@[gpu_kernel]` multi-vendor lowering. |
+| `LeanNative.Dataflow` *(proposed, `G10`)* | Planned | `LeanNative.[Dataflow,Proofs.Dataflow]` | Pure Semantic Dataflow IR extracted from unannotated pure kernels, untrusted `Schedule`/`HardwareProfile`, and the kernel-proved `checkScheduleLegal` gate ([`ADR-0004`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md)). Sequential `LNIR0` remains the fail-closed fallback; `LNIR0.Code` stays fixed at 13 constructors. |
 
 ---
 
@@ -90,6 +93,8 @@ Contributors adding new optimizations must plug into one of the established veri
    Implement a total (`0 partial`) transformation over `LNIR0.Code`, prove `RefinesOn` against `OmniEval` (with ownership/frame invariants where needed), and compose into `Pipeline.optimizeModuleCore`.
 5. **Reference-Proved Replacement (`@[csimp]` or Internal Compiler Equivalence)**:
    Prove `@fRef = @fOpt` in pure kernel Lean 4 (`only [propext, Classical.choice, Quot.sound]`), register in `AxiomAudit.pureKernelTheorems`, and validate with `N >= 11` A/A + A/B benchmarks.
+6. **Checked Dataflow Schedule (`LeanNative.Dataflow` + `checkScheduleLegal`, proposed `G10`, [`ADR-0004`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md))**:
+   Extract a pure Semantic Dataflow IR from unannotated pure kernels, accept an untrusted `Schedule` + `HardwareProfile` only through the kernel-proved `checkScheduleLegal` gate wrapped in `CertifiedGate.withFallback`, require explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts for reordering, and keep the runtime-owned bounded `pthread` worker pool and its memory model in the documented TCB. Sequential `LNIR0` remains the default fallback and `LNIR0.Code` stays at 13 constructors.
 
 ---
 

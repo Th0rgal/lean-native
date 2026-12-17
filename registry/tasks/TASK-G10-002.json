@@ -1,0 +1,65 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G10-002",
+  "title": "Kernel-checked schedule legality with law-gated reordering",
+  "status": "blocked",
+  "goal": "Add an untrusted `Schedule` and `HardwareProfile` cost-model witness together with a kernel-proved **exact** `checkScheduleLegal` checker wired through `CertifiedGate.withFallback`, so that chunking and reordering are accepted only when the dataflow's declared `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts justify them. The proof covers the pure kernel checker (`checkScheduleLegal` / `checkedSound`) and simulator/reference evaluation only; native multicore `W = 1..16` execution receipts land once `TASK-G10-003` provides the C `pthread` pool. Non-associative operators (`UInt64.sub`, IEEE-754 `Float.add` reassociation) and associative-but-noncommutative operators scheduled with an unordered combine, plus invalid chunk partitions, must be rejected. Approximate legality (`checkApproxScheduleLegal` + `ApproxContract` + `ErrorRel`) is deferred beyond this exact slice. Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
+  "contract": {
+    "statement": "Exact schedule legality: `checkScheduleLegal df facts sched = true -> Dataflow.execute df facts sched = Dataflow.evalPlan df` (equivalently `checkedSound : Dataflow.execute df facts (checked df facts sched) = Dataflow.evalPlan df`) under the declared `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts, and a rejected or unprofitable schedule returns the original sequential `LNIR0` unchanged. Associativity alone admits ordered contiguous chunk reductions (`parChunked` / `treeReduce` with index-ordered slot combine, e.g. 2x2 matrix multiplication mod `2^64`); commutativity is required only for unordered/strided combines, so an associative-but-noncommutative unordered schedule is rejected. IEEE-754 `Float.add` reassociation and reordering across an operator with no `AssocLaw` instance fail closed. Future approximate legality is a separate contract (`checkApproxScheduleLegal df approxContract sched = true -> ErrorRel approxContract (executeApprox df sched) (evalPlan df)`) requiring an explicit `ApproxContract` error bound and an approximate-digest benchmark contract; it is out of scope here.",
+    "frozen_revision": "e6feb61443199e0270ec257e7d761e482050bf81",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [
+    "OPT-DATAFLOW-PAR-REDUCE"
+  ],
+  "workloads": [
+    "WL-PAR-SUMSQ"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 4,
+    "workload_frequency_1_5": 3,
+    "verification_tractability_1_5": 4,
+    "implementation_simplicity_1_5": 4,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.65,
+    "priority_score": 2.47
+  },
+  "allowed_paths": [
+    "LeanNative/Dataflow/Schedule*.lean",
+    "LeanNative/Proofs/Dataflow/ScheduleProofs.lean",
+    "LeanNative/Tests/DataflowSchedule*"
+  ],
+  "prohibited_paths": [
+    "LeanNative/IR/LNIR0.lean",
+    "runtime/**",
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**"
+  ],
+  "rejection_tests": [
+    "a mutant schedule that reorders `UInt64.sub` without an `AssocLaw` instance is rejected by `checkScheduleLegal`",
+    "a mutant schedule that chunks IEEE-754 `Float.add` (reassociation) without an `ApproxContract` is rejected by `checkScheduleLegal`",
+    "an associative-but-noncommutative operator scheduled with an unordered or strided combine is rejected (no commutativity fact), while the same operator with ordered contiguous chunks and an index-ordered slot combine is accepted under `AssocLaw` alone",
+    "a chunk partition with a gap or overlap is rejected",
+    "a witness that claims a split when the dependency graph has a conflicting read is rejected",
+    "an unprofitable schedule (small input or worker count above available parallelism) falls back to sequential LNIR0"
+  ],
+  "fallback": "`CertifiedGate.withFallback` returns the unchanged verified sequential `LNIR0` whenever `checkScheduleLegal` returns `false`, no law instance is available, or the cost model rejects the schedule.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Dataflow.Schedule",
+      "lake env lean LeanNative/Proofs/Dataflow/ScheduleProofs.lean"
+    ]
+  },
+  "independent_consumer_check": "a consumer runs the pure-kernel schedule checker and reference simulator on `WL-PAR-SUMSQ` (`n = 4194304`) and checks identical `work_units`/`digest` (`6148905895144194048`) against sequential `evalPlan` plus sequential fallback on a non-associative or float input; native multicore execution receipts are deferred to `TASK-G10-003`",
+  "acceptance": {
+    "criteria": [
+      "`checkedSound` / `checkScheduleLegal` soundness has `0 sorry`, `0 bv_decide`, and only `propext`, `Classical.choice`, `Quot.sound`",
+      "every rejection test has a corresponding failing witness case, including the exact-vs-approximate split (float reassociation rejected) and the associativity-vs-commutativity split (associative-noncommutative unordered combine rejected)",
+      "sequential fallback returns the pre-change `LNIR0` text on rejected schedules",
+      "this task proves pure-kernel `checkScheduleLegal`/`checkedSound` and simulator/reference evaluation only; native multicore `W = 1..16` execution receipts land once `TASK-G10-003` provides the C `pthread` pool"
+    ],
+    "benchmark_protocol": "pure-kernel simulator/reference protocol on `WL-PAR-SUMSQ` (`n = 4194304`): `N >= 11` interleaved A/A and A/B pairs over the scheduled simulator and sequential reference at `W = 1..16`, `error_count = 0`, matching `work_units = 4194304` and bit-exact digest `6148905895144194048`, exact-digest gate only (no approximate digest). Report sequential fallback thresholds, generated runtime, compile time, and memory separately. Native multicore wall-time receipts are deferred to `TASK-G10-003`."
+  }
+}

@@ -36,13 +36,14 @@ Every theorem counted toward `lean-native` verification must satisfy:
 ### Important Scope Boundaries (Never Implicit)
 - **Partial-correctness direction**: `OmniEval`-to-`execFn` theorems guarantee that *terminating, non-stuck* source runs satisfy the target postcondition given sufficient fuel; they do **not** claim divergence equivalence on infinite loops.
 - **Single-threaded RC domain**: `OmniEval` and `HeapMemS` model single-threaded positive reference counts (`m_rc >= 1`), not concurrent negative `m_rc < 0` atomic transitions.
+- **Parallel schedule trust boundary (`G10`, proposed)**: [`ADR-0004`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md) keeps every pure-kernel theorem single-threaded and partitions the work into five rows: (1) **compiler-owned pure-kernel obligations (`L2`)**: `chunkBounds` construction (`q = n / W`, `r = n % W`), complete ordered coverage, pairwise disjointness, single `init` application, dependency legality, lowered `@[gpu_kernel]` artifact correspondence, and static pure-scalar admission excluding shared mutable `HeapObj` captures (borrowed `ByteArray` slices are excluded in the initial scalar fragment; any future buffer-backed parallel kernel must retain the backing `ByteArray` via parent-side `lean_inc_ref` before dispatch, pass strictly read-only `const` slice views to workers with zero worker RC calls, and release via parent-side `lean_dec_ref` strictly after `pthread_join` / barrier synchronization); (2) **CPU runtime implementation assumption (`L1` differential testing)**: faithful C execution of compiler-emitted `[lo, hi)` bounds into disjoint per-worker slots, with no C-to-Lean formal refinement; (3) **CPU runtime / OS TCB**: POSIX `pthread` thread creation/join, atomic worker-team reservation (serializing nested calls inline to prevent oversubscription), and release/acquire memory publication; (4) **GPU host-runtime & device-driver TCB (`L1` differential/hardware receipts + TCB)**: host/device buffer allocation, H2D/D2H DMA transfers, launch dimension marshaling, driver/API calls (`cuLaunchKernel`, `hipModuleLaunchKernel`, `vkCmdDispatch`, Metal command buffers), device synchronization, and physical GPU execution remain outside the pure-kernel schedule theorem; (5) fail-closed sequential `LNIR0` fallback. Rows (2), (3), and (4) are documented here and in [`TRUSTED.md`](../TRUSTED.md) as their tasks land; they are never counted as pure-kernel proofs. Only exact schedule legality (`checkScheduleLegal`) is in initial `G10` scope; approximate legality (`checkApproxScheduleLegal` + `ApproxContract` + `ErrorRel`) is deferred. Extraction is contractually the semantic correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)`, not merely a `reify` roundtrip.
 - **Premise transparency**: Conditional theorems (`pipeEmitFnOK`, `HInv`, `HeapMemS`, `ObjShims`, `ExtOwnSig`, `DRF`) are always reported with their explicit hypotheses; only concrete workload instantiations that discharge every premise count toward **composed workload coverage**.
 
 ---
 
 ## 3. Target Hardware Assurance Matrix (`G3`)
 
-For every target backend, `observatory/collect_observatory.py` *(active `M1` Observatory track in `ROADMAP.md` Section 1)* and `registry/coverage/` track **eight distinct assurance dimensions** — simulator pass or instruction-subset membership is never conflated with verified hardware execution:
+For every target backend, `observatory/collect_observatory.py` *(active `M1` Observatory track in `ROADMAP.md` Section 1)* and `registry/coverage/` track **eight distinct assurance dimensions**: simulator pass or instruction-subset membership is never conflated with verified hardware execution:
 
 1. **Implemented lowering**: AST/code emission exists in `LeanNative*`.
 2. **Successful compilation**: External assembler/compiler (`clang`, `ptxas`, `metal`, etc.) accepts emitted output.
@@ -69,6 +70,16 @@ For every target backend, `observatory/collect_observatory.py` *(active `M1` Obs
    End-to-end workloads (such as scalar `sipRoundV1` and `inc64`) where a single kernel-checked theorem chain connects the source representation all the way to parsed emitted LLVM IR or decoded ISA bytes with **all intermediate premises discharged** on the concrete program (whereas conditional theorems such as `sipRoundV1Boxed_emitted_llvm_bytemem_correct`, which retains an `ObjShims oracle` hypothesis until Wave Next-3 lands, are classified explicitly as conditional `L2` rather than unconditional end-to-end closure).
 
 > **Strict Anti-Inflation Rule**: Never add or average percentages across compiler stages to estimate end-to-end verification, and never use file count, theorem count, or proof LOC as the primary metric of semantic coverage.
+
+---
+
+## Explicitly Open Verification Obligations
+
+The following obligations are recorded as open and are not claimed as verified on `main`:
+
+- **Divergence equivalence and stuck/failing runs**: `OmniEval`-to-`execFn` and pass-soundness theorems assume a terminating, non-stuck source evaluation; preservation on diverging, stuck, or failing runs remains open.
+- **Parallel execution (`G10`, Slice 1 `#288` landed, compiler integration active)**: Vertical Slice 1 ([#288](https://github.com/lfglabs-dev/lean-native/pull/288), `4ceb837`) proved pure-kernel `checkedSound` (`ScheduleSoundness.lean`, 15 theorems) for `parChunked` reductions over `LeanNative.Dataflow`, while `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), the `pthread` worker pool and OS memory-model assumptions, GPU host-runtime launch/transfers/sync, and multi-target compiler-pipeline lowering remain outside pure-kernel proofs as tracked in [`registry/coverage/COV-G10-SCHEDULE.json`](../registry/coverage/COV-G10-SCHEDULE.json).
+- **Stage gaps**: `front` and `lcnf` remain `L0` for general Lean source, and stock `EmitC` / `clang -O3` outside ELF-validated cones remain trusted per [`TRUSTED.md`](../TRUSTED.md).
 
 ---
 

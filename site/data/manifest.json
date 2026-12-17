@@ -53,7 +53,7 @@
     {
       "kind": "observatory",
       "path": "observatory/evidence/verification_observatory.json",
-      "sha256": "e1bd2876bd4ae0ee725d62bde44217869336fc3cb6089cf7fb706db08252122b"
+      "sha256": "61ee846edfe8fcd86c2d1c6dd2164b765d473d51c921d114e6b53c6b168f473c"
     },
     {
       "kind": "registry",
@@ -97,6 +97,11 @@
     },
     {
       "kind": "registry",
+      "path": "registry/coverage/COV-G10-SCHEDULE.json",
+      "sha256": "b1d0da8ba1c789fe9726386a0415bde0a6c41b03e14a70ce8d7265fac7644df2"
+    },
+    {
+      "kind": "registry",
       "path": "registry/optimizations/OPT-AIPCC-GUARD.json",
       "sha256": "a804f1ce03154d1c48314a261f908e830b5191e0d2db295e61b39e0c6a0f47d3"
     },
@@ -109,6 +114,11 @@
       "kind": "registry",
       "path": "registry/optimizations/OPT-DAG-LAND.json",
       "sha256": "b1e400ecaac480a2bb7aafd6694df6ad93d1a3eea180f46c78aea0d055e33473"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-DATAFLOW-PAR-REDUCE.json",
+      "sha256": "94491b10f0ee259ed671da78a4af878e4f831f32a82f65876269ea41c63b48df"
     },
     {
       "kind": "registry",
@@ -139,6 +149,31 @@
       "kind": "registry",
       "path": "registry/tasks/TASK-G1-005.json",
       "sha256": "34271a872ea0e7eb3bf521d10f500fcdc6ebd24c65b304e717c6cd986584f0f8"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G10-001.json",
+      "sha256": "91f24c4d3e998f289206544ec94625547b388ce6a484d3d0fcbea3076354e78d"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G10-002.json",
+      "sha256": "04ef92834cd049c7e8f4f65ab85e56f0154627324be07c3c80a717e3958038da"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G10-003.json",
+      "sha256": "53a08aa5be117fb7f844093725f0ed46f7f1320bbdfccfbfc8298b361057dd64"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G10-004.json",
+      "sha256": "7ce892cd631b9bfb445297d1e62128409373e6fbd4e76ba1fd39a00fa80790ae"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G10-005.json",
+      "sha256": "78289a1395b88d98d2ed6746af49c7ad63d3c95e0bfd2bf32ff3cef4bc9e3810"
     },
     {
       "kind": "registry",
@@ -173,7 +208,7 @@
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G8-002.json",
-      "sha256": "7115616652e85dded4182cdb7fe3af91632c2b417780af8e7af9a7cf9d3f0348"
+      "sha256": "29f73a300238145d8253aaaa5d7ebd10e7c09d4fe970940afbdf192757eb7436"
     },
     {
       "kind": "registry",
@@ -202,6 +237,11 @@
     },
     {
       "kind": "registry",
+      "path": "registry/workloads/WL-PAR-SUMSQ.json",
+      "sha256": "0a10dd89197153a9fd7ac94cc4a4d83f81300460feedfaa5ac62942d853e3d60"
+    },
+    {
+      "kind": "registry",
       "path": "registry/workloads/WL-UI-SDF.json",
       "sha256": "1dcf10966db3bb1e47e19414a57c78bc364aa6deb50347a42ea7e185587df075"
     }
@@ -225,8 +265,8 @@
     "benchmark_harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
     "benchmark_workloads_file": "benchmarks/lab/workloads.json",
     "continuity_tree_sha256": "19e9160cc8e84158e3cbf72e2f2acbd839e604c1e1b2fb2ecf71078c6eff7de9",
-    "measured_revision": "aedf0f1a5408568032b3dbe59e861a94a067041a",
-    "observatory_git_revision": "aedf0f1a5408568032b3dbe59e861a94a067041a",
+    "measured_revision": "b756edaf78e9ea292154bcb481d265716814bc0d",
+    "observatory_git_revision": "b756edaf78e9ea292154bcb481d265716814bc0d",
     "observatory_schema_version": "lean-native.verification_coverage.v1"
   },
   "schema": "lean-native.site_bundle.v1",
