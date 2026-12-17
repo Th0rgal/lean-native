@@ -26,14 +26,14 @@
     {
       "name": "dataflow-schedule",
       "level": "L2",
-      "mechanism": "Vertical Slice 1 (#288, `4ceb837`): untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:36`) + `chunkedSound` + `chunkCoverage` + `foldSeed` + `chunkFold` + `indexSafe` under `MonoidLaw` (`IsAssociative` + `HasIdentity`, zero commutativity assumption; `u64Sub` rejected via `subNonAssoc`) wired through `CertifiedGate.withFallback`; progressive `UserMonoid`/`prefixScan`/`treeReduce`/`taskPair`/tiling/GPU schedules tracked in `TASK-G10-002`..`005`",
+      "mechanism": "Vertical Slice 1 (#288, `4ceb837`): untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:36`) + `chunkedSound` + `chunkCoverage` + `foldSeed` + `chunkFold` + `indexSafe` under `MonoidLaw` (`IsAssociative` + `HasIdentity`, zero commutativity assumption; `u64Sub` rejected via `subNonAssoc`) wired through `CertifiedGate.withFallback`; progressive `UserMonoid`, `prefixScan`, `treeReduce`, `taskPair`, tiling, and GPU schedules tracked in `TASK-G10-002`..`005`",
       "observed": true,
       "contract_ceiling": "L2"
     },
     {
       "name": "dataflow-runtime",
       "level": "L1",
-      "mechanism": "Vertical Slice 1 (#288, `4ceb837`) standalone `runtime/lean_native_par_rt.c` (81 lines, listed under `Not trusted` standalone demonstrator in `TRUSTED.md`): compiler-emitted `chunkBounds` (`q = n / W`, `r = n % W`) over pure `UInt64` scalar ranges (`0` `lean_object*` or borrowed `ByteArray` slices cross worker boundaries; future read-only buffer kernels require parent pre-dispatch `lean_inc_ref`, read-only `const` worker slice views, and post-join `lean_dec_ref`); faithful C execution of emitted `[lo, hi)` bounds verified by `L1` differential scaling receipt (`benchmarks/results/LN-G10-01_sumsq_scaling.json`, `W = 1..16`, `4.79x`); POSIX pthread create/join, CAS `atomic_compare_exchange_strong` nested-oversubscription guard, and release/acquire publication remain CPU runtime/OS TCB, and GPU host buffer management, H2D/D2H transfers, driver launch, and device sync remain external GPU runtime/driver TCB",
+      "mechanism": "Vertical Slice 1 (#288, `4ceb837`) standalone `runtime/lean_native_par_rt.c` (81 lines, listed under `Not trusted` standalone demonstrator in `TRUSTED.md`): compiler-emitted `chunkBounds` (`q = n / W`, `r = n % W`) over pure `UInt64` scalar ranges (`0` `lean_object*` or borrowed `ByteArray` slices cross worker boundaries; future read-only buffer kernels require parent pre-dispatch `lean_inc_ref`, read-only `const` worker slice views, and post-join `lean_dec_ref`); faithful C execution of emitted `[lo, hi)` bounds verified by `L1` differential scaling receipt (`benchmarks/results/LN-G10-01_sumsq_scaling.json`, `W = 1..16`, `4.79x`); POSIX pthread create and join, CAS `atomic_compare_exchange_strong` nested-oversubscription guard, and release-acquire publication remain CPU runtime and OS TCB, and GPU host buffer management, H2D and D2H transfers, driver launch, and device sync remain external GPU runtime, driver, and hardware TCB",
       "observed": true,
       "contract_ceiling": "L1"
     }
@@ -93,7 +93,7 @@
       "target_level": "L2",
       "blocking_tcb": "abi",
       "summary": "No lowering from one verified dataflow/schedule to sequential LNIR0, SIMD (`F2Simd`/`SimdChoose`), multicore CPU, and `@[gpu_kernel]` targets exists.",
-      "closure_criteria": "Land `TASK-G10-004` and `TASK-G10-005`: heterogeneous lowering preserving `LNIR0.Code` at 13 constructors and GPU lowering gated by the same legality certificate (`L2` schedule legality and lowered kernel correspondence only, with GPU host buffer management, H2D/D2H transfers, driver launch, and device sync explicitly outside the pure-kernel theorem as runtime/driver TCB evidenced by `L1` differential or hardware receipts)."
+      "closure_criteria": "Land `TASK-G10-004` and `TASK-G10-005`: heterogeneous lowering preserving `LNIR0.Code` at 13 constructors and GPU lowering gated by the same legality certificate (`L2` schedule legality and lowered kernel correspondence only, with GPU host buffer management, H2D and D2H transfers, driver launch, and device sync explicitly outside the pure-kernel theorem as runtime and driver TCB evidenced by `L1` differential or hardware receipts)."
     },
     {
       "id": "gap-g10-measured-scaling",
