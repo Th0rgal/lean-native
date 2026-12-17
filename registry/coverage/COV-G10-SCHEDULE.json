@@ -19,7 +19,7 @@
     {
       "name": "dataflow-extract",
       "level": "L0",
-      "mechanism": "syntactic `Lean.Syntax` matcher (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`) with negative dependent-loop rejection tests, but formal extraction correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` against `ExprDenote`/`OmniEval` (`TASK-G10-001`) is not yet proved",
+      "mechanism": "syntactic matcher over elaborated `Lean.Expr` (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`) with negative dependent-loop rejection tests, but formal extraction correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` against `ExprDenote`/`OmniEval` (`TASK-G10-001`) is not yet proved",
       "observed": false,
       "contract_ceiling": "L2"
     },
@@ -65,7 +65,7 @@
       "current_level": "L0",
       "target_level": "L2",
       "blocking_tcb": "frontend",
-      "summary": "A syntactic `Lean.Syntax` extractor (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`), but formal extraction semantic correspondence against `ExprDenote` or `OmniEval` does not yet exist and `LNIR0` compiler pipeline loops remain sequential `jp`-loops.",
+      "summary": "A syntactic matcher over elaborated `Lean.Expr` (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`), but formal extraction semantic correspondence against `ExprDenote` or `OmniEval` does not yet exist and `LNIR0` compiler pipeline loops remain sequential `jp`-loops.",
       "closure_criteria": "Land `TASK-G10-001`: pure `LeanNative.Dataflow` extraction from unannotated pure kernels with `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` proved under the kernel axiom basis, plus positive and negative extraction tests whose dropped-dependency and replicated-`init` mutants violate `SourceEval = Dataflow.evalPlan` directly."
     },
     {
