@@ -9,8 +9,12 @@ Closes the `LNIR0 → CongruenceDag → LNIR0` loop for the straight-line `i64` 
 1. `produce` is an **untrusted** producer: hash-consing congruence closure over the embedded DAG
    (`cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`, plus the guarded
    `CtxFact` rules `shift_mask_elim` (`x ⊙ ((y & 63) & 63)` ⟶ `x ⊙ (y & 63)`) and `band_lowmask`
-   (`y & (2^j - 1)` ⟶ `y` when `dischargeCtx` proves `y < 2^j`; never for `j = 6`)), emitting
-   extra nodes, a bounded trace and a target root.
+   (`y & (2^j - 1)` ⟶ `y` when `dischargeCtx` proves `y < 2^j`; never for `j = 6`), and the exact
+   `i64` rules `sub_self` (`x - x ⟶ 0`, embedded nodes only), `sub_zero`, `or_zero`, `or_idem`,
+   `mul_one`, `shl_zero`, `lshr_zero`, `band_zero_lhs` (`0 & y ⟶ 0`, which folds the embedded
+   `0 & 63` shift-amount mask so `shl_zero` / `lshr_zero` become reachable) and `add_assoc_const`
+   (`(x + c1) + c2 ⟶ x + (c1 + c2)`, immediately followed by `add_zero` when `c1 + c2 = 0`)),
+   emitting extra nodes, a bounded trace and a target root.
 2. `landWith` runs the candidate through `dagRewriteGate` via `CertifiedGate.withAdmission`:
    the trace is checked only when the external admission (the Wave 3 benchmark gate) holds, and
    any rejection returns the original code unchanged.
@@ -156,48 +160,103 @@ def lowMaskBits? (dag : Dag) (k : Nat) : Option Nat :=
     if j ≤ 64 && 2 ^ j == c.toNat + 1 then some j else none
   | _ => none
 
+/-- The gate's context facts for the embedded DAG: `nonPoison` of every embedded node (`< base`). -/
+def embeddedCtx (s : ProdState) : List CtxFact :=
+  (List.range s.base).map .nonPoison
+
 /-- Algebraic simplification of node `c = op a b` (operands already canonical): the rewritten
-node and the step deriving `c ≡ it`. Context facts exist only for embedded nodes (`< base`).
+node and the steps deriving `c ≡ it` (empty when no rule fires). Context facts exist only for
+embedded nodes (`< base`).
 `band_lowmask` and `shift_mask_elim` fire only when `dischargeCtx` proves their guard
 structurally. A `& 63` mask is never folded by `band_lowmask`: it may be the shift-amount mask
 `embed` emits (`x << (3 & 63)`), and `backMap` only lowers shifts whose amount keeps that form; a
 doubly shift-masked amount `(y & 63) & 63` is left to `shift_mask_elim` at its shift, which lowers
-back to `x ⊙ (y & 63)`. -/
-def simplify (s : ProdState) (c : Nat) (n : DagNode) : ProdState × Option (Nat × DagStep) :=
+back to `x ⊙ (y & 63)`.
+`band_zero_lhs` (`0 & y ⟶ 0`) fires when the left operand is the constant `0` and `y` is
+non-poison (`0 & 63 ⟶ 0` is discharged structurally, since `63` is a constant). It folds the
+shift-amount mask `0 & 63` of `x << 0` / `x >>> 0` to the constant `0`, so the enclosing
+`.shl` / `.lshr` node is then seen with a constant-`0` amount and rewritten by `shl_zero` /
+`lshr_zero`.
+The constant-fold rules (`sub_zero`, `or_zero`, `mul_one`, `shl_zero`, `lshr_zero`,
+`add_assoc_const`, `band_zero_lhs`) are exact in every environment. `sub_self` (`x - x ⟶ 0`) is the
+one rule with a context guard, so it fires only on embedded nodes (`lhs < base`, as `xor_self` and
+`xor_cancel` do), where the gate's `ctx` holds `nonPoison`. `add_assoc_const` folds `(x + c1) + c2`
+to `x + (c1 + c2)`; when the sum is `0` the canonical node is `x + 0`, and the producer immediately
+applies `add_zero` to it so the fold reaches `x` in one pass (`(x + 3) + (-3) ⟶ x`), and
+`findOrAdd` reuses an existing `x + 0` node so the fold can still lower to `x`. -/
+def simplify (s : ProdState) (c : Nat) (n : DagNode) : ProdState × Option (Nat × List DagStep) :=
   match n.op with
   | .add =>
-    if (s.nodes[n.rhs]?).map (·.op) == some (.const 0) then (s, some (n.lhs, .add_zero c)) else (s, none)
+    if (s.nodes[n.rhs]?).map (·.op) == some (.const 0) then (s, some (n.lhs, [.add_zero c]))
+    else match s.nodes[n.lhs]? with
+      | some ⟨.add, x, c1⟩ =>
+        match s.nodes[c1]?, s.nodes[n.rhs]? with
+        | some ⟨.const v1, _, _⟩, some ⟨.const v2, _, _⟩ =>
+          let (s, k) := s.findOrAdd ⟨.const (v1 + v2), 0, 0⟩
+          let (s, b) := s.findOrAdd ⟨.add, x, k⟩
+          if (s.nodes[k]?).map (·.op) == some (.const 0) then
+            (s, some (x, [.add_assoc_const c b, .add_zero b]))
+          else (s, some (b, [.add_assoc_const c b]))
+        | _, _ => (s, none)
+      | _ => (s, none)
+  | .sub =>
+    if n.lhs == n.rhs && n.lhs < s.base then
+      let (s, z) := s.findOrAdd ⟨.const 0, 0, 0⟩
+      (s, some (z, [.sub_self .eqExact c z]))
+    else if (s.nodes[n.rhs]?).map (·.op) == some (.const 0) then (s, some (n.lhs, [.sub_zero c]))
+    else (s, none)
+  | .bor =>
+    if n.lhs == n.rhs then (s, some (n.lhs, [.or_idem c]))
+    else if (s.nodes[n.rhs]?).map (·.op) == some (.const 0) then (s, some (n.lhs, [.or_zero c]))
+    else (s, none)
+  | .mul =>
+    if (s.nodes[n.rhs]?).map (·.op) == some (.const 1) then (s, some (n.lhs, [.mul_one c]))
+    else (s, none)
   | .band =>
-    if n.lhs == n.rhs then (s, some (n.lhs, .band_idem c))
+    let dag : Dag := ⟨.i64, s.nodes⟩
+    if n.lhs == n.rhs then (s, some (n.lhs, [.band_idem c]))
+    else if opAt dag n.lhs == some (.const 0) &&
+        ctxHolds dag (embeddedCtx s) (.nonPoison n.rhs) then
+      let (s, z) := s.findOrAdd ⟨.const 0, 0, 0⟩
+      (s, some (z, [.band_zero_lhs c z]))
     else
-      let dag : Dag := ⟨.i64, s.nodes⟩
       match lowMaskBits? dag n.rhs with
       | some j =>
         if j == 6 then (s, none)
-        else if dischargeCtx dag (.bitsLt n.lhs (2 ^ j)) then (s, some (n.lhs, .band_lowmask c j))
+        else if dischargeCtx dag (.bitsLt n.lhs (2 ^ j)) then (s, some (n.lhs, [.band_lowmask c j]))
         else (s, none)
       | none => (s, none)
   | .bxor =>
     if n.lhs == n.rhs && n.lhs < s.base then
       let (s, z) := s.findOrAdd ⟨.const 0, 0, 0⟩
-      (s, some (z, .xor_self .eqExact c z))
+      (s, some (z, [.xor_self .eqExact c z]))
     else match s.nodes[n.lhs]? with
       | some ⟨.bxor, x, y⟩ =>
-        if y == n.rhs && y < s.base then (s, some (x, .xor_cancel .eqExact c)) else (s, none)
+        if y == n.rhs && y < s.base then (s, some (x, [.xor_cancel .eqExact c])) else (s, none)
       | _ => (s, none)
   | .shl | .lshr =>
     let dag : Dag := ⟨.i64, s.nodes⟩
-    match nodeAt dag n.rhs with
+    if (s.nodes[n.rhs]?).map (·.op) == some (.const 0) then
+      let st := if n.op == .shl then DagStep.shl_zero c else DagStep.lshr_zero c
+      (s, some (n.lhs, [st]))
+    else match nodeAt dag n.rhs with
     | some ⟨.band, y, k⟩ =>
       if opAt dag k == some (.const ScalarTy.i64.shiftMask64) && (shiftSrc? dag y).isSome &&
           dischargeCtx dag (.shiftLt y) then
         let (s, b) := s.findOrAdd ⟨n.op, n.lhs, y⟩
-        (s, some (b, .shift_mask_elim c b))
+        (s, some (b, [.shift_mask_elim c b]))
       else (s, none)
     | _ => (s, none)
   | _ => (s, none)
 
-/-- Canonicalize node `k`: hash-cons it over the representatives of its operands, then simplify. -/
+/-- Canonicalize node `k`: hash-cons it over the representatives of its operands, then simplify.
+Every processed node ends with `rep[k]` its canonical value and `repFact[k]` the index of a fact
+relating `k` to `rep[k]`. Per node at most three steps when the canonical form is fresh (`refl` /
+`cong`, plus `simplify`'s at most two steps chained by a `trans`); at most two when the canonical
+form already exists at an earlier node `c < k` (`cong` and a `trans` through `c`'s recorded fact,
+or one `cong` when `c` is its own representative); and, when it coincides with a node `c > k` that
+`simplify` already added, `cong` plus the added node's own at most two-step chain (five in the
+worst case, `2 * 2 + 1`). -/
 def step (s : ProdState) (k : Nat) : ProdState :=
   match s.nodes[k]? with
   | none => s
@@ -207,18 +266,51 @@ def step (s : ProdState) (k : Nat) : ProdState :=
     let canon : DagNode :=
       if n.op.arity ≥ 2 then ⟨n.op, a, b⟩ else if n.op.arity ≥ 1 then ⟨n.op, a, 0⟩ else n
     let (s, c) := s.findOrAdd canon
-    let (s, fc) := if c == k then s.push (.refl k) else s.push (.cong .eqExact k c fa fb)
-    let (s, r, f) :=
+    if c < k then
+      let (s, fc) := s.push (.cong .eqExact k c fa fb)
+      if s.rep.getD c c == c then
+        { s with rep := s.rep.push c, repFact := s.repFact.push fc }
+      else
+        let (s, ft) := s.push (.trans fc (s.repFact.getD c 0))
+        { s with rep := s.rep.push (s.rep.getD c c), repFact := s.repFact.push ft }
+    else
+      let (s, fc?) := if c == k then (s, none) else
+        let p := s.push (.cong .eqExact k c fa fb)
+        (p.1, some p.2)
       match s.nodes[c]? with
       | some cn =>
         match s.simplify c cn with
-        | (s, some (t, st)) =>
-          let (s, fr) := s.push st
-          let (s, ft) := s.push (.trans fc fr)
-          (s, t, ft)
-        | (s, none) => (s, c, fc)
-      | none => (s, c, fc)
-    { s with rep := s.rep.push r, repFact := s.repFact.push f }
+        | (s, some (t, [st1, st2])) =>
+          let (s, f1) := s.push st1
+          let (s, f2) := s.push st2
+          let (s, ft) := s.push (.trans f1 f2)
+          match fc? with
+          | none => { s with rep := s.rep.push t, repFact := s.repFact.push ft }
+          | some fci =>
+            let (s, ft2) := s.push (.trans fci ft)
+            { s with rep := s.rep.push t, repFact := s.repFact.push ft2 }
+        | (s, some (t, [st])) =>
+          let (s, f1) := s.push st
+          match fc? with
+          | none => { s with rep := s.rep.push t, repFact := s.repFact.push f1 }
+          | some fci =>
+            let (s, ft) := s.push (.trans fci f1)
+            { s with rep := s.rep.push t, repFact := s.repFact.push ft }
+        | (s, some (t, _)) =>
+          let (s, f1) := match fc? with
+            | some fci => (s, fci)
+            | none => s.push (.refl k)
+          { s with rep := s.rep.push t, repFact := s.repFact.push f1 }
+        | (s, none) =>
+          let (s, f1) := match fc? with
+            | some fci => (s, fci)
+            | none => s.push (.refl k)
+          { s with rep := s.rep.push c, repFact := s.repFact.push f1 }
+      | none =>
+        let (s, f1) := match fc? with
+          | some fci => (s, fci)
+          | none => s.push (.refl k)
+        { s with rep := s.rep.push c, repFact := s.repFact.push f1 }
 
 end ProdState
 
@@ -230,8 +322,12 @@ def produce (e : Embedded) : Candidate :=
     steps := s.steps.toList
     tgt := s.rep.getD e.root e.root }
 
-/-- Witness budget: three steps per processed node. -/
-def maxSteps (e : Embedded) : Nat := 3 * (e.root + 1) + 3
+/-- Witness budget: the exact worst case per processed node of `ProdState.step` is five steps,
+attained when the canonical form is a node `c > k` that `simplify` already added and that itself
+chains its at most two steps: `cong`, two steps, then two `trans` (`2 * 2 + 1 = 5`). Fresh canonical
+forms cost at most three steps and an earlier representative `c < k` at most two, so `step` emits
+at most `5` steps per processed node, and `produce` processes `e.root + 1` nodes. -/
+def maxSteps (e : Embedded) : Nat := 5 * (e.root + 1)
 
 /-- Non-leaf nodes live from `root`: the cost model, used only to skip non-improving candidates. -/
 def liveCost (dag : Dag) (root : Nat) : Nat :=

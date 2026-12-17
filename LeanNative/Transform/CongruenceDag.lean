@@ -216,6 +216,25 @@ inductive DagStep where
   | band_lowmask (a j : Nat)
   /-- `a = (x ^ y) ^ y` ⟶ `x`; exact only under `nonPoison y`. -/
   | xor_cancel (p : Polarity) (a : Nat)
+  /-- `a = x - x` ⟶ `b = 0`; exact only under `nonPoison x`. -/
+  | sub_self (p : Polarity) (a b : Nat)
+  /-- `a = x - 0` ⟶ `x`. -/
+  | sub_zero (a : Nat)
+  /-- `a = x | 0` ⟶ `x`. -/
+  | or_zero (a : Nat)
+  /-- `a = x | x` ⟶ `x`. -/
+  | or_idem (a : Nat)
+  /-- `a = x * 1` ⟶ `x`. -/
+  | mul_one (a : Nat)
+  /-- `a = x << 0` ⟶ `x`. -/
+  | shl_zero (a : Nat)
+  /-- `a = x >>> 0` ⟶ `x`. -/
+  | lshr_zero (a : Nat)
+  /-- `a = (x + c1) + c2` ⟶ `b = x + (c1 + c2)`: an associative constant fold that exposes
+  `add_zero` when the constants sum to `0`. -/
+  | add_assoc_const (a b : Nat)
+  /-- `a = 0 & y` ⟶ `b = 0` when `y` is a constant or `nonPoison y ∈ ctx`. -/
+  | band_zero_lhs (a b : Nat)
 
 def factAt (facts : Array Fact) (i a b : Nat) (p : Polarity) : Bool :=
   match facts[i]? with
@@ -284,6 +303,41 @@ def checkDagStep (dag : Dag) (ctx : List CtxFact) (facts : Array Fact) : DagStep
     let some ⟨.bxor, s, y⟩ := nodeAt dag a | none
     let some ⟨.bxor, x, y'⟩ := nodeAt dag s | none
     if y' = y ∧ (p = .refines ∨ .nonPoison y ∈ ctx) then some ⟨p, a, x⟩ else none
+  | .sub_self p a b => do
+    let some ⟨.sub, x, y⟩ := nodeAt dag a | none
+    if x = y ∧ opAt dag b = some (.const 0) ∧ (p = .refines ∨ .nonPoison x ∈ ctx) then
+      some ⟨p, a, b⟩ else none
+  | .sub_zero a => do
+    let some ⟨.sub, x, z⟩ := nodeAt dag a | none
+    if opAt dag z = some (.const 0) then some ⟨.eqExact, a, x⟩ else none
+  | .or_zero a => do
+    let some ⟨.bor, x, z⟩ := nodeAt dag a | none
+    if opAt dag z = some (.const 0) then some ⟨.eqExact, a, x⟩ else none
+  | .or_idem a => do
+    let some ⟨.bor, x, y⟩ := nodeAt dag a | none
+    if x = y then some ⟨.eqExact, a, x⟩ else none
+  | .mul_one a => do
+    let some ⟨.mul, x, o⟩ := nodeAt dag a | none
+    if opAt dag o = some (.const 1) then some ⟨.eqExact, a, x⟩ else none
+  | .shl_zero a => do
+    let some ⟨.shl, x, z⟩ := nodeAt dag a | none
+    if opAt dag z = some (.const 0) then some ⟨.eqExact, a, x⟩ else none
+  | .lshr_zero a => do
+    let some ⟨.lshr, x, z⟩ := nodeAt dag a | none
+    if opAt dag z = some (.const 0) then some ⟨.eqExact, a, x⟩ else none
+  | .add_assoc_const a b => do
+    let some ⟨.add, s, c2⟩ := nodeAt dag a | none
+    let some ⟨.add, x, c1⟩ := nodeAt dag s | none
+    let some (.const v1) := opAt dag c1 | none
+    let some (.const v2) := opAt dag c2 | none
+    let some ⟨.add, x', k⟩ := nodeAt dag b | none
+    if x' = x ∧ opAt dag k = some (.const (clampWidth dag.width v1 + clampWidth dag.width v2)) then
+      some ⟨.eqExact, a, b⟩ else none
+  | .band_zero_lhs a b => do
+    let some ⟨.band, x, y⟩ := nodeAt dag a | none
+    if opAt dag x = some (.const 0) ∧ opAt dag b = some (.const 0) ∧
+        ctxHolds dag ctx (.nonPoison y) then
+      some ⟨.eqExact, a, b⟩ else none
 
 /-- Run the trace, appending each derived fact. -/
 def runTrace (dag : Dag) (ctx : List CtxFact) : Array Fact → List DagStep → Option (Array Fact)

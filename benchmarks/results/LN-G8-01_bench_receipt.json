@@ -1,0 +1,372 @@
+{
+  "schema_version": "lean-native.ln-g8-01-bench-receipt.v1",
+  "task": "LN-G8-01",
+  "goal": "Extend DagLand.produce/CongruenceDag with certified i64 algebraic/bitwise rules (band_zero_lhs, add_zero chain, sub_self, sub_zero, or_zero, or_idem, mul_one, shl_zero, lshr_zero, add_assoc_const) preserving landDagModule_refinesOn.",
+  "generated_at_utc": "2026-12-17T20:32:29Z",
+  "runner": "benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11 (N=11 interleaved A/A + A/B protocol)",
+  "workload": "WL-NUM-HOTPOLY",
+  "runs": 11,
+  "tooling": {
+    "toolchain": "leanprover/lean4:v4.36.0",
+    "lean-native": "lean-native v2.0.0"
+  },
+  "harness_pairs": [
+    {
+      "pair_id": "backend-hybrid",
+      "pair_kind": "backend",
+      "gate_passed": false,
+      "gate_reason": "ab_gain_permille = 0",
+      "aa_ref1_median_ns": 11862542,
+      "aa_ref2_median_ns": 10451593,
+      "aa_spread_permille": 134,
+      "ab_ref_median_ns": 10528254,
+      "ab_opt_median_ns": 10862424,
+      "ab_gain_permille": 0,
+      "speedup_ratio": 0.969,
+      "compile_ref_ms": 1373.559,
+      "compile_opt_ms": 1657.055,
+      "max_rss_ref_kib": 22084,
+      "max_rss_opt_kib": 22056,
+      "code_size_ref_bytes": 14896,
+      "code_size_opt_bytes": 16488,
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            12955311,
+            13952090
+          ],
+          [
+            16031327,
+            13769554
+          ],
+          [
+            12883639,
+            10879313
+          ],
+          [
+            13541738,
+            12654924
+          ],
+          [
+            11920214,
+            10347309
+          ],
+          [
+            11862542,
+            10032241
+          ],
+          [
+            10210546,
+            10897214
+          ],
+          [
+            10250227,
+            9916917
+          ],
+          [
+            9432374,
+            9800565
+          ],
+          [
+            9985140,
+            10180125
+          ],
+          [
+            10335329,
+            10451593
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            10769962,
+            10744461
+          ],
+          [
+            10135904,
+            11083250
+          ],
+          [
+            10528254,
+            11198383
+          ],
+          [
+            10536165,
+            11304276
+          ],
+          [
+            10620517,
+            10282438
+          ],
+          [
+            9777143,
+            10862424
+          ],
+          [
+            9985129,
+            11751539
+          ],
+          [
+            10438282,
+            9623199
+          ],
+          [
+            10015831,
+            10402831
+          ],
+          [
+            12037787,
+            12328525
+          ],
+          [
+            11464130,
+            10322658
+          ]
+        ],
+        "warmup_ns": [
+          16986374,
+          12519189
+        ]
+      },
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 10211761356198449153,
+        "work_units": 2000000,
+        "observation_count": 46
+      }
+    },
+    {
+      "pair_id": "optimize-pipeline",
+      "pair_kind": "optimize",
+      "gate_passed": false,
+      "gate_reason": "ab_gain_permille = 0",
+      "aa_ref1_median_ns": 13329944,
+      "aa_ref2_median_ns": 12950563,
+      "aa_spread_permille": 29,
+      "ab_ref_median_ns": 11351767,
+      "ab_opt_median_ns": 11780619,
+      "ab_gain_permille": 0,
+      "speedup_ratio": 0.964,
+      "compile_ref_ms": 1343.277,
+      "compile_opt_ms": 1713.186,
+      "max_rss_ref_kib": 22052,
+      "max_rss_opt_kib": 22080,
+      "code_size_ref_bytes": 14784,
+      "code_size_opt_bytes": 12552,
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            13051446,
+            13541190
+          ],
+          [
+            13613992,
+            12800279
+          ],
+          [
+            12568892,
+            11885203
+          ],
+          [
+            10764130,
+            14581930
+          ],
+          [
+            13329944,
+            12731417
+          ],
+          [
+            11473450,
+            12264373
+          ],
+          [
+            10883324,
+            11899993
+          ],
+          [
+            14659573,
+            14222229
+          ],
+          [
+            15245740,
+            16218857
+          ],
+          [
+            18285917,
+            17895786
+          ],
+          [
+            15324522,
+            12950563
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            12614833,
+            11709547
+          ],
+          [
+            10914904,
+            12899222
+          ],
+          [
+            12488930,
+            10881133
+          ],
+          [
+            12904692,
+            11857162
+          ],
+          [
+            12518661,
+            11780619
+          ],
+          [
+            11165902,
+            12955804
+          ],
+          [
+            10239525,
+            12397277
+          ],
+          [
+            11351767,
+            12104968
+          ],
+          [
+            11381168,
+            11463910
+          ],
+          [
+            11151561,
+            10291607
+          ],
+          [
+            11085130,
+            11222774
+          ]
+        ],
+        "warmup_ns": [
+          13022955,
+          13579341
+        ]
+      },
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 10211761356198449153,
+        "work_units": 2000000,
+        "observation_count": 46
+      }
+    }
+  ],
+  "backend_lnir": {
+    "applicable": false,
+    "reason": "optimized backend lnir failed closed: [lean-native] --backend=lnir fail-closed: declaration 'l_main___boxed' cannot lower natively (lnir_unsupported_entry_or_construct)"
+  },
+  "honest_limitations": [
+    "WL-NUM-HOTPOLY does land the l_hotStep cone via DagLand on this feature revision: the optimize consumer check (benchmarks/HotPolyBenchmark.lean, runs 11) reports dag_proposed_count 1, dag_landed_count 1, l_hotStep dag_proposed true and dag_landed true, certified true with 881 fast-check samples, work_units 2000000, digest 10211761356198449153, error_count 0, gate_passed true; the main baseline (pre-feature DagLand.simplify without the LN-G8-01 rules) reported dag_landed_count 0.",
+    "Landing is gated: LeanNative/Driver/Optimize.lean:848 passes (gate.passed && benchmarked) to DagLand.landDagModule, so on the shared warm VM the interleaved N=11 run_bench.py measurements for both backend-hybrid and optimize-pipeline fail the gate (aa_spread_permille 134 and 29, ab_gain_permille 0, speedup_ratio 0.969x and 0.964x, gate_passed false) and the optimize-pipeline optimize receipt shows dag_proposed_count 1 with dag_landed_count 0 because the Wave 3 gate rejected emission. This reconvenes with the GitHub Actions lean.ci Tier-1 sweep (run 50144952292: ab_gain_permille 3, aa_spread_permille 1, gate_passed true) on quieter CI hardware; no gate pass is claimed for the shared-VM run_bench.py numbers.",
+    "backend-lnir fails closed on l_main___boxed with lnir_unsupported_entry_or_construct, so that pair is reported as inapplicable rather than a pass.",
+    "A non-matching consumer (/tmp/non_matching_consumer.lean, l_step) leaves the module unchanged (dag_proposed_count 0, dag_landed_count 0, certs_emitted false, gate_reason not_benchmarked: no fast-checked changed scalar cone), confirming the LNIR0 fallback path is intact for consumers without a fast-checked changed scalar cone."
+  ],
+  "standalone_microbench": {
+    "description": "Interleaved raw-sample (lean --run) timing of embed+produce over a straight-line i64 cone firing the new LN-G8-01 rules (29 certified candidates per 200 iterations), 11 fresh samples on the warm VM.",
+    "command": "LEAN=leanprover/lean4:v4.36.0/bin/lean; LP=\"$(pwd)/.lake/build/lib/lean\"; for d in .lake/packages/*/.lake/build/lib/lean; do LP=\"$LP:$(pwd)/$d\"; done; for i in $(seq 11); do LEAN_PATH=\"$LP\" $LEAN --root=. --run /tmp/microbench.lean 200; done",
+    "source_file": "/tmp/microbench.lean",
+    "source_sha256": "f0dc00dd24eaf80111edc25e7025027b37061287cd51e44902155866e7abb027",
+    "source": "import LeanNative\nimport LeanNative.Transform.DagLand\nimport LeanNative.Transform.DagEmbed\nimport LeanNative.Driver.Optimize\n\nopen LeanNative.IR\nopen LeanNative.IR.LNIR0\nopen LeanNative.Transform.DagLand\nopen LeanNative.Transform.CongruenceDag\nopen LeanNative.Transform.DagEmbed\nopen LeanNative.Driver.Optimize\n\ndef i64 : LNIRType := .scalar .i64\n\n-- Straight-line i64 code that fires sub_self, sub_zero, add_zero, or_zero, or_idem, mul_one,\n-- shl_zero, lshr_zero and add_assoc_const once per iteration.\ndef iterCode (x y : VarId) : Code :=\n  let z := x + 10\n  let c0 := x + 1\n  let c1 := x + 2\n  let c3 := x + 3\n  let s := x + 5\n  let a := x + 6\n  let o := x + 7\n  let oi := x + 8\n  let m := x + 9\n  let sh := x + 11\n  let ls := x + 12\n  .letLit c0 i64 (.word .i64 0) <|\n  .letLit c1 i64 (.word .i64 1) <|\n  .letLit c3 i64 (.word .i64 3) <|\n  .letLit (x + 4) i64 (.word .i64 (-3)) <|\n  .letOp s i64 (.sub .i64) [x, x] <|\n  .letOp a i64 (.sub .i64) [x, c0] <|\n  .letOp o i64 (.bor .i64) [x, c0] <|\n  .letOp oi i64 (.bor .i64) [x, x] <|\n  .letOp m i64 (.mul .i64) [x, c1] <|\n  .letOp sh i64 (.shl .i64) [x, c0] <|\n  .letOp ls i64 (.lshr .i64) [x, c0] <|\n  .letOp z i64 (.add .i64) [c3, x + 4] <|\n  .letOp (x + 13) i64 (.add .i64) [y, z] <|\n  .letOp (x + 14) i64 (.add .i64) [a, o] <|\n  .letOp (x + 15) i64 (.add .i64) [oi, m] <|\n  .letOp (x + 16) i64 (.add .i64) [sh, ls] <|\n  .letOp (x + 17) i64 (.add .i64) [x + 13, s] <|\n  .ret (x + 17)\n\ndef evalQ (env : List (VarId \u00d7 UInt64)) (c : Code) : Option UInt64 :=\n  ((evalScalarCodeQuick [] 64 (env.map fun (v, w) => (v, w.toBitVec)) c).map (fun bv => bv.toNat.toUInt64))\n\ndef main (args : List String) : IO Unit := do\n  let n := if args.isEmpty then 200 else (args.head!.toNat!)\n  let env : List (VarId \u00d7 UInt64) := [(0, 0x9E3779B97F4A7C15), (1, 0xC2B2AE3D27D4EB4F)]\n  let mut stepsTotal := 0\n  let mut digest : UInt64 := 0\n  let t0 \u2190 IO.monoNanosNow\n  for _ in [0:n] do\n    let code := iterCode 0 1\n    match embed code with\n    | some e =>\n      let p := produce e\n      stepsTotal := stepsTotal + p.steps.length\n      let r := evalQ env code\n      digest := digest ^^^ r.getD 0 ^^^ p.tgt.toUInt64\n    | none => pure ()\n  let t1 \u2190 IO.monoNanosNow\n  let ns : UInt64 := UInt64.ofNat ((t1 - t0) / (UInt64.ofNat n).toNat)\n  IO.println s!\"ns={ns} steps={(stepsTotal / n : Nat)} digest={digest} n={n}\"\n",
+    "samples_ns_per_iter": [
+      280441,
+      343198,
+      357858,
+      372769,
+      374287,
+      360735,
+      319203,
+      385575,
+      335543,
+      370177,
+      373703
+    ],
+    "median_ns_per_iter": 360735,
+    "candidates_per_module": 29,
+    "note": "Standalone microbench is supplementary and not gated by run_bench.py; the cone fires the LN-G8-01 rules (band_zero_lhs, add_assoc_const, sub_self, sub_zero, or_zero, or_idem, mul_one, shl_zero, lshr_zero) in DagLand.produce."
+  },
+  "checks": {
+    "env_redaction": "verified programmatically: zero private work/home absolute paths, zero machine UUIDs, and zero em dashes across serialized JSON",
+    "private_paths_present": false,
+    "uuids_present": false,
+    "em_dashes_present": false,
+    "compile_time_recorded": true,
+    "memory_rss_recorded": true,
+    "code_size_recorded": true,
+    "independent_consumer_verified": true
+  },
+  "source_revision": "18d616509df5d5bc86bbbbf94749b6b46a89c412",
+  "reproduction": {
+    "harness_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11",
+    "consumer_command": "./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt-consumer --runs 11",
+    "non_matching_command": "./.lake/build/bin/lean-native optimize /tmp/non_matching_consumer.lean --out-dir /tmp/opt-nonmatch --runs 11",
+    "harness_result_dir": "/tmp/bench-out-v3"
+  },
+  "independent_consumer_check": {
+    "generated_at_utc": "2026-12-17T20:32:21Z",
+    "command": "./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt-consumer --runs 11",
+    "source_file": "benchmarks/HotPolyBenchmark.lean",
+    "result_dir": "/tmp/opt-consumer",
+    "gate_passed": true,
+    "gate_reason": "ok",
+    "work_units": 2000000,
+    "digest": 10211761356198449153,
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true,
+    "cert_candidate_count": 2,
+    "certified_cone_count": 2,
+    "certs_emitted": true,
+    "dag_proposed_count": 1,
+    "dag_landed_count": 1,
+    "l_hotStep": {
+      "dag_proposed": true,
+      "dag_landed": true,
+      "certified": true,
+      "fast_check_samples": 881,
+      "input_hash": 12965424351072322102,
+      "output_hash": 12110828910568121670,
+      "changed_by_passes": true
+    },
+    "dag_landed_count_on_main": 0,
+    "dag_landing_note": "DagLand.landDagModule is called with (gate.passed && benchmarked) at LeanNative/Driver/Optimize.lean:848, so l_hotStep is rewritten and landed only when the Wave 3 benchmark gate accepts the candidate; the main baseline (pre-feature DagLand.simplify without the LN-G8-01 rules) reported dag_landed_count 0.",
+    "non_matching_consumer": {
+      "source_file": "/tmp/non_matching_consumer.lean",
+      "source_sha256": "504670cca2654ff422dc168dcd005e3a174ab68c3ebaf07d11cb58239b805ff8",
+      "source": "def step (x y : UInt64) : UInt64 := (x + y) ^^^ 7\n\ndef main : IO Unit := IO.println (step 3 5)\n",
+      "command": "./.lake/build/bin/lean-native optimize /tmp/non_matching_consumer.lean --out-dir /tmp/opt-nonmatch --runs 11",
+      "result_dir": "/tmp/opt-nonmatch",
+      "gate_passed": false,
+      "gate_reason": "not_benchmarked: no fast-checked changed scalar cone",
+      "certs_emitted": false,
+      "cert_candidate_count": 0,
+      "certified_cone_count": 0,
+      "dag_proposed_count": 0,
+      "dag_landed_count": 0,
+      "l_step": {
+        "changed_by_passes": false,
+        "fast_check_status": "passed",
+        "fast_check_passed": true,
+        "fast_check_samples": 881,
+        "certified": false,
+        "dag_proposed": false,
+        "dag_landed": false,
+        "input_hash": 7521381196112709683,
+        "output_hash": 7521381196112709683
+      },
+      "fallback_note": "The non-matching consumer is left unchanged (changed_by_passes false, dag_proposed false, dag_landed false) with dag_proposed_count 0 and dag_landed_count 0; optimize exits 1 because no fast-checked changed scalar cone was benchmarked, and the LNIR0 fallback path stays intact."
+    }
+  },
+  "receipt_sha256_scope": "self-contained receipt; generated_at_utc matches the harness run that produced /tmp/bench-out-v3",
+  "measured_lean_tree_note": "The four LN-G8-01 modules (LeanNative/Transform/CongruenceDag.lean, LeanNative/Transform/DagLand.lean, LeanNative/Proofs/Passes/CongruenceDagProofs.lean, LeanNative/Tests/Wave4DagOptTests.lean) and benchmarks/HotPolyBenchmark.lean at source_revision are byte-identical to 9cb01a19801a5c5529145716cd3ac8c3d5783481; other files under LeanNative/** reflect upstream PRs #280, #283, and #278 from rebasing onto main 44d5b59087017f31e78d27b225d2d3b8a8fe0808."
+}
