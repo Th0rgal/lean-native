@@ -53,7 +53,7 @@
     {
       "kind": "observatory",
       "path": "observatory/evidence/verification_observatory.json",
-      "sha256": "a7676b8a6ddd9b9dd752fceda6fd5319a27c84931fb1ad5c057c3a745a439d17"
+      "sha256": "61ee846edfe8fcd86c2d1c6dd2164b765d473d51c921d114e6b53c6b168f473c"
     },
     {
       "kind": "registry",
@@ -98,7 +98,7 @@
     {
       "kind": "registry",
       "path": "registry/coverage/COV-G10-SCHEDULE.json",
-      "sha256": "001984fe72b78caa9fdaa8da96196ed94aee31ba3083fc7f32edf9aa5cc6f70b"
+      "sha256": "b1d0da8ba1c789fe9726386a0415bde0a6c41b03e14a70ce8d7265fac7644df2"
     },
     {
       "kind": "registry",
@@ -265,8 +265,8 @@
     "benchmark_harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
     "benchmark_workloads_file": "benchmarks/lab/workloads.json",
     "continuity_tree_sha256": "19e9160cc8e84158e3cbf72e2f2acbd839e604c1e1b2fb2ecf71078c6eff7de9",
-    "measured_revision": "aa2591ffbf01a651af71f9b4c563540f43cd26cf",
-    "observatory_git_revision": "aa2591ffbf01a651af71f9b4c563540f43cd26cf",
+    "measured_revision": "b756edaf78e9ea292154bcb481d265716814bc0d",
+    "observatory_git_revision": "b756edaf78e9ea292154bcb481d265716814bc0d",
     "observatory_schema_version": "lean-native.verification_coverage.v1"
   },
   "schema": "lean-native.site_bundle.v1",
