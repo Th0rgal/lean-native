@@ -866,7 +866,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "19e9160cc8e84158e3cbf72e2f2acbd839e604c1e1b2fb2ecf71078c6eff7de9",
+  "continuity_tree_sha256": "2fb74bfd67be2254e9454b983e35013efcfd2e259d31e4e4bd41fdf53e6b03ed",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -2014,7 +2014,7 @@
       }
     ]
   },
-  "git_revision": "b756edaf78e9ea292154bcb481d265716814bc0d",
+  "git_revision": "091cb1601a059108284612d17e49d5fcc1c1569a",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",
