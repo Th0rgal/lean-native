@@ -1,0 +1,2808 @@
+{
+  "axiom_audit": {
+    "allowed_axioms": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "bv_decide_removed": true,
+    "bv_decide_theorems": 0,
+    "duplicate_entries": 0,
+    "enforcement": {
+      "command": "#verify_lean_native_axioms (runs when LeanNativeProofs is built)",
+      "evidence": [
+        "LeanNative/Proofs/AxiomAudit.lean",
+        "LeanNative/Tests/ZeroBvSpecLock.lean"
+      ],
+      "mechanism": "Lean.collectAxioms per registered theorem plus a direct ConstantInfo cone walk; fails closed on duplicates, missing theorems, non-standard axioms, and executable-cone violations."
+    },
+    "families": {
+      "Backend.LLVMAst": 1,
+      "Backend.SimdChoose": 2,
+      "CUDA.barExchangeKernel_eval": 1,
+      "CUDA.drf_cta_serial_equivalence": 1,
+      "CUDA.dropBarExchangeKernel_race": 1,
+      "CUDA.mapDoubleKernel_eval": 1,
+      "Proofs.Continuity": 154,
+      "Proofs.Equivalence": 6,
+      "Proofs.Ingest": 167,
+      "Proofs.Lowering": 19,
+      "Proofs.Passes": 649,
+      "Proofs.SimdLowering": 11,
+      "Proofs.Wave1Closure": 29,
+      "Proofs.Wave1Mutation": 26,
+      "Proofs.Wave1SliceWorldLoweringProofs": 23,
+      "Proofs.absDiffSampleDecl_lowered_nonvacuous": 1,
+      "Proofs.allRuntimeShimAbis_noDup": 1,
+      "Proofs.divOneFastGuardCode_refines": 1,
+      "Proofs.emitSafeDivRem_i1_no_sdiv_srem": 1,
+      "Proofs.forcedTrueGuardMutant_not_refines": 1,
+      "Proofs.lexicalJpShadowCode_returns_outer": 1,
+      "Proofs.lowerDeclChecked_parse_pp": 1,
+      "Proofs.lowerModuleChecked_parse_pp": 1,
+      "Proofs.loweredInc64_omni_sound": 1,
+      "Proofs.safeDiv64_udiv_eq_lnir": 1,
+      "Proofs.safeDiv64_urem_eq_lnir": 1,
+      "Proofs.safeSDiv1_eq_evalPrimOp": 1,
+      "Proofs.safeSDiv64_eq_evalPrimOp": 1,
+      "Proofs.safeSRem1_eq_evalPrimOp": 1,
+      "Proofs.safeSRem64_eq_evalPrimOp": 1,
+      "Proofs.safeShift64_lshr_eq_lnir": 1,
+      "Proofs.safeShift64_shl_eq_lnir": 1,
+      "Proofs.sampleImpureAddOneLCNF_lowers_1to1": 1,
+      "Proofs.validateRuntimeShimCall_rejects_bad_arity_and_ret": 1,
+      "Proofs.validateRuntimeShimCall_sound": 1,
+      "Proofs.veir64_add_agrees_llvmAst": 1,
+      "Proofs.veir64_shl_inrange_agrees_llvmAst": 1,
+      "Proofs.veir64_shl_overshift_agrees_llvmAst": 1,
+      "Proofs.veir64_shl_poison_lhs_agrees_llvmAst": 1,
+      "Proofs.veir64_xor_agrees_llvmAst": 1,
+      "Proofs.veir_unmaskedShiftMutant_not_refines": 1,
+      "Proofs.veir_xorDirect_refines_xorViaArith": 1,
+      "Proofs.verifyModuleRoundtrip_parse_pp": 1,
+      "Proofs.xorSwapFirstCode_correct": 1,
+      "RV32AffineInit.checked_run": 1,
+      "RV32AffineMatch.branch_run": 1,
+      "RV32AffineMatch.checked_run": 1,
+      "RV32AffineMatch.compare_run": 1,
+      "RV32AffineMatch.relocated_check": 1,
+      "RV32AffineMatch.relocated_rejections": 1,
+      "RV32Anf.Anf": 4,
+      "RV32Anf.SymByte": 3,
+      "RV32Anf.SymWord": 6,
+      "RV32Anf.Tree": 3,
+      "RV32Anf.byteOf_eq_extract": 1,
+      "RV32Anf.fetchTree_extends_of_loaded": 1,
+      "RV32Anf.loaded_ret_step": 1,
+      "RV32Anf.loaded_scanSym": 1,
+      "RV32Anf.pack4_eq_rv32word": 1,
+      "RV32Anf.scanSym_sound": 1,
+      "RV32Anf.stepInst_sound": 1,
+      "RV32Anf.stepSym_sound": 1,
+      "RV32ArenaGuard.Placed": 12,
+      "RV32ArenaGuard.checked_run": 1,
+      "RV32ArenaGuard.checked_widths": 1,
+      "RV32ArenaGuard.index_test": 1,
+      "RV32ArenaGuard.lookup_correct": 1,
+      "RV32ArenaGuard.put_set": 1,
+      "RV32ArenaGuard.reject": 1,
+      "RV32ArenaGuard.success": 1,
+      "RV32ArenaGuard.update_correct": 1,
+      "RV32ArenaGuard.validate_correct": 1,
+      "RV32ArenaViews.addr_offset": 1,
+      "RV32ArenaViews.extract_bounds": 1,
+      "RV32ArenaViews.extract_byte": 1,
+      "RV32ArenaViews.extract_frame": 1,
+      "RV32ArenaViews.extract_prefix": 1,
+      "RV32ArenaViews.extract_represents": 1,
+      "RV32ArenaViews.extract_size": 1,
+      "RV32ArenaViews.separate_intervals": 1,
+      "RV32ArenaViews.splice_byte": 1,
+      "RV32ArenaViews.splice_represents": 1,
+      "RV32ArenaViews.splice_size": 1,
+      "RV32Block.block_mutants": 1,
+      "RV32Block.block_witness": 1,
+      "RV32Block.mixed_reloads": 1,
+      "RV32Block.reload_mutants": 1,
+      "RV32Block.shift_witness": 1,
+      "RV32Block.validate": 1,
+      "RV32BoundedPair.checked_run": 1,
+      "RV32BoundedPair.relocated_pair": 1,
+      "RV32BoundedPair.relocated_pair_rejections": 1,
+      "RV32Buffers.Implements": 1,
+      "RV32Buffers.copyFour___redArg_placed": 1,
+      "RV32Buffers.copyFour_correct": 1,
+      "RV32Buffers.copyFour_placed": 1,
+      "RV32Buffers.copyOne___redArg_placed": 1,
+      "RV32Buffers.copyOne_correct": 1,
+      "RV32Buffers.copyOne_placed": 1,
+      "RV32Buffers.copyTwo___redArg_placed": 1,
+      "RV32Buffers.copyTwo_correct": 1,
+      "RV32Buffers.copyTwo_placed": 1,
+      "RV32Buffers.invalid_placement": 1,
+      "RV32Buffers.partial_prefix": 1,
+      "RV32Buffers.placed_correct": 1,
+      "RV32Buffers.protected_example": 1,
+      "RV32Buffers.rejected_images": 1,
+      "RV32Buffers.second_store_denied": 1,
+      "RV32Buffers.source_correct": 1,
+      "RV32Buffers.suffix_clobber": 1,
+      "RV32Buffers.wrong_definition": 1,
+      "RV32Buffers.wrong_source": 1,
+      "RV32Buffers.wrong_store": 1,
+      "RV32ByteCopy.alias_pair": 1,
+      "RV32ByteCopy.asymmetric_access": 1,
+      "RV32ByteCopy.decode_pair": 1,
+      "RV32ByteCopy.destination_eq": 1,
+      "RV32ByteCopy.frame": 1,
+      "RV32ByteCopy.infer_correct": 1,
+      "RV32ByteCopy.reg_frame": 1,
+      "RV32ByteCopy.reject_pair": 1,
+      "RV32ByteCopy.validate": 1,
+      "RV32BytePath.accepts_backward_jump": 1,
+      "RV32BytePath.accepts_fallthrough_jump": 1,
+      "RV32BytePath.accepts_path_control": 1,
+      "RV32BytePath.accepts_symbolic_immediate": 1,
+      "RV32BytePath.accepts_taken": 1,
+      "RV32BytePath.advance_sound": 1,
+      "RV32BytePath.loaded_run": 1,
+      "RV32BytePath.rejects_permissions": 1,
+      "RV32BytePath.rejects_symbolic_branch": 1,
+      "RV32BytePath.rejects_symbolic_equality": 1,
+      "RV32BytePath.rejects_unknown_operands": 1,
+      "RV32BytePath.scan_sound": 1,
+      "RV32ByteStream.accepts_copy": 1,
+      "RV32ByteStream.accepts_disjoint_reload": 1,
+      "RV32ByteStream.advance_sound": 1,
+      "RV32ByteStream.constant_sound": 1,
+      "RV32ByteStream.eval_combine": 1,
+      "RV32ByteStream.loaded_run": 1,
+      "RV32ByteStream.read_sound": 1,
+      "RV32ByteStream.rejects_nonconstant_arithmetic": 1,
+      "RV32ByteStream.rejects_permissions": 1,
+      "RV32ByteStream.rejects_read_after_write": 1,
+      "RV32ByteStream.rejects_truncated_store": 1,
+      "RV32ByteStream.rejects_unknown_bases": 1,
+      "RV32ByteStream.rejects_unknown_source": 1,
+      "RV32ByteStream.scan_sound": 1,
+      "RV32ByteValue.accepts_compact_shift_or": 1,
+      "RV32ByteValue.accepts_compact_xor": 1,
+      "RV32ByteValue.accepts_pack_xor_store": 1,
+      "RV32ByteValue.accepts_right_shifts": 1,
+      "RV32ByteValue.bit31_shr16_toUInt8": 1,
+      "RV32ByteValue.bit31_shr24_one_toUInt8": 1,
+      "RV32ByteValue.bit31_shr24_zero_toUInt8": 1,
+      "RV32ByteValue.bit31_shr8_toUInt8": 1,
+      "RV32ByteValue.bit31_toUInt8": 1,
+      "RV32ByteValue.byte_shl_shr_eq": 1,
+      "RV32ByteValue.byte_shl_shr_gt": 1,
+      "RV32ByteValue.byte_shl_shr_lt": 1,
+      "RV32ByteValue.byte_shl_toUInt8": 1,
+      "RV32ByteValue.byte_shr_eq_zero": 1,
+      "RV32ByteValue.eval_pack_xor_store": 1,
+      "RV32ByteValue.packHigh_xor_bytes": 1,
+      "RV32ByteValue.packLow_xor_bytes": 1,
+      "RV32ByteValue.rejects_pack_xor_store": 1,
+      "RV32ByteValue.rejects_unknown_sources": 1,
+      "RV32ByteValue.shiftRight_or": 1,
+      "RV32ByteValue.shiftRight_xor": 1,
+      "RV32ByteValue.toUInt8_byte_toUInt32": 1,
+      "RV32ByteValue.toUInt8_or": 1,
+      "RV32ByteValue.toUInt8_xor": 1,
+      "RV32Call.Chain": 4,
+      "RV32Call.Mapped": 1,
+      "RV32Call.Nested": 2,
+      "RV32Call.access_all": 1,
+      "RV32Call.access_iff_bytes": 1,
+      "RV32Call.access_iff_split": 1,
+      "RV32Call.callee_nonempty": 1,
+      "RV32Call.contains_loaded": 1,
+      "RV32Call.covers_mapped": 1,
+      "RV32Call.epilogue": 1,
+      "RV32Call.epilogue_loaded": 1,
+      "RV32Call.frame_push": 1,
+      "RV32Call.nested_correct": 1,
+      "RV32Call.prologue": 1,
+      "RV32Call.slotByte_eq_iff": 1,
+      "RV32Call.slotByte_nat": 1,
+      "RV32Call.slot_bounds": 1,
+      "RV32Call.source_correct": 1,
+      "RV32Call.validate": 1,
+      "RV32CallImages.adjusted_correct": 1,
+      "RV32CallImages.adjusted_wrong_result": 1,
+      "RV32CallImages.mix2_placed": 1,
+      "RV32CallImages.mix_placed": 1,
+      "RV32CallImages.protected_call": 1,
+      "RV32CallImages.tagged_correct": 1,
+      "RV32CallImages.tagged_wrong_result": 1,
+      "RV32CallImages.wrapping_callee_not_implements": 1,
+      "RV32CallImages.wrong_spill_not_implements": 1,
+      "RV32CheckedStores.Kernel": 2,
+      "RV32CheckedStores.Policy": 1,
+      "RV32Checksum.Placed": 2,
+      "RV32Checksum.Tracks": 1,
+      "RV32Checksum.balanced___redArg_placed": 1,
+      "RV32Checksum.balanced_placed": 1,
+      "RV32Checksum.checksumEight___redArg_placed": 1,
+      "RV32Checksum.checksumEight_placed": 1,
+      "RV32Checksum.checksumFour___redArg_placed": 1,
+      "RV32Checksum.checksumFour_placed": 1,
+      "RV32Checksum.checksumOne___redArg_placed": 1,
+      "RV32Checksum.checksumOne_placed": 1,
+      "RV32Checksum.checksumTwo___redArg_placed": 1,
+      "RV32Checksum.checksumTwo_placed": 1,
+      "RV32Checksum.checksum_failure": 1,
+      "RV32Checksum.coverage_order": 1,
+      "RV32Checksum.covers_correct": 1,
+      "RV32Checksum.different_suffix": 1,
+      "RV32Checksum.duplicate_read": 1,
+      "RV32Checksum.duplicate_wrong": 1,
+      "RV32Checksum.eval_append": 1,
+      "RV32Checksum.internal_link": 1,
+      "RV32Checksum.load_step": 1,
+      "RV32Checksum.matches_correct": 1,
+      "RV32Checksum.missing_second": 1,
+      "RV32Checksum.rejected": 1,
+      "RV32Checksum.return_step": 1,
+      "RV32Checksum.reversed___redArg_placed": 1,
+      "RV32Checksum.reversed_placed": 1,
+      "RV32Checksum.scan_correct": 1,
+      "RV32Checksum.shuffled___redArg_placed": 1,
+      "RV32Checksum.shuffled_placed": 1,
+      "RV32Checksum.source_correct": 1,
+      "RV32Checksum.two_runs": 1,
+      "RV32Checksum.xor_step": 1,
+      "RV32CompressedRestore.checked_run": 1,
+      "RV32CompressedRestore.readback": 1,
+      "RV32CompressedRestore.scan_run": 1,
+      "RV32CompressedSave.checked_frame": 1,
+      "RV32CompressedSave.checked_run": 1,
+      "RV32CompressedSave.compressed_save_witness": 1,
+      "RV32CompressedSave.reject_duplicate": 1,
+      "RV32CompressedSave.reject_out_of_frame": 1,
+      "RV32CompressedSave.reject_pc_wrap": 1,
+      "RV32CompressedSave.reject_shortened": 1,
+      "RV32CompressedSave.reject_unaligned": 1,
+      "RV32CompressedSave.reject_wrong_src": 1,
+      "RV32CompressedSave.scan_run": 1,
+      "RV32CopyDenied.copy_failure": 1,
+      "RV32CopyDenied.first_denied": 1,
+      "RV32CopyRange.MappedPrefix": 1,
+      "RV32CopyRange.Prefix": 1,
+      "RV32CopyRange.checkCopy_loaded": 1,
+      "RV32CopyRange.code_preserved": 1,
+      "RV32CopyRange.copy_correct": 1,
+      "RV32CopyRange.copy_mutants": 1,
+      "RV32CopyRange.copy_separate": 1,
+      "RV32CopyRange.copy_two_checked": 1,
+      "RV32CopyRange.range_edges": 1,
+      "RV32CopyRange.run_prefix": 1,
+      "RV32FillFinish.checked_run": 1,
+      "RV32FillLoop.checked_run": 1,
+      "RV32FillLoop.iteration": 1,
+      "RV32FillSetup.call_run": 1,
+      "RV32FillSetup.checked_run": 1,
+      "RV32FillSetup.guard_run": 1,
+      "RV32FixedCall.checked_run": 1,
+      "RV32FoldBytes.Placed": 1,
+      "RV32FoldBytes.commutedSum___redArg_placed": 1,
+      "RV32FoldBytes.commutedSum_placed": 1,
+      "RV32FoldBytes.denied_second_read": 1,
+      "RV32FoldBytes.fold_failure": 1,
+      "RV32FoldBytes.mapped_denied": 1,
+      "RV32FoldBytes.mapped_prefix": 1,
+      "RV32FoldBytes.mapped_reads": 1,
+      "RV32FoldBytes.mulBytes___redArg_placed": 1,
+      "RV32FoldBytes.mulBytes_placed": 1,
+      "RV32FoldBytes.prefixRep_iff": 1,
+      "RV32FoldBytes.prefix_of_represents": 1,
+      "RV32FoldBytes.source_correct": 1,
+      "RV32FoldBytes.sumBytes___redArg_placed": 1,
+      "RV32FoldBytes.sumBytes_placed": 1,
+      "RV32FoldBytes.validate": 1,
+      "RV32FoldBytes.xorBytes___redArg_placed": 1,
+      "RV32FoldBytes.xorBytes_placed": 1,
+      "RV32FoldBytes.xor_not_sum": 1,
+      "RV32FoldBytes.zero_no_read": 1,
+      "RV32ForwardBytes.Cursor": 1,
+      "RV32ForwardBytes.Kernel": 5,
+      "RV32ForwardBytes.Range": 2,
+      "RV32ForwardBytes.body_return": 1,
+      "RV32ForwardBytes.body_run": 1,
+      "RV32ForwardBytes.body_step": 1,
+      "RV32ForwardBytes.checkPair_loaded": 1,
+      "RV32ForwardBytes.empty_return": 1,
+      "RV32ForwardBytes.entry_run": 1,
+      "RV32ForwardBytes.forward_frame": 1,
+      "RV32ForwardBytes.forward_interval": 1,
+      "RV32ForwardBytes.iterate_forward": 1,
+      "RV32ForwardBytes.loaded_pair_failure": 1,
+      "RV32ForwardBytes.loaded_pair_failure_frame": 1,
+      "RV32ForwardBytes.loaded_pair_first": 1,
+      "RV32ForwardBytes.loaded_pair_later": 1,
+      "RV32ForwardBytes.pair_denied": 1,
+      "RV32ForwardBytes.pair_entry": 1,
+      "RV32ForwardBytes.pair_failure": 1,
+      "RV32ForwardBytes.pair_peel": 1,
+      "RV32ForwardBytes.pair_peel_first": 1,
+      "RV32ForwardBytes.pair_prefix": 1,
+      "RV32ForwardBytes.pair_return": 1,
+      "RV32ForwardBytes.pair_run": 1,
+      "RV32ForwardBytes.pair_scan": 1,
+      "RV32ForwardBytes.pair_setup": 1,
+      "RV32ForwardBytes.pair_short": 1,
+      "RV32ForwardBytes.pair_stage": 1,
+      "RV32ForwardBytes.pair_stage_bounds": 1,
+      "RV32ForwardBytes.pair_step": 1,
+      "RV32ForwardBytes.peel_run": 1,
+      "RV32ForwardBytes.prepared_cursor": 1,
+      "RV32ForwardBytes.prepared_frame": 1,
+      "RV32ForwardBytes.setup_run": 1,
+      "RV32ForwardBytes.shift_zero": 1,
+      "RV32ForwardBytes.short_return": 1,
+      "RV32ForwardBytes.stage_run": 1,
+      "RV32Gather.Progress": 1,
+      "RV32Gather.execute": 1,
+      "RV32Gather.failure_iff": 1,
+      "RV32Gather.first_denied": 1,
+      "RV32Gather.last_use": 1,
+      "RV32Gather.reject_mutants": 1,
+      "RV32Gather.reversed_pair": 1,
+      "RV32Gather.scan_correct": 1,
+      "RV32Gather.split_loaded": 1,
+      "RV32GatherLoop.checked_run": 1,
+      "RV32GatherLoop.relocated_copy": 1,
+      "RV32GatherLoop.relocated_copy_rejections": 1,
+      "RV32GatherLoop.relocated_init": 1,
+      "RV32GatherLoop.relocated_init_rejections": 1,
+      "RV32GatherLoop.relocated_select": 1,
+      "RV32GatherLoop.relocated_select_rejections": 1,
+      "RV32GatherLoopCopy.checked_run": 1,
+      "RV32GatherLoopInit.checked_run": 1,
+      "RV32GatherSelect.checked_run": 1,
+      "RV32Kernels.alignment_boundary": 1,
+      "RV32Kernels.boundedHash_correct": 1,
+      "RV32Kernels.cappedSum_correct": 1,
+      "RV32Kernels.counter_copy_checks": 1,
+      "RV32Kernels.difference_correct": 1,
+      "RV32Kernels.foldDown_correct": 1,
+      "RV32Kernels.foldDown_firstExit": 1,
+      "RV32Kernels.foldDown_placed": 1,
+      "RV32Kernels.hashDown_correct": 1,
+      "RV32Kernels.loop_extent": 1,
+      "RV32Kernels.maskedRotate_correct": 1,
+      "RV32Kernels.maximum_correct": 1,
+      "RV32Kernels.minimum_correct": 1,
+      "RV32Kernels.mix2_correct": 1,
+      "RV32Kernels.mix_correct": 1,
+      "RV32Kernels.mixedMax_correct": 1,
+      "RV32Kernels.preCopy_correct": 1,
+      "RV32Kernels.product_correct": 1,
+      "RV32Kernels.rejected_branches": 1,
+      "RV32Kernels.rejected_images": 1,
+      "RV32Kernels.rejects_mutations": 1,
+      "RV32Kernels.reorder_correct": 1,
+      "RV32Kernels.reroutedMv_correct": 1,
+      "RV32Kernels.rerouted_correct": 1,
+      "RV32Kernels.reversed_minimum": 1,
+      "RV32Kernels.rotate_correct": 1,
+      "RV32Kernels.seededFold_correct": 1,
+      "RV32Kernels.stub_wrong_result": 1,
+      "RV32Kernels.wrong_direction": 1,
+      "RV32Kernels.wrong_operand": 1,
+      "RV32Kernels.wrong_seed": 1,
+      "RV32Leaf.advance": 1,
+      "RV32Leaf.aluImm_witness": 1,
+      "RV32Leaf.alu_return": 1,
+      "RV32Leaf.arithmetic_mutants": 1,
+      "RV32Leaf.arithmetic_witness": 1,
+      "RV32Leaf.auipc_mutant": 1,
+      "RV32Leaf.auipc_witness": 1,
+      "RV32Leaf.backwards_branch": 1,
+      "RV32Leaf.branch_fallthrough": 1,
+      "RV32Leaf.branch_step": 1,
+      "RV32Leaf.branch_taken": 1,
+      "RV32Leaf.cadd_mutant": 1,
+      "RV32Leaf.cadd_witness": 1,
+      "RV32Leaf.caddi16sp_boundaries": 1,
+      "RV32Leaf.caddi16sp_field_mutants": 1,
+      "RV32Leaf.caddi16sp_fields": 1,
+      "RV32Leaf.caddi16sp_mutant": 1,
+      "RV32Leaf.caddi16sp_reserved_zero": 1,
+      "RV32Leaf.caddi16sp_witness": 1,
+      "RV32Leaf.candi_mutants": 1,
+      "RV32Leaf.candi_witness": 1,
+      "RV32Leaf.cli_mutant": 1,
+      "RV32Leaf.cli_witness": 1,
+      "RV32Leaf.clui_mutant": 1,
+      "RV32Leaf.clui_witness": 1,
+      "RV32Leaf.compare_witness": 1,
+      "RV32Leaf.equality_fields": 1,
+      "RV32Leaf.equality_mutant": 1,
+      "RV32Leaf.equality_step": 1,
+      "RV32Leaf.immediate_fields": 1,
+      "RV32Leaf.immediate_mutants": 1,
+      "RV32Leaf.invalid_return": 1,
+      "RV32Leaf.inverted_branch": 1,
+      "RV32Leaf.jal_fields": 1,
+      "RV32Leaf.jal_mutants": 1,
+      "RV32Leaf.jal_step": 1,
+      "RV32Leaf.jal_witness": 1,
+      "RV32Leaf.jal_zero": 1,
+      "RV32Leaf.jalr_alias_mutant": 1,
+      "RV32Leaf.jalr_alias_witness": 1,
+      "RV32Leaf.jump_mutant": 1,
+      "RV32Leaf.leaf_reserved_fields": 1,
+      "RV32Leaf.missing_byte": 1,
+      "RV32Leaf.ori_mutants": 1,
+      "RV32Leaf.ori_witness": 1,
+      "RV32Leaf.reversed_operands": 1,
+      "RV32Leaf.run_append": 1,
+      "RV32Leaf.run_next": 1,
+      "RV32Leaf.shift_fields": 1,
+      "RV32Leaf.shift_invalid": 1,
+      "RV32Leaf.shift_witness": 1,
+      "RV32Leaf.signedBranch_mutants": 1,
+      "RV32Leaf.signedBranch_step": 1,
+      "RV32Leaf.signedBranch_witness": 1,
+      "RV32Leaf.srli_fields": 1,
+      "RV32Leaf.srli_invalid": 1,
+      "RV32Leaf.srli_mutant": 1,
+      "RV32Leaf.srli_witness": 1,
+      "RV32Leaf.validate": 1,
+      "RV32LiteralStores.accepts_overwrite": 1,
+      "RV32LiteralStores.byte_at": 1,
+      "RV32LiteralStores.checked_run": 1,
+      "RV32LiteralStores.read_sound": 1,
+      "RV32LiteralStores.rejects_unresolved": 1,
+      "RV32LiteralStores.rejects_wrong_summary": 1,
+      "RV32LiteralStores.scan_sound": 1,
+      "RV32LoopWrappers.alias_ok": 1,
+      "RV32LoopWrappers.direct_ok": 1,
+      "RV32LoopWrappers.fixed_ok": 1,
+      "RV32LoopWrappers.nested_ok": 1,
+      "RV32LoopWrappers.seeded_ok": 1,
+      "RV32MaxGuard.checked_run": 1,
+      "RV32MaxGuard.relocated_guard": 1,
+      "RV32MaxGuard.relocated_rejections": 1,
+      "RV32Memory.compact_fields": 1,
+      "RV32Memory.compact_jump": 1,
+      "RV32Memory.compact_mutants": 1,
+      "RV32Memory.compact_next": 1,
+      "RV32Memory.executableView_preserved": 1,
+      "RV32Memory.lift_mapped": 1,
+      "RV32Memory.lift_run": 1,
+      "RV32Memory.liveRun_eq": 1,
+      "RV32Memory.load_denied": 1,
+      "RV32Memory.load_next": 1,
+      "RV32Memory.load_signed_opcode_mutant": 1,
+      "RV32Memory.load_witness": 1,
+      "RV32Memory.load_x0_witness": 1,
+      "RV32Memory.mappedRun_frame": 1,
+      "RV32Memory.mappedRun_widen": 1,
+      "RV32Memory.mapped_append": 1,
+      "RV32Memory.mapped_widen_boundary": 1,
+      "RV32Memory.reg_next": 1,
+      "RV32Memory.run_append": 1,
+      "RV32Memory.run_frame": 1,
+      "RV32Memory.run_widen": 1,
+      "RV32Memory.stack_next": 1,
+      "RV32Memory.stack_offset_mutant": 1,
+      "RV32Memory.stack_reject": 1,
+      "RV32Memory.stack_roundtrip": 1,
+      "RV32Memory.store_denied": 1,
+      "RV32Memory.store_mutant": 1,
+      "RV32Memory.store_next": 1,
+      "RV32Memory.store_witness": 1,
+      "RV32Memory.widen_store_witness": 1,
+      "RV32Memory.word_mutants": 1,
+      "RV32Memory.word_next": 1,
+      "RV32Memory.word_roundtrip": 1,
+      "RV32Memory.write_frame": 1,
+      "RV32NestedImages.adjusted_correct": 1,
+      "RV32NestedImages.adjusted_wrong_result": 1,
+      "RV32NestedImages.bumped_correct": 1,
+      "RV32NestedImages.bumped_wrong_result": 1,
+      "RV32NestedImages.inner_spill_denied": 1,
+      "RV32NestedImages.invalid_nested_layout": 1,
+      "RV32NestedImages.lowered_correct": 1,
+      "RV32NestedImages.lowered_wrong_result": 1,
+      "RV32NestedImages.misdirected_call": 1,
+      "RV32NestedImages.mix2_placed": 1,
+      "RV32NestedImages.mix_placed": 1,
+      "RV32NestedImages.padded_sections": 1,
+      "RV32NestedImages.protected_nested": 1,
+      "RV32NestedImages.short_inner_caller": 1,
+      "RV32NestedImages.tagged_correct": 1,
+      "RV32NestedImages.tagged_wrong_result": 1,
+      "RV32NestedImages.wrong_entry": 1,
+      "RV32NestedImages.wrong_inner_spill": 1,
+      "RV32NestedImages.wrong_outer_result": 1,
+      "RV32NestedImages.wrong_source": 1,
+      "RV32Packet.header___redArg_placed": 1,
+      "RV32Packet.header_correct": 1,
+      "RV32Packet.header_placed": 1,
+      "RV32PairIndex.add": 1,
+      "RV32PairIndex.add_carry": 1,
+      "RV32PairIndex.decrement": 1,
+      "RV32PairIndex.guard_test": 1,
+      "RV32PairIndex.index64_eq": 1,
+      "RV32PairIndex.iteration_index": 1,
+      "RV32PairIndex.zero_test": 1,
+      "RV32PairIteration.body_run": 1,
+      "RV32PairIteration.entry": 1,
+      "RV32PairIteration.iterate": 1,
+      "RV32PairIteration.iteration": 1,
+      "RV32PairIteration.linked": 1,
+      "RV32PairPrologue.empty": 1,
+      "RV32PairPrologue.finish": 1,
+      "RV32PairPrologue.first_window": 1,
+      "RV32PairPrologue.nonempty": 1,
+      "RV32PairSource.Recurrence": 1,
+      "RV32PairUpdate.accepts_relocated": 1,
+      "RV32PairUpdate.checked_run": 1,
+      "RV32PairUpdate.rejects_diverted_bne": 1,
+      "RV32PairUpdate.rejects_diverted_jump": 1,
+      "RV32PairUpdate.rejects_inverted_final_test": 1,
+      "RV32PairUpdate.rejects_inverted_zero_test": 1,
+      "RV32PairUpdate.rejects_signed_compare": 1,
+      "RV32PairUpdate.rejects_truncated": 1,
+      "RV32PairUpdate.rejects_wrong_increment": 1,
+      "RV32PairUpdate.rejects_wrong_join": 1,
+      "RV32PairUpdate.rejects_wrong_register": 1,
+      "RV32PairUpdate.rejects_wrong_split": 1,
+      "RV32PairUpdate.rejects_wrong_target": 1,
+      "RV32PairWindow.checked_run": 1,
+      "RV32PairWindow.indices": 1,
+      "RV32PairWindow.loaded_run": 1,
+      "RV32PartialFill.call_run": 1,
+      "RV32PartialFill.checked_fill": 1,
+      "RV32PartialFill.checked_run": 1,
+      "RV32PartialFill.guard_run": 1,
+      "RV32Permissions.FirstExit": 2,
+      "RV32Permissions.Within": 1,
+      "RV32Permissions.code_preserved": 1,
+      "RV32Permissions.code_preserved_mapped": 1,
+      "RV32Permissions.copy_exact": 1,
+      "RV32Permissions.copy_failure": 1,
+      "RV32Permissions.failed_more": 1,
+      "RV32Permissions.firstExit": 1,
+      "RV32Permissions.lift_mapped": 1,
+      "RV32Permissions.mappedRun_extends": 1,
+      "RV32Permissions.mappedRun_frame": 1,
+      "RV32Permissions.mappedRun_loaded": 1,
+      "RV32Permissions.mappedRun_widen": 1,
+      "RV32Permissions.mappedStep_extends": 1,
+      "RV32Permissions.mapped_append": 1,
+      "RV32Permissions.run_agrees": 1,
+      "RV32Permissions.run_extends": 1,
+      "RV32Permissions.run_frame": 1,
+      "RV32Permissions.run_loaded": 1,
+      "RV32Permissions.run_same": 1,
+      "RV32Permissions.run_widen": 1,
+      "RV32Permissions.step_agrees": 1,
+      "RV32Permissions.step_extends": 1,
+      "RV32Permissions.step_loaded": 1,
+      "RV32Permissions.step_same": 1,
+      "RV32RangeGuard.accepts_iff": 1,
+      "RV32RangeGuard.empty_run": 1,
+      "RV32RangeGuard.guard_run": 1,
+      "RV32RangeGuard.reject_denied": 1,
+      "RV32RangeGuard.reject_run": 1,
+      "RV32RangeGuard.reject_wrong_base": 1,
+      "RV32ReadLoaded.step_loaded": 1,
+      "RV32RoleGuard.backward_entry": 1,
+      "RV32RoleGuard.backward_rejections": 1,
+      "RV32RoleGuard.checked_run": 1,
+      "RV32RoleGuard.entry_run": 1,
+      "RV32RoleGuard.split_loaded": 1,
+      "RV32RoleGuard.zero_stop": 1,
+      "RV32Scalar.Bounded": 3,
+      "RV32Scalar.BoundedImplements": 2,
+      "RV32Scalar.FirstExit": 1,
+      "RV32Scalar.FirstExitResult": 1,
+      "RV32Scalar.Implements": 2,
+      "RV32Scalar.Placed": 1,
+      "RV32Scalar.Refines": 2,
+      "RV32Scalar.aligned_mask": 1,
+      "RV32Scalar.branch_correct": 1,
+      "RV32Scalar.branch_source_correct": 1,
+      "RV32Scalar.compile_correct": 1,
+      "RV32Scalar.counted_bounded": 1,
+      "RV32Scalar.counted_run": 1,
+      "RV32Scalar.counted_source_correct": 1,
+      "RV32Scalar.decision_correct": 1,
+      "RV32Scalar.decrements_correct": 1,
+      "RV32Scalar.fetch_loaded": 1,
+      "RV32Scalar.image_loaded": 1,
+      "RV32Scalar.infer_correct": 1,
+      "RV32Scalar.loaded_iff_bytes": 1,
+      "RV32Scalar.prefix_loaded": 1,
+      "RV32Scalar.prefix_source_correct": 1,
+      "RV32Scalar.prefixed_counted_correct": 1,
+      "RV32Scalar.return_run": 1,
+      "RV32Scalar.run_loaded": 1,
+      "RV32Scalar.scalar_block": 1,
+      "RV32Scalar.source_correct": 1,
+      "RV32ShiftTail.checked_run": 1,
+      "RV32Spill.load_save": 1,
+      "RV32Spill.save_frame": 1,
+      "RV32Spill.save_unwritten": 1,
+      "RV32Spill.spill_mutants": 1,
+      "RV32Spill.spill_witness": 1,
+      "RV32Spill.validate": 1,
+      "RV32StoreTrace.Lane": 3,
+      "RV32StoreTrace.Quad": 1,
+      "RV32StoreTrace.assign_step": 1,
+      "RV32StoreTrace.bigEndian_requests": 1,
+      "RV32StoreTrace.loaded_fields": 1,
+      "RV32StoreTrace.loaded_trace": 1,
+      "RV32StoreTrace.pointer_eval": 1,
+      "RV32StoreTrace.read_eval": 1,
+      "RV32StoreTrace.scan_sound": 1,
+      "RV32StoreTrace.symbolic_frame": 1,
+      "RV32Transform.load_step": 1,
+      "RV32Transform.scan_correct": 1,
+      "RV32Transform.store_step": 1,
+      "RV32Word.load_congr": 1,
+      "RV32Word.load_store": 1,
+      "RV32Word.store_other": 1,
+      "RV32Words.Validated": 1,
+      "RV32Words.disjoint": 1,
+      "RV32Words.distribute": 1,
+      "RV32Words.validate": 1,
+      "RV32WriteDenied.copy_first": 1,
+      "RV32WriteDenied.copy_partial": 1,
+      "RV32WriteDenied.xor_first": 1,
+      "RV32WriteDenied.xor_partial": 1,
+      "RV32WriteLoaded.step_loaded": 1,
+      "RV32WriteLoop.ArenaRecurrence": 3,
+      "RV32WriteLoop.Placed": 2,
+      "RV32WriteLoop.Recurrence": 2,
+      "RV32WriteLoop.arenaUpdate_size": 1,
+      "RV32WriteLoop.arena_xor": 1,
+      "RV32WriteLoop.boundary_prefix": 1,
+      "RV32WriteLoop.copyBytes___redArg_placed": 1,
+      "RV32WriteLoop.copyBytes_placed": 1,
+      "RV32WriteLoop.copy_recurrence": 1,
+      "RV32WriteLoop.empty_end_view": 1,
+      "RV32WriteLoop.finish_run": 1,
+      "RV32WriteLoop.iteration": 1,
+      "RV32WriteLoop.or_not_xor": 1,
+      "RV32WriteLoop.overlap_excluded": 1,
+      "RV32WriteLoop.partial_run": 1,
+      "RV32WriteLoop.partial_xor": 1,
+      "RV32WriteLoop.rejected_images": 1,
+      "RV32WriteLoop.reversed_xor": 1,
+      "RV32WriteLoop.run_isolated": 1,
+      "RV32WriteLoop.setup_run": 1,
+      "RV32WriteLoop.source_correct": 1,
+      "RV32WriteLoop.store_correct": 1,
+      "RV32WriteLoop.stores_correct": 1,
+      "RV32WriteLoop.stores_frame": 1,
+      "RV32WriteLoop.write_failure": 1,
+      "RV32WriteLoop.xorBytesComm___redArg_placed": 1,
+      "RV32WriteLoop.xorBytesComm_placed": 1,
+      "RV32WriteLoop.xorBytes___redArg_placed": 1,
+      "RV32WriteLoop.xorBytes_placed": 1,
+      "RV32WriteLoop.xor_comm_recurrence": 1,
+      "RV32WriteLoop.xor_not_copy": 1,
+      "RV32WriteLoop.xor_recurrence": 1,
+      "RV32WriteLoop.zero_no_access": 1,
+      "RV32WriteLoop.zero_run": 1,
+      "RV32Xor.Placed": 1,
+      "RV32Xor.concrete": 1,
+      "RV32Xor.one_runs": 1,
+      "RV32Xor.or_not_xor": 1,
+      "RV32Xor.partial_write_before_denial": 1,
+      "RV32Xor.post_store_read": 1,
+      "RV32Xor.protected_two": 1,
+      "RV32Xor.source_correct": 1,
+      "RV32Xor.stale_a1": 1,
+      "RV32Xor.swapped_spec": 1,
+      "RV32Xor.wrong_source": 1,
+      "RV32Xor.xorEight___redArg_placed": 1,
+      "RV32Xor.xorEight_placed": 1,
+      "RV32Xor.xorFour___redArg_placed": 1,
+      "RV32Xor.xorFour_placed": 1,
+      "RV32Xor.xorOne___redArg_placed": 1,
+      "RV32Xor.xorOne_placed": 1,
+      "RV32Xor.xorTwo___redArg_placed": 1,
+      "RV32Xor.xorTwo_placed": 1,
+      "RV32Xor.xor_failure": 1,
+      "Semantics.ExternDet": 1,
+      "Semantics.ExternSerial": 1,
+      "Semantics.LCNFImpure": 2,
+      "Semantics.OmniEval": 3,
+      "Semantics.RefinesOn": 4,
+      "Semantics.Wave1Specs": 96,
+      "Semantics.Wave2Specs": 43,
+      "Tests.RV32Anf": 13,
+      "Transform.optimizeModuleCore_eq": 1
+    },
+    "not_a_correctness_measure": true,
+    "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
+    "pure_kernel_theorem_entries": 1979,
+    "pure_kernel_theorem_unique": 1979,
+    "role": "kernel_hygiene_inventory",
+    "source": "LeanNative/Proofs/AxiomAudit.lean",
+    "trust_ratchet": {
+      "current": {
+        "bv_decide_theorems": 0,
+        "open_gaps": 4,
+        "trusted_file_entries": 6,
+        "trusted_sections": 3,
+        "trusted_subsections": 5
+      },
+      "limits": {
+        "max_bv_decide_theorems": 0,
+        "max_open_gaps": 4,
+        "max_trusted_file_entries": 6,
+        "max_trusted_sections": 3,
+        "max_trusted_subsections": 5
+      }
+    }
+  },
+  "continuity_tree_sha256": "1f185e7c81e2b302ab9947746425217dcb3fdcc9d3f79415678bbbd5dfbb12f4",
+  "coverage_dimensions": {
+    "composed_workloads": {
+      "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
+      "denominator_kind": "end_to_end_semantic_spans",
+      "inc64": {
+        "denominator": "the inc64 declaration (positive) and del (rejection witness)",
+        "evidence": [
+          "LeanNative/Proofs/Continuity/IngestEmitContinuity.lean",
+          "LeanNative/Tests/IngestEmitSpecLock.lean"
+        ],
+        "span": "LCNF ingest -> LCNFEval/OmniEval simulation -> LLVM emit, end to end",
+        "theorems": [
+          "LeanNative.Proofs.Continuity.inc64_lcnf_emitted_end_to_end",
+          "LeanNative.Proofs.Continuity.lcnf_pipeline_emit_llvm_sim_fn",
+          "LeanNative.Proofs.Continuity.del_lcnf_rejected_both"
+        ]
+      },
+      "note": "These are the only end-to-end semantic spans. Each states its own denominator; none may be derived by combining stage percentages.",
+      "rv32_signer_corpus": {
+        "denominator": "RV32Permissions.run / mappedRun refinement over the pinned Lean_RV32D Sail model",
+        "evidence": [
+          "verification/rv32-sail/SignerUnified.lean",
+          "verification/rv32-sail/SignerStep.lean",
+          "verification/rv32-sail/SignerMapped.lean",
+          "SPEC_CARDS/RV32_SAIL_UNIFIED.md"
+        ],
+        "span": "unified Sail signer lifecycle: capture, sealed snapshot, multi-step refinement",
+        "theorems": [
+          "refine_run (verification/rv32-sail/SignerStep.lean)",
+          "refine_mappedRun (verification/rv32-sail/SignerMapped.lean)",
+          "Retires.append (verification/rv32-sail/SignerUnified.lean)"
+        ]
+      },
+      "sip_round_slice": {
+        "boxed_companion_slice": "sipRoundV1Boxed_emitted_llvm_bytemem_correct proves emitted LLVM ByteMem simulation conditional on ObjShims oracle + HeapMemS (heap stage remains L2 offline pending 8-byte <lean/lean.h> header and parsed shim reconciliation)",
+        "denominator": "8 L1 syntactically validated ingest declarations across SipRound.lean & SipMain.lean; 3 L3 certified LLVM roots (l_sipRoundV1, l_rotl64Sip, l_sipRoundV0, retaining L1 ingest as upstream trust); 2 receipt-bound L4 x86-64 ELF .text roots (l_sipRoundV1, l_rotl64Sip)",
+        "entry_semantics": "LNIR0 / OmniEval on production-ingested sipRoundRawModule",
+        "evidence": [
+          "verification/continuity/report.py",
+          "verification/continuity/validate_artifact.py",
+          "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+          "LeanNative/Tests/ContinuitySliceTests.lean",
+          "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean"
+        ],
+        "exit_semantics": "LLVMAst.parseModule/ExtAttrs.emitModuleLLVMExtAttr? (L3); validated Linux x86-64 ELF with kernel-decoded .text (L4, receipt-bound)",
+        "fixture": "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean",
+        "helper_declaration": "l_rotl64Sip",
+        "ingest_syntactic_declarations": 8,
+        "l3_certified_roots": [
+          "l_sipRoundV1",
+          "l_rotl64Sip",
+          "l_sipRoundV0"
+        ],
+        "l4_level": "requires an authenticated continuity.artifact.v1 receipt generated by verification/continuity/validate_artifact.py --require-l4; no receipt is committed at this revision, so offline stock/object/link/run remain L0",
+        "l4_receipt_bound_roots": [
+          "l_sipRoundV1",
+          "l_rotl64Sip"
+        ],
+        "offline_level": "L3 certified path lnir0_to_emitted_llvm_ir (all 2^128 UInt64 pairs)",
+        "program_sha256": "06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891",
+        "root_declaration": "l_sipRoundV1"
+      },
+      "wave1_row_programs": {
+        "denominator": "4 row programs, each compared bit-for-bit against `lean --run`",
+        "differential": "lean-native self-test (CI Tier-0 row-4 gate with falsifying witness)",
+        "evidence": [
+          "LeanNative/Driver/Wave1Rows.lean",
+          ".github/workflows/ci.yml"
+        ],
+        "span": "R1 closures, R2 exclusive sets, R3 slices/COW push, R4 IO/world erasure"
+      }
+    },
+    "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
+    "declaration_census": {
+      "denominator_kind": "syntactic_eligibility",
+      "note": "Census numbers count syntactic admission eligibility (assembleModule + lowerDeclToFn), i.e. which declarations the native pipeline could accept. They are NOT semantic correctness. The rejection-projection table is an upper-bound pre-filter: a declaration counted under one class may hit a later rejection. Never combine these percentages with stage_contracts or composed_workloads.",
+      "rejection_projection": {
+        "rows": [
+          {
+            "baseline_clean": {
+              "denominator": 612,
+              "numerator": 261,
+              "pct": 42.6
+            },
+            "denominator_kind": "syntactic_eligibility_projection",
+            "exec_decls": 612,
+            "projected_wave1_upper_bound": {
+              "denominator": 612,
+              "numerator": 579,
+              "pct": 94.6
+            },
+            "rejection_classes": {
+              "big_nat": 2,
+              "byte_array_or_array": 150,
+              "closure": 20,
+              "io_est": 148,
+              "string_literal": 31
+            },
+            "repo": "lean-sys"
+          },
+          {
+            "baseline_clean": {
+              "denominator": 881,
+              "numerator": 446,
+              "pct": 50.6
+            },
+            "denominator_kind": "syntactic_eligibility_projection",
+            "exec_decls": 881,
+            "projected_wave1_upper_bound": {
+              "denominator": 881,
+              "numerator": 796,
+              "pct": 90.4
+            },
+            "rejection_classes": {
+              "big_nat": 33,
+              "byte_array_or_array": 147,
+              "closure": 74,
+              "io_est": 129,
+              "string_literal": 52
+            },
+            "repo": "lean-ui"
+          },
+          {
+            "baseline_clean": {
+              "denominator": 1493,
+              "numerator": 707,
+              "pct": 47.4
+            },
+            "denominator_kind": "syntactic_eligibility_projection",
+            "exec_decls": 1493,
+            "projected_wave1_upper_bound": {
+              "denominator": 1493,
+              "numerator": 1375,
+              "pct": 92.1
+            },
+            "rejection_classes": {
+              "big_nat": 35,
+              "byte_array_or_array": 297,
+              "closure": 94,
+              "io_est": 277,
+              "string_literal": 83
+            },
+            "repo": "Both"
+          }
+        ],
+        "source": "SPEC_CARDS/WAVE1_COMPILER_COVERAGE.md"
+      },
+      "wave1_realworld_receipt": {
+        "backend": "hybrid",
+        "command": "scripts/wave1_census.sh <root> <out.jsonl> <src-dirs> (3 jobs, 45 s per module, timeouts retried once alone)",
+        "lean_native_base_commit": "736d063b89b57b6daf0099625e24525a6b2d80dd",
+        "ok": true,
+        "projects": [
+          {
+            "above_threshold": true,
+            "acceptance": [
+              "assembleModule+lowerDeclToFn"
+            ],
+            "commit": "661b5c7097b1cab7c5683a7329e7e49c6e886dc2",
+            "coverage_pct": 89.95,
+            "denominator": 4380,
+            "denominator_kind": "syntactic_eligibility",
+            "fallback": 440,
+            "fallback_reasons": {
+              "calls_fallback_or_entry": 56,
+              "large Nat literal requires stock/runtime shim": 4,
+              "nullary_or_closed_const": 75,
+              "unsafe declaration excluded by policy": 305
+            },
+            "missing_runtime_shims": {
+              "lean_native_rt_array_propagate_mark": 1,
+              "lean_native_rt_byte_array_data": 3,
+              "lean_native_rt_int32_of_nat": 1,
+              "lean_native_rt_io_as_task": 2,
+              "lean_native_rt_io_basemutex_lock": 1,
+              "lean_native_rt_io_basemutex_unlock": 1,
+              "lean_native_rt_io_condvar_new": 1,
+              "lean_native_rt_io_metadata": 1,
+              "lean_native_rt_io_wait": 1,
+              "lean_native_rt_task_get_own": 1,
+              "lean_native_rt_task_spawn": 1
+            },
+            "modules": 27,
+            "numerator": 3940,
+            "project": "lean-sys",
+            "repo": "https://github.com/Th0rgal/lean-sys"
+          },
+          {
+            "above_threshold": true,
+            "acceptance": [
+              "assembleModule+lowerDeclToFn"
+            ],
+            "commit": "f86c2c485d174fb69772fc7d06fc739d33449954",
+            "coverage_pct": 88.04,
+            "denominator": 6578,
+            "denominator_kind": "syntactic_eligibility",
+            "fallback": 787,
+            "fallback_reasons": {
+              "Float/Float32 C-ABI delegated to stock backend": 70,
+              "calls_fallback_or_entry": 28,
+              "large Nat literal requires stock/runtime shim": 1,
+              "nullary_or_closed_const": 444,
+              "unsafe declaration excluded by policy": 244
+            },
+            "missing_runtime_shims": {
+              "lean_native_rt_array_propagate_mark": 2,
+              "lean_native_rt_int32_of_nat": 1
+            },
+            "modules": 59,
+            "numerator": 5791,
+            "project": "lean-ui",
+            "repo": "https://github.com/Th0rgal/lean-ui"
+          }
+        ],
+        "schema": "lean-native/wave1-census/v1",
+        "source": "docs/WAVE1_CENSUS_RECEIPT.json"
+      },
+      "wave1_row_programs": {
+        "differential": "lean-native self-test builds each row and requires stdout to equal `lean --run` on the same source, bit for bit.",
+        "rows": [
+          {
+            "description": "closures: pap / fvar under, exact and over application",
+            "row": "R1"
+          },
+          {
+            "description": "exclusive sets: oset / sset / setTag, scalar fields, Int shims",
+            "row": "R2"
+          },
+          {
+            "description": "ByteArray / Array slices and push, ByteArray.empty, closed string constants",
+            "row": "R3"
+          },
+          {
+            "description": "IO / ST.Ref with lcVoid world erasure",
+            "row": "R4"
+          }
+        ],
+        "source": "LeanNative/Driver/Wave1Rows.lean"
+      }
+    },
+    "stage_contracts": {
+      "boundaries": {
+        "attrs": {
+          "conditional": true,
+          "contract_theorem_count": 4,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/AttrContinuity.lean",
+              "theorem": "execution_eq"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/AttrContinuity.lean",
+              "theorem": "emitExtAttr_continuity"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/AttrContinuity.lean",
+              "theorem": "callSiteExtAttrSafe_annotateExtAttrs"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/EmitContinuity.lean",
+              "theorem": "annotateExtAttrs_eq_of_wide"
+            }
+          ],
+          "denominator": "selected SipRound slice cone (.x86_64 narrow conventions)",
+          "implementation": "LeanNative/Backend/ExtAttrs.lean",
+          "mechanism": "Pure-kernel emitExtAttr_continuity + callSiteExtAttrSafe_annotateExtAttrs",
+          "observed_offline": false,
+          "requires": "x86-64 narrow return/parameter and call conventions; unknown host rejected",
+          "risk": "high",
+          "slice_instance_theorem_count": 2,
+          "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRound_cone_wide"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "callSiteExtAttrSafe_of_checkConeWide"
+            }
+          ],
+          "slice_level_offline": "L3",
+          "slice_level_with_authenticated_receipt": "L3",
+          "source": "LLVM AST / execFn",
+          "target": "annotated LLVM AST",
+          "tcb": "abi",
+          "unresolved_premises": [
+            "Validate call-site extension attributes against live target C ABI lowering across non-x86-64 targets (arm64/riscv64/macos)."
+          ],
+          "upstream": [
+            "lower"
+          ]
+        },
+        "cone": {
+          "conditional": true,
+          "contract_theorem_count": 4,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/SelectionAndLookup.lean",
+              "theorem": "retained_lookup"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SelectionAndLookup.lean",
+              "theorem": "guarded_lookup"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SelectionAndLookup.lean",
+              "theorem": "reachable_refused"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/EmitContinuity.lean",
+              "theorem": "closeNativeCone_eq_fastCone"
+            }
+          ],
+          "denominator": "selected SipRound slice cone (live SipMain.lean selected-cone equality)",
+          "implementation": "LeanNative/Driver/BuildExe.lean",
+          "mechanism": "Pure-kernel guarded_lookup + closeNativeCone_eq_fastCone + dropped-helper rejection",
+          "observed_offline": false,
+          "requires": "Root retained; resolution of local, runtime, constant, indirect and external calls",
+          "risk": "high",
+          "slice_instance_theorem_count": 3,
+          "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRound_rotl64Sip_pipeEmitFnOK"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRound_sipRoundV1_pipeEmitFnOK"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundDroppedHelperMutant_rejected"
+            }
+          ],
+          "slice_level_offline": "L3",
+          "slice_level_with_authenticated_receipt": "L3",
+          "source": "optimized LNIR0 / OmniEval",
+          "target": "selected LNIR0",
+          "tcb": "kernel",
+          "unresolved_premises": [
+            "Extend cone transport to modules reading nullary __lnir_const_* wrappers."
+          ],
+          "upstream": [
+            "opt"
+          ]
+        },
+        "front": {
+          "conditional": true,
+          "contract_theorem_count": 15,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "rotl64Sip_kernel_expr_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "sipRoundV0_kernel_expr_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "sipRoundV1_kernel_expr_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "rotl32Chacha_kernel_expr_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "sipRoundV1_kernel_expr_to_x86_bytes_end_to_end"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_swapped_bvar_mutant_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_wrong_const_mutant_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_overapplied_hadd_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_wrong_instance_hadd_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_bare_prop_eq_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_mismatched_binder_type_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_dec_eq_bool_on_u64_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_overapplied_beq_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_wrong_instance_beq_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean",
+              "theorem": "expr_wrong_instance_ofnat_refuted"
+            }
+          ],
+          "denominator": "no declaration is discharged: Lean source elaboration is trusted (L0 frontend TCB)",
+          "implementation": "LeanNative/Driver/BuildExe.lean",
+          "mechanism": "runFrontend / Elab.process elaboration + ExprDenote first-order kernel Lean.Expr eval & ExprLCNFSpecLock SipRound.lean -> LCNFIngest -> sipRoundRawModule lock (not general Expr -> LCNF soundness)",
+          "observed_offline": false,
+          "requires": "Imports, options, initializers and source identity",
+          "risk": "critical",
+          "slice_instance_theorem_count": 0,
+          "slice_instance_theorems": [],
+          "slice_level_offline": "L0",
+          "slice_level_with_authenticated_receipt": "L0",
+          "source": "Lean source",
+          "target": "elaborated environment",
+          "tcb": "frontend",
+          "unresolved_premises": [
+            "Prove general Lean source / Expr -> .impure LCNF compiler soundness beyond the locked SipRound slice."
+          ],
+          "upstream": []
+        },
+        "heap": {
+          "conditional": true,
+          "contract_theorem_count": 16,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/Lowering/ObjPipe.lean",
+              "theorem": "pipeline_lower_sim_fn_obj_mem"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ObjInterproc.lean",
+              "theorem": "pipeline_lower_sim_fn_obj_calls_mem"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ObjInterproc.lean",
+              "theorem": "sipRoundV1Boxed_pipeline_bytemem_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ObjInterproc.lean",
+              "theorem": "sipRoundV1Boxed_emitted_llvm_bytemem_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "coreRuntimeShimsLL_parses"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "unmaskedExclusiveMutantLL_parses"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "rt_llvm_box_unbox_uint32_roundtrip"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "rt_llvm_box_unbox_uint64_roundtrip"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "rt_llvm_is_exclusive_obj_tagged_scalar_safe"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "rt_llvm_is_exclusive_obj_heap_rc"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "rt_llvm_ctor_set_get_uint64_roundtrip"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "rt_llvm_ctor_set_get_uint64_offset_roundtrip"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/RuntimeShimLLVMProofs.lean",
+              "theorem": "rt_llvm_is_exclusive_unmasked_mutant_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/TwoWordAdmission.lean",
+              "theorem": "twoBoxedWordAdmission"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/TwoWordAdmission.lean",
+              "theorem": "boxedTwoI64Body_omni_distinct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/TwoWordAdmission.lean",
+              "theorem": "twoBoxedAliasedRc1_rejected"
+            }
+          ],
+          "denominator": "boxed UInt64 slice cells (abstract ObjShims oracle; parsed lean.h core shims)",
+          "implementation": "LeanNative/Backend/RuntimeAbi.lean",
+          "mechanism": "Pure-kernel sipRoundV1Boxed_pipeline_bytemem_correct + sipRoundV1Boxed_emitted_llvm_bytemem_correct + RuntimeShimLLVMProofs + aliased rc=1 refutation",
+          "observed_offline": false,
+          "requires": "Boxed wrapper ByteMem HeapMemS (16B ObjShims oracle) across internal scalar DAG calls + parsed <lean/lean.h> (8B header) shim IR",
+          "risk": "high",
+          "slice_instance_theorem_count": 4,
+          "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/ObjInterproc.lean",
+              "theorem": "sipRoundV1Boxed_pipeline_bytemem_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ObjInterproc.lean",
+              "theorem": "sipRoundV1Boxed_emitted_llvm_bytemem_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundV1Boxed_omni_distinct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundV1Boxed_aliased_rc1_rejected"
+            }
+          ],
+          "slice_level_offline": "L2",
+          "slice_level_with_authenticated_receipt": "L2",
+          "source": "LNIR0 heap",
+          "target": "ByteMem / execBlockBy",
+          "tcb": "runtime",
+          "unresolved_premises": [
+            "Discharge abstract ObjShims (16-byte model header) against <lean/lean.h> 8-byte header and C alloc_ctor/inc/dec runtime implementations."
+          ],
+          "upstream": [
+            "cone"
+          ]
+        },
+        "ingest": {
+          "conditional": true,
+          "contract_theorem_count": 3,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/Ingest/IngestCert.lean",
+              "theorem": "ingest_validated_unique"
+            },
+            {
+              "module": "LeanNative/Proofs/Ingest/IngestSoundFinal.lean",
+              "theorem": "ingest_sound_final"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/IngestEmitContinuity.lean",
+              "theorem": "lcnf_pipeline_emit_llvm_sim_fn"
+            }
+          ],
+          "denominator": "all 8 SipRound & SipMain declarations (IngestCert.validateDecl) for the slice; conforming fragment only",
+          "implementation": "LeanNative/IR/LCNFIngest.lean",
+          "mechanism": "IngestCert.validateDecl syntactic uniqueness check across all 8 SipRound decls; impure LCNF operational semantics (LCNFEval) with pure-kernel ingest_sound_final, lcnf_pipeline_emit_llvm_sim_fn, inc64_lcnf_emitted_end_to_end",
+          "observed_offline": false,
+          "requires": "Mangling, erased arguments, signatures, layouts, closed constants and failed declarations",
+          "risk": "critical",
+          "slice_instance_theorem_count": 5,
+          "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Ingest/IngestCert.lean",
+              "theorem": "ingest_validated_unique"
+            },
+            {
+              "module": "LeanNative/Proofs/Ingest/IngestSoundFinal.lean",
+              "theorem": "ingest_sound_final"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/IngestEmitContinuity.lean",
+              "theorem": "lcnf_pipeline_emit_llvm_sim_fn"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/IngestEmitContinuity.lean",
+              "theorem": "inc64_lcnf_emitted_end_to_end"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/IngestEmitContinuity.lean",
+              "theorem": "del_lcnf_rejected_both"
+            }
+          ],
+          "slice_level_offline": "L1",
+          "slice_level_with_authenticated_receipt": "L1",
+          "source": "impureExt",
+          "target": "LNIR0 / OmniEval",
+          "tcb": "frontend",
+          "unresolved_premises": [
+            "Connect ingest_sound_final to production-ingested SipRound declarations and widen the conforming fragment."
+          ],
+          "upstream": [
+            "lcnf"
+          ]
+        },
+        "lcnf": {
+          "conditional": true,
+          "contract_theorem_count": 0,
+          "contract_theorems": [],
+          "denominator": "no declaration is discharged: .impure LCNF operational semantics is an open obligation (L0)",
+          "implementation": "LeanNative/IR/LCNFIngest.lean",
+          "mechanism": "impureExt lookup + ContinuitySliceTests pin",
+          "observed_offline": false,
+          "requires": "Local declarations including generated wrappers",
+          "risk": "critical",
+          "slice_instance_theorem_count": 0,
+          "slice_instance_theorems": [],
+          "slice_level_offline": "L0",
+          "slice_level_with_authenticated_receipt": "L0",
+          "source": "elaborated environment",
+          "target": "impureExt",
+          "tcb": "frontend",
+          "unresolved_premises": [
+            "Formalize Lean source-to-.impure LCNF operational semantics."
+          ],
+          "upstream": [
+            "front"
+          ]
+        },
+        "link": {
+          "conditional": true,
+          "contract_theorem_count": 0,
+          "contract_theorems": [],
+          "denominator": "no declaration observed offline; L4 only with an authenticated artifact receipt",
+          "implementation": "LeanNative/Driver/BuildExe.lean",
+          "mechanism": "validate_artifact nm partition + resolved <_lean_main> call <l_sipRoundV1> VMA check",
+          "observed_offline": false,
+          "requires": "Runtime library, symbol resolution, disjoint global definitions and resolved call VMA",
+          "risk": "critical",
+          "slice_instance_theorem_count": 0,
+          "slice_instance_theorems": [],
+          "slice_level_offline": "L0",
+          "slice_level_with_authenticated_receipt": "L4",
+          "source": "stock objects and optional lnir.o",
+          "target": "ELF",
+          "tcb": "toolchain",
+          "unresolved_premises": [
+            "Extend ELF relocation & symbol-resolution validation to multi-object and dynamic-shim cones."
+          ],
+          "upstream": [
+            "object",
+            "stock"
+          ]
+        },
+        "lower": {
+          "conditional": true,
+          "contract_theorem_count": 5,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/Lowering/PipeLower.lean",
+              "theorem": "pipeline_lower_sim"
+            },
+            {
+              "module": "LeanNative/Proofs/Lowering/PipeLowerDecl.lean",
+              "theorem": "pipeline_lower_sim_fn"
+            },
+            {
+              "module": "LeanNative/Proofs/Lowering/LowerJPDag.lean",
+              "theorem": "lower_sim_callJ_closed"
+            },
+            {
+              "module": "LeanNative/Proofs/Lowering/PipeLowerJP.lean",
+              "theorem": "pipeline_lower_sim_fnJ"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/EmitContinuity.lean",
+              "theorem": "superset_execFn_eq"
+            }
+          ],
+          "denominator": "selected SipRound slice cone (scalar call-closed DAG fragment)",
+          "implementation": "LeanNative/Backend/LLVMLower.lean",
+          "mechanism": "Pure-kernel lower_sim_callJ_closed + pipeline_lower_sim_fnJ + superset_execFn_eq",
+          "observed_offline": false,
+          "requires": "DAG jp/jmp + default-cases scalar call-closed fragment, pipeEmitFnOK, ArgsLL, ArgsNorm, OmniEval",
+          "risk": "high",
+          "slice_instance_theorem_count": 3,
+          "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "rotl64Sip_emitted_llvm_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundV0_emitted_llvm_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundV1_emitted_llvm_correct"
+            }
+          ],
+          "slice_level_offline": "L3",
+          "slice_level_with_authenticated_receipt": "L3",
+          "source": "selected LNIR0",
+          "target": "LLVM AST / execFn",
+          "tcb": "kernel",
+          "unresolved_premises": [
+            "Extend lowering simulation to recursive functions, closures, and mixed scalar/object calls."
+          ],
+          "upstream": [
+            "cone"
+          ]
+        },
+        "object": {
+          "conditional": true,
+          "contract_theorem_count": 11,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "x86Rotl64SipBytes_decoded_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "x86SipRoundV1Bytes_decoded_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "x86SipRoundV1ByteMutant18_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_rotl64Sip_tv_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_sipRoundV0_tv_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_sipRoundV1_tv_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_rotl32Chacha_tv_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_sipRoundV1_llvm_to_elf_bytes_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_linked_call_and_branch_tv_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_bad_reloc_mutant_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "theorem": "x86_flip_cmov_mutant_refuted"
+            }
+          ],
+          "denominator": "no declaration observed offline; L4 slice .text only with an authenticated artifact receipt",
+          "implementation": "LeanNative/Driver/BuildExe.lean",
+          "mechanism": "Pure-kernel x86SipRoundV1Bytes_decoded_correct (29B) & x86Rotl64SipBytes_decoded_correct (17B) + objdump match",
+          "observed_offline": false,
+          "requires": "Clang -O3 codegen, target triple, 0-relocation .text bytes vs pure-kernel x86-64 decoder",
+          "risk": "critical",
+          "slice_instance_theorem_count": 0,
+          "slice_instance_theorems": [],
+          "slice_level_offline": "L0",
+          "slice_level_with_authenticated_receipt": "L4",
+          "source": "LLVM text + shim bitcode",
+          "target": "lnir.o",
+          "tcb": "toolchain",
+          "unresolved_premises": [
+            "Generalize pure-kernel x86-64 machine-code translation validation beyond straight-line slice kernels."
+          ],
+          "upstream": [
+            "print",
+            "heap"
+          ]
+        },
+        "opt": {
+          "conditional": true,
+          "contract_theorem_count": 2,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Transform/Pipeline.lean",
+              "theorem": "optimizeModuleCore_eq"
+            },
+            {
+              "module": "LeanNative/Proofs/Passes/InlComp.lean",
+              "theorem": "optimizeModule_modRefinesOn_own"
+            }
+          ],
+          "denominator": "selected SipRound slice cone (arbitrary 64-bit UInt64 pairs for pipeOwnOK/pipeOwnAdm)",
+          "implementation": "LeanNative/Transform/Pipeline.lean",
+          "mechanism": "Pure-kernel optimizeModule_modRefinesOn_own instantiated on sipRoundRawModule",
+          "observed_offline": false,
+          "requires": "ExtRename, ExtNorm, ExtOwnSig, ExternDet, pipeOwnOK, pipeOwnAdm and ObsClosed",
+          "risk": "high",
+          "slice_instance_theorem_count": 4,
+          "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/TwoWordAdmission.lean",
+              "theorem": "twoWordAdmission"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRound_scalar_ownOK"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "rotl64Sip_omni"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundV1_omni"
+            }
+          ],
+          "slice_level_offline": "L3",
+          "slice_level_with_authenticated_receipt": "L3",
+          "source": "LNIR0 / OmniEval",
+          "target": "optimized LNIR0 / OmniEval",
+          "tcb": "kernel",
+          "unresolved_premises": [
+            "Generalize automatic pipeOwnAdm discharge beyond scalar and 2-cell boxed entries."
+          ],
+          "upstream": [
+            "ingest"
+          ]
+        },
+        "print": {
+          "conditional": true,
+          "contract_theorem_count": 3,
+          "contract_theorems": [
+            {
+              "module": "LeanNative/Proofs/IngestAndLoweringProofs.lean",
+              "theorem": "verifyModuleRoundtrip_parse_pp"
+            },
+            {
+              "module": "LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean",
+              "theorem": "ppModule_roundtrip"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/EmitContinuity.lean",
+              "theorem": "pipeline_emit_llvm_sim_fn"
+            }
+          ],
+          "denominator": "selected SipRound slice cone (universal LLVMAst.execFn == spec for all 2^128 pairs)",
+          "implementation": "LeanNative/Backend/ExtAttrs.lean",
+          "mechanism": "Pure-kernel pipeline_emit_llvm_sim_fn + sipRoundV1_emitted_llvm_correct",
+          "observed_offline": false,
+          "requires": "ppModule_roundtrip + verifyModuleRoundtrip; project parser vs Clang LLVM IR parser",
+          "risk": "high",
+          "slice_instance_theorem_count": 4,
+          "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "rotl64Sip_emitted_llvm_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundV1_emitted_llvm_correct"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "sipRoundV1Rot18Mutant_refuted"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+              "theorem": "rotl64SipUnguarded64ShiftMutant_refuted"
+            }
+          ],
+          "slice_level_offline": "L3",
+          "slice_level_with_authenticated_receipt": "L3",
+          "source": "annotated LLVM AST",
+          "target": "LLVM text / parseModule",
+          "tcb": "kernel",
+          "unresolved_premises": [
+            "Bridge LLVMAst.execFn to Vellvm / LeanMLIR LLVM IR operational semantics."
+          ],
+          "upstream": [
+            "attrs"
+          ]
+        },
+        "run": {
+          "conditional": true,
+          "contract_theorem_count": 0,
+          "contract_theorems": [],
+          "denominator": "no declaration observed offline; L4 only with an authenticated artifact receipt",
+          "implementation": null,
+          "mechanism": "validate_artifact pinned + SipHash-IV + 32 PRNG vectors + live 0x11->0x12 ELF patch dispatch proof",
+          "observed_offline": false,
+          "requires": "Live process execution, differential/property vectors, and binary byte-24 rot18 live-dispatch mutation",
+          "risk": "critical",
+          "slice_instance_theorem_count": 0,
+          "slice_instance_theorems": [],
+          "slice_level_offline": "L0",
+          "slice_level_with_authenticated_receipt": "L4",
+          "source": "ELF",
+          "target": "return, stdout, failure and termination",
+          "tcb": "host",
+          "unresolved_premises": [
+            "Pin container/kernel execution environment or formally model full ELF process startup."
+          ],
+          "upstream": [
+            "link"
+          ]
+        },
+        "stock": {
+          "conditional": true,
+          "contract_theorem_count": 0,
+          "contract_theorems": [],
+          "denominator": "no declaration observed offline; L4 only with an authenticated artifact receipt",
+          "implementation": "LeanNative/Driver/BuildExe.lean",
+          "mechanism": "stripOverriddenCDefs + validate_artifact C prototype & _lean_main relocation verification",
+          "observed_offline": false,
+          "requires": "Fallbacks, initialization, boxed adapters, constants, main provider and _lean_main -> l_sipRoundV1 call",
+          "risk": "critical",
+          "slice_instance_theorem_count": 0,
+          "slice_instance_theorems": [],
+          "slice_level_offline": "L0",
+          "slice_level_with_authenticated_receipt": "L4",
+          "source": "stock EmitC + partition",
+          "target": "stock.o and optional driver_main.o",
+          "tcb": "dispatch",
+          "unresolved_premises": [
+            "Verify stock EmitC _lean_main stdin/stdout Nat-to-UInt64 marshaling beyond ELF relocation checks."
+          ],
+          "upstream": [
+            "front",
+            "cone"
+          ]
+        }
+      },
+      "certified_paths_offline": [
+        {
+          "id": "lnir0_to_emitted_llvm_ir",
+          "maturity_level": "L3",
+          "residual_trust": [
+            "kernel",
+            "abi"
+          ],
+          "root_declarations": [
+            "l_sipRoundV1",
+            "l_rotl64Sip",
+            "l_sipRoundV0"
+          ],
+          "unverified_upstream_tcb": [
+            "front",
+            "lcnf",
+            "ingest (L1 syntactic IngestCert only)"
+          ]
+        }
+      ],
+      "certified_paths_with_receipt": "lnir0_to_validated_x86_64_elf (L4) requires an authenticated receipt; see reproduction_commands",
+      "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
+      "denominator_kind": "conditional_theorems_and_unresolved_premises",
+      "note": "Each stage theorem is conditional: it holds for the slice fragment and premises listed in the continuity map, with the unresolved closure criterion recorded per stage. Levels mirror verification/continuity/report.py (offline, no artifact receipt): front/lcnf L0, ingest L1, heap L2, opt/cone/lower/attrs/print L3, stock/object/link/run L0 until an authenticated continuity.artifact.v1 receipt exists (none is committed at this revision).",
+      "whole_module_closure": {
+        "evidence": [
+          "LeanNative/Driver/Census.lean",
+          "LeanNative/Driver/BuildExe.lean"
+        ],
+        "note": "Per-declaration syntactic eligibility does not imply whole-module closure; report both separately and never derive a composed percentage from them.",
+        "per_declaration": "assembleModule + lowerDeclToFn (census default acceptance)",
+        "whole_module": "lowerModuleChecked / verifyModuleRoundtrip (census --roundtrip, build-exe)"
+      }
+    }
+  },
+  "external_bridges": {
+    "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
+    "sync_gates": [
+      {
+        "category": "external_bridge",
+        "curated": true,
+        "pinned_commits": [
+          "52a52d7825e892590faa7e020fa6247598e65591"
+        ],
+        "pinned_toolchains": [
+          "leanprover/lean4:v4.35.0"
+        ],
+        "purpose": "Byte-identical mirror of CUDA Syntax/Eval/LachesisBridge slices with the builtin-pb/lachesis PTX weak-memory certification package, plus bridgedTheorems audit (>= 8 theorems, zero sorryAx/native_decide).",
+        "script": "scripts/check_lachesis_bridge_sync.py",
+        "upstream": "builtin-pb/lachesis",
+        "upstream_urls": [
+          "builtin-pb/lachesis"
+        ]
+      },
+      {
+        "category": "external_bridge",
+        "curated": true,
+        "pinned_commits": [
+          "2100ee662d0d4b3233534f70716a04f15f74c300",
+          "726b98c53e2da249c1de768fbbbb5e67bc9cef60",
+          "b8c4a771319a044854a4bbb49b8821381ef86ff8"
+        ],
+        "pinned_toolchains": [],
+        "purpose": "Byte-identical synchronization of TargetIR and LLVMAst Syntax/Eval with the opencompl/lean-mlir InstCombine bisimulation package, plus upstream commit pins.",
+        "script": "scripts/check_lean_mlir_bridge_sync.py",
+        "upstream": "opencompl/lean-mlir",
+        "upstream_urls": [
+          "opencompl/lean-mlir"
+        ]
+      },
+      {
+        "category": "external_bridge",
+        "curated": true,
+        "pinned_commits": [
+          "0e1ffe2e4ba5ecfdfaf15c65b8d3805dbb7134ae",
+          "49f8a1d9e46f8dcfc345f4bc15d35b0ba845ff5c",
+          "5820b10ff6594100f736c4009278188e14e96535"
+        ],
+        "pinned_toolchains": [
+          "leanprover/lean4:v4.35.0"
+        ],
+        "purpose": "Byte-identical mirror of the LNSym namespace (Backend/Semantics.lean) and clmul64 (IR/Types.lean) with the leanprover/LNSym Arm64 formal bisimulation package.",
+        "script": "scripts/check_lnsym_bridge_sync.py",
+        "upstream": "leanprover/LNSym",
+        "upstream_urls": [
+          "leanprover/LNSym"
+        ]
+      },
+      {
+        "category": "internal_abi_gate",
+        "curated": true,
+        "pinned_commits": [],
+        "pinned_toolchains": [],
+        "purpose": "1-to-1 C-ABI signature agreement between LeanNative/Backend/RuntimeAbi.lean and runtime/lean_native_rt.c (parameter counts and ABI slot types).",
+        "script": "scripts/check_runtime_abi_sync.py",
+        "upstream_urls": []
+      },
+      {
+        "category": "external_bridge",
+        "curated": true,
+        "pinned_commits": [
+          "079463134b9c50450b8393e1566a09fc492a34d9",
+          "51c635c460125ac87955d061fcd902ce03b8011f"
+        ],
+        "pinned_toolchains": [
+          "leanprover/lean4:v4.29.0"
+        ],
+        "purpose": "Byte-identical mirror of riscvDivU64Spec/riscvRemU64Spec and clmul64 with the opencompl/sail-riscv-lean RV64IM/Zbc formal bisimulation package.",
+        "script": "scripts/check_sail_riscv_bridge_sync.py",
+        "upstream": "opencompl/sail-riscv-lean",
+        "upstream_urls": [
+          "opencompl/sail-riscv-lean",
+          "rems-project/lean-sail"
+        ]
+      }
+    ],
+    "verification_packages": [
+      {
+        "curated": true,
+        "kind": "verified_fixture_package",
+        "path": "verification/c2-lake-packages/"
+      },
+      {
+        "curated": true,
+        "kind": "replay_audit_bridge",
+        "path": "verification/con-leche-bridge/"
+      },
+      {
+        "curated": true,
+        "kind": "proof_continuity_inventory",
+        "path": "verification/continuity/"
+      },
+      {
+        "curated": true,
+        "kind": "recursive_corpus_research",
+        "path": "verification/h31-recursive-corpus/"
+      },
+      {
+        "curated": true,
+        "kind": "external_bridge",
+        "path": "verification/lachesis-bridge/"
+      },
+      {
+        "curated": true,
+        "kind": "external_bridge",
+        "path": "verification/lean-mlir-bridge/"
+      },
+      {
+        "curated": true,
+        "kind": "external_bridge",
+        "path": "verification/lnsym-bridge/"
+      },
+      {
+        "curated": true,
+        "kind": "sail_model_refinement",
+        "path": "verification/rv32-sail/"
+      },
+      {
+        "curated": true,
+        "kind": "external_bridge",
+        "path": "verification/sail-riscv-bridge/"
+      }
+    ]
+  },
+  "git_revision": "c78d8823c1522d7ab76e1fd137c634778879553a",
+  "hardware_targets": {
+    "auto_bumped_cells": [],
+    "discovered_target_dirs": {
+      "AMDGPU": false,
+      "GPU": false,
+      "SPIRV": false
+    },
+    "distinctions": [
+      "implemented_lowering",
+      "compiles",
+      "simulator_or_interpreter",
+      "hardware_execution",
+      "differential_testing",
+      "formal_semantic_evidence",
+      "binary_or_artifact_validation",
+      "remaining_external_assumptions"
+    ],
+    "legend": {
+      "in_flight_wave": "a wave is actively adding this; verification status not yet measured by the observatory",
+      "not_measured": "the observatory has no evidence source for this distinction at this revision",
+      "partial": "committed evidence exists but with explicit open scope recorded in the note",
+      "simulator_only": "evidence exists only through an in-repo simulator/evaluator; no hardware involved",
+      "unsupported": "no implementation exists at this revision",
+      "verified": "kernel-checked theorem or committed pinned evidence establishes this distinction at this revision (scope in note)"
+    },
+    "note": "Statuses describe the verification state of each distinction at the pinned revision, based on evidence committed or reproducibly derivable from the repository. Cells with status unsupported or not_measured claim no verification; their notes explain why and may cite evidence recording the absence. --self-test existence-checks every cited evidence path and requires evidence for every positive status.",
+    "status_vocabulary": [
+      "in_flight_wave",
+      "not_measured",
+      "partial",
+      "simulator_only",
+      "unsupported",
+      "verified"
+    ],
+    "targets": {
+      "aarch64": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [],
+            "note": "No arm64 machine-code decoder or ELF validator at this revision.",
+            "status": "unsupported"
+          },
+          "compiles": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "profiles/arm64_apple_m3.json"
+            ],
+            "note": "Tier-1 CI builds LeanNative & Proofs natively on arm64 and runs lint + self-tests there (non-blocking); no arm64 native artifact validation.",
+            "status": "partial"
+          },
+          "differential_testing": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "LeanNative/Driver/Main.lean"
+            ],
+            "note": "Tier-1 arm64 'lean-native self-test' compares host-compiled arm64 hybrid binaries on Wave 1 rows R1-R4 and sentinel outputs against expected values (non-blocking job).",
+            "status": "partial"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "verification/lnsym-bridge/",
+              "scripts/check_lnsym_bridge_sync.py"
+            ],
+            "note": "External Arm64 bisimulation bridge pinned at leanprover/LNSym (byte-identical mirror of the LNSym namespace and clmul64); this is model synchronization, not a pipeline correctness proof.",
+            "status": "partial"
+          },
+          "hardware_execution": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "LeanNative/Driver/Main.lean",
+              "LeanNative/IR/Types.lean"
+            ],
+            "note": "Non-blocking Tier-1 ubuntu-24.04-arm job runs './.lake/build/bin/lean-native self-test', compiling and executing host-targeted arm64 hybrid binaries for Wave 1 rows R1-R4 plus a sentinel; no arm64 continuity artifact receipt is committed at this revision.",
+            "status": "partial"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/IR/Types.lean",
+              "LeanNative/Backend/ExtAttrs.lean",
+              "verification/continuity/report.py"
+            ],
+            "note": "TargetArch.arm64 (aarch64-unknown-linux-gnu) triple/data layout exists; AAPCS64 leaves narrow-integer upper bits unspecified so Linux arm64 emits without zeroext (ExtAttrs returns the module unchanged); call-site ext-attr correctness is kernel-proved for x86-64 only (attrs closure criterion: validate against live arm64/riscv64/macos ABI).",
+            "status": "partial"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [
+              "TRUSTED.md",
+              "LeanNative/Backend/ExtAttrs.lean"
+            ],
+            "note": "Toolchain (clang/LLVM for the aarch64 triple), host and kernel; the arm64 C ABI extension convention is not validated against live lowering.",
+            "status": "partial"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [],
+            "note": "No in-repo arm64 machine model; the LNSym bridge carries upstream Arm64 bisimulation semantics (see external_bridges).",
+            "status": "not_measured"
+          }
+        }
+      },
+      "amdgpu": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [],
+            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "compiles": {
+            "evidence": [],
+            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "differential_testing": {
+            "evidence": [],
+            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [],
+            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "hardware_execution": {
+            "evidence": [],
+            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "implemented_lowering": {
+            "evidence": [],
+            "note": "No AMDGPU target exists at this revision; the collector auto-discovers LeanNative/AMDGPU/ when a wave adds it.",
+            "status": "unsupported"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [],
+            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [],
+            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          }
+        }
+      },
+      "apple_metal": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [],
+            "note": "No metallib/air binary validation.",
+            "status": "unsupported"
+          },
+          "compiles": {
+            "evidence": [
+              ".github/workflows/metal-device-smoke.yml",
+              "scripts/metal-smoke/"
+            ],
+            "note": "Device smoke compiles and dispatches one kernel on the macOS-15 runner's virtualised Apple Paravirtual device; MSL barrier 'proofs' count tokens in printed text, they do not parse MSL or model a Metal compiler.",
+            "status": "partial"
+          },
+          "differential_testing": {
+            "evidence": [
+              "LeanNative/Metal/MapLowerProofs.lean",
+              "LeanNative/Metal/Proofs.lean"
+            ],
+            "note": "Per-op agreement (lowerPrimOp_agrees) plus AST read-back (metalMapLane_refines); no chained evaluator differential through the emitted statements.",
+            "status": "partial"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "LeanNative/Metal/Proofs.lean",
+              "SPEC_CARDS/WAVE2_GPU_METAL.md"
+            ],
+            "note": "Metal theorems are NOT registered in pureKernelTheorems (AxiomAudit is untouched by the Metal wave); no general gpuKernelContract theorem exists.",
+            "status": "partial"
+          },
+          "hardware_execution": {
+            "evidence": [
+              ".github/workflows/metal-device-smoke.yml",
+              "SPEC_CARDS/WAVE2_GPU_METAL.md"
+            ],
+            "note": "The device smoke is a compile-and-dispatch check of one kernel on a virtualised Apple Paravirtual device, not bare-metal Apple-silicon GPU hardware, and it is not a proof.",
+            "status": "partial"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/Metal/Syntax.lean",
+              "SPEC_CARDS/WAVE2_GPU_METAL.md"
+            ],
+            "note": "Metal 3.0 MSL map lowering (lowerMapKernel, lowerStagedStencilKernel); the lane-stream lift through execNonBarrierStmt is unproved and the Wave 2 GPU gate is OPEN.",
+            "status": "partial"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [
+              "SPEC_CARDS/WAVE2_GPU_METAL.md"
+            ],
+            "note": "The Apple Metal compiler, the paravirtualised device, MSL semantics, and the general RefinesOn obligation.",
+            "status": "partial"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [
+              "LeanNative/Metal/Eval.lean"
+            ],
+            "note": "In-repo MSL/SIMT threadgroup evaluator (Dim3 grids, ByteMemory, execNonBarrierStmt) covering concrete kernels and inputs.",
+            "status": "verified"
+          }
+        }
+      },
+      "embedded_mcu": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [],
+            "note": "No ELF/HEX binary validation for MCU targets.",
+            "status": "unsupported"
+          },
+          "compiles": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "scripts/check_rv32_scalar.py",
+              "LeanNative/Embedded/Targets.lean"
+            ],
+            "note": "Tier-0 CI compiles and links bare-metal riscv32-unknown-elf slices via clang-18/lld-18 in scripts/check_rv32_scalar.py; Cortex-M/ESP32 target profiles have no dedicated MCU SDK build in CI at this revision.",
+            "status": "partial"
+          },
+          "differential_testing": {
+            "evidence": [],
+            "note": "No MCU differential vectors at this revision.",
+            "status": "not_measured"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "LeanNative/Embedded/Freestanding.lean"
+            ],
+            "note": "One theorem in LeanNative/Embedded (isFreestandingModule_triple); Embedded theorems are not registered in pureKernelTheorems.",
+            "status": "partial"
+          },
+          "hardware_execution": {
+            "evidence": [],
+            "note": "No MCU hardware execution at this revision.",
+            "status": "not_measured"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/Embedded/Targets.lean",
+              "LeanNative/Embedded/Freestanding.lean"
+            ],
+            "note": "thumbv6m/thumbv7em/thumbv8m.main/riscv32imac triples and data layouts plus an isFreestandingModule admission check (no externs, no alloca); the admission check is a decidable Bool, not a proved-total property.",
+            "status": "partial"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [],
+            "note": "Cross-linker, freestanding runtime and MCU hardware are entirely external with no TRUSTED.md accounting yet.",
+            "status": "not_measured"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [],
+            "note": "No MCU instruction model at this revision.",
+            "status": "not_measured"
+          }
+        }
+      },
+      "llvm_ir": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [
+              "verification/continuity/report.py"
+            ],
+            "note": "Emitted .ll is hash-pinned in the L4 receipt schema (lnir_ll_sha256); IR-to-machine-code fidelity is the clang TCB.",
+            "status": "partial"
+          },
+          "compiles": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "verification/continuity/validate_artifact.py"
+            ],
+            "note": "llvm-as and clang consume emitted .ll in CI (emit-llvm + llvm-as-18 acceptance); LLVM codegen remains TCB.",
+            "status": "verified"
+          },
+          "differential_testing": {
+            "evidence": [
+              "LeanNative/Proofs/VeIRValidatorProofs.lean",
+              "LeanNative/Backend/VeIRValidator.lean"
+            ],
+            "note": "VeIR <-> LLVMAst agreement theorems (veir64_add_agrees_llvmAst and siblings) plus printer/parser inversion and poison-mutant refutation.",
+            "status": "verified"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "verification/lean-mlir-bridge/",
+              "scripts/check_lean_mlir_bridge_sync.py",
+              "LeanNative/Backend/LLVMAst/PP.lean",
+              "verification/continuity/report.py"
+            ],
+            "note": "ppModule_roundtrip is kernel-proved for WellFormed modules and LLVMAst/TargetIR are byte-mirrored against opencompl/lean-mlir; LNIR0 -> LLVMAst lowering simulation covers the non-recursive scalar call-closed slice cone (report.py), leaving recursion, closures, and general modules open.",
+            "status": "partial"
+          },
+          "hardware_execution": {
+            "evidence": [],
+            "note": "LLVM IR is not hardware; host execution is accounted under the x86_64 row.",
+            "status": "not_measured"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/Backend/LLVMLower.lean",
+              "LeanNative/Backend/SimdLower.lean",
+              "LeanNative/Backend/ExtAttrs.lean"
+            ],
+            "note": "LNIR0 -> LLVMAst (13-constructor LNIR0.Code across 12 conceptual categories, VeIR-checked subset, S1 vbin vector lowering); ppModule roundtrip is kernel-proved.",
+            "status": "verified"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [
+              "TRUSTED.md",
+              "docs/TRUSTED_BASE.md"
+            ],
+            "note": "clang/LLVM codegen and linker (toolchain TCB) and the lean-mlir upstream model.",
+            "status": "partial"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [
+              "LeanNative/Backend/LLVMAst/Eval.lean",
+              "LeanNative/Backend/LLVMAst/Parse.lean",
+              "LeanNative/Backend/VeIRValidator.lean"
+            ],
+            "note": "LLVMAst.execFn semantics with parseModule inverse (ppModule_roundtrip, verifyModuleRoundtrip) and VeIR <-> LLVMAst agreement.",
+            "status": "verified"
+          }
+        }
+      },
+      "nvidia_cuda": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [],
+            "note": "No SASS/cubin validation; PTX text is assembler-checked only.",
+            "status": "unsupported"
+          },
+          "compiles": {
+            "evidence": [
+              ".github/workflows/cuda-ptxas.yml",
+              "LeanNative/CUDA/PTXFixtures.lean",
+              "SPEC_CARDS/WAVE2_GPU_CUDA.md"
+            ],
+            "note": "Real NVIDIA ptxas 12.9.86 assembles all 5 emitted fixtures for sm_70 and sm_90 in CI with a negative control (sm_80 recorded as a local run in SPEC_CARDS/WAVE2_GPU_CUDA.md); assembler acceptance proves text validity, not semantics.",
+            "status": "verified"
+          },
+          "differential_testing": {
+            "evidence": [
+              "LeanNative/CUDA/Proofs.lean",
+              "LeanNative/CUDA/LachesisBridge.lean"
+            ],
+            "note": "Kernel-checked mutant refutations (dropBlockOffset race, oobGuard tail clobber), frozen KernelPost witnesses and Lachesis exchange_safe/drop_unsafe; concrete launches only, no general theorem.",
+            "status": "partial"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "LeanNative/Proofs/AxiomAudit.lean",
+              "verification/lachesis-bridge/",
+              "SPEC_CARDS/WAVE_NEXT1_LACHESIS_PTX.md"
+            ],
+            "note": "4 CUDA theorems registered in pureKernelTheorems (drf_cta_serial_equivalence, barExchangeKernel_eval, dropBarExchangeKernel_race, mapDoubleKernel_eval); the Lachesis weak-memory bridge pins builtin-pb/lachesis; general lowering correctness is OPEN.",
+            "status": "partial"
+          },
+          "hardware_execution": {
+            "evidence": [
+              "SPEC_CARDS/WAVE2_GPU_CUDA.md",
+              "docs/ROADMAP_V3.md"
+            ],
+            "note": "No kernel has run on NVIDIA hardware and there is no device test (Wave 2 GPU gate OPEN). This is a prominent visible limit: CUDA physical GPU execution never happens, not even in CI.",
+            "status": "unsupported"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/CUDA/MapLower.lean",
+              "LeanNative/CUDA/Proofs.lean",
+              "SPEC_CARDS/WAVE2_GPU_CUDA.md"
+            ],
+            "note": "map-shaped loops only (i32/i64 straight-line copy/add/sub/mul/band/bor/bxor); every other shape lowers to none (lowerMapKernel_none_of_rejected). The general RefinesOn gate is OPEN (SPEC_CARDS/WAVE2_GPU_CUDA.md).",
+            "status": "partial"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [
+              "SPEC_CARDS/WAVE2_GPU_CUDA.md",
+              "SPEC_CARDS/WAVE2_SIMD_GPU.md"
+            ],
+            "note": "ptxas, the NVIDIA driver and physical GPU (never exercised), general MapShape correctness, and the frozen MapPre input-cell constraints.",
+            "status": "partial"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [
+              "LeanNative/CUDA/Eval.lean"
+            ],
+            "note": "evalPTXKernel SIMT evaluator with a data-race detector under one deterministic schedule (tid order within a CTA, grid order across CTAs); it does not check special-register operand widths.",
+            "status": "verified"
+          }
+        }
+      },
+      "riscv32_64": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [
+              "LeanNative/Semantics/RV32Leaf.lean",
+              "scripts/check_rv32_scalar.py",
+              "scripts/test_rv32_linked.py"
+            ],
+            "note": "RV32Leaf.lean implements decode32/decode16 instruction decoding with code-byte validation theorems, and scripts/check_rv32_scalar.py + scripts/test_rv32_linked.py validate ELF32 headers, PT_LOAD ranges, .text bytes, and mutated linked images; general RV64 ELF validation is not implemented.",
+            "status": "partial"
+          },
+          "compiles": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "scripts/check_rv32_scalar.py",
+              "scripts/check_rv32_buffers.py"
+            ],
+            "note": "Tier-0 CI compiles and links bare-metal RV32 ELFs via 'clang-18 --target=riscv32-unknown-elf -fuse-ld=lld-18' in scripts/check_rv32_scalar.py and scripts/check_rv32_buffers.py; no hosted riscv64-linux CI build exists at this revision.",
+            "status": "partial"
+          },
+          "differential_testing": {
+            "evidence": [
+              "scripts/test_rv32_linked.py",
+              "scripts/check_rv32_buffers.py",
+              "scripts/check_rv32_scalar.py",
+              ".github/workflows/ci.yml"
+            ],
+            "note": "CI Tier-0 relinks RV32 scalar/buffer entries and rejects mutated images; spec cards record kernel-checked positive witnesses plus mutant refutations per RV32 workload.",
+            "status": "verified"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "LeanNative/Proofs/AxiomAudit.lean",
+              "verification/rv32-sail/Refinement.lean",
+              "scripts/check_rv32_sail_unified.sh",
+              "scripts/check_sail_riscv_bridge_sync.py"
+            ],
+            "note": "709 RV32-named theorems registered in pureKernelTheorems; Sail refinement theorems (refine_run, refine_mappedRun) audited against {propext, Quot.sound} by scripts/check_rv32_sail_unified.sh; sail-riscv-bridge pins opencompl/sail-riscv-lean.",
+            "status": "verified"
+          },
+          "hardware_execution": {
+            "evidence": [],
+            "note": "No RV32 hardware or emulator execution at this revision; RV32 relink/mutation checks run host-side on kernel images.",
+            "status": "not_measured"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/IR/Types.lean",
+              "LeanNative/Embedded/Targets.lean",
+              "docs/ROADMAP_V3.md"
+            ],
+            "note": "Hosted riscv64 triple (LP64 zeroext) and embedded riscv32imac target exist; the RV32 verification corpus is a semantics/refinement track, not an LNIR0 lowering path. Wave 4 direct ISA lowering via checked register allocation (lnsym/sail-riscv bridges) is not started (docs/ROADMAP_V3.md).",
+            "status": "partial"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [
+              "scripts/rv32_sail_common.sh",
+              "SPEC_CARDS/RV32_SAIL_UNIFIED.md"
+            ],
+            "note": "The generated Sail model (Lean_RV32D) is an external pinned artifact bridged by Sail extraction and replay gates; any future cross-build adds toolchain/host assumptions.",
+            "status": "partial"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [
+              "LeanNative/Semantics/RV32Scalar.lean",
+              "verification/rv32-sail/",
+              "scripts/check_rv32_sail_unified.sh"
+            ],
+            "note": "In-kernel RV32 semantics (RV32Scalar, RV32Permissions, RV32Kernels, ...) plus the verification/rv32-sail package refining the pinned generated Lean_RV32D Sail model (control flow, bare data memory, unified signer).",
+            "status": "verified"
+          }
+        }
+      },
+      "spirv": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [],
+            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "compiles": {
+            "evidence": [],
+            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "differential_testing": {
+            "evidence": [],
+            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [],
+            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "hardware_execution": {
+            "evidence": [],
+            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "implemented_lowering": {
+            "evidence": [],
+            "note": "No SPIRV target exists at this revision; the collector auto-discovers LeanNative/SPIRV/ when a wave adds it.",
+            "status": "unsupported"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [],
+            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [],
+            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
+            "status": "unsupported"
+          }
+        }
+      },
+      "tpu_stablehlo": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [],
+            "note": "No StableHLO flatbuffer/binary validation.",
+            "status": "unsupported"
+          },
+          "compiles": {
+            "evidence": [],
+            "note": "No StableHLO compiler or runtime appears in CI at this revision.",
+            "status": "not_measured"
+          },
+          "differential_testing": {
+            "evidence": [],
+            "note": "No differential vectors against a reference StableHLO interpreter at this revision.",
+            "status": "not_measured"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "LeanNative/TPU/Proofs.lean"
+            ],
+            "note": "TPU parser/evaluator lemmas exist in LeanNative/TPU/Proofs.lean but are NOT registered in pureKernelTheorems (outside the axiom audit).",
+            "status": "partial"
+          },
+          "hardware_execution": {
+            "evidence": [],
+            "note": "No TPU execution at this revision.",
+            "status": "not_measured"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/TPU/Syntax.lean",
+              "LeanNative/Lint/TrustedGate.lean"
+            ],
+            "note": "No LNIR0 -> StableHLO lowering exists at this revision: LeanNativeTPU is a standalone StableHLO typed-AST parser and tensor evaluator package, disconnected from the compiler pipeline (only the layering lint references it).",
+            "status": "unsupported"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [
+              "LeanNative/TPU/Syntax.lean"
+            ],
+            "note": "The StableHLO specification and any compiler/runtime are entirely external; the in-repo model is a hand-written subset.",
+            "status": "partial"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [
+              "LeanNative/TPU/Eval.lean",
+              "LeanNative/TPU/Syntax.lean"
+            ],
+            "note": "An in-repo StableHLO tensor evaluator exists (typed AST, dense buffers, reduction/compare/dot_general ops) but is not connected to LNIR0.",
+            "status": "partial"
+          }
+        }
+      },
+      "x86_64": {
+        "cells": {
+          "binary_or_artifact_validation": {
+            "evidence": [
+              "verification/continuity/validate_artifact.py",
+              "verification/continuity/report.py"
+            ],
+            "note": "Slice .text bytes, ELF symbol partition and _lean_main relocation are validated mechanically; general Clang output is not decoded in-kernel.",
+            "status": "partial"
+          },
+          "compiles": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "verification/continuity/validate_artifact.py",
+              "TRUSTED.md"
+            ],
+            "note": "clang -O3 hybrid build reproducibly exercised by Tier-0 CI (validate_artifact.py runs a real build-exe); clang/LLVM/linker remain TCB per TRUSTED.md.",
+            "status": "verified"
+          },
+          "differential_testing": {
+            "evidence": [
+              "verification/continuity/validate_artifact.py",
+              "LeanNative/Proofs/Continuity/SipRoundSlice.lean"
+            ],
+            "note": "Pinned vectors (1,2)->15032795139 and (2^64-1,1)->1073750016, 32+ deterministic PRNG property vectors, out-of-range rejection, and live byte-24 rot18 mutant controls in validate_artifact.py; kernel-proved equality for all 2^128 input pairs on slice kernels.",
+            "status": "verified"
+          },
+          "formal_semantic_evidence": {
+            "evidence": [
+              "LeanNative/Proofs/Continuity/X86TranslationValidation.lean",
+              "LeanNative/Semantics/X86Machine.lean",
+              "verification/continuity/report.py"
+            ],
+            "note": "Slice .text (29-byte l_sipRoundV1, 17-byte l_rotl64Sip) decoded and proved equivalent in the pure kernel for all 2^128 inputs; general Clang -O2/-O3 output is NOT translation-validated (gap-general-clang-x86-translation-validation, L0 general).",
+            "status": "partial"
+          },
+          "hardware_execution": {
+            "evidence": [
+              ".github/workflows/ci.yml",
+              "verification/continuity/validate_artifact.py",
+              "verification/continuity/report.py"
+            ],
+            "note": "Live ELF execution, byte gates and the rot18 binary mutant are reproducible via validate_artifact.py --require-l4 and run in every Tier-0 CI job, but artifact receipts are ephemeral (RUNNER_TEMP) and none is committed at this revision, so the offline continuity report stays planned_only (stock/object/link/run L0 at rest).",
+            "status": "partial"
+          },
+          "implemented_lowering": {
+            "evidence": [
+              "LeanNative/Backend/LLVMLower.lean",
+              "LeanNative/Backend/ExtAttrs.lean",
+              "LeanNative/IR/Types.lean",
+              "LeanNative/Proofs/Continuity/AttrContinuity.lean"
+            ],
+            "note": "LNIR0 -> LLVMAst -> x86-64 SysV zeroext conventions; kernel-proven pipeline_lower_sim_fn, ext-attr continuity and emit continuity on the slice cone.",
+            "status": "verified"
+          },
+          "remaining_external_assumptions": {
+            "evidence": [
+              "TRUSTED.md",
+              "verification/continuity/report.py"
+            ],
+            "note": "All 7 TRUST classes remain (kernel, frontend, dispatch, runtime, abi, toolchain, host); the surface is enumerated in TRUSTED.md and ratcheted by TRUST_RATCHET, but clang outside the ELF-TV slice cone and the host/OS/CPU are fully trusted.",
+            "status": "partial"
+          },
+          "simulator_or_interpreter": {
+            "evidence": [
+              "LeanNative/Semantics/X86Machine.lean",
+              "LeanNative/Backend/LLVMAst/Eval.lean"
+            ],
+            "note": "Pure-kernel variable-length x86-64 byte decoder plus fuel-bounded evaluator (X86Machine) and LLVMAst.execFn semantics.",
+            "status": "verified"
+          }
+        }
+      }
+    }
+  },
+  "open_gaps": {
+    "ledger": [
+      {
+        "blocking_tcb": "frontend",
+        "boundaries": [
+          "front",
+          "lcnf",
+          "ingest"
+        ],
+        "closure_criteria": "Close InputsConform for production-ingested SipRound declarations and connect source elaboration to the LCNF value/heap model.",
+        "current_level": "L0/L1",
+        "id": "gap-frontend-lcnf-semantics",
+        "severity": "critical",
+        "summary": "Lean source elaboration remains trusted; .impure LCNF now has a big-step semantics (LCNFEval) with ingest_sound_final proving lowering preserves evaluation into OmniEval for the conforming fragment (witnessed end-to-end on inc64, del rejected), but the universal SipRound ingest instance and non-conforming inputs remain open.",
+        "target_level": "L3"
+      },
+      {
+        "blocking_tcb": "runtime",
+        "boundaries": [
+          "heap"
+        ],
+        "closure_criteria": "Unify HeapMemS with <lean/lean.h> 8-byte lean_object header layout and discharge ObjShims against parsed LLVM IR for alloc_ctor, inc, dec, and field accessors to promote heap from L2 to L3.",
+        "current_level": "L2",
+        "id": "gap-boxed-shim-interproc-bytemem",
+        "severity": "high",
+        "summary": "Interprocedural boxed->scalar ObjShims ByteMem simulation (ObjInterproc: pipeline_lower_sim_fn_obj_calls_mem, sipRoundV1Boxed_pipeline_bytemem_correct, sipRoundV1Boxed_emitted_llvm_bytemem_correct) and parsed literal <lean/lean.h> core box/unbox/is_exclusive_obj/ctor_set_get shims (RuntimeShimLLVMProofs) are proved in the pure Lean kernel, but ObjShims uses a 16-byte model header (p + 16 + off) while <lean/lean.h> uses an 8-byte { i32, i32 } header (p + 8 + off) and alloc_ctor/inc/dec remain in the C runtime TCB.",
+        "target_level": "L3"
+      },
+      {
+        "blocking_tcb": "toolchain",
+        "boundaries": [
+          "object",
+          "link"
+        ],
+        "closure_criteria": "Build a general Lean x86-64 basic-block/CFG instruction decoder and simulation checker for arbitrary scalar/shim native cones.",
+        "current_level": "L4 (slice) / L0 (general)",
+        "id": "gap-general-clang-x86-translation-validation",
+        "severity": "critical",
+        "summary": "x86SipRoundV1Bytes (29B) and x86Rotl64SipBytes (17B) are decoded and proved equivalent for all 2^128 inputs in the Lean kernel and matched in lnir.o/ELF, but general Clang -O3 outputs are not yet decoded in-kernel.",
+        "target_level": "L4 (general)"
+      },
+      {
+        "blocking_tcb": "dispatch",
+        "boundaries": [
+          "stock",
+          "run"
+        ],
+        "closure_criteria": "Compile _lean_main or a standalone C ABI harness without EmitC fallback for pure-native CLI entrypoints.",
+        "current_level": "L4 (validated ELF) / TCB-bounded",
+        "id": "gap-stock-emitc-io-harness",
+        "severity": "high",
+        "summary": "_lean_main stdin/stdout parsing remains compiled by stock EmitC; direct R_X86_64_PLT32 relocation and live byte-24 binary mutation prove _lean_main dispatches to lnir.o l_sipRoundV1.",
+        "target_level": "L4 (minimized TCB)"
+      }
+    ],
+    "ledger_count": 4,
+    "note": "The ledger is the reviewed proof-gap inventory from verification/continuity/report.py (ratcheted by TRUST_RATCHET). unverified_regions makes unsupported and unverified areas prominent; they are first-class observatory findings, not footnotes.",
+    "ratchet": {
+      "max_bv_decide_theorems": 0,
+      "max_open_gaps": 4,
+      "max_trusted_file_entries": 6,
+      "max_trusted_sections": 3,
+      "max_trusted_subsections": 5
+    },
+    "unverified_regions": [
+      {
+        "detail": "Float/Float32 declarations are rejected by LCNFIngest and delegated to the stock backend (70 lean-ui census declarations fell back for this reason). They have no native semantic coverage.",
+        "evidence": [
+          "SPEC_CARDS/WAVE1_COMPILER_COVERAGE.md",
+          "docs/WAVE1_CENSUS_RECEIPT.json"
+        ],
+        "id": "float-float32-not-native",
+        "topic": "Float / Float32"
+      },
+      {
+        "detail": "Concurrent multi-threaded m_rc < 0 (MT) atomic reference-count transitions inside OmniEval are unmodeled; the model covers single-threaded positive reference counts (rc >= 1). Listed under TRUSTED.md 'Not tested'.",
+        "evidence": [
+          "TRUSTED.md"
+        ],
+        "id": "multithreaded-mrc-negative",
+        "topic": "multithreaded m_rc < 0 reference counts"
+      },
+      {
+        "detail": "Ingest and pass soundness theorems assume a terminating source evaluation; divergence preservation and behavior on failing or stuck runs remain open (documented under docs/VERIFICATION.md 'Explicitly Open Verification Obligations').",
+        "evidence": [
+          "docs/VERIFICATION.md"
+        ],
+        "id": "diverging-and-stuck-runs",
+        "topic": "diverging / stuck / failing runs"
+      },
+      {
+        "detail": "General Lean source / Expr -> .impure LCNF compiler soundness is unproved; front and lcnf remain L0. Only the locked SipRound slice has first-order kernel Lean.Expr evaluation (ExprDenote + ExprLCNFSpecLock).",
+        "evidence": [
+          "verification/continuity/report.py",
+          "LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean"
+        ],
+        "id": "general-expr-to-lcnf",
+        "topic": "general higher-order Expr -> LCNF frontend passes"
+      },
+      {
+        "detail": "Only the slice kernels (29B/17B .text) and the core lean.h shims (clang -O2 -DNDEBUG) are translation-validated; general Clang -O2/-O3 output is not decoded in-kernel. Clang/LLVM remain TCB (gap-general-clang-x86-translation-validation, L0 general).",
+        "evidence": [
+          "TRUSTED.md",
+          "verification/continuity/report.py"
+        ],
+        "id": "clang-outside-elf-tv-cone",
+        "topic": "clang -O2/-O3 outside the ELF-TV slice cone"
+      },
+      {
+        "detail": "No CUDA kernel has ever run on NVIDIA hardware; there is no device test and none runs in CI. ptxas acceptance proves PTX text validity only. The Wave 2 GPU gate (general RefinesOn + device run) is OPEN.",
+        "evidence": [
+          "SPEC_CARDS/WAVE2_GPU_CUDA.md",
+          "docs/ROADMAP_V3.md"
+        ],
+        "id": "cuda-no-device-execution",
+        "topic": "CUDA physical GPU execution"
+      },
+      {
+        "detail": "The Metal device smoke runs on GitHub's macOS-15 runner with a virtualised Apple Paravirtual device: a compile-and-dispatch check of one kernel, not bare-metal GPU hardware and not a proof.",
+        "evidence": [
+          "SPEC_CARDS/WAVE2_GPU_METAL.md",
+          ".github/workflows/metal-device-smoke.yml"
+        ],
+        "id": "metal-paravirtual-device-only",
+        "topic": "Metal bare-metal execution"
+      },
+      {
+        "detail": "No theorem says that for every admitted map shape, launch and heap, the lowered kernel evaluates as OmniEval/KernelPost prescribes. Evaluator evidence covers frozen shapes on concrete launches only.",
+        "evidence": [
+          "SPEC_CARDS/WAVE2_GPU_CUDA.md",
+          "SPEC_CARDS/WAVE2_GPU_METAL.md"
+        ],
+        "id": "gpu-general-refineson",
+        "topic": "general GPU RefinesOn (CUDA and Metal)"
+      },
+      {
+        "detail": "No PR lowers LLVMAst through regalloc2-style checked allocation into the lnsym or sail-riscv bridges; LLVMAst -> clang remains the default CPU codegen path (docs/ROADMAP_V3.md: 'Not started').",
+        "evidence": [
+          "docs/ROADMAP_V3.md"
+        ],
+        "id": "wave4-isa-lowering-not-started",
+        "topic": "Wave 4 direct ISA lowering"
+      },
+      {
+        "detail": "Dogfood proofs are outside lakefile.lean, CI, and pureKernelTheorems; putting them in the axiom audit needs a lake target for benchmarks/Wave3Dogfood.",
+        "evidence": [
+          "docs/ROADMAP_V3.md",
+          "SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md"
+        ],
+        "id": "wave3-dogfood-outside-audit",
+        "topic": "Wave 3 dogfood proofs outside the axiom audit"
+      },
+      {
+        "detail": "_lean_main stdin/stdout Nat-to-UInt64 marshaling remains compiled by stock EmitC; only relocation and dispatch are validated beyond that (TCB-bounded, gap-stock-emitc-io-harness).",
+        "evidence": [
+          "verification/continuity/report.py"
+        ],
+        "id": "stock-emitc-io-harness",
+        "topic": "stock EmitC _lean_main IO marshaling"
+      },
+      {
+        "detail": "LeanNativeMetal, LeanNativeTPU and LeanNativeEmbedded theorems are not registered in AxiomAudit.pureKernelTheorems, so they are outside the in-kernel transitive axiom audit.",
+        "evidence": [
+          "SPEC_CARDS/WAVE2_GPU_METAL.md",
+          "LeanNative/Proofs/AxiomAudit.lean"
+        ],
+        "id": "metal-tpu-embedded-outside-audit",
+        "topic": "Metal/TPU/Embedded theorems outside pureKernelTheorems"
+      }
+    ]
+  },
+  "reproduction_commands": [
+    {
+      "command": "python3 observatory/collect_observatory.py --self-test",
+      "purpose": "enforce the epistemic-honesty rules and evidence cross-checks"
+    },
+    {
+      "command": "python3 observatory/collect_observatory.py --check",
+      "purpose": "byte-compare the committed observatory artifacts against regeneration"
+    },
+    {
+      "command": "python3 observatory/collect_observatory.py --write",
+      "purpose": "regenerate the observatory artifacts"
+    },
+    {
+      "command": "python3 verification/continuity/report.py --require-l3",
+      "purpose": "executable proof-continuity inventory; requires the L3 LNIR0->emitted-LLVM path"
+    },
+    {
+      "command": "python3 verification/continuity/test_report.py",
+      "purpose": "continuity report + AxiomAudit verifier + L4 receipt gate self-tests (CI Tier-0)"
+    },
+    {
+      "command": "python3 verification/continuity/validate_artifact.py --self-test",
+      "purpose": "ELF artifact validator self-tests (CI Tier-0)"
+    },
+    {
+      "command": "python3 verification/continuity/validate_artifact.py --require-l4 --out <receipt.json>",
+      "purpose": "run the live hybrid build and emit an authenticated continuity.artifact.v1 receipt"
+    },
+    {
+      "command": "python3 verification/continuity/report.py --artifact-receipt <receipt.json> --require-l3 --require-certified",
+      "purpose": "continuity report promoted to the L4 certified x86-64 ELF path"
+    },
+    {
+      "command": "python3 verification/continuity/slice.py > program.bin",
+      "purpose": "materialize the pinned SipRound fixture plus harness (program_sha256 pin)"
+    },
+    {
+      "command": "lake build LeanNative LeanNativeProofs LeanNativeTests",
+      "purpose": "build the core plus #verify_lean_native_axioms (pure-kernel axiom audit runs at build time)"
+    },
+    {
+      "command": "lake build LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded",
+      "purpose": "build the opt-in GPU/TPU/embedded targets (Tier-1 CI)"
+    },
+    {
+      "command": "./.lake/build/bin/lean-native lint && ./.lake/build/bin/lean-native self-test",
+      "purpose": "TCB/twins/TRUSTED.md lint (0 findings) and the Wave 1 row differential self-test"
+    },
+    {
+      "command": "./.lake/build/bin/lean-native backend-plan --backend=hybrid --program R1 (repeat R2 R3 R4)",
+      "purpose": "Wave 1 row-4 gate with the Float falsifying witness (CI Tier-0)"
+    },
+    {
+      "command": "bash scripts/check_rv32_sail_ctrl_mem.sh /path/to/Lean_RV32D",
+      "purpose": "RV32 Sail control-flow + bare data-memory replay gates against the pinned generated Sail model"
+    },
+    {
+      "command": "bash scripts/check_rv32_sail_unified.sh /path/to/Lean_RV32D",
+      "purpose": "RV32 unified signer refinement replay gates"
+    },
+    {
+      "command": "python3 scripts/check_rv32_scalar.py --elf-out <work>/kernels.elf && python3 scripts/test_rv32_linked.py <work>/kernels.elf",
+      "purpose": "relink RV32 scalar fixtures and reject linked mutations (CI Tier-0)"
+    },
+    {
+      "command": "python3 scripts/check_lachesis_bridge_sync.py --self-test && python3 scripts/check_lachesis_bridge_sync.py",
+      "purpose": "sync gate: Byte-identical mirror of CUDA Syntax/Eval/LachesisBridge slices with the builtin-pb/lachesis PTX weak-memory certification package, plus bridgedTheorems audit (>= 8 theorems, zero sorryAx/native_decide)."
+    },
+    {
+      "command": "python3 scripts/check_lean_mlir_bridge_sync.py --self-test && python3 scripts/check_lean_mlir_bridge_sync.py",
+      "purpose": "sync gate: Byte-identical synchronization of TargetIR and LLVMAst Syntax/Eval with the opencompl/lean-mlir InstCombine bisimulation package, plus upstream commit pins."
+    },
+    {
+      "command": "python3 scripts/check_lnsym_bridge_sync.py --self-test && python3 scripts/check_lnsym_bridge_sync.py",
+      "purpose": "sync gate: Byte-identical mirror of the LNSym namespace (Backend/Semantics.lean) and clmul64 (IR/Types.lean) with the leanprover/LNSym Arm64 formal bisimulation package."
+    },
+    {
+      "command": "python3 scripts/check_runtime_abi_sync.py --self-test && python3 scripts/check_runtime_abi_sync.py",
+      "purpose": "sync gate: 1-to-1 C-ABI signature agreement between LeanNative/Backend/RuntimeAbi.lean and runtime/lean_native_rt.c (parameter counts and ABI slot types)."
+    },
+    {
+      "command": "python3 scripts/check_sail_riscv_bridge_sync.py --self-test && python3 scripts/check_sail_riscv_bridge_sync.py",
+      "purpose": "sync gate: Byte-identical mirror of riscvDivU64Spec/riscvRemU64Spec and clmul64 with the opencompl/sail-riscv-lean RV64IM/Zbc formal bisimulation package."
+    },
+    {
+      "command": "CI reference: .github/workflows/ci.yml (Tier-0 x86_64), cuda-ptxas.yml, metal-device-smoke.yml, roadmap-conformance.yml",
+      "purpose": "the workflows wire the commands above into blocking (Tier-0) and non-blocking (Tier-1) jobs"
+    }
+  ],
+  "schema_version": "lean-native.verification_coverage.v1",
+  "trusted_base": {
+    "architecture_doc": "docs/TRUSTED_BASE.md",
+    "not_trusted_kernel_checked": [
+      "`OmniEval` meta-theory (`OmniEval.mono`, `OmniEval.nonempty`, `OmniEval.conj`)",
+      "Observational value-tree refinement (`RefinesOn.refl`, `RefinesOn.trans`, zero-rollback `RefinesOn.guard_intro`, `RefinesOn.guard_intro_general`)",
+      "Two-Mode Equivalence meta-theorems (`refines_of_disposable_spec`, `equiv_of_disposable_spec`, `cutpoint_extern_call_step`, `cutpoint_inline_internal_step`)",
+      "Pass & mutant theorems (`inlineAndCasesCtor_refines`, `unbox_box_roundtrip_i64`, `unbox_box_roundtrip_i32`, `rcBorrowCancel_refines`, `perceusSafeUpdate_refines`, `aliasedReuseMutant_not_refines`)",
+      "`VeIRValidator \u2194 LLVMAst` agreement and poison mutant refutation (`veir64_add_agrees_llvmAst`, `veir64_xor_agrees_llvmAst`, `veir_unmaskedShiftMutant_not_refines`)",
+      "Lossless `LLVMAst` pretty-printer/parser inversion (`ppModule_roundtrip`, `lowerModuleChecked_parse_pp`, `lowerDeclChecked_parse_pp`)",
+      "Closed `RuntimeAbi` registry uniqueness and fail-closed validation (`allRuntimeShimAbis_noDup`, `validateRuntimeShimCall_sound`, `validateRuntimeShimCall_rejects_bad_arity_and_ret`)",
+      "Interprocedural `ObjPipe` `ByteMem` (`HeapMemS`) simulation across internal scalar DAG callees and parsed `<lean/lean.h>` core runtime shim LLVM IR (`pipeline_lower_sim_fn_obj_calls_mem`, `sipRoundV1Boxed_pipeline_bytemem_correct`, `sipRoundV1Boxed_emitted_llvm_bytemem_correct`, `coreRuntimeShimsLL_parses`, `unmaskedExclusiveMutantLL_parses`, `rt_llvm_box_unbox_uint32_roundtrip`, `rt_llvm_box_unbox_uint64_roundtrip`, `rt_llvm_is_exclusive_obj_tagged_scalar_safe`, `rt_llvm_is_exclusive_obj_heap_rc`, `rt_llvm_ctor_set_get_uint64_roundtrip`, `rt_llvm_ctor_set_get_uint64_offset_roundtrip`, `rt_llvm_is_exclusive_unmasked_mutant_refuted`)",
+      "Two-sided mutant refutation (`forcedTrueGuardMutant_not_refines`)",
+      "External formal bisimulation bridges (`verification/lean-mlir-bridge` against `opencompl/lean-mlir`, `verification/lnsym-bridge` against `leanprover/LNSym`, and `verification/sail-riscv-bridge` against `opencompl/sail-riscv-lean`)"
+    ],
+    "policy": "Everything lean-native trusts beyond the pure Lean kernel is listed in TRUSTED.md with exact line counts; 'lean-native lint' enforces trusted-listed/trusted-size and the no-sorry / no-forbidden-tcb rules.",
+    "ratchet": {
+      "current": {
+        "bv_decide_theorems": 0,
+        "open_gaps": 4,
+        "trusted_file_entries": 6,
+        "trusted_sections": 3,
+        "trusted_subsections": 5
+      },
+      "limits": {
+        "max_bv_decide_theorems": 0,
+        "max_open_gaps": 4,
+        "max_trusted_file_entries": 6,
+        "max_trusted_sections": 3,
+        "max_trusted_subsections": 5
+      }
+    },
+    "trusted_file_entries": [
+      {
+        "lines": 380,
+        "path": "runtime/lean_native_rt.c"
+      },
+      {
+        "lines": 243,
+        "path": "LeanNative/Driver/Main.lean"
+      },
+      {
+        "lines": 820,
+        "path": "LeanNative/IR/LCNFIngest.lean"
+      },
+      {
+        "lines": 519,
+        "path": "LeanNative/Driver/BuildExe.lean"
+      },
+      {
+        "lines": 194,
+        "path": "LeanNative/Tests/Wave1CoverageTests.lean"
+      },
+      {
+        "lines": 235,
+        "path": "LeanNative/Tests/AxiomConeTests.lean"
+      }
+    ],
+    "trusted_sections": [
+      "Trusted by every Lean program and native build",
+      "Native C runtime shim",
+      "Compiler CLI driver"
+    ],
+    "trusted_subsections": [
+      "`lean.h` ABI forwarding shim",
+      "Initializer execution for frontend elaboration",
+      "Nullary constant reads and project FFI calls",
+      "Fail-closed extern ingestion regression",
+      "Cone-audit rejection fixture"
+    ]
+  }
+}
