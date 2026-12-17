@@ -187,33 +187,45 @@ forms of literals and erased values (`.lit`, `.erased`), projections (`.oproj`,
 (`.fvar`, `.fap`), updates (`.oset`, `.uset`, `.sset`, `.setTag`), `.cases` and
 join points (`.jp`, `.jmp`).
 
-**Uniqueness is conditional.** If `lowerImpureDecl` produces `d` and
+**Uniqueness and operational simulation.** If `lowerImpureDecl` produces `d` and
 `validateDecl` accepts it, `ingest_validated_unique` proves that every declaration
-accepted for the same input and settings equals `d`. Running this check on every
-production CLI and CI run is still proposed. The theorem leaves the meaning of
-LCNF and the correctness of the shared lookup tables trusted.
+accepted for the same input and settings equals `d`. [`IngestSoundFinal`](LeanNative/Proofs/Ingest/IngestSoundFinal.lean)
+(`ingest_sound_final`) and [`IngestEmitContinuity`](LeanNative/Proofs/Continuity/IngestEmitContinuity.lean)
+(`lcnf_pipeline_emit_llvm_sim_fn`, `inc64_lcnf_emitted_end_to_end`) compose operational
+`LCNFEval` semantics directly with `OmniEval` and emitted `LLVMAst` execution on the
+supported fragment, while [`ExprToLCNFContinuity`](LeanNative/Proofs/Continuity/ExprToLCNFContinuity.lean)
+proves first-order kernel `Lean.Expr` (`ExprDenote`) to `x86-64` machine-byte continuity on
+`SipRound`. Running `validateDecl` fail-closed on every production CLI invocation is tracked as `LN-G1-04` in [`ROADMAP.md`](ROADMAP.md).
 
 ### Trust boundary
 
-[`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) checks the three scalar
-pipeline theorems above, both scalar examples, `ingest_validated_unique` and
-`rtOracle_shimOwn` against the pure-kernel allowlist (`propext`, `Classical.choice`,
-`Quot.sound`). The two object pipeline theorems and `swz_end_to_end` are outside
-that list.
+[`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) checks all registered theorems
+(`pureKernelTheorems`, `0 bv_decide`) — including the scalar pipeline theorems,
+interprocedural `ObjInterproc` `ByteMem` theorems (`pipeline_lower_sim_fn_obj_calls_mem`,
+`sipRoundV1Boxed_emitted_llvm_bytemem_correct`), parsed `<lean/lean.h>` core runtime shim
+proofs (`RuntimeShimLLVMProofs`), `ppModule_roundtrip`, `ingest_sound_final`, `x86-64` and
+`RV32` Sail translation-validation theorems, and `Lachesis` CUDA barrier-safety bridge
+theorems — against the pure-kernel allowlist (`propext`, `Classical.choice`, `Quot.sound`)
+plus a direct `ConstantInfo` cone audit (`AxiomCone.auditCone`).
 
-The proofs rely on the Lean kernel. Producing and running a native binary also
-requires trusting the Lean front end, LLVM IR printing, agreement between the
-interpreter and clang/LLVM, the assembler and linker, and the C runtime, shims
-and FFI implementations. Floating-point behavior and multithreaded reference
-counting fall outside these guarantees.
+The proofs rely on the Lean 4.36.0 kernel. Producing and running a native binary outside
+ELF-validated cones also trusts the Lean front end on higher-order/polymorphic passes,
+agreement between `LLVMAst.Eval` and `clang`/LLVM, the system linker, and the C runtime
+and FFI implementations listed in [`TRUSTED.md`](TRUSTED.md). Floating-point behavior and
+multithreaded negative-`m_rc` reference counting fall outside these guarantees.
 
-## Specification Cards & Trust Boundary
+## Program Documentation & Specification Cards
 
-- [`TRUSTED.md`](TRUSTED.md) — Line-locked manifest of every C file and every Lean file containing `unsafe` or `bv_decide`, checked by `lean-native lint`.
+- [`ROADMAP.md`](ROADMAP.md) — Live dispatch board, active path reservations, and open contribution targets.
+- [`docs/ROADMAP_V4.md`](docs/ROADMAP_V4.md) — v4 program architecture, workstreams (`G1`–`G9`), transition matrix, and milestones (`M0`–`M5`).
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — IR pipeline, Lake target isolation, extension points, and shared JSON schemas.
+- [`docs/VERIFICATION.md`](docs/VERIFICATION.md) — Semantic contracts, 8-dimension hardware assurance matrix, and coverage denominators.
+- [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) — Reproducible `N >= 11` interleaved A/A + A/B benchmark laboratory methodology.
+- [`docs/OPTIMIZATION_RESEARCH.md`](docs/OPTIMIZATION_RESEARCH.md) — Untrusted optimization discovery, candidate evaluation, and research registry lifecycle.
+- [`docs/AGENT_CONTRIBUTING.md`](docs/AGENT_CONTRIBUTING.md) — Playbook for external contributors and autonomous AI agents.
+- [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md) & [`docs/DECISIONS/`](docs/DECISIONS/) — Three-model independent review policy and Architecture Decision Records.
+- [`TRUSTED.md`](TRUSTED.md) & [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Line-locked TCB manifest (`0 bv_decide`, checked by `lean-native lint`) and external bridge walkthrough.
 - [`SPEC_CARDS/README.md`](SPEC_CARDS/README.md) — Human Specification Cards indexing epistemic boundaries (`Proved`, `Mutant-refuted`, `Unchecked / TCB`, `Outside scope`).
-- [`SPEC_CARDS/WAVE1B_LNIR0_OMNIEVAL.md`](SPEC_CARDS/WAVE1B_LNIR0_OMNIEVAL.md) — `LNIR0`, `OmniEval`, `RefinesOn.guard_intro`, 1-to-1 LCNF ingest, verified `LLVMLower`, and `RuntimeAbi`.
-- [`SPEC_CARDS/WAVE2B_PASSES_EQUIV_OPTIMIZE.md`](SPEC_CARDS/WAVE2B_PASSES_EQUIV_OPTIMIZE.md) — 4 verified default passes, Cutpoint Simulation + Disposable Spec `Phi`, two-sided `aliasedReuseMutant`, `VeIR` validator, `--backend=hybrid`, and offline `lean-native optimize`.
-- [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Walkthrough of the compiler TCB and external formal bridges.
 
 ## The Verity Lean Stack
 
@@ -224,7 +236,7 @@ counting fall outside these guarantees.
 | Repository | Role |
 | --- | --- |
 | [`Th0rgal/turbo-lean`](https://github.com/Th0rgal/turbo-lean) | Content-addressed incremental Lean 4 build DAG engine, rolling GitHub Release CAS sync (`turbo-lean cache pull` / `push`), shared-RAM CoW Zygote MCP workers, sandboxed `pr-verify` / `ci-verify` with `[verify] protected_paths`, and `audit-spec --proved-runs` / `spec-card` / CPU `fast-check` |
-| [`Th0rgal/lean-native`](https://github.com/Th0rgal/lean-native) *(this repo)* | Standalone formally verified optimizing compiler backend (`Lean.Compiler.LCNF` → `LNIR0` → `LLVMAst`, `--backend=lnir\|lake-llvm\|hybrid`, offline `lean-native optimize` with `@[csimp]` certs, plus opt-in Metal/CUDA/TPU/MCU targets) |
+| [`lfglabs-dev/lean-native`](https://github.com/lfglabs-dev/lean-native) *(this repo)* | Standalone formally verified optimizing compiler backend (`Lean.Compiler.LCNF` → `LNIR0` → `LLVMAst`, `--backend=lnir\|lake-llvm\|hybrid`, offline `lean-native optimize` with `@[csimp]` certs, plus opt-in Metal/CUDA/TPU/MCU targets) |
 | [`Th0rgal/lean-sys`](https://github.com/Th0rgal/lean-sys) | Standalone `0 import Lean`, `libleanrt.a`-only verified systems & wire runtime (crash-atomic WAL/CAS/LSM storage, `ShmRing` IPC, zero-copy JSON/JSON-RPC 2.0, HTTP/1.1 Keep-Alive, Landlock sandboxing, and unboxed C-ABI safety gates) |
 | [`Th0rgal/lean-ui`](https://github.com/Th0rgal/lean-ui) | Pure Lean 4 GPU-accelerated native UI engine (Wayland, Vulkan 1.3 SDF pipeline, HarfBuzz/FreeType) with `233/233` kernel-checked layout, damage, focus, glyph-atlas, and Shared Verified Widget Kit specifications |
 

@@ -1,0 +1,139 @@
+# `lean-native` v4 Program Roadmap
+
+_Open, Formally Verified Optimizing Compiler & Autonomous Optimization Research Platform_
+
+- **Baseline revision**: `main` @ `15c3f5c5776bd371ad75efde5f1b5142aeaa504d`
+- **Live dispatch & path-reservation board**: [`../ROADMAP.md`](../ROADMAP.md)
+- **Prior wave history (`v3`)**: [`ROADMAP_V3.md`](ROADMAP_V3.md)
+
+---
+
+## 1. Mission & Fundamental Principle
+
+`lean-native` is evolving from an alternative code generator for Lean 4 (`v4.36.0`) into six reinforcing capabilities:
+
+1. **Production-quality optimizing compiler** for real Lean 4 programs (`--backend=lnir|hybrid|lake-llvm`).
+2. **Explicit, independently checkable semantic guarantees** progressively composed from kernel `Lean.Expr` / `LCNF` through `LNIR0` and `LLVMAst` down to executed CPU, MCU, and GPU artifacts.
+3. **Heterogeneous compilation platform** across `x86-64`, `AArch64`, `RISC-V`, `LLVM`, `NVIDIA CUDA PTX`, `AMDGPU`, `Apple Metal`, `SPIR-V`, `StableHLO (TPU)`, and freestanding embedded targets.
+4. **Verified optimization research laboratory** for discovering, proving, measuring, and integrating new compiler optimizations.
+5. **Open contribution platform** where independent human developers and autonomous AI agents can safely improve isolated components against frozen contracts.
+6. **Public observatory** of reproducible compiler performance, verification coverage, trust assumptions, and open research opportunities.
+
+Every contribution is governed by one foundational separation of concerns:
+
+> **Untrusted discovery. Independently checked correctness. Reproducible performance. Governed integration.**
+
+An optimization candidate may originate from an AI agent, a human developer, an e-graph search engine, a profiler, or superoptimization. **Its origin never enters the mathematical trust base.** Promotion requires independent Lean 4 kernel verification (`0 sorryAx`, `0 native_decide`, `0 trustCompiler`, `0 bv_decide`, `0` custom axioms) or a kernel-proved certificate checker with a fail-closed fallback (`CertifiedGate.withFallback`), reproducible statistical gain (`N >= 11` interleaved A/A and A/B trials beating `2x` A/A noise with `error_count = 0` and matching output digests), and multi-family independent governance review ([`GOVERNANCE.md`](GOVERNANCE.md)).
+
+---
+
+## 2. Current Demonstrated Capabilities vs. Long-Term Ambitions
+
+We maintain a strict boundary between what is **demonstrated on `main` today** and what remains **in-flight or planned**:
+
+| Capability Area | Demonstrated on `main` (`15c3f5c5`) | Long-Term Program Ambition (`v4`) |
+| :--- | :--- | :--- |
+| **Frontend & Ingest** | 1-to-1 `.impure` `LCNFIngest` (`0 partial`), syntactic `IngestCert` uniqueness, `LCNFEval -> OmniEval -> EmitContinuity` on `inc64`, first-order `Lean.Expr` (`ExprDenote`) continuity on `SipRound` ([#268](https://github.com/lfglabs-dev/lean-native/pull/268), [#269](https://github.com/lfglabs-dev/lean-native/pull/269)). | General `lean4lean`-anchored `Expr -> .mono -> .impure` erasure & Perceus RC/closure verification across higher-order Lean programs; fail-closed CLI `IngestCert` gate. |
+| **Core IR & Default Passes** | 12-constructor `LNIR0`, ~110-LOC `OmniEval`, 4 verified passes (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`), `AiPcc` reduced-product join-point PCC, `CongruenceDag` + `DagLand` e-graph landing (`0 bv_decide`, [#265](https://github.com/lfglabs-dev/lean-native/pull/265)). | Extensible multi-mechanism optimization framework (richer `CongruenceDag` rules, loop/allocation/RC optimizations, specialization, pass-ordering search) driven by real workload bottlenecks. |
+| **Heap, Closures & Runtime** | Interprocedural `ObjPipe` `ByteMem` (`HeapMemS`) simulation and parsed `<lean/lean.h>` core scalar/exclusivity/field LLVM IR shims ([#273](https://github.com/lfglabs-dev/lean-native/pull/273)); Wave 1 closure/slice contracts (`Wave1Specs.lean`). | Exact 8-byte `<lean/lean.h>` header alignment across `alloc_ctor`/`inc`/`dec`, first-class `pap` / `lean_apply` execution continuity, and real allocation-heavy workload composition. |
+| **CPU & MCU Artifacts** | Lossless `LLVMAst` `ppModule_roundtrip`, `zeroext`/`signext` call-site continuity ([#266](https://github.com/lfglabs-dev/lean-native/pull/266)), zero-`EmitC` `--backend=lnir` builds ([#267](https://github.com/lfglabs-dev/lean-native/pull/267)), variable-length `x86-64` ELF TV ([#270](https://github.com/lfglabs-dev/lean-native/pull/270)), Official Sail `RV32IMAC` ELF `FirstExit` bridge ([#272](https://github.com/lfglabs-dev/lean-native/pull/272)), external `lean-mlir` / `LNSym` / `sail-riscv` bridges. | Multi-ISA symbolic relocation & conditional CFG ELF translation validation across `x86-64`, `AArch64`, and `RV32/RV64`, progressively shrinking reliance on `clang -O2/-O3`. |
+| **GPU & Accelerators** | `CUDA` PTX 8.0 AST/SIMT evaluator + `Lachesis` weak-memory barrier safety bridge ([#275](https://github.com/lfglabs-dev/lean-native/pull/275)) + `ptxas` CI smoke; `Metal` 3.0 AST/evaluator + Apple-GPU smoke; `TPU` StableHLO AST/evaluator. | `AMDGPU` (`gfx1036`/`gfx942`) `.hsaco` ELF64 TV (`0` Clang TCB), direct binary `SPIR-V` `.spv` codec/SIMT semantics, tile intrinsics, and lowered-artifact `@[gpu_kernel]` verification + hardware execution receipts. |
+| **Benchmarking & Discovery** | `lean-native optimize` (`FastCheck` + `N >= 11` A/A & A/B `benchmarkGate`), `HotPolyBenchmark.lean`, and 3 `Wave3Dogfood` `@[csimp]` kernels (`1.98x`, `1.38x`, `1.61x`). | Multi-metric reproducible benchmark lab (`benchmarks/lab/`), proof & target observatory (`observatory/`), versioned research registry (`registry/`), static public dashboard (`site/`), and autonomous untrusted-discovery -> verified-promotion loops. |
+
+---
+
+## 3. M0 Transition Matrix (Existing Commitments -> v4 Workstreams)
+
+All prior and in-flight workstreams map cleanly into `G1`–`G9` without discarding existing acceptance gates:
+
+| Existing Workstream / Artifact | Status at Transition | Mapped v4 Workstream | Explicit Closure Criteria |
+| :--- | :--- | :---: | :--- |
+| **Waves T0–T6 (`#265`–`#273`)** | **Merged** (`0473b43b`) | `G1`, `G3`, `G5` | Closed on `main`; locked by `verification/continuity/report.py --require-l3` and `AxiomAudit.lean`. |
+| **Wave 0: `lfglabs-dev` CI Slugs (`#274`)** | **Merged** (`d6a2a875`) | `G7` | Closed on `main`; `Tier-0 Blocking` and `audit-spec` run natively on `lfglabs-dev/lean-native`. |
+| **Wave Next-1: `Lachesis` PTX Bridge (`#275`)** | **Merged** (`15c3f5c5`) | `G3` | Closed on `main`; 40 bridged theorems + `drf_cta_serial_equivalence`, `check_lachesis_bridge_sync.py` blocking in CI. |
+| **Wave Next-2: `AMDGPU` + `.hsaco` ELF64 TV** | **In progress** | `G3` | `LeanNativeAMDGPU` builds, `gfx1036` & `gfx942` `.hsaco` ELF64 TV + 3 negative mutants in `pureKernelTheorems`, offline `check_amdgpu_isa_sync.py`, CI + quorum green. |
+| **Wave Next-3: Perceus `.mono <-> .impure` + 8-Byte `lean.h`** | **In progress** | `G1` | `MonoEval` + `PerceusCert` + 3 mutants, 8-byte `lean_object` header across `Obj*.lean` & parsed `coreRuntimeShimsLL`, `SLICE_INSTANCES['heap'] == 'L3'`, `max_open_gaps <= 3`, CI + quorum green. |
+| **Wave Next-4: Closures, `lean4lean` & Multi-ISA CFG TV** | **In progress** | `G1`, `G3` | `pap`/`lean_apply` proofs, offline `check_lean4lean_bridge_sync.py`, `MultiIsaCFGTV` across `X86Machine`/`Arm64`/`RV32` + relocation/branch mutants, CI + quorum green. |
+| **Wave Next-5: Binary `SPIR-V`, Tiles & `@[gpu_kernel]`** | **In progress** | `G3` | Offline `check_spirv_grammar_sync.py`, `.spv` codec roundtrip + SIMT witness, exact-int tiles, non-vacuous lowered-artifact `@[gpu_kernel]` execution + 4 backend mutants, CI + quorum green. |
+| **Branch `refinery/pp-fusion-68c5` (`a9e1037`)** | **Preserved** | `G2`, `G8`, `G9` | Registered as candidate/task `LN-G8-02` (`TASK-G8-002`): evaluate against `ppModule_roundtrip`, `Twins.lean`, and `N >= 11` compile-throughput benchmark before promotion. |
+| **Branch `refinery/veir-bridge-68c5` (`413dbe8`)** | **Preserved** | `G1`, `G2` | Audit against current `LLVMAst.Eval` (`#266` 7-field `.call`) and integrate if non-overlapping and premises connect to production lowering. |
+| **Draft PR `#228` (`prover/trackC-lcnf-semantics`)** | **Superseded** | `G1` | Core `LCNFEval -> EmitContinuity` deliverable landed in `#268` (`fbaf0e1b`); remaining CLI validator wiring tracked as `LN-G1-04`. |
+| **Draft PR `#171` (`ingest-validator-wiring`)** | **Tracked** | `G1`, `G7` | Graduated to open Track B target `LN-G1-04` (`TASK-G1-004`). |
+
+---
+
+## 4. Nine Strategic Workstreams (`G1`–`G9`)
+
+```mermaid
+flowchart TD
+    G1["G1: Verified Compiler Core & Semantic Composition"]
+    G2["G2: Extensible Verified Optimization Framework"]
+    G3["G3: Hardware Targets & Executed Artifact Verification"]
+    G4["G4: Reproducible Benchmark Laboratory"]
+    G5["G5: Proof & Verification Observatory"]
+    G6["G6: Public Performance & Verification Dashboard"]
+    G7["G7: Open Contribution & Autonomous Agent Framework"]
+    G8["G8: Autonomous Optimization Discovery & Evaluation"]
+    G9["G9: Optimization Research Registry"]
+
+    G1 --> G2
+    G1 --> G3
+    G1 --> G5
+    G3 --> G5
+    G2 --> G8
+    G4 --> G9
+    G5 --> G9
+    G7 --> G8
+    G9 --> G7
+    G9 --> G8
+    G8 -->|"Verified + Measured Candidates"| G2
+    G4 --> G6
+    G5 --> G6
+    G9 --> G6
+```
+
+### `G1` — Verified Compiler Core and Semantic Composition
+Connect source/frontend semantics (`ExprDenote`, `lean4lean`, `MonoEval`, `LCNFEval`), `LCNFIngest` (`IngestCert`), `LNIR0` `OmniEval`, verified passes (`optimizeModule_modRefinesOn_own`), runtime ABI/heap shims (`RuntimeAbi`, `ObjInterproc`), `LLVMLower` (`ppModule_roundtrip`), and target execution into genuinely composed end-to-end theorems on real executable workloads (starting from `SipRound` and `inc64`, expanding to closures and 8-byte heap allocations). Conditional theorems always state every premise explicitly; theorem count is never treated as semantic coverage.
+
+### `G2` — Extensible Verified Optimization Framework
+Provide clean, production-connected extension points supporting multiple sound verification mechanisms:
+1. **Statically proved passes** (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`).
+2. **Independently checked e-graph / DAG certificates** (`CongruenceDag`, `DagEmbed`, `DagLand`, `CertifiedGate.withFallback`).
+3. **Abstract-interpretation PCC** (`AiPcc` reduced-product join-point invariants discharging `RefinesOn.guard_intro`).
+4. **Wide-SIMD algebraic/basis certificates** (`F2Simd` unit-basis & $\mathbb{F}_2$-linear checks with `0 bv_decide`).
+5. **Reference-proved replacements** (`@[csimp]` equations and compiler internal fusion theorems such as `ppModule` accumulator fusion).
+6. **Pass & strategy compositions** (`optimizeModule_modRefinesOn_own`, certified DAG strategy composition [#262](https://github.com/lfglabs-dev/lean-native/pull/262)).
+
+### `G3` — Hardware Targets and Executed Artifact Verification
+Consolidate CPU (`x86-64`, `AArch64`, `RISC-V`, `LLVM`), GPU (`CUDA PTX`, `AMDGPU .hsaco`, `Apple Metal`, `SPIR-V .spv`), accelerator (`StableHLO TPU`), and freestanding MCU (`thumbv6m`, `thumbv8m.main`, `riscv32imac`) backends. Every target is tracked across 8 explicit assurance dimensions in [`VERIFICATION.md`](VERIFICATION.md) and `observatory/`: implemented lowering, compilation, simulator/interpreter execution, real hardware execution, differential testing, formal semantic evidence, binary/artifact validation, and remaining external assumptions.
+
+### `G4` — Reproducible Benchmark Laboratory
+Maintain `benchmarks/lab/` (`run_bench.py`) capturing hardware/OS/toolchain metadata, pinned git SHAs, `N >= 11` interleaved A/A noise controls and A/B comparisons, and separate measurements of compilation time, runtime, peak RSS memory, code size, output digest correctness, and certificate-checking overhead ([`BENCHMARKING.md`](BENCHMARKING.md)).
+
+### `G5` — Proof and Verification Observatory
+Maintain `observatory/` (`collect_observatory.py`) deriving machine-readable (`verification_observatory.json`) and human-readable (`observatory/REPORT.md`) coverage directly from repository code, `AxiomAudit.lean`, `TRUSTED.md`, `SPEC_CARDS/`, `verification/continuity/report.py`, and bridge sync checks — with explicit denominators and visible unsupported/unverified regions ([`VERIFICATION.md`](VERIFICATION.md)).
+
+### `G6` — Public Performance and Verification Dashboard
+Generate a static, zero-database, repository-integrated site (`site/`) consuming versioned JSON artifacts from `observatory/`, `benchmarks/lab/results/`, and `registry/` so every displayed claim links directly to a git revision, workload, environment, and reproduction command.
+
+### `G7` — Open Contribution and Autonomous Agent Framework
+Publish self-contained, path-isolated tasks (`ROADMAP.md`, `registry/tasks/`, [`AGENT_CONTRIBUTING.md`](AGENT_CONTRIBUTING.md)) with frozen contracts, reference implementations, allowed/prohibited paths, positive/negative test obligations, and reproduction commands — validated end-to-end by independent child agents working solely from published repository documentation.
+
+### `G8` — Autonomous Optimization Discovery and Evaluation
+Run untrusted bottleneck discovery, missed-rewrite analysis, and candidate generation outside the compiler TCB, feeding candidates through `FastCheck` -> pure-kernel proof / `CertifiedGate` check -> independent `benchmarks/lab/` `N >= 11` measurement -> three-model governance review -> production promotion or retained research rejection ([`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md)).
+
+### `G9` — Optimization Research Registry
+Maintain `registry/` (`schemas/`, `tasks/`, `workloads/`, `optimizations/`, `candidates/`, `validate_registry.py`) linking observed performance/verification gaps to prioritized tasks, separating unverified hypotheses from measured results, and preserving both promoted wins and rejected negative results.
+
+---
+
+## 5. Delivery Milestones (`M0`–`M5`)
+
+| Milestone | Scope | Required Acceptance Evidence |
+| :--- | :--- | :--- |
+| **`M0` — Transition & Stabilization** | Inventory active missions/worktrees, preserve vulnerable work, map commitments, maintain Wave Next-1..5 integration pipeline. | Wave Next-1 (`#275`) merged & VM released; Waves Next-2..5 active/landed under full gates; transition matrix published. |
+| **`M1` — Shared Program Foundation** | Reviewed `ROADMAP.md` + `docs/*.md` + `docs/DECISIONS/`; `registry/` schemas & validator; `observatory/` collector; `benchmarks/lab/` harness & baseline receipts. | Docs, `registry/`, `observatory/`, and `benchmarks/lab/` reviewed under governance quorum, passing `--self-test` and CI on `main`. |
+| **`M2` — First Complete Vertical Slice** | Real workload -> observed bottleneck -> frozen task in `registry/tasks/` -> independent untrusted candidate -> pure-kernel semantic proof -> independent `N >= 11` benchmark -> 3-model governance review -> promotion or documented rejection. | Merged candidate (or retained rejection receipt) with updated `registry/candidates/`, `benchmarks/lab/results/`, and `observatory/` evidence on `main`. |
+| **`M3` — Operational Research Platform** | Multiple optimization families, multiple real workloads, repeatable contributor onboarding from published task specs, and static public dashboard (`site/`). | `>= 2` distinct optimization families evaluated end-to-end; `site/build_site.py --self-test` generating verified static dashboard from committed evidence. |
+| **`M4` — Expanded Verification & Hardware Coverage** | Waves Next-2..5 integrated into `observatory/`; tighter `TRUST_RATCHET`; stronger source-to-artifact composition and measured workload gains. | Merged multi-vendor GPU/ISA translation-validation waves + updated capability matrix and `report.py --require-l3` passing on `main`. |
+| **`M5` — Continuous Autonomous Improvement** | Ongoing bottleneck discovery, transparent registry reprioritization, competing independent candidates, automated evidence refresh, and regression tracking. | Repeatable discovery-to-governance cycle operating cleanly on `main` with zero TCB expansion. |
