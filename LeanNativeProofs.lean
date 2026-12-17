@@ -80,3 +80,6 @@ import LeanNative.Semantics.MultiIsaReloc
 import LeanNative.Proofs.Continuity.MultiIsaCFGTV
 import LeanNative.Proofs.AxiomAudit
 import LeanNative.Proofs.Dataflow.ScheduleSoundness
+import LeanNative.Proofs.Dataflow.ProgressiveSoundness
+import LeanNative.Proofs.Dataflow.TiledMatmulSoundness
+import LeanNative.Proofs.Dataflow.GPUBridgeSoundness

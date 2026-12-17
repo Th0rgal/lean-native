@@ -2,6 +2,9 @@ import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 import LeanNative.Dataflow.Extract
 import LeanNative.Dataflow.Lower
+import LeanNative.Dataflow.Progressive
+import LeanNative.Dataflow.TiledMatmul
+import LeanNative.Dataflow.GPUBridge
 import LeanNative.IR.LCNFIngest
 import LeanNative.Transform.Pipeline
 import LeanNative.Backend.TargetIR

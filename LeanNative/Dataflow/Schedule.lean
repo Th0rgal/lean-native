@@ -10,6 +10,7 @@ inductive Schedule where
   | parChunked (workers : Nat)
   | treeReduce (workers : Nat)
   | gpuGrid (blockSize : Nat)
+  | parTasks (left right : Schedule)
   deriving DecidableEq, Repr
 
 structure AlgebraicFacts where
@@ -29,7 +30,10 @@ def proposeSchedule (p : DataflowPlan) (h : HardwareProfile) : Schedule :=
 def checkScheduleLegal (p : DataflowPlan) (facts : AlgebraicFacts) (s : Schedule) : Bool :=
   match p, s with
   | _, .seq => true
-  | .fusedMapReduce _ _ _ op, .parChunked w => 1 ≤ w && w ≤ maxWorkers && (facts.lookup op).isSome
+  | .fusedMapReduce _ _ _ op, .parChunked w
+  | .fusedMapReduce _ _ _ op, .treeReduce w
+  | .prefixScan _ _ op, .parChunked w => 1 ≤ w && w ≤ maxWorkers && (facts.lookup op).isSome
+  | .taskPair l r, .parTasks a b => checkScheduleLegal l facts a && checkScheduleLegal r facts b
   | _, _ => false
 
 def gate (p : DataflowPlan) (facts : AlgebraicFacts) : Transform.CertifiedGate Schedule Unit :=

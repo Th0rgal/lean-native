@@ -125,6 +125,12 @@ host CPU hardware.
 
 ## Not trusted
 
+`benchmarks/g10_progressive.c`, 117 lines
+
+Standalone OpenMP benchmark compiled by `benchmarks/g10_progressive_bench.py`.
+Only the measurements rely on GCC, OpenMP and the host clock. The driver checks
+native results against serial computations and a Lean affine fixture.
+
 `runtime/lean_native_par_rt.c`, 81 lines
 
 Standalone G10 measurement driver, compiled only by `benchmarks/g10_scaling.py`.
