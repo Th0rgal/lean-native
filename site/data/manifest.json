@@ -118,7 +118,7 @@
     {
       "kind": "registry",
       "path": "registry/optimizations/OPT-DATAFLOW-PAR-REDUCE.json",
-      "sha256": "d9aefc807df4f9faeb56563448936bd151ce4f5184e76c275a57d8d0f846d120"
+      "sha256": "0eac15f3cc8da41e6ad3d71d9a77b6edf6db3e71d78f48e0d29547bb8f942e21"
     },
     {
       "kind": "registry",
