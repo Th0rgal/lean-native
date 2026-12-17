@@ -1,0 +1,63 @@
+{
+  "schema": "lean-native.benchmark_result.v1",
+  "id": "BENCH-HASH-XXH64-001",
+  "workload": "WL-HASH-XXH64",
+  "candidate": "CAND-HIST-XXH64-CSIMP-001",
+  "optimizations": [
+    "OPT-CSIMP-DOGFOOD"
+  ],
+  "protocol": {
+    "runs": 11,
+    "aa_pairs": 11,
+    "ab_pairs": 11,
+    "ab_order": "alternating (even rounds ref first)",
+    "warmup_pairs": 1,
+    "command": "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+  },
+  "environment": {
+    "lean": "4.36.0 (611c117bfaf7)",
+    "leanc": "clang 23.1.1",
+    "cpu": "Intel Core i7-7700 @ 3.60GHz (Skylake, 8 threads)",
+    "kernel": "Linux 6.8.0-147-generic",
+    "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc"
+  },
+  "metrics": {
+    "aa_ref1_median_ns": 59479498,
+    "aa_ref2_median_ns": 59785127,
+    "aa_spread_permille": 5,
+    "ab_ref_median_ns": 60277423,
+    "ab_opt_median_ns": 30413350,
+    "ab_gain_permille": 495,
+    "speedup_x1000": 1981
+  },
+  "correctness": {
+    "work_units": 12288,
+    "digest": 14426894524807665714,
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true
+  },
+  "gate": {
+    "name": "benchmarkGate",
+    "runs_at_least_11": true,
+    "error_count_zero": true,
+    "work_units_digest_matched": true,
+    "ab_gain_positive": true,
+    "ab_gain_at_least_double_aa_spread": true,
+    "passed": true
+  },
+  "evidence": {
+    "source": "benchmarks/Wave3Dogfood/receipts.json",
+    "receipt": "BENCH-HASH-XXH64-001",
+    "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc"
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/**"
+    ]
+  }
+}

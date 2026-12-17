@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lean-native.benchmark_result.v1",
+  "title": "LeanNative benchmark result",
+  "description": "One measured A/B comparison of a candidate against its reference, following LeanNative/Driver/Optimize.lean benchmarkGate. Hypotheses are never stored here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "workload",
+    "candidate",
+    "protocol",
+    "environment",
+    "metrics",
+    "correctness",
+    "gate",
+    "evidence",
+    "owner_paths"
+  ],
+  "properties": {
+    "schema": {
+      "const": "lean-native.benchmark_result.v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^BENCH-[A-Z0-9-]+$"
+    },
+    "workload": {
+      "type": "string",
+      "pattern": "^WL-[A-Z0-9-]+$"
+    },
+    "candidate": {
+      "type": "string",
+      "pattern": "^CAND-[A-Z0-9-]+$"
+    },
+    "optimizations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^OPT-[A-Z0-9-]+$"
+      }
+    },
+    "protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runs",
+        "aa_pairs",
+        "ab_pairs",
+        "ab_order",
+        "warmup_pairs",
+        "command"
+      ],
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "minimum": 11
+        },
+        "aa_pairs": {
+          "type": "integer",
+          "minimum": 11
+        },
+        "ab_pairs": {
+          "type": "integer",
+          "minimum": 11
+        },
+        "ab_order": {
+          "type": "string",
+          "minLength": 1
+        },
+        "warmup_pairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lean",
+        "leanc",
+        "cpu",
+        "kernel",
+        "base_commit"
+      ],
+      "properties": {
+        "lean": {
+          "type": "string",
+          "minLength": 1
+        },
+        "leanc": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cpu": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kernel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "aa_ref1_median_ns",
+        "aa_ref2_median_ns",
+        "aa_spread_permille",
+        "ab_ref_median_ns",
+        "ab_opt_median_ns",
+        "ab_gain_permille",
+        "speedup_x1000"
+      ],
+      "properties": {
+        "aa_ref1_median_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "aa_ref2_median_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "aa_spread_permille": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ab_ref_median_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ab_opt_median_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ab_gain_permille": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "speedup_x1000": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "correctness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "work_units",
+        "digest",
+        "error_count",
+        "work_units_matched",
+        "digests_matched"
+      ],
+      "properties": {
+        "work_units": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "digest": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "work_units_matched": {
+          "type": "boolean"
+        },
+        "digests_matched": {
+          "type": "boolean"
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "runs_at_least_11",
+        "error_count_zero",
+        "work_units_digest_matched",
+        "ab_gain_positive",
+        "ab_gain_at_least_double_aa_spread",
+        "passed"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runs_at_least_11": {
+          "type": "boolean"
+        },
+        "error_count_zero": {
+          "type": "boolean"
+        },
+        "work_units_digest_matched": {
+          "type": "boolean"
+        },
+        "ab_gain_positive": {
+          "type": "boolean"
+        },
+        "ab_gain_at_least_double_aa_spread": {
+          "type": "boolean"
+        },
+        "passed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "receipt"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "receipt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "base_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        }
+      }
+    },
+    "superseded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note"
+      ],
+      "properties": {
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "owner_paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowed",
+        "prohibited"
+      ],
+      "properties": {
+        "allowed": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "prohibited": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

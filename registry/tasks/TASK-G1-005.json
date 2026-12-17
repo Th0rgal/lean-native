@@ -1,0 +1,63 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G1-005",
+  "title": "Wave3Dogfood @[csimp] AxiomAudit target integration",
+  "status": "open",
+  "goal": "Bring the dogfood `@[csimp]` theorem cones into AxiomAudit's pure-kernel inventory and a reproducible target, so `Xxh64Slice`, `JsonTape`, and `SdfLayout` proofs are audited and re-measured with matching work_units/digests against the current HEAD.",
+  "contract": {
+    "statement": "Every `@[csimp]` theorem listed in benchmarks/Wave3Dogfood/receipts.json is audited with axioms `[propext, Classical.choice, Quot.sound]` and 0 sorryAx/native_decide/trustCompiler/bv_decide; a recorded receipt with base_commit at the task head passes benchmarkGate on all three targets.",
+    "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "contract_ceiling": "L1"
+  },
+  "target_optimizations": [
+    "OPT-CSIMP-DOGFOOD"
+  ],
+  "workloads": [
+    "WL-HASH-XXH64",
+    "WL-CODEC-JSONTAPE",
+    "WL-UI-SDF"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 5,
+    "workload_frequency_1_5": 4,
+    "verification_tractability_1_5": 5,
+    "implementation_simplicity_1_5": 4,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.75,
+    "priority_score": 3.3
+  },
+  "allowed_paths": [
+    "lakefile.lean",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "benchmarks/Wave3Dogfood/*.lean",
+    "benchmarks/Wave3Dogfood/README.md",
+    "benchmarks/Wave3Dogfood/receipts.json"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "scripts/**",
+    "LeanNative/Semantics/**",
+    "LeanNative/Backend/LLVMAst/Parse.lean"
+  ],
+  "rejection_tests": [
+    "a CSIMP proof depending on sorryAx or native_decide is rejected by the audit",
+    "a forged digest mismatch fails benchmarkGate",
+    "a stale receipt (base_commit older than task head) is rejected"
+  ],
+  "fallback": "the existing receipts (base_commit 95f5ca9608d0d9904e58d7c761e6820519228bcc) remain the only accepted evidence until a fresh receipt passes",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Proofs.AxiomAudit",
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  },
+  "independent_consumer_check": "a consumer replays the runner and checks work_units/digest match the recorded values (12288/14426894524807665714, 81920/13948681426310292037, 976096/16670035283432416697) and AxiomAudit reports only the three pure axioms",
+  "acceptance": {
+    "criteria": [
+      "dogfood theorems registered and audited",
+      "fresh receipts pass benchmarkGate with N >= 11",
+      "no TRUSTED.md change"
+    ],
+    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-COMPILER-PPMODULE",
+  "name": "LLVMAst.PP.ppModule printer round-trip workload",
+  "domain": "compiler",
+  "status": "proposed",
+  "description": "LLVM AST pretty-printer `LeanNative.Backend.LLVMAst.PP.ppModule` (LLVMAst/PP.lean:430) over a fixed `LLVMModule` fixture, with the round-trip contract `parseModule (PP.ppModule m) = some m` for `WellFormed m` (`ModuleRoundtripProofs.ppModule_roundtrip`, line ~3645) and the fail-closed self-check in `LLVMLower.lean:985`. Correctness digest is the serialized round-trip module hash; timing compares an O(N) accumulator-fused `ppModule` candidate against the shipped printer.",
+  "inputs": {
+    "source": "LeanNative/Backend/LLVMAst/PP.lean",
+    "generator": "deterministic LLVMModule fixture built in Lean (e.g. SipMain / Wave3 emitters); no fixture binary is committed yet",
+    "pinned": true,
+    "pinned_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d"
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 900
+  },
+  "correctness": {
+    "work_units": 1,
+    "digest": 0,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "PP.ppModule (shipped) vs O(N) accumulator-fused candidate"
+  },
+  "hardware_targets": [
+    "x86_64"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest",
+    "compile_time_ms"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 3,
+    "rationale": "PP runs on every emitted LLVM module in the continuity slice and hybrid builds; module sizes are moderate."
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/Backend/LLVMAst/PP.lean",
+      "LeanNative/Backend/LLVMAst/Parse.lean",
+      "LeanNative/Proofs/LLVMAst/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Backend.LLVMAst.PP",
+      "lake env lean LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean"
+    ]
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-PASS-INLINECASES",
+  "name": "InlineCases pass (cases-of-ctor/lit folding + DAG call-cone inlining)",
+  "category": "transform_pass",
+  "status": "landed",
+  "summary": "Folds `cases` over known constructors/literals in the LNIR0 function entry and inlines non-recursive internal call cones with a disjoint variable prefix, depth budget and join-point renaming (`shiftVarsAndJps`, `retJp`).",
+  "source": {
+    "files": [
+      "LeanNative/Transform/InlineCases.lean",
+      "LeanNative/Transform/Pipeline.lean"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "InlineCases.runModule",
+        "file": "LeanNative/Transform/InlineCases.lean",
+        "line": 372
+      },
+      {
+        "symbol": "defaultPasses",
+        "file": "LeanNative/Transform/Pipeline.lean",
+        "line": 50
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "LeanNative/Proofs/Passes/InlRcFree.lean",
+      "LeanNative/Proofs/Passes/InlComp.lean",
+      "LeanNative/Proofs/Passes/InlineDanglingReject.lean",
+      "LeanNative/Proofs/Passes/InlineDupReject.lean",
+      "LeanNative/Proofs/Passes/PipelineRefines.lean"
+    ],
+    "main_theorem": "LeanNative.Proofs.Passes.InlOwn.inlineCases_modRefines_rcFree",
+    "theorem_file": "LeanNative/Proofs/Passes/InlRcFree.lean",
+    "theorem_line": 105,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "Pass 1 of defaultPasses; conditional `passSound` with duplicate/dangling rejection witnesses. Module refinement is discharged in `optimizeModule_refines` under `ModRefines ext AdmI m (InlineCases.runModule m)`."
+  },
+  "verification_level": {
+    "pass_soundness": "refines_on",
+    "continuity_level": "not_applicable",
+    "scope": "Conditional module refinement (`inlineCases_modRefines_rcFree` on `RcFree` modules with unique declaration names, `InlOwn.inline_modRefinesOn_own` in `InlOwnOwn5.lean:48`, and `InlOwn.optimizeModule_modRefinesOn_own` in `InlComp.lean:78` proving `ModRefinesOn (· ∈ S)` under explicit `ExtOracle` and ownership-admission hypotheses); `pipeModule_inlineId` witnesses identity on the benchmark module."
+  },
+  "trusted_base_delta": {
+    "kind": "zero",
+    "description": "Pure LNIR0-to-LNIR0 transform; no new TCB entry."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Exposing call-cone bodies and folding `cases` on known constructors/literals removes constructor projections, branch overhead and closure call overhead in hot cones such as HotPoly and PP.",
+    "confidence_0_1": 0.6,
+    "basis": "Structural reduction of LNIR0 allocation/case nodes; no standalone workload measurement recorded for this pass alone."
+  },
+  "measured_results": {
+    "measured": false,
+    "records": [],
+    "note": "Not measured in isolation in this repository; the Wave 3 receipts measure whole-kernel `@[csimp]` replacements at the source level, not the LNIR0 pass."
+  },
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-COMPILER-PPMODULE"
+  ],
+  "related_tasks": [],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/Transform/InlineCases.lean",
+      "LeanNative/Proofs/Passes/Inl*.lean"
+    ]
+  },
+  "fallback": "Pass is a total function on `Module`; an ill-formed candidate simply produces no rewrite. The pipeline has no per-pass fallback because refinement is proved for every module satisfying the pipeline hypotheses.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Transform.InlineCases",
+      "lake env lean LeanNative/Proofs/Passes/InlRcFree.lean"
+    ]
+  }
+}

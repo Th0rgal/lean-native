@@ -1,0 +1,65 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G6-009",
+  "title": "Static zero-database public performance and verification dashboard",
+  "status": "open",
+  "goal": "Build a deterministic, stdlib-only static HTML/SVG dashboard generator under site/** consuming versioned JSON evidence from observatory/evidence/verification_observatory.json, benchmarks/lab/results/*.json, and registry/** without creating a competing source of truth or hiding unverified/unmeasured states.",
+  "contract": {
+    "statement": "Every displayed metric, theorem count, capability cell, and candidate outcome links directly to its pinned git revision, hardware environment, and versioned repository JSON artifact; unverified, conditional, unsupported, and unmeasured states are rendered with distinct visual badges and never summed into composite percentages.",
+    "frozen_revision": "b0d32bc8754f4982c6f6bda44d9a2096a4869e87",
+    "contract_ceiling": "L1"
+  },
+  "target_optimizations": [
+    "OPT-DAG-LAND",
+    "OPT-CSIMP-DOGFOOD"
+  ],
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-HASH-XXH64",
+    "WL-CODEC-JSONTAPE",
+    "WL-UI-SDF",
+    "WL-CRYPTO-SIPROUND"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 3,
+    "workload_frequency_1_5": 4,
+    "verification_tractability_1_5": 5,
+    "implementation_simplicity_1_5": 4,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.75,
+    "priority_score": 3.0
+  },
+  "allowed_paths": [
+    "site/**"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "LeanNative/**",
+    "registry/**",
+    "observatory/**",
+    "benchmarks/**",
+    "scripts/**",
+    ".github/**"
+  ],
+  "rejection_tests": [
+    "mutating an upstream JSON value without regenerating site/ causes --check to fail closed",
+    "injecting a composite end-to-end verification percentage or hiding an unverified region is rejected by --self-test",
+    "any private machine UUID, local absolute path, or external CDN/script dependency is rejected by --self-test"
+  ],
+  "fallback": "static offline HTML/SVG tables degrade gracefully to explicit not-yet-merged placeholders when optional evidence files are absent",
+  "reproduction": {
+    "commands": [
+      "python3 site/build_site.py --self-test",
+      "python3 site/build_site.py --check"
+    ]
+  },
+  "independent_consumer_check": "opening site/index.html offline verifies every figure matches registry/**, observatory/evidence/verification_observatory.json, and benchmarks/lab/results/*.json byte-for-byte with zero external network requests",
+  "acceptance": {
+    "criteria": [
+      "stdlib-only deterministic generator with --self-test, --write, and --check",
+      "zero external JS/CSS CDN dependencies and zero private machine identifiers",
+      "explicit provenance links and honest distinction between verified, conditional, unsupported, and unmeasured states"
+    ],
+    "benchmark_protocol": "Not an optimization candidate; generator self-test and deterministic rebuild must complete in < 5s offline"
+  }
+}

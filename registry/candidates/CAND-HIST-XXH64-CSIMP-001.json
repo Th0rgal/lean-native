@@ -1,0 +1,67 @@
+{
+  "schema": "lean-native.candidate_record.v1",
+  "id": "CAND-HIST-XXH64-CSIMP-001",
+  "name": "xxh64Slice_csimp fast replacement (PR #43)",
+  "status": "promoted",
+  "workload": "WL-HASH-XXH64",
+  "optimizations": [
+    "OPT-CSIMP-DOGFOOD"
+  ],
+  "provenance": {
+    "source_repository": "Th0rgal/lean-native",
+    "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc",
+    "pr": "https://github.com/Th0rgal/lean-native/pull/43",
+    "evidence": [
+      "benchmarks/Wave3Dogfood/receipts.json",
+      "benchmarks/Wave3Dogfood/Xxh64Slice.lean"
+    ],
+    "kernel": "LeanSys.Hash.xxh64Slice",
+    "target": "Xxh64Slice"
+  },
+  "candidate_contract": {
+    "statement": "Wave3Dogfood.Xxh64.xxh64Slice_csimp : @xxh64Slice = @xxh64SliceFast (pure-kernel csimp equation against the verbatim shipped kernel)",
+    "proofs": [
+      "Wave3Dogfood.Xxh64.xxh64Slice_csimp",
+      "Wave3Dogfood.Xxh64.mixBlocksU_eq",
+      "Wave3Dogfood.Xxh64.readWord64U_eq",
+      "Wave3Dogfood.Xxh64.mixWordsFast_eq",
+      "Wave3Dogfood.Xxh64.xxh64Slice_eq_fast"
+    ],
+    "replacement": "xxh64SliceFast (32-byte block loop on USize offsets with proof-indexed ByteArray.uget loads)",
+    "reference": "xxh64Slice (verbatim shipped LeanSys.Hash.xxh64Slice, Th0rgal/lean-sys@661b5c7097b1cab7c5683a7329e7e49c6e886dc2 LeanSys/Hash.lean:51-82)"
+  },
+  "hypothesis_expected_impact": {
+    "statement": "Removing per-byte bounds tests and Nat arithmetic from the 32-byte block hot loop should roughly halve wall time.",
+    "confidence_0_1": 0.8,
+    "basis": "Prior receipts on the same kernel; hypothesis stated before the recorded A/B run."
+  },
+  "measured_results": {
+    "measured": true,
+    "benchmark_results": [
+      "BENCH-HASH-XXH64-001"
+    ],
+    "note": "Measured speedup 1.981x (ab_gain_permille 495 vs aa_spread 5) at base_commit 95f5ca9608d0d9904e58d7c761e6820519228bcc."
+  },
+  "decisions": [
+    {
+      "date": "2026-12-10",
+      "decision": "promote",
+      "reason": "benchmarkGate passed: 11 A/A + 11 alternating A/B pairs, error_count 0, matching work_units/digest, gain 495 permille vs spread 5 permille",
+      "evidence": "BENCH-HASH-XXH64-001"
+    }
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  }
+}

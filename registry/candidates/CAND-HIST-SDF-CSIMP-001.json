@@ -1,0 +1,65 @@
+{
+  "schema": "lean-native.candidate_record.v1",
+  "id": "CAND-HIST-SDF-CSIMP-001",
+  "name": "SdfLayout csimp fast replacement (PR #43)",
+  "status": "promoted",
+  "workload": "WL-UI-SDF",
+  "optimizations": [
+    "OPT-CSIMP-DOGFOOD"
+  ],
+  "provenance": {
+    "source_repository": "Th0rgal/lean-native",
+    "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc",
+    "pr": "https://github.com/Th0rgal/lean-native/pull/43",
+    "evidence": [
+      "benchmarks/Wave3Dogfood/receipts.json",
+      "benchmarks/Wave3Dogfood/SdfLayout.lean"
+    ],
+    "kernel": "LeanUI.Vulkan.sdfRoundedRect16",
+    "target": "SdfLayout"
+  },
+  "candidate_contract": {
+    "statement": "Wave3Dogfood.Sdf.sdfRoundedRect16_csimp : @sdfRoundedRect16Ref = @sdfRoundedRect16Opt (skips 64-step isqrt when one clamped axis distance is 0; exactness via isqrt_mul_self)",
+    "proofs": [
+      "Wave3Dogfood.Sdf.sdfRoundedRect16_csimp",
+      "Wave3Dogfood.Sdf.isqrt_mul_self",
+      "Wave3Dogfood.Sdf.outLenFast_eq"
+    ],
+    "replacement": "sdfRoundedRect16Opt (fast path without isqrt)",
+    "reference": "sdfRoundedRect16Ref (verbatim shipped LeanUI.Vulkan.sdfRoundedRect16)"
+  },
+  "hypothesis_expected_impact": {
+    "statement": "Skipping the 64-step isqrt on the zero-axis fast path should reduce layout time by roughly a third on rectangle-heavy UI layouts.",
+    "confidence_0_1": 0.65,
+    "basis": "Axis-clamped SDF geometry hits the zero-axis case frequently."
+  },
+  "measured_results": {
+    "measured": true,
+    "benchmark_results": [
+      "BENCH-UI-SDF-001"
+    ],
+    "note": "1.614x (gain 380 permille vs spread 1)."
+  },
+  "decisions": [
+    {
+      "date": "2026-12-10",
+      "decision": "promote",
+      "reason": "benchmarkGate passed (11 A/A + 11 alternating A/B, error_count 0, work_units/digest matched, gain 380 permille >= 2*1)",
+      "evidence": "BENCH-UI-SDF-001"
+    }
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  }
+}

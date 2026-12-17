@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lean-native.verification_coverage.v1",
+  "title": "LeanNative verification coverage",
+  "description": "Verified coverage of the current source tree across continuity levels, proof layers and hardware targets, with an explicit gap ledger. Pure-kernel theorem counts and planned-only flags are separated from executed artifact evidence. Hypotheses and expected-impact claims are kept separate from measured_results; a confidence-0 candidate must not carry positive measured results and a candidate whose benchmark gate failed must not be promoted.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "scope",
+    "evidence_kind",
+    "planned_only",
+    "continuity_contract",
+    "proof_layers",
+    "hardware_targets",
+    "gaps",
+    "regeneration",
+    "supports"
+  ],
+  "properties": {
+    "schema": {
+      "const": "lean-native.verification_coverage.v1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^COV-[A-Z0-9-]+$"
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidence_kind": {
+      "type": "string",
+      "minLength": 1
+    },
+    "planned_only": {
+      "type": "boolean"
+    },
+    "continuity_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "reviewed_base",
+        "trusted_contract",
+        "source_inventory_sha256",
+        "axiom_audit_pure_theorem_count"
+      ],
+      "properties": {
+        "schema": {
+          "const": "continuity.v3"
+        },
+        "reviewed_base": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "trusted_contract": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "source_inventory_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "axiom_audit_pure_theorem_count": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "proof_layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "level",
+          "mechanism",
+          "observed",
+          "contract_ceiling"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "level": {
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3",
+              "L4"
+            ]
+          },
+          "mechanism": {
+            "type": "string",
+            "minLength": 1
+          },
+          "observed": {
+            "type": "boolean"
+          },
+          "contract_ceiling": {
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3",
+              "L4"
+            ]
+          }
+        }
+      }
+    },
+    "hardware_targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "arch",
+          "status",
+          "proof_mechanism",
+          "checked_artifact",
+          "simd_capability",
+          "lowering_supported",
+          "verification_level",
+          "evidence",
+          "notes"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "arch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "enum": [
+              "supported",
+              "partial",
+              "planned",
+              "unsupported"
+            ]
+          },
+          "proof_mechanism": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checked_artifact": {
+            "type": "boolean"
+          },
+          "simd_capability": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lowering_supported": {
+            "type": "boolean"
+          },
+          "verification_level": {
+            "enum": [
+              "L0",
+              "L1",
+              "L2",
+              "L3",
+              "L4"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "current_level",
+          "target_level",
+          "blocking_tcb",
+          "summary",
+          "closure_criteria"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "current_level": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target_level": {
+            "type": "string",
+            "minLength": 1
+          },
+          "blocking_tcb": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "closure_criteria": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "regeneration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commands",
+        "inputs"
+      ],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "inputs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "supports": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "execution",
+          "model",
+          "composition",
+          "artifact_validation"
+        ]
+      }
+    }
+  }
+}

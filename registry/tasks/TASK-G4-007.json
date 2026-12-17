@@ -1,0 +1,62 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G4-007",
+  "title": "Allocation and RC stress benchmark suite",
+  "status": "open",
+  "goal": "Add a deterministic allocation/RC stress workload (many small boxed scalars, tuples, short-lived constructors and borrows) with work_units/digest output, so UnboxScalarTuple and PerceusReuse (reuse/cancel) can be measured with benchmarkGate instead of only proved.",
+  "contract": {
+    "statement": "The workload prints `<work_units> <error_count> <digest>` with error_count = 0 on every run; 11 A/A and 11 alternating A/B pairs meet benchmarkGate for the default four-pass pipeline vs the reference cone; allocations and RC operations are reported alongside wall time.",
+    "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [
+    "OPT-PASS-UNBOXTUPLE",
+    "OPT-PASS-PERCEUSREUSE"
+  ],
+  "workloads": [],
+  "priority_model": {
+    "measured_potential_1_5": 4,
+    "workload_frequency_1_5": 4,
+    "verification_tractability_1_5": 3,
+    "implementation_simplicity_1_5": 4,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.5,
+    "priority_score": 1.9
+  },
+  "allowed_paths": [
+    "benchmarks/workloads/AllocRcBench.lean",
+    "LeanNative/Tests/AllocRcBenchTests.lean"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "benchmarks/lab/**",
+    "scripts/**",
+    ".github/**",
+    "LeanNative/Transform/PerceusReuse.lean",
+    "LeanNative/Transform/UnboxScalarTuple.lean",
+    "LeanNative/Semantics/**",
+    "LeanNative/Backend/LLVMAst/Parse.lean"
+  ],
+  "rejection_tests": [
+    "a mutated workload that silently boxes a value fails the digest check",
+    "a run reporting error_count > 0 fails the gate",
+    "a candidate measured only with compile time while runtime worsens is rejected (metrics recorded separately)"
+  ],
+  "fallback": "the existing WL-NUM-HOTPOLY fixture; no allocation claim until the new workload passes",
+  "reproduction": {
+    "commands": [
+      "lean --run benchmarks/workloads/AllocRcBench.lean",
+      "./.lake/build/bin/lean-native optimize benchmarks/workloads/AllocRcBench.lean --out-dir /tmp/alloc --runs 11"
+    ]
+  },
+  "independent_consumer_check": "a consumer runs the stress workload under the stock backend and verifies work_units/digest, memory and runtime are reported separately, and a random-seed mutant changes the digest",
+  "acceptance": {
+    "criteria": [
+      "workload committed with deterministic digest",
+      "gate receipt for the default pipeline",
+      "compile time, runtime and memory separately recorded"
+    ],
+    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+  }
+}

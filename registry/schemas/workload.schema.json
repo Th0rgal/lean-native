@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lean-native.workload.v1",
+  "title": "LeanNative workload record",
+  "description": "One benchmark workload or candidate kernel suite pinned to an input source, a measurement protocol and a deterministic work-unit/digest identity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "name",
+    "domain",
+    "status",
+    "description",
+    "inputs",
+    "protocol",
+    "correctness",
+    "hardware_targets",
+    "expected_metrics",
+    "workload_frequency_hypothesis",
+    "owner_paths",
+    "reproduction"
+  ],
+  "properties": {
+    "schema": { "const": "lean-native.workload.v1" },
+    "id": { "type": "string", "pattern": "^WL-[A-Z0-9]+-[A-Z0-9-]+$" },
+    "name": { "type": "string", "minLength": 1 },
+    "domain": {
+      "enum": ["numeric", "hashing", "codec", "ui", "crypto", "compiler", "allocation_rc", "other"]
+    },
+    "status": {
+      "enum": ["active", "proposed", "retired"]
+    },
+    "description": { "type": "string", "minLength": 1 },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "generator", "pinned"],
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "generator": { "type": "string", "minLength": 1 },
+        "pinned": { "type": "boolean" },
+        "pinned_revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+      }
+    },
+    "protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["warmup_runs", "aa_runs", "ab_runs", "interleaved", "min_runs_per_gate", "timeout_seconds"],
+      "properties": {
+        "warmup_runs": { "type": "integer", "minimum": 0 },
+        "aa_runs": { "type": "integer", "minimum": 0 },
+        "ab_runs": { "type": "integer", "minimum": 0 },
+        "interleaved": { "type": "boolean" },
+        "min_runs_per_gate": { "type": "integer", "minimum": 11 },
+        "timeout_seconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "correctness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work_units", "digest", "error_count_must_be_zero"],
+      "properties": {
+        "work_units": { "type": "integer", "minimum": 1 },
+        "digest": { "type": "integer", "minimum": 0 },
+        "error_count_must_be_zero": { "const": true },
+        "reference_kernel": { "type": "string" }
+      }
+    },
+    "hardware_targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": ["x86_64", "arm64", "riscv64", "wasm32", "gpu_ptx", "gpu_metal", "mcu_thumb", "mcu_riscv32"]
+      }
+    },
+    "expected_metrics": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "enum": ["wall_time_ns", "work_units", "digest", "compile_time_ms", "runtime_bytes", "peak_rss_bytes", "rc_operations"]
+      }
+    },
+    "workload_frequency_hypothesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["score_1_5", "rationale"],
+      "properties": {
+        "score_1_5": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "rationale": { "type": "string", "minLength": 1 }
+      }
+    },
+    "owner_paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowed", "prohibited"],
+      "properties": {
+        "allowed": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "prohibited": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "reproduction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commands"],
+      "properties": {
+        "commands": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

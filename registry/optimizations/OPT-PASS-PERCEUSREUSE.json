@@ -1,0 +1,93 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-PASS-PERCEUSREUSE",
+  "name": "PerceusReuse pass (zero-count RC elision, borrow cancellation, reuse)",
+  "category": "transform_pass",
+  "status": "landed",
+  "summary": "Elides zero-count RC operations, cancels read-only borrow pairs (`cancelReadOnlyBorrow?`), and rewrites `rcDec slot 1 (.alloc ...)` into `.reuse` when the object is unique.",
+  "source": {
+    "files": [
+      "LeanNative/Transform/PerceusReuse.lean",
+      "LeanNative/Transform/Pipeline.lean"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "PerceusReuse.runModule",
+        "file": "LeanNative/Transform/PerceusReuse.lean",
+        "line": 125
+      },
+      {
+        "symbol": "cancelReadOnlyBorrow?",
+        "file": "LeanNative/Transform/PerceusReuse.lean",
+        "line": 27
+      },
+      {
+        "symbol": "defaultPasses",
+        "file": "LeanNative/Transform/Pipeline.lean",
+        "line": 50
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "LeanNative/Proofs/Passes/PerceusPass.lean",
+      "LeanNative/Proofs/Passes/PerceusSim.lean",
+      "LeanNative/Proofs/Passes/PerceusReuseReject.lean",
+      "LeanNative/Proofs/Passes/PerceusAliasReject.lean",
+      "LeanNative/Proofs/Passes/PerceusHeapAliasReject.lean",
+      "LeanNative/Proofs/Passes/PipelineRefines.lean"
+    ],
+    "main_theorem": "LeanNative.Proofs.Passes.PerceusSim.perceus_modRefines_of_fusionFree",
+    "theorem_file": "LeanNative/Proofs/Passes/PerceusPass.lean",
+    "theorem_line": 38,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "Pass 3 of defaultPasses. `PerceusSim.perceus_modRefines_of_fusionFree` (PerceusPass.lean:38) proves module refinement on `fusionFree` modules (and composes in `InlComp.lean` under `pipeOwnAdm`); `PerceusReuseReject.perceus_reuse` (PerceusReuseReject.lean:85) is a concrete `.reuse` emission witness, while `perceus_not_passSound_liveExt`, `perceus_not_passSound_slotUnread`, and `perceus_not_passSound_anyOracle` show general `PassSound` for `.reuse` fusion does not hold without uniqueness/normality conditions."
+  },
+  "verification_level": {
+    "pass_soundness": "refines_on",
+    "continuity_level": "not_applicable",
+    "scope": "Conditional module refinement on `fusionFree` / `pipeOwnAdm`-admitted modules over the LNIR0 heap (`perceus_modRefines_of_fusionFree`), plus concrete `.reuse` rewrite witness (`PerceusReuseReject.perceus_reuse`) and negative refutations for aliasing or unnormalized oracles; general `PassSound` for arbitrary `.reuse` fusion is not claimed."
+  },
+  "trusted_base_delta": {
+    "kind": "bounded_assumption",
+    "description": "Correctness depends on the oracle-normality and uniqueness assumptions made explicit in the Perceus pass proofs; no new TCB entry."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Fusing `dec`+`alloc` into `reuse` and cancelling borrow/RC pairs reduces allocator traffic in allocation-heavy cones.",
+    "confidence_0_1": 0.55,
+    "basis": "Perceus reuse is the standard allocation-reduction mechanism; no isolated measurement exists in the registry yet."
+  },
+  "measured_results": {
+    "measured": false,
+    "records": [],
+    "note": "Requires the allocation/RC stress benchmark suite (TASK-G4-007) before a numeric claim is recorded."
+  },
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-CODEC-JSONTAPE",
+    "WL-COMPILER-PPMODULE"
+  ],
+  "related_tasks": [
+    "TASK-G4-007"
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/Transform/PerceusReuse.lean",
+      "LeanNative/Proofs/Passes/Perceus*.lean"
+    ]
+  },
+  "fallback": "No rewrite when uniqueness/borrow cancellation preconditions fail; entry falls back to the original RC sequence.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Transform.PerceusReuse",
+      "lake env lean LeanNative/Proofs/Passes/PerceusPass.lean"
+    ]
+  }
+}

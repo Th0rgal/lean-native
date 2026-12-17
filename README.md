@@ -31,14 +31,14 @@ Standalone, formally verified optimizing compiler backend for Lean 4 (`v4.36.0`)
 1. **What is `LCNF`, and who produces it?**
    `LCNF` (*Lean Compiler Normal Form*, `Lean.Compiler.LCNF`) is produced by the stock Lean 4 compiler (`lean`) after type-checking and erasing all proofs (`Prop`) and types. Every sub-expression is `let`-bound (A-Normal Form) and control flow is explicit (`cases`, join points `jp`/`jmp`). `lean-native` hooks in at `.impure` LCNF — right before Lean's stock C codegen, where boxing and reference counting are already explicit.
 2. **Why `LNIR0` sits between `LCNF` and LLVM**:
-   `lean-native` ingests `.impure` LCNF 1-to-1 (`0 partial`) into **`LNIR0`**, a clean-room 12-constructor ANF intermediate representation (`scalars`, `HeapObj`, `alloc`/`reuse`, `rcInc`/`rcDec`, `call`, `cases`, scoped `jp`/`jmp`, pre-mutation `guard cond fast refFallback`):
+   `lean-native` ingests `.impure` LCNF 1-to-1 (`0 partial`) into **`LNIR0`**, a clean-room 13-constructor ANF intermediate representation (`letLit`, `letOp`, `alloc`/`reuse`, `rcInc`/`rcDec`, `call`, `cases`, scoped `jp`/`jmp`, pre-mutation `guard cond fast refFallback`, `ret`, `unreachable`):
    - **Small, provable semantics**: Proving optimizations sound against `LNIR0`'s ~110-LOC big-step `OmniEval` semantics (`+ lnir_wp`) is vastly simpler than proving passes directly on raw LLVM IR.
    - **Optimize once, lower anywhere**: Passes and kernel-checked rewrite certificates optimize `LNIR0` once, then lower to verified `LLVMAst` (`clang` for CPU/DSP targets) or directly to opt-in accelerator and freestanding ASTs.
 
 ```text
 Lean 4 source (.lean)
   └─► [stock `lean`]  Lean.Compiler.LCNF (.impure)
-        └─► [lean-native]  LNIR0  (12-constructor clean-room ANF IR)
+        └─► [lean-native]  LNIR0  (13-constructor clean-room ANF IR)
               ├─► Verified default passes (InlineCases, UnboxScalarTuple, PerceusReuse, WordPeephole)
               ├─► Formal proofs (`OmniEval` ~110 LOC + `lnir_wp` + `CutpointSim` + `RefinesOn.guard_intro`)
               ├─► Offline `lean-native optimize` (`@[csimp]` + `certs/` + `<1 ms` `FastCheck` + A/B receipts)
@@ -199,14 +199,20 @@ proves first-order kernel `Lean.Expr` (`ExprDenote`) to `x86-64` machine-byte co
 
 ### Trust boundary
 
-[`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) checks all registered theorems
-(`pureKernelTheorems`, `0 bv_decide`) — including the scalar pipeline theorems,
+[`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean) checks all registered main-package
+theorems (`pureKernelTheorems`, `0 bv_decide`) — including the scalar pipeline theorems,
 interprocedural `ObjInterproc` `ByteMem` theorems (`pipeline_lower_sim_fn_obj_calls_mem`,
-`sipRoundV1Boxed_emitted_llvm_bytemem_correct`), parsed `<lean/lean.h>` core runtime shim
-proofs (`RuntimeShimLLVMProofs`), `ppModule_roundtrip`, `ingest_sound_final`, `x86-64` and
-`RV32` Sail translation-validation theorems, and `Lachesis` CUDA barrier-safety bridge
-theorems — against the pure-kernel allowlist (`propext`, `Classical.choice`, `Quot.sound`)
-plus a direct `ConstantInfo` cone audit (`AxiomCone.auditCone`).
+`sipRoundV1Boxed_emitted_llvm_bytemem_correct` under `ObjShims oracle`), parsed `<lean/lean.h>`
+core runtime shim proofs (`RuntimeShimLLVMProofs`), `ppModule_roundtrip`, `ingest_sound_final`,
+and `x86-64` ELF translation-validation theorems — against the pure-kernel allowlist
+(`propext`, `Classical.choice`, `Quot.sound`) plus a direct `ConstantInfo` cone audit
+(`AxiomCone.auditCone`). Standalone external bridge packages (`verification/{lean-mlir,lnsym,sail-riscv,lachesis}-bridge/`)
+define their own pure-kernel `#verify_*_bridge_axioms` audits (`RV32` Official Sail, `Arm64` `LNSym`,
+`lean-mlir`, and `Lachesis` 2-lane CTA barrier safety), while Python sync/token/pin gates
+(`scripts/check_*_bridge_sync.py`) enforce byte-identical slice/AST sync in `roadmap-conformance.yml`
+and `tier1-bridges`. Deliberate negative test fixtures (such as `coneProbeAxiom` in
+`LeanNativeTests`) are line-locked in [`TRUSTED.md`](TRUSTED.md) and isolated from `LeanNative`
+and `LeanNativeProofs` by `TrustedGate` target layering.
 
 The proofs rely on the Lean 4.36.0 kernel. Producing and running a native binary outside
 ELF-validated cones also trusts the Lean front end on higher-order/polymorphic passes,

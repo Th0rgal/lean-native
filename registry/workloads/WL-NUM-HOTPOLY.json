@@ -1,0 +1,56 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-NUM-HOTPOLY",
+  "name": "Canonical hot-cone numeric loop (hotStep/hotCone)",
+  "domain": "numeric",
+  "status": "active",
+  "description": "Canonical `lean-native optimize` fixture: `hotStep` multiplies by 8 (`* 8 -> <<< 3`), adds 0 and double-XORs a constant; `hotCone` calls it inside a `@[noinline]` arithmetic cone and `runLoop` iterates 2,000,000 times mixing `0x9E3779B97F4A7C15`. Exercises all four default LNIR0 passes (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`).",
+  "inputs": {
+    "source": "benchmarks/HotPolyBenchmark.lean",
+    "generator": "deterministic constant seed acc=1, k=0x9E3779B97F4A7C15, iters=2000000",
+    "pinned": true,
+    "pinned_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d"
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 900
+  },
+  "correctness": {
+    "work_units": 2000000,
+    "digest": 10211761356198449153,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "lean-native optimize reference vs optimized cone (same source, gate in Optimize.lean)"
+  },
+  "hardware_targets": [
+    "x86_64"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest",
+    "compile_time_ms"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 4,
+    "rationale": "Initial canonical fixture for every optimize run and every pipeline paper experiment; synthetic, not drawn from downstream code."
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lake build lean-native",
+      "./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/hotpoly --runs 11"
+    ]
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G2-003",
+  "title": "WordPeephole associative and sub-cancellation rewrites",
+  "status": "open",
+  "goal": "Extend `WordPeephole` with two-step `WordFact` cancellation and reassociation rules (`(x + c1) - c1 -> x`, `(x + c1) + c2 -> x + (c1 + c2)`, `(x &&& m1) &&& m2 -> x &&& (m1 &&& m2)` across all `ScalarTy` widths), each proved as a simulation step in the normalized-oracle model.",
+  "contract": {
+    "statement": "`wordPeephole_passSound` extends to the new rules: for every `ExtOracle` with `ExtNorm`, `ModRefines` on the pass output; every new rule preserves the word fact invariant and is covered by the step simulation; `wordPeephole_not_passSound_unnormalized` still refutes the unnormalized oracle.",
+    "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [
+    "OPT-PASS-WORDPEEPHOLE"
+  ],
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-HASH-XXH64",
+    "WL-UI-SDF"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 4,
+    "workload_frequency_1_5": 5,
+    "verification_tractability_1_5": 4,
+    "implementation_simplicity_1_5": 3,
+    "maintenance_low_burden_1_5": 3,
+    "confidence_0_1": 0.55,
+    "priority_score": 2.09
+  },
+  "allowed_paths": [
+    "LeanNative/Transform/WordPeephole.lean",
+    "LeanNative/Proofs/Passes/WordPeephole*.lean",
+    "LeanNative/Tests/WordPeepholeExtTests.lean"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**",
+    "LeanNative/Transform/Pipeline.lean",
+    "LeanNative/Semantics/**",
+    "LeanNative/Backend/LLVMAst/Parse.lean"
+  ],
+  "rejection_tests": [
+    "a mutant rule `x - y -> x` is rejected by the simulation invariant",
+    "an underflowing subtraction cancellation without width proof is rejected",
+    "the unnormalized-oracle rejection theorem still holds"
+  ],
+  "fallback": "the existing rule set; any unmatched operation returns unchanged",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Transform.WordPeephole",
+      "lake env lean LeanNative/Proofs/Passes/WordPeepholePass.lean"
+    ]
+  },
+  "independent_consumer_check": "a consumer replays WL-NUM-HOTPOLY and WL-HASH-XXH64 differential runs and checks the new rules fire on HotPoly (no change in digest/errCount) and the A/B gate on WL-HASH-XXH64",
+  "acceptance": {
+    "criteria": [
+      "passSound re-proved with the new rules and registered in AxiomAudit by a separate minimal PR",
+      "each new rule has a mutant rejection",
+      "benchmark protocol recorded on the listed workloads"
+    ],
+    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+  }
+}

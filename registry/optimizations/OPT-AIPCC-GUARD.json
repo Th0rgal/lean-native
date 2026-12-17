@@ -1,0 +1,88 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-AIPCC-GUARD",
+  "name": "AiPcc guard checker (reduced-product WTO post-fixpoint PCC over jp/jmp loops)",
+  "category": "analysis_guard",
+  "status": "landed",
+  "summary": "An untrusted fixpoint solver proposes join-point invariants; the pure-kernel post-fixpoint checker `AiPcc.checkAll` walks Bourdoncle weak topological orderings and certifies them over the reduced product (`Tnum`, `WrappedInterval`, `StridedCong`, `Initialized`). `AiPccJoin.certify` turns a `JpCert` into `RefinesOn` facts that discharge redundant `LNIR0.guard` checks (shift masks `b &&& 63`, alignment, bounds) without loop unrolling or SAT.",
+  "source": {
+    "files": [
+      "LeanNative/Analysis/AiPcc.lean",
+      "LeanNative/Analysis/AiPccJoin.lean"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "postFixB",
+        "file": "LeanNative/Analysis/AiPcc.lean",
+        "line": 590
+      },
+      {
+        "symbol": "checkAll",
+        "file": "LeanNative/Analysis/AiPcc.lean",
+        "line": 628
+      },
+      {
+        "symbol": "certify",
+        "file": "LeanNative/Analysis/AiPccJoin.lean",
+        "line": 222
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "LeanNative/Proofs/Passes/AiPccProofs.lean",
+      "LeanNative/Proofs/Passes/AiPccJoinProofs.lean"
+    ],
+    "main_theorem": "LeanNative.Proofs.Passes.checkAll_sound",
+    "theorem_file": "LeanNative/Proofs/Passes/AiPccProofs.lean",
+    "theorem_line": 958,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "`postFixB_sound`, `check_sound`, `checkAll_closed`, `checkAll_guards_hold` in AiPccProofs; `ana_sound`, `certify_refines`, `certify_refines_top` in AiPccJoinProofs. `mutant_forged_invariant_rejected` refutes a forged certificate at line 630."
+  },
+  "verification_level": {
+    "pass_soundness": "checker_sound",
+    "continuity_level": "not_applicable",
+    "scope": "Soundness of the post-fixpoint checker for join-point invariants over the LNIR0 abstract domain, with forged-mutant rejection; interprocedural AiPcc is out of scope of the Wave 3 card."
+  },
+  "trusted_base_delta": {
+    "kind": "checker_only",
+    "description": "The invariant solver is untrusted; the checker is kernel-checked with 0 `bv_decide` and 0 `._unsafe_rec`."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Certifying loop invariants at jp/jmp cutpoints removes redundant guards and enables cheaper `nuw`/`nsw` emission on hot loops such as HotPoly.",
+    "confidence_0_1": 0.55,
+    "basis": "ROADMAP_V3 Wave 1b lists guard elision and shift-mask removal as the target wins; no isolated measurement recorded."
+  },
+  "measured_results": {
+    "measured": false,
+    "records": [],
+    "note": "No measured workload records guard-removal counts yet."
+  },
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-CRYPTO-SIPROUND"
+  ],
+  "related_tasks": [
+    "TASK-G5-008"
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/Analysis/AiPcc*.lean",
+      "LeanNative/Proofs/Passes/AiPcc*.lean"
+    ]
+  },
+  "fallback": "`certify` returns `none` for any candidate whose invariant fails the post-fixpoint check and the guard is kept unchanged.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Analysis.AiPcc LeanNative.Analysis.AiPccJoin",
+      "lake env lean LeanNative/Proofs/Passes/AiPccJoinProofs.lean"
+    ]
+  }
+}

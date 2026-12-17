@@ -1,0 +1,55 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-HASH-XXH64",
+  "name": "XXH64 slice kernel (LeanSys.Hash.xxh64Slice)",
+  "domain": "hashing",
+  "status": "active",
+  "description": "Wave 3 dogfood target `Xxh64Slice`: verbatim shipped `LeanSys.Hash.xxh64Slice` (Th0rgal/lean-sys@661b5c7097b1cab7c5683a7329e7e49c6e886dc2 LeanSys/Hash.lean:51-82) replaced by `xxh64SliceFast` through `xxh64Slice_csimp`; 32-byte block loop on `USize` offsets with proof-indexed `ByteArray.uget` loads.",
+  "inputs": {
+    "source": "benchmarks/Wave3Dogfood/Xxh64Slice.lean",
+    "generator": "deterministic workload in the target's own main, printing work_units, error_count, digest",
+    "pinned": true,
+    "pinned_revision": "3eeedc9161bb54eb406da90c01e60b649696ec79"
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 1800
+  },
+  "correctness": {
+    "work_units": 12288,
+    "digest": 14426894524807665714,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "xxh64Slice (verbatim shipped LeanSys.Hash.xxh64Slice)"
+  },
+  "hardware_targets": [
+    "x86_64"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest",
+    "compile_time_ms"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 4,
+    "rationale": "Hashing hot path in downstream Lean code; the receipt shows real gains on a real shipped kernel."
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  }
+}

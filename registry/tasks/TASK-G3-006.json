@@ -1,0 +1,63 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G3-006",
+  "title": "F2Simd 128/256-bit byte-shuffle and carryless-multiply kernel certificates",
+  "status": "open",
+  "goal": "Certify concrete 128/256-bit `F2Simd` byte-shuffle (`pshufb128/256`), byte-broadcast, and carryless-multiply (`clmul64`) kernels against scalar `evalPrimOp` reference specifications using `checkF2LinearBasis` / `checkF2BilinearBasis` (`0 bv_decide`), paired with permuted-lane and out-of-range index mutant refutations.",
+  "contract": {
+    "statement": "Each new `F2Simd` kernel certificate has a pure-kernel agreement theorem (`only [propext, Classical.choice, Quot.sound]`, `0 bv_decide`) against the scalar `evalPrimOp` reference; `Wave2Specs` remains untouched; a permuted-lane or out-of-range shuffle mutant is refuted.",
+    "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [],
+  "workloads": [
+    "WL-UI-SDF"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 4,
+    "workload_frequency_1_5": 4,
+    "verification_tractability_1_5": 4,
+    "implementation_simplicity_1_5": 3,
+    "maintenance_low_burden_1_5": 3,
+    "confidence_0_1": 0.55,
+    "priority_score": 1.98
+  },
+  "allowed_paths": [
+    "LeanNative/Certs/F2Simd.lean",
+    "LeanNative/Proofs/Passes/F2SimdProofs.lean",
+    "LeanNative/Proofs/SimdLoweringProofs.lean",
+    "LeanNative/Tests/F2SimdKernelTests.lean",
+    "LeanNative/Tests/Wave2CoreSimdTests.lean"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "LeanNative/Semantics/**",
+    "LeanNative/Backend/**",
+    "scripts/**",
+    ".github/**",
+    "LeanNative/CUDA/**",
+    "LeanNative/Metal/**"
+  ],
+  "rejection_tests": [
+    "a shuffle control with an out-of-range index is rejected",
+    "a clmul lane swap (swapRef) wrong on one unit vector is rejected by checkF2LinearBasis",
+    "a Lanewise op that emits vbin without the Wave2Specs contract is rejected by the agreement theorem"
+  ],
+  "fallback": "S1 portable vector lowering (existing SimdLower path) and scalar fallback",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Certs.F2Simd",
+      "lake env lean LeanNative/Proofs/Passes/F2SimdProofs.lean"
+    ]
+  },
+  "independent_consumer_check": "a consumer checks `#print axioms` on the new agreement theorems in `F2SimdProofs` and verifies an out-of-range or permuted-lane shuffle witness is rejected by `checkF2LinearBasis`",
+  "acceptance": {
+    "criteria": [
+      "pure-kernel agreement theorems (`only [propext, Classical.choice, Quot.sound]`, `0 bv_decide`) verified in F2SimdProofs (companion 1-line AxiomAudit registration in a separate Track B follow-up)",
+      "mutants refuted for permuted lane and out-of-range index",
+      "core LeanNative imports no GPU module"
+    ],
+    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+  }
+}

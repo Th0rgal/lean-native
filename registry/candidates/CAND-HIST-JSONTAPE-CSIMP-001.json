@@ -1,0 +1,64 @@
+{
+  "schema": "lean-native.candidate_record.v1",
+  "id": "CAND-HIST-JSONTAPE-CSIMP-001",
+  "name": "JsonTape csimp fast replacement (PR #43)",
+  "status": "promoted",
+  "workload": "WL-CODEC-JSONTAPE",
+  "optimizations": [
+    "OPT-CSIMP-DOGFOOD"
+  ],
+  "provenance": {
+    "source_repository": "Th0rgal/lean-native",
+    "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc",
+    "pr": "https://github.com/Th0rgal/lean-native/pull/43",
+    "evidence": [
+      "benchmarks/Wave3Dogfood/receipts.json",
+      "benchmarks/Wave3Dogfood/JsonTape.lean"
+    ],
+    "kernel": "LeanSys.Codec.JsonTape.indexJsonObject parameterized over the quoted-string scanner (indexJsonObjectWith) + scanQuotedString",
+    "target": "JsonTape"
+  },
+  "candidate_contract": {
+    "statement": "Wave3Dogfood.Json.scanJsonQuote_csimp (SWAR 8-byte quoted-string scanner replacement) and Wave3Dogfood.Json.indexJsonObject_csimp : @indexJsonObjectRef = @indexJsonObjectOpt, pure-kernel @[csimp] equations",
+    "proofs": [
+      "Wave3Dogfood.Json.scanJsonQuote_csimp",
+      "Wave3Dogfood.Json.indexJsonObject_csimp"
+    ],
+    "replacement": "indexJsonObjectOpt (SWAR scanner)",
+    "reference": "indexJsonObjectRef (shipped indexJsonObject over the byte-wise quote scan)"
+  },
+  "hypothesis_expected_impact": {
+    "statement": "Skipping 8-byte words without quote/backslash lanes should cut quote-scanning time substantially on string-heavy JSON.",
+    "confidence_0_1": 0.7,
+    "basis": "SWAR word-at-a-time reasoning on the shipped scanner."
+  },
+  "measured_results": {
+    "measured": true,
+    "benchmark_results": [
+      "BENCH-CODEC-JSONTAPE-001"
+    ],
+    "note": "1.383x vs parameterized reference (gain 277 permille vs spread 7); receipts also record 1.472x vs verbatim shipped indexJsonObject."
+  },
+  "decisions": [
+    {
+      "date": "2026-12-10",
+      "decision": "promote",
+      "reason": "benchmarkGate passed (11 A/A + 11 alternating A/B, error_count 0, work_units/digest matched, gain 277 permille >= 2*7)",
+      "evidence": "BENCH-CODEC-JSONTAPE-001"
+    }
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  }
+}
