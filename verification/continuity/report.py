@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = '483cd319a417bdd5c20866a5386c03d2be015cc9'
+BASE = 'b4aa7df51a7704424c9afeddc601687bd8157616'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -84,7 +84,7 @@ def program():
     return data
 
 
-TREE = '5de767c6b4cb831445576ef5c550375fdc21c49a669f258b0c208b78ce3cfa1b'
+TREE = '9b825e638eac980dbeb6c44bf0f28eab44285808b4ce5b41f9aea147c9ef389f'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -130,6 +130,24 @@ CONTRACTS = {
                (CONT + 'X86TranslationValidation', 'x86_linked_call_and_branch_tv_correct'),
                (CONT + 'X86TranslationValidation', 'x86_bad_reloc_mutant_refuted'),
                (CONT + 'X86TranslationValidation', 'x86_flip_cmov_mutant_refuted')],
+    # First-order kernel Lean.Expr evaluation (ExprDenote) + elaboration-time SipRound.lean ->
+    # LCNFIngest -> sipRoundRawModule lock (ExprLCNFSpecLock). Not a general Expr -> LCNF compiler
+    # soundness proof; 'front' and 'lcnf' remain L0 globally.
+    'front': [(CONT + 'ExprToLCNFContinuity', 'rotl64Sip_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'sipRoundV0_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'sipRoundV1_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'rotl32Chacha_kernel_expr_correct'),
+              (CONT + 'ExprToLCNFContinuity', 'sipRoundV1_kernel_expr_to_x86_bytes_end_to_end'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_swapped_bvar_mutant_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_wrong_const_mutant_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_overapplied_hadd_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_wrong_instance_hadd_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_bare_prop_eq_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_mismatched_binder_type_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_dec_eq_bool_on_u64_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_overapplied_beq_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_wrong_instance_beq_refuted'),
+              (CONT + 'ExprToLCNFContinuity', 'expr_wrong_instance_ofnat_refuted')],
 }
 
 # Concrete discharged instance theorems & elaboration checks for the SipRound vertical slice.
@@ -198,8 +216,9 @@ SLICE_INSTANCES = {
 # actual check, residual trust, severity and closure criterion. Edges are obligations.
 EDGES = [
     ('front', [], DRIVER, 'withElaboratedFile', 'Lean source', 'elaborated environment',
-     'Imports, options, initializers and source identity', 'runFrontend / Elab.process elaboration',
-     'frontend', 'critical', 'Bind exact source, environment and source denotation to elaborated entry.'),
+     'Imports, options, initializers and source identity',
+     'runFrontend / Elab.process elaboration + ExprDenote first-order kernel Lean.Expr eval & ExprLCNFSpecLock SipRound.lean -> LCNFIngest -> sipRoundRawModule lock (not general Expr -> LCNF soundness)',
+     'frontend', 'critical', 'Prove general Lean source / Expr -> .impure LCNF compiler soundness beyond the locked SipRound slice.'),
     ('lcnf', ['front'], INGEST, 'ingestLocalImpureModule', 'elaborated environment', 'impureExt',
      'Local declarations including generated wrappers', 'impureExt lookup + ContinuitySliceTests pin',
      'frontend', 'critical', 'Formalize Lean source-to-.impure LCNF operational semantics.'),
