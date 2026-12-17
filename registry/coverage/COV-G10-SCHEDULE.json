@@ -32,7 +32,7 @@
     {
       "name": "dataflow-runtime",
       "level": "L0",
-      "mechanism": "planned: compiler-owned `chunkBounds` (`q = n / W`, `r = n % W`) with complete ordered coverage, pairwise disjointness, single `init`, and static scalar/disjoint-buffer restriction proved in the kernel (`L2`); faithful C execution of compiler-emitted `[lo, hi)` bounds into disjoint per-worker slots is a runtime implementation assumption (`L1` differential testing, no C-to-Lean formal refinement); POSIX pthread create/join, atomic worker-team reservation serializing nested calls inline, and release/acquire publication are the documented runtime/OS TCB; no implementation exists yet",
+      "mechanism": "planned: compiler-owned `chunkBounds` (`q = n / W`, `r = n % W`) with complete ordered coverage, pairwise disjointness, single `init`, and static pure-scalar admission (excluding shared mutable `HeapObj` captures and excluding borrowed `ByteArray` slices in the initial scalar fragment; future read-only buffer kernels require parent pre-dispatch `lean_inc_ref`, read-only `const` worker slice views, and post-join `lean_dec_ref`) proved in the kernel (`L2`); faithful C execution of compiler-emitted `[lo, hi)` bounds into disjoint per-worker slots is a CPU runtime implementation assumption (`L1` differential testing, no C-to-Lean formal refinement); POSIX pthread create/join, atomic worker-team reservation serializing nested calls inline, and release/acquire publication are the documented CPU runtime/OS TCB; for GPU schedule targets (`TASK-G10-005`), host/device buffer allocation, H2D/D2H DMA transfers, driver/API launch, device synchronization, and physical GPU execution likewise remain outside the pure-kernel theorem in the external GPU runtime/driver/hardware TCB (`L1` differential/hardware receipts); no implementation exists yet",
       "observed": false,
       "contract_ceiling": "L1"
     }
@@ -89,7 +89,7 @@
       "target_level": "L2",
       "blocking_tcb": "abi",
       "summary": "No lowering from one verified dataflow/schedule to sequential LNIR0, SIMD (`F2Simd`/`SimdChoose`), multicore CPU, and `@[gpu_kernel]` targets exists.",
-      "closure_criteria": "Land `TASK-G10-004` and `TASK-G10-005`: heterogeneous lowering preserving `LNIR0.Code` at 13 constructors and GPU lowering gated by the same legality certificate."
+      "closure_criteria": "Land `TASK-G10-004` and `TASK-G10-005`: heterogeneous lowering preserving `LNIR0.Code` at 13 constructors and GPU lowering gated by the same legality certificate (`L2` schedule legality and lowered kernel correspondence only, with GPU host buffer management, H2D/D2H transfers, driver launch, and device sync explicitly outside the pure-kernel theorem as runtime/driver TCB evidenced by `L1` differential or hardware receipts)."
     },
     {
       "id": "gap-g10-measured-scaling",

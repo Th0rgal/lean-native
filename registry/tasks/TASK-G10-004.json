@@ -5,8 +5,8 @@
   "status": "blocked",
   "goal": "Lower a legal schedule from `LeanNative.Dataflow` to sequential `LNIR0` (fallback), to a multicore CPU dispatch, and to portable SIMD by delegating lane shape to `LeanNative.Backend.SimdChoose`/`SimdLower` and `F2Simd` certificates, without adding constructors to `LNIR0.Code` (still 13). Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
   "contract": {
-    "statement": "Every emitted target from one `checkScheduleLegal`-accepted schedule preserves `Dataflow.eval` under the declared laws; the SIMD lane shape chosen by `SimdChoose.chooseLanes` must agree with `SimdChoose.expectedPayoff` and the schedule's `HardwareProfile` witness, and rejection at any lowering step returns the sequential `LNIR0`.",
-    "frozen_revision": "44d5b59087017f31e78d27b225d2d3b8a8fe0808",
+    "statement": "Every emitted target from one `checkScheduleLegal`-accepted schedule preserves `Dataflow.evalPlan` under the declared laws; the SIMD lane shape chosen by `SimdChoose.chooseLanes` must agree with `SimdChoose.expectedPayoff` and the schedule's `HardwareProfile` witness, and rejection at any lowering step returns the sequential `LNIR0`.",
+    "frozen_revision": "e6feb61443199e0270ec257e7d761e482050bf81",
     "contract_ceiling": "L2"
   },
   "target_optimizations": [
@@ -55,7 +55,7 @@
   "independent_consumer_check": "a consumer compiles the `WL-PAR-SUMSQ` source on an x86-64 host and checks the sequential, multicore, and SIMD outputs share work_units/digest and that the scalar-only profile emits no vector ops",
   "acceptance": {
     "criteria": [
-      "lowering preserves `Dataflow.eval` under declared laws with `0 sorry`, `0 bv_decide`, only `propext`, `Classical.choice`, `Quot.sound`",
+      "lowering preserves `Dataflow.evalPlan` under declared laws with `0 sorry`, `0 bv_decide`, only `propext`, `Classical.choice`, `Quot.sound`",
       "lane selection delegates to `SimdChoose.chooseLanes` and `SimdChoose.expectedPayoff`",
       "`LNIR0.Code` still has exactly 13 constructors"
     ],
