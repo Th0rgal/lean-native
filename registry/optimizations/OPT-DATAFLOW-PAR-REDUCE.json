@@ -54,19 +54,19 @@
   "expected_impact_hypothesis": {
     "statement": "Chunked parallel reductions over associative integer monoids scale wall time roughly inversely with worker count until memory bandwidth or spawn overhead saturates, while reorderings of non-associative operations are rejected.",
     "confidence_0_1": 0.85,
-    "basis": "Validated on standalone Vertical Slice 1 (#288, `4ceb837`) `sumOfSquares` (`4.79x` speedup on 16 cores at `n = 16777216`, sequential fallback retained for `n <= 4096` and `u64Sub`)."
+    "basis": "Validated on standalone Vertical Slice 1 (#288, `4ceb837`) `sumOfSquares` (`4.79x` speedup on 16 cores at `n = 100000000` across `W in {1, 2, 4, 8, 16}`, with sequential fallback retained for `n <= 4096` and `u64Sub`)."
   },
   "measured_results": {
     "measured": true,
     "records": [
       {
-        "metric": "sumOfSquares_16core_speedup_n16777216",
+        "metric": "sumOfSquares_16core_speedup_n100000000",
         "value": 4.79,
         "unit": "x",
         "evidence": "benchmarks/results/LN-G10-01_sumsq_scaling.json"
       }
     ],
-    "note": "Standalone `LeanNative.Dataflow` + `runtime/lean_native_par_rt.c` Vertical Slice 1 receipt (#288, `4ceb837`: `25.18 ms -> 5.27 ms` on 16 cores, exact modular digest `662921401752298880`). Default `lean-native build-exe` sequential pipeline remains unchanged."
+    "note": "Standalone `LeanNative.Dataflow` + `runtime/lean_native_par_rt.c` Vertical Slice 1 receipt (#288, `4ceb837`: `25.18 ms -> 5.27 ms` on 16 cores at `n = 100000000` over `W in {1, 2, 4, 8, 16}`, exact modular digest `662921401752298880`). The separate canonical `WL-PAR-SUMSQ` fixture (`n = 4194304`, digest `6148905895144194048`) and default `lean-native build-exe` sequential pipeline integration remain tracked under `TASK-G10-003`."
   },
   "workloads": [
     "WL-PAR-SUMSQ"
