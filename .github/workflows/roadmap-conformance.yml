@@ -21,6 +21,7 @@ on:
       - LeanNative/IR/Types.lean
       - LeanNative/Backend/Semantics.lean
       - LeanNative/Spec.lean
+      - LeanNative/SPIRV/**
   workflow_dispatch:
 
 permissions:
@@ -61,6 +62,8 @@ jobs:
           python3 scripts/check_lachesis_bridge_sync.py
           python3 scripts/check_lean4lean_bridge_sync.py --self-test
           python3 scripts/check_lean4lean_bridge_sync.py --offline-pins-only
+          python3 scripts/check_spirv_grammar_sync.py --self-test
+          python3 scripts/check_spirv_grammar_sync.py
           python3 registry/validate_registry.py --self-test
           python3 registry/validate_registry.py --check-index
           python3 -B verification/continuity/test_report.py

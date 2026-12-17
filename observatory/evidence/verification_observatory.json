@@ -23,6 +23,51 @@
       "CUDA.drf_cta_serial_equivalence": 1,
       "CUDA.dropBarExchangeKernel_race": 1,
       "CUDA.mapDoubleKernel_eval": 1,
+      "GPU.DSL": 2,
+      "GPU.Tile": 46,
+      "GPU.aliasedOutLaunch_not_wellFormed": 1,
+      "GPU.aliased_launch_rejected": 1,
+      "GPU.amdgpuBadEntryMutant_rejected": 1,
+      "GPU.axpy_i32_crossBackend_agrees": 1,
+      "GPU.bmod32": 1,
+      "GPU.canonLaunch_amdgpu_axpy": 1,
+      "GPU.canonLaunch_amdgpu_vecAdd": 1,
+      "GPU.canonLaunch_cuda_axpy": 1,
+      "GPU.canonLaunch_cuda_vecAdd": 1,
+      "GPU.canonLaunch_launchRef_axpy": 1,
+      "GPU.canonLaunch_launchRef_vecAdd": 1,
+      "GPU.canonLaunch_metal_axpy": 1,
+      "GPU.canonLaunch_metal_vecAdd": 1,
+      "GPU.canonLaunch_spirv_axpy": 1,
+      "GPU.canonLaunch_spirv_vecAdd": 1,
+      "GPU.canonLaunch_wellFormed": 1,
+      "GPU.canonLaunch_wellFormed_axpy": 1,
+      "GPU.cudaSubMutant_disagrees": 1,
+      "GPU.dec_axpy": 1,
+      "GPU.dec_vecAdd": 1,
+      "GPU.decodeHeader_append": 1,
+      "GPU.decodeSPV_lower": 1,
+      "GPU.decodeSPV_roundtrip": 1,
+      "GPU.evalMetalArtifact_axpy_eq": 1,
+      "GPU.evalMetalArtifact_vecAdd_eq": 1,
+      "GPU.evalMetalBackend_axpy_eq_ref": 1,
+      "GPU.evalMetalBackend_vecAdd_eq_ref": 1,
+      "GPU.i32Signed_i32Bits": 1,
+      "GPU.i32Signed_i32Bits_bmod": 1,
+      "GPU.launchResultHeap_at": 1,
+      "GPU.lowerToSPIRV_axpy_checked": 1,
+      "GPU.lowerToSPIRV_vecAdd_checked": 1,
+      "GPU.mapM_eq_of_pointwise": 1,
+      "GPU.mapM_some_map": 1,
+      "GPU.metalMissingParam_rejected": 1,
+      "GPU.metalSubMutant_disagrees": 1,
+      "GPU.metal_axpy_idx": 1,
+      "GPU.metal_vecAdd_idx": 1,
+      "GPU.oobLaunch_not_wellFormed": 1,
+      "GPU.oob_launch_rejected": 1,
+      "GPU.overflowLaunch_agrees": 1,
+      "GPU.spirvSubMutant_disagrees": 1,
+      "GPU.vecAdd_crossBackend_agrees": 1,
       "Proofs.Continuity": 254,
       "Proofs.Equivalence": 6,
       "Proofs.Ingest": 167,
@@ -710,6 +755,68 @@
       "RV32Xor.xorTwo___redArg_placed": 1,
       "RV32Xor.xorTwo_placed": 1,
       "RV32Xor.xor_failure": 1,
+      "SPIRV.UInt32_shiftLeft16": 1,
+      "SPIRV.badMagicModule_rejected": 1,
+      "SPIRV.badMagic_refuted": 1,
+      "SPIRV.codecDistinctOpcodes": 1,
+      "SPIRV.constant_overwrites_seed": 1,
+      "SPIRV.decodeHeader_encodeHeader": 1,
+      "SPIRV.decodeInstrNonEmpty_append": 1,
+      "SPIRV.decodeInstr_append_of_decodeInstr": 1,
+      "SPIRV.decodeInstr_cons": 1,
+      "SPIRV.decodeInstr_encodeInstr": 1,
+      "SPIRV.decodeInstr_nil": 1,
+      "SPIRV.decodeInstr_zeroWordCount_rejected": 1,
+      "SPIRV.decodeInstrsAll_encodeInstrs": 1,
+      "SPIRV.decodeInstrs_encodeInstrs_aux": 1,
+      "SPIRV.decodeSPV_encodeSPV_example": 1,
+      "SPIRV.decodeSPV_encodeSPV_vecAddModule": 1,
+      "SPIRV.duplicateResultId_module_rejected": 1,
+      "SPIRV.duplicateResultId_refuted": 1,
+      "SPIRV.duplicateResultId_rejected": 1,
+      "SPIRV.evalSPIRVKernel_badHeader": 1,
+      "SPIRV.evalSPIRVKernel_decodeSPV_vecAdd_witness": 1,
+      "SPIRV.evalSPIRVKernel_noEntryPoint": 1,
+      "SPIRV.instrHeaderWord_eq_add": 1,
+      "SPIRV.instrHeaderWord_high": 1,
+      "SPIRV.instrHeaderWord_low": 1,
+      "SPIRV.opBitwiseAnd_code_eq": 1,
+      "SPIRV.opBitwiseOr_code_eq": 1,
+      "SPIRV.opBitwiseXor_code_eq": 1,
+      "SPIRV.opBranchConditional_code_eq": 1,
+      "SPIRV.opBranch_code_eq": 1,
+      "SPIRV.opConstant_code_eq": 1,
+      "SPIRV.opControlBarrier_code_eq": 1,
+      "SPIRV.opDecorate_code_eq": 1,
+      "SPIRV.opEntryPoint_code_eq": 1,
+      "SPIRV.opExecutionMode_code_eq": 1,
+      "SPIRV.opExtInstImport_code_eq": 1,
+      "SPIRV.opExtension_code_eq": 1,
+      "SPIRV.opFunctionEnd_code_eq": 1,
+      "SPIRV.opFunction_code_eq": 1,
+      "SPIRV.opIAdd_code_eq": 1,
+      "SPIRV.opIMul_code_eq": 1,
+      "SPIRV.opISub_code_eq": 1,
+      "SPIRV.opLabel_code_eq": 1,
+      "SPIRV.opMemoryModel_code_eq": 1,
+      "SPIRV.opReturn_code_eq": 1,
+      "SPIRV.opSelectionMerge_code_eq": 1,
+      "SPIRV.opTypeFunction_code_eq": 1,
+      "SPIRV.opTypeInt_code_eq": 1,
+      "SPIRV.opTypePointer_code_eq": 1,
+      "SPIRV.opTypeRuntimeArray_code_eq": 1,
+      "SPIRV.opTypeVector_code_eq": 1,
+      "SPIRV.opTypeVoid_code_eq": 1,
+      "SPIRV.opULessThan_code_eq": 1,
+      "SPIRV.opVariable_code_eq": 1,
+      "SPIRV.spvVecAddModule_checked": 1,
+      "SPIRV.spvVecAddModule_entryPoint": 1,
+      "SPIRV.spvVecAddModule_header": 1,
+      "SPIRV.spvVecAddSubMutant_disagrees": 1,
+      "SPIRV.uint32_0xffff_toNat": 1,
+      "SPIRV.zeroWordCountModule_decodeSPV_none": 1,
+      "SPIRV.zeroWordCountModule_decode_none": 1,
+      "SPIRV.zeroWordCount_refuted": 1,
       "Semantics.ExternDet": 1,
       "Semantics.ExternSerial": 1,
       "Semantics.LCNFImpure": 2,
@@ -722,8 +829,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2118,
-    "pure_kernel_theorem_unique": 2118,
+    "pure_kernel_theorem_entries": 2271,
+    "pure_kernel_theorem_unique": 2271,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -743,7 +850,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "1216989584144fa2e913d40602f160c42be45b54c563fb063c6503411ffbd87b",
+  "continuity_tree_sha256": "af9311a9b18295b9f9331e5444002a7941b3a03c5cb9c798b2470fe986431ead",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1806,6 +1913,17 @@
           "opencompl/sail-riscv-lean",
           "rems-project/lean-sail"
         ]
+      },
+      {
+        "category": "discovered_not_curated",
+        "curated": false,
+        "pinned_commits": [
+          "ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e"
+        ],
+        "pinned_toolchains": [],
+        "purpose": "Cross-check the SPIR-V opcode and enum tables in `LeanNative/SPIRV/Syntax.lean` against the offline pinned Khronos `spirv.core.grammar.json` projection. The projection lives in the repository at `verification/spirv-grammar/spirv.core.grammar.pins.json` and was generated from SPIRV-Headers commit `ce4f29cd5a7b810166292fcf2bb0f7fb9918c60e` (`include/spirv/unified1/spirv.core.grammar.json`, 899 ...",
+        "script": "scripts/check_spirv_grammar_sync.py",
+        "upstream_urls": []
       }
     ],
     "verification_packages": [
@@ -1858,16 +1976,25 @@
         "curated": true,
         "kind": "external_bridge",
         "path": "verification/sail-riscv-bridge/"
+      },
+      {
+        "curated": false,
+        "kind": "discovered_package",
+        "path": "verification/spirv-grammar/"
       }
     ]
   },
-  "git_revision": "53169640817ffab42ff2fe3bcc8e76508142ced8",
+  "git_revision": "e740212c132bf9470a91af21c962da5a64a40cfe",
   "hardware_targets": {
-    "auto_bumped_cells": [],
+    "auto_bumped_cells": [
+      "spirv.compiles",
+      "spirv.formal_semantic_evidence",
+      "spirv.implemented_lowering"
+    ],
     "discovered_target_dirs": {
       "AMDGPU": false,
-      "GPU": false,
-      "SPIRV": false
+      "GPU": true,
+      "SPIRV": true
     },
     "distinctions": [
       "implemented_lowering",
@@ -2337,9 +2464,11 @@
             "status": "unsupported"
           },
           "compiles": {
-            "evidence": [],
-            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/SPIRV/"
+            ],
+            "note": "LeanNative/SPIRV/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
+            "status": "in_flight_wave"
           },
           "differential_testing": {
             "evidence": [],
@@ -2347,9 +2476,11 @@
             "status": "unsupported"
           },
           "formal_semantic_evidence": {
-            "evidence": [],
-            "note": "No SPIRV implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/SPIRV/"
+            ],
+            "note": "LeanNative/SPIRV/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
+            "status": "in_flight_wave"
           },
           "hardware_execution": {
             "evidence": [],
@@ -2357,9 +2488,11 @@
             "status": "unsupported"
           },
           "implemented_lowering": {
-            "evidence": [],
-            "note": "No SPIRV target exists at this revision; the collector auto-discovers LeanNative/SPIRV/ when a wave adds it.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/SPIRV/"
+            ],
+            "note": "LeanNative/SPIRV/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
+            "status": "in_flight_wave"
           },
           "remaining_external_assumptions": {
             "evidence": [],
@@ -2761,6 +2894,10 @@
     {
       "command": "python3 scripts/check_sail_riscv_bridge_sync.py --self-test && python3 scripts/check_sail_riscv_bridge_sync.py",
       "purpose": "sync gate: Byte-identical mirror of riscvDivU64Spec/riscvRemU64Spec and clmul64 with the opencompl/sail-riscv-lean RV64IM/Zbc formal bisimulation package."
+    },
+    {
+      "command": "python3 scripts/check_spirv_grammar_sync.py --self-test && python3 scripts/check_spirv_grammar_sync.py",
+      "purpose": "sync gate: discovered gate; run --self-test first"
     },
     {
       "command": "CI reference: .github/workflows/ci.yml (Tier-0 x86_64), cuda-ptxas.yml, metal-device-smoke.yml, roadmap-conformance.yml",

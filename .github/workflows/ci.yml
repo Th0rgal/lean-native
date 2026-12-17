@@ -41,6 +41,8 @@ jobs:
       optin_metal: ${{ steps.classify.outputs.optin_metal }}
       optin_tpu: ${{ steps.classify.outputs.optin_tpu }}
       optin_embedded: ${{ steps.classify.outputs.optin_embedded }}
+      optin_spirv: ${{ steps.classify.outputs.optin_spirv }}
+      optin_gpu: ${{ steps.classify.outputs.optin_gpu }}
       optin_any: ${{ steps.classify.outputs.optin_any }}
       bridges: ${{ steps.classify.outputs.bridges }}
       benchmark: ${{ steps.classify.outputs.benchmark }}
@@ -184,10 +186,12 @@ jobs:
           [ "${{ needs.changes.outputs.optin_metal }}" = "true" ] && targets+=(LeanNativeMetal)
           [ "${{ needs.changes.outputs.optin_tpu }}" = "true" ] && targets+=(LeanNativeTPU)
           [ "${{ needs.changes.outputs.optin_embedded }}" = "true" ] && targets+=(LeanNativeEmbedded)
+          [ "${{ needs.changes.outputs.optin_spirv }}" = "true" ] && targets+=(LeanNativeSPIRV)
+          [ "${{ needs.changes.outputs.optin_gpu }}" = "true" ] && targets+=(LeanNativeGPU)
           if [ "${#targets[@]}" -gt 0 ]; then
             echo "Impacted opt-in targets: ${targets[*]}"
           else
-            echo "No opt-in target paths changed; deferring LeanNative{CUDA,Metal,TPU,Embedded} to Tier-1"
+            echo "No opt-in target paths changed; deferring LeanNative{CUDA,Metal,TPU,Embedded,SPIRV,GPU} to Tier-1"
           fi
           # Clone missing manifest git deps at their pinned rev into .lake/packages for turbo-lean.
           python3 - <<'PY'
@@ -454,7 +458,7 @@ jobs:
       - name: Build untouched opt-in targets
         run: |
           set -euo pipefail
-          targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded)
+          targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded LeanNativeSPIRV LeanNativeGPU)
           echo "Tier-1 opt-in targets: ${targets[*]}"
           # LEAN_NUM_THREADS is inherited by every child `lean` process: N concurrent
           # proof jobs (each ~1.6 GiB, plus bv_decide/CaDiCaL forks) on an 8 GiB
@@ -499,6 +503,8 @@ jobs:
           python3 scripts/check_sail_riscv_bridge_sync.py
           python3 scripts/check_lachesis_bridge_sync.py --self-test
           python3 scripts/check_lachesis_bridge_sync.py
+          python3 scripts/check_spirv_grammar_sync.py --self-test
+          python3 scripts/check_spirv_grammar_sync.py
 
       - name: Fetch pinned dependencies and compile lean4lean agreement proofs
         run: |
