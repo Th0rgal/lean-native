@@ -1,6 +1,6 @@
 # ADR-0004: Verified Semantic Dataflow, Schedule Synthesis & Mixed Sequential/Parallel Execution
 
-- **Status**: Proposed (Architecture Amendment for Workstream G10; implementation tracked under LN-G10-01..05)
+- **Status**: Accepted / Active (Architecture Amendment for Workstream G10; Vertical Slice 1 landed in [#288](https://github.com/lfglabs-dev/lean-native/pull/288) at `4ceb837`; remaining integration tracked under `LN-G10-01`..`LN-G10-05`)
 - **Date**: 2026-12-17
 - **Context**: `lean-native` currently lowers `Lean.Expr` / `LCNF` / `LNIR0` to `LLVMAst` and then to scalar or portable-vector CPU code, and to opt-in GPU targets only through explicit `@[gpu_kernel]` maps. Every `LNIR0` loop is a `jp`-loop with a single-iteration body and an explicit back-edge `jmp`; the compiler does not reason about what a loop computes independently of the order in which it executes, so it cannot parallelize across cores, split a loop into cache tiles, or switch to a SIMD or GPU schedule without a hand-written lowering. At the same time, the project's non-negotiable discipline is: untrusted discovery, independently kernel-checked correctness (`0 sorry`, `0 bv_decide`, `only [propext, Classical.choice, Quot.sound]`), fail-closed fallback, and a fixed 13-constructor `LNIR0.Code`.
 
@@ -88,7 +88,7 @@ A rejection mutant for this distinction is an associative-but-noncommutative ope
 
 ## Consequences
 
-- `G10` is an **additive** workstream: the default compilation path is unchanged until `TASK-G10-001` lands a kernel-proved vertical slice and passes the `N >= 11` benchmark gate. All sections above are **proposed contractual obligations**: the theorems, checker, mutants, and runtime pool named here do not exist on `main` until their respective `LN-G10-01..05` tasks land.
+- `G10` is an **additive** workstream: Vertical Slice 1 ([#288](https://github.com/lfglabs-dev/lean-native/pull/288), `4ceb837`) landed standalone `LeanNative.Dataflow`, `checkedSound` (15 pure-kernel theorems in `AxiomAudit.lean`), and the 81-line `runtime/lean_native_par_rt.c` `sumOfSquares` 1..16-core demonstrator (`4.79x`), while keeping the default `lean-native build-exe` compilation pipeline unchanged until `LN-G10-01`..`LN-G10-05` complete full `ExprDenote`/`OmniEval` extraction correspondence and compiler-driver integration.
 - The extraction contract is the semantic correspondence `SourceEval = Dataflow.evalPlan` under `ValRel`/`ResultRel`; the `reify df` roundtrip is a secondary re-embedding lemma only.
 - Only exact schedule legality is in initial `G10` scope; approximate legality (`checkApproxScheduleLegal` with `ApproxContract` and `ErrorRel`) is deferred and requires its own approximate-digest benchmark contract.
 - Associativity is sufficient for ordered contiguous chunk reductions; commutativity is required only for unordered or strided combines. IEEE-754 `Float.add` reassociation is rejected by `checkScheduleLegal`.

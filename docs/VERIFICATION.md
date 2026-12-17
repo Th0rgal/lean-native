@@ -78,7 +78,7 @@ For every target backend, `observatory/collect_observatory.py` *(active `M1` Obs
 The following obligations are recorded as open and are not claimed as verified on `main`:
 
 - **Divergence equivalence and stuck/failing runs**: `OmniEval`-to-`execFn` and pass-soundness theorems assume a terminating, non-stuck source evaluation; preservation on diverging, stuck, or failing runs remains open.
-- **Parallel execution (`G10`, proposed)**: the `pthread` worker pool and its OS memory-model assumptions, compiler-owned chunk partitioning, and multi-target schedule lowering from `LeanNative.Dataflow` have no proof yet; the full ledger lives in [`registry/coverage/COV-G10-SCHEDULE.json`](../registry/coverage/COV-G10-SCHEDULE.json).
+- **Parallel execution (`G10`, Slice 1 `#288` landed, compiler integration active)**: Vertical Slice 1 ([#288](https://github.com/lfglabs-dev/lean-native/pull/288), `4ceb837`) proved pure-kernel `checkedSound` (`ScheduleSoundness.lean`, 15 theorems) for `parChunked` reductions over `LeanNative.Dataflow`, while `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), the `pthread` worker pool and OS memory-model assumptions, GPU host-runtime launch/transfers/sync, and multi-target compiler-pipeline lowering remain outside pure-kernel proofs as tracked in [`registry/coverage/COV-G10-SCHEDULE.json`](../registry/coverage/COV-G10-SCHEDULE.json).
 - **Stage gaps**: `front` and `lcnf` remain `L0` for general Lean source, and stock `EmitC` / `clang -O3` outside ELF-validated cones remain trusted per [`TRUSTED.md`](../TRUSTED.md).
 
 ---

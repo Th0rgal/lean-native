@@ -3,61 +3,70 @@
   "id": "OPT-DATAFLOW-PAR-REDUCE",
   "name": "Verified semantic dataflow with kernel-checked parallel reduction schedules",
   "category": "landing_driver",
-  "status": "proposed",
-  "summary": "Extracts a pure Semantic Dataflow IR from unannotated pure Lean kernels (`LeanNative.Dataflow`) and lowers an untrusted `Schedule` (chunking, target backend, worker count) only through the kernel-proved exact `checkScheduleLegal` gate wrapped in `CertifiedGate.withFallback`. Reordering and chunking require explicit user-supplied `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts; associativity suffices for ordered contiguous chunk reductions while commutativity is needed only for unordered or strided combines; non-associative operations such as `UInt64.sub` or IEEE-754 `Float.add` reassociation are rejected. Approximate legality (`checkApproxScheduleLegal` + `ApproxContract` + `ErrorRel`) is deferred beyond the initial exact slices. Sequential `LNIR0` remains the fail-closed fallback and `LNIR0.Code` stays fixed at 13 constructors.",
+  "status": "in_development",
+  "summary": "Extracts a pure Semantic Dataflow IR from unannotated pure Lean kernels (`LeanNative.Dataflow`) and lowers an untrusted `Schedule` (chunking, target backend, worker count) only through the kernel-proved exact `checkScheduleLegal` gate wrapped in `CertifiedGate.withFallback`. Vertical Slice 1 (#288, `4ceb837`) landed `LeanNative.Dataflow`, `checkedSound` (15 pure-kernel theorems), and the standalone `runtime/lean_native_par_rt.c` 1..16-core `sumOfSquares` scaling demonstrator (`4.79x`), while compiler-integrated pipeline extraction and multi-target lowering continue across `TASK-G10-001`..`TASK-G10-005`. Reordering and chunking require explicit user-supplied `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts; associativity suffices for ordered contiguous chunk reductions while commutativity is needed only for unordered or strided combines; non-associative operations such as `UInt64.sub` or IEEE-754 `Float.add` reassociation are rejected. Approximate legality (`checkApproxScheduleLegal` + `ApproxContract` + `ErrorRel`) is deferred beyond the initial exact slices. Sequential `LNIR0` remains the fail-closed fallback and `LNIR0.Code` stays fixed at 13 constructors.",
   "source": {
     "files": [
+      "LeanNative/Dataflow/Schedule.lean",
+      "LeanNative/Dataflow/Partition.lean",
+      "LeanNative/Dataflow/Lower.lean",
       "LeanNative/Transform/CertifiedGate.lean",
-      "LeanNative/Transform/Pipeline.lean",
-      "LeanNative/IR/LNIR0.lean",
-      "runtime/lean_native_rt.c"
+      "runtime/lean_native_par_rt.c"
     ],
     "entrypoints": [
       {
-        "symbol": "withFallback",
-        "file": "LeanNative/Transform/CertifiedGate.lean",
+        "symbol": "checkScheduleLegal",
+        "file": "LeanNative/Dataflow/Schedule.lean",
         "line": 29
       },
       {
-        "symbol": "runPassWithReceipts",
-        "file": "LeanNative/Transform/Pipeline.lean",
-        "line": 34
+        "symbol": "checked",
+        "file": "LeanNative/Dataflow/Schedule.lean",
+        "line": 38
       }
     ]
   },
   "proofs": {
     "files": [
-      "LeanNative/Transform/CertifiedGate.lean",
-      "LeanNative/Proofs/Passes/CongruenceDagProofs.lean"
+      "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
+      "LeanNative/Dataflow/Partition.lean",
+      "LeanNative/Dataflow/Algebra.lean"
     ],
-    "main_theorem": "LeanNative.Proofs.Passes.CongruenceDagProofs.withFallback_sound",
-    "theorem_file": "LeanNative/Proofs/Passes/CongruenceDagProofs.lean",
-    "theorem_line": 41,
+    "main_theorem": "LeanNative.Dataflow.checkedSound",
+    "theorem_file": "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
+    "theorem_line": 36,
     "axiom_basis": [
       "propext",
       "Classical.choice",
       "Quot.sound"
     ],
-    "notes": "Proposed contract (`pass_soundness: none`), not yet landed on `main`. Because `optimization.schema.json` requires an existing declaration anchor, `main_theorem` points to `CongruenceDagProofs.withFallback_sound` (the generic `CertifiedGate.withFallback` meta-theorem reused by G10), NOT a G10 schedule theorem; once `LeanNative.Dataflow.checkedSound` merges, this record is re-anchored to it."
+    "notes": "Vertical Slice 1 (#288, `4ceb837`) landed `LeanNative.Dataflow.checkedSound` (`ScheduleSoundness.lean:36`, 15 pure-kernel theorems in `AxiomAudit.lean`) proving `execute p facts (checked p facts s) = evalPlan p` for `parChunked` reductions under `MonoidLaw` without commutativity, plus standalone `runtime/lean_native_par_rt.c` (`L1` differential scaling receipt `LN-G10-01_sumsq_scaling.json`). Full `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool integration (`TASK-G10-003`), SIMD lowering (`TASK-G10-004`), and GPU schedule lowering (`TASK-G10-005`) remain in development."
   },
   "verification_level": {
-    "pass_soundness": "none",
+    "pass_soundness": "checker_sound",
     "continuity_level": "not_applicable",
-    "scope": "Proposed: kernel-checked exact schedule legality over an explicitly law-gated parser-free dataflow; extraction semantic correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` connects the dataflow to the admitted source evaluation, and sequential `LNIR0` remains the fallback. No G10 theorem, checker, or receipt is landed yet; until TASK-G10-001 and TASK-G10-002 merge the default path is unchanged."
+    "scope": "In development (`checker_sound` over `DataflowPlan`): `LeanNative.Dataflow.checkedSound` proves pure-kernel exact schedule legality (`L2`) for `checkScheduleLegal` wrapped in `CertifiedGate.withFallback`, while standalone `runtime/lean_native_par_rt.c` is outside the pure-kernel theorem (`L1` differential testing + POSIX `pthread` runtime/OS TCB). The default sequential `LNIR0` compilation pipeline remains unchanged until `TASK-G10-001`..`TASK-G10-005` integrate extraction and lowering."
   },
   "trusted_base_delta": {
     "kind": "bounded_assumption",
-    "description": "Once landed: the planner/cost model is untrusted and only the small exact `checkScheduleLegal` checker is trusted (pure Lean kernel, `L2`). Compiler-owned `chunkBounds` (`q = n / W`, `r = n % W`), coverage, disjointness, single `init`, and the static scalar/disjoint-buffer restriction are pure-kernel `L2` obligations. Faithful C execution of compiler-emitted `[lo, hi)` bounds is a runtime implementation assumption (`L1` differential testing, no C-to-Lean refinement), and POSIX pthread create/join, atomic worker-team reservation serializing nested calls inline, and release/acquire publication are the runtime/OS TCB documented in `docs/VERIFICATION.md` and `TRUSTED.md`; they are outside the pure-kernel schedule theorem."
+    "description": "The planner/cost model (`proposeSchedule`) is untrusted and only the small exact `checkScheduleLegal` checker is trusted (pure Lean kernel, `L2`). Compiler-owned `chunkBounds` (`q = n / W`, `r = n % W`), coverage, disjointness, single `init`, and static pure-scalar admission (excluding shared mutable `HeapObj` captures and excluding borrowed `ByteArray` slices in the initial scalar fragment; future read-only buffer slices require parent pre-dispatch `lean_inc_ref`, read-only `const` worker views, and post-join `lean_dec_ref`) are pure-kernel `L2` obligations. Faithful C execution of compiler-emitted `[lo, hi)` bounds in `runtime/lean_native_par_rt.c` is a runtime implementation assumption (`L1` differential testing, no C-to-Lean refinement), POSIX pthread create/join, atomic worker-team reservation serializing nested calls inline, and release/acquire publication are the CPU runtime/OS TCB (`TRUSTED.md`), and GPU host buffer management, H2D/D2H transfers, driver launch, and device sync remain external GPU runtime/driver TCB."
   },
   "expected_impact_hypothesis": {
-    "statement": "Chunked parallel reductions over associative integer monoids scale wall time roughly inversely with worker count until memory bandwidth saturates, while reorderings of non-associative operations are rejected.",
-    "confidence_0_1": 0.55,
-    "basis": "General parallel-reduction scaling expectation for `WL-PAR-SUMSQ`; no measured receipt exists yet and ROADMAP G10 is proposed only."
+    "statement": "Chunked parallel reductions over associative integer monoids scale wall time roughly inversely with worker count until memory bandwidth or spawn overhead saturates, while reorderings of non-associative operations are rejected.",
+    "confidence_0_1": 0.85,
+    "basis": "Validated on standalone Vertical Slice 1 (#288, `4ceb837`) `sumOfSquares` (`4.79x` speedup on 16 cores at `n = 16777216`, sequential fallback retained for `n <= 4096` and `u64Sub`)."
   },
   "measured_results": {
-    "measured": false,
-    "records": [],
-    "note": "No landed receipt. Workstream G10 is proposed and the default compilation path is unchanged."
+    "measured": true,
+    "records": [
+      {
+        "metric": "sumOfSquares_16core_speedup_n16777216",
+        "value": 4.79,
+        "unit": "x",
+        "evidence": "benchmarks/results/LN-G10-01_sumsq_scaling.json"
+      }
+    ],
+    "note": "Standalone `LeanNative.Dataflow` + `runtime/lean_native_par_rt.c` Vertical Slice 1 receipt (#288, `4ceb837`: `25.18 ms -> 5.27 ms` on 16 cores, exact modular digest `662921401752298880`). Default `lean-native build-exe` sequential pipeline remains unchanged."
   },
   "workloads": [
     "WL-PAR-SUMSQ"
@@ -81,7 +90,7 @@
   "fallback": "`CertifiedGate.withFallback` returns the unchanged verified sequential `LNIR0` when the schedule fails `checkScheduleLegal`, when no `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` fact is available for the operator, or when the cost model rejects the schedule as unprofitable (small input, worker count above available parallelism).",
   "reproduction": {
     "commands": [
-      "python3 registry/validate_registry.py --check-index",
+      "python3 -B registry/validate_registry.py --check-index",
       "python3 -B benchmarks/lab/run_bench.py --help"
     ]
   }

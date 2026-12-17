@@ -1,39 +1,40 @@
 {
   "schema": "lean-native.verification_coverage.v1",
   "id": "COV-G10-SCHEDULE",
-  "scope": "Proposed trust boundary for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution) at the authoring revision; no G10 proof or receipt exists yet. Note: `continuity_contract` records the inherited repository continuity baseline at `e6feb614` (reviewed_base, trusted_contract, source_inventory_sha256, and the deduplicated AxiomAudit pure-kernel theorem count) rather than a G10-specific proof.",
-  "evidence_kind": "planned-only contract; no landing, no pure-kernel theorem, no benchmark receipt",
-  "planned_only": true,
+  "scope": "Trust boundary and initial Vertical Slice 1 (#288, `4ceb837`) coverage for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution). Vertical Slice 1 landed `LeanNative.Dataflow` + `checkedSound` (15 pure-kernel theorems, `L2`) and standalone `runtime/lean_native_par_rt.c` (`L1` differential scaling receipt `LN-G10-01_sumsq_scaling.json`), while `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool wiring (`TASK-G10-003`), SIMD lowering (`TASK-G10-004`), and GPU lowering (`TASK-G10-005`) remain open.",
+  "evidence_kind": "pure-kernel schedule legality theorems (ScheduleSoundness.lean, 15 theorems) + standalone pthread differential scaling receipt (LN-G10-01_sumsq_scaling.json); extraction correspondence and compiler-driver wiring still open",
+  "planned_only": false,
   "supports": [
-    "model"
+    "model",
+    "execution"
   ],
   "continuity_contract": {
     "schema": "continuity.v3",
     "reviewed_base": "b0d32bc8754f4982c6f6bda44d9a2096a4869e87",
-    "trusted_contract": "c6fc9a5757089a0851c63df92017448d47795940",
-    "source_inventory_sha256": "32ca752e0e6bd578e2aa3ab84ca924d1a1f2f3642c0afca946af4e3092d3d78b",
-    "axiom_audit_pure_theorem_count": 2280
+    "trusted_contract": "54961784edd038ee29da82d2daef7f13a289d8d5",
+    "source_inventory_sha256": "19e9160cc8e84158e3cbf72e2f2acbd839e604c1e1b2fb2ecf71078c6eff7de9",
+    "axiom_audit_pure_theorem_count": 2300
   },
   "proof_layers": [
     {
       "name": "dataflow-extract",
       "level": "L0",
-      "mechanism": "planned: pure extraction of a Semantic Dataflow IR from unannotated Lean/MonoCode/LNIR0 loops with the semantic correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` (not merely a `reify` roundtrip; a dropped-dependency or replicated-`init` extractor mutant must violate `SourceEval = Dataflow.evalPlan` directly); no implementation exists yet",
+      "mechanism": "syntactic `Lean.Syntax` matcher (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`) with negative dependent-loop rejection tests, but formal extraction correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` against `ExprDenote`/`OmniEval` (`TASK-G10-001`) is not yet proved",
       "observed": false,
       "contract_ceiling": "L2"
     },
     {
       "name": "dataflow-schedule",
-      "level": "L0",
-      "mechanism": "planned: untrusted `Schedule` plus `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal df facts sched = true -> Dataflow.execute df facts sched = Dataflow.evalPlan df` under explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts (associativity suffices for ordered contiguous chunks; commutativity is needed only for unordered/strided combines; IEEE-754 `Float.add` reassociation is rejected), wired through `CertifiedGate.withFallback`; approximate legality via `checkApproxScheduleLegal` + `ApproxContract` + `ErrorRel` is deferred beyond initial exact slices; no implementation exists yet",
-      "observed": false,
+      "level": "L2",
+      "mechanism": "Vertical Slice 1 (#288, `4ceb837`): untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:36`) + `chunkedSound` + `chunkCoverage` + `foldSeed` + `chunkFold` + `indexSafe` under `MonoidLaw` (`IsAssociative` + `HasIdentity`, zero commutativity assumption; `u64Sub` rejected via `subNonAssoc`) wired through `CertifiedGate.withFallback`; progressive `UserMonoid`/`prefixScan`/`treeReduce`/`taskPair`/tiling/GPU schedules tracked in `TASK-G10-002`..`005`",
+      "observed": true,
       "contract_ceiling": "L2"
     },
     {
       "name": "dataflow-runtime",
-      "level": "L0",
-      "mechanism": "planned: compiler-owned `chunkBounds` (`q = n / W`, `r = n % W`) with complete ordered coverage, pairwise disjointness, single `init`, and static pure-scalar admission (excluding shared mutable `HeapObj` captures and excluding borrowed `ByteArray` slices in the initial scalar fragment; future read-only buffer kernels require parent pre-dispatch `lean_inc_ref`, read-only `const` worker slice views, and post-join `lean_dec_ref`) proved in the kernel (`L2`); faithful C execution of compiler-emitted `[lo, hi)` bounds into disjoint per-worker slots is a CPU runtime implementation assumption (`L1` differential testing, no C-to-Lean formal refinement); POSIX pthread create/join, atomic worker-team reservation serializing nested calls inline, and release/acquire publication are the documented CPU runtime/OS TCB; for GPU schedule targets (`TASK-G10-005`), host/device buffer allocation, H2D/D2H DMA transfers, driver/API launch, device synchronization, and physical GPU execution likewise remain outside the pure-kernel theorem in the external GPU runtime/driver/hardware TCB (`L1` differential/hardware receipts); no implementation exists yet",
-      "observed": false,
+      "level": "L1",
+      "mechanism": "Vertical Slice 1 (#288, `4ceb837`) standalone `runtime/lean_native_par_rt.c` (81 lines, listed under `Not trusted` standalone demonstrator in `TRUSTED.md`): compiler-emitted `chunkBounds` (`q = n / W`, `r = n % W`) over pure `UInt64` scalar ranges (`0` `lean_object*` or borrowed `ByteArray` slices cross worker boundaries; future read-only buffer kernels require parent pre-dispatch `lean_inc_ref`, read-only `const` worker slice views, and post-join `lean_dec_ref`); faithful C execution of emitted `[lo, hi)` bounds verified by `L1` differential scaling receipt (`benchmarks/results/LN-G10-01_sumsq_scaling.json`, `W = 1..16`, `4.79x`); POSIX pthread create/join, CAS `atomic_compare_exchange_strong` nested-oversubscription guard, and release/acquire publication remain CPU runtime/OS TCB, and GPU host buffer management, H2D/D2H transfers, driver launch, and device sync remain external GPU runtime/driver TCB",
+      "observed": true,
       "contract_ceiling": "L1"
     }
   ],
@@ -41,17 +42,20 @@
     {
       "target": "x86_64-linux-multicore",
       "arch": "x86_64",
-      "status": "planned",
-      "proof_mechanism": "none yet; planned kernel-checked schedule legality over dataflow with sequential LNIR0 fallback",
+      "status": "partial",
+      "proof_mechanism": "kernel-checked `LeanNative.Dataflow.checkedSound` (`L2`) over `parChunked` reductions + standalone `runtime/lean_native_par_rt.c` `W = 1..16` differential test receipt (`L1`); default `lean-native build-exe` sequential `LNIR0` path unchanged",
       "checked_artifact": false,
-      "simd_capability": "planned reuse of `F2Simd`/`SimdChoose` lane selection from the same schedule; not implemented for dataflow",
-      "lowering_supported": false,
-      "verification_level": "L0",
+      "simd_capability": "planned reuse of `F2Simd`/`SimdChoose` lane selection from the same schedule (`TASK-G10-004`); not yet wired to dataflow",
+      "lowering_supported": true,
+      "verification_level": "L1",
       "evidence": [
         "docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md",
-        "runtime/lean_native_rt.c"
+        "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
+        "SPEC_CARDS/DataflowScheduleSynthesis.md",
+        "runtime/lean_native_par_rt.c",
+        "benchmarks/results/LN-G10-01_sumsq_scaling.json"
       ],
-      "notes": "Proposed only. The default path and 13-constructor `LNIR0.Code` are unchanged."
+      "notes": "Standalone Vertical Slice 1 (#288, `4ceb837`) landed (`4.79x` on 16 cores). Compiler-integrated pipeline extraction (`TASK-G10-001`) and `runtime/lean_native_rt.c` pool (`TASK-G10-003`) remain open; 13-constructor `LNIR0.Code` is unchanged."
     }
   ],
   "gaps": [
@@ -103,7 +107,7 @@
   ],
   "regeneration": {
     "commands": [
-      "python3 registry/validate_registry.py --check-index",
+      "python3 -B registry/validate_registry.py --check-index",
       "python3 -B verification/continuity/report.py --require-l3"
     ],
     "inputs": [
