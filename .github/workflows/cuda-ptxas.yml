@@ -68,16 +68,18 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+          ELAN_DIR="${ELAN_HOME:-$HOME/.elan}"
+          export ELAN_HOME="$ELAN_DIR"
+          if [ ! -x "$ELAN_DIR/bin/elan" ]; then
             curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
-          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
-          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$ELAN_DIR/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$ELAN_DIR/bin/elan" toolchain install "$TOOLCHAIN"
+          "$ELAN_DIR/bin/elan" default "$TOOLCHAIN"
+          echo "$ELAN_DIR/bin" >> "$GITHUB_PATH"
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/install-cache-client@eed12784e94ca0f2380221a72bfc6e79b26de0c6
 
       - name: Emit the lowering's PTX fixtures
         env:
@@ -85,7 +87,7 @@ jobs:
           LEANCI_CACHE_PROXY_URL: https://cas.lean.ci
           LEANCI_CACHE_PROXY_TOKEN: ""
           TURBO_LEAN_REMOTE_TOKEN: ""
-          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}
+          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native') }}
         run: |
           set -euo pipefail
           export LEAN_NUM_THREADS=2

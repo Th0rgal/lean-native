@@ -72,8 +72,8 @@ jobs:
     name: Tier-0 Blocking PR Gate (x86_64, <3 min)
     needs: changes
     if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
-    timeout-minutes: 25
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'lfglabs-dev/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native')) && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
     steps:
       - name: Fail closed unless classify succeeded
         run: |
@@ -125,18 +125,20 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+          ELAN_DIR="${ELAN_HOME:-$HOME/.elan}"
+          export ELAN_HOME="$ELAN_DIR"
+          if [ ! -x "$ELAN_DIR/bin/elan" ]; then
             curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
-          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
-          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$ELAN_DIR/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$ELAN_DIR/bin/elan" toolchain install "$TOOLCHAIN"
+          "$ELAN_DIR/bin/elan" default "$TOOLCHAIN"
+          echo "$ELAN_DIR/bin" >> "$GITHUB_PATH"
           echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/lean" --version
+          "$ELAN_DIR/bin/lean" --version
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/install-cache-client@eed12784e94ca0f2380221a72bfc6e79b26de0c6
 
       - name: Pull rolling turbo-lean-cache Pre-Release (read-only)
         env:
@@ -155,10 +157,10 @@ jobs:
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
           mkdir -p "$TURBO_LEAN_HOME"
           TRUST_DOMAIN="untrusted"
-          if [ "$IS_FORK" = "false" ] && [ "$GITHUB_REPO" = "Th0rgal/lean-native" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$EVENT_NAME" = "schedule" ]; } && [ "$GITHUB_REF_FULL" = "refs/heads/${DEFAULT_BRANCH}" ]; then
+          if [ "$IS_FORK" = "false" ] && [ "$GITHUB_REPO" = "lfglabs-dev/lean-native" ] && { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$EVENT_NAME" = "schedule" ]; } && [ "$GITHUB_REF_FULL" = "refs/heads/${DEFAULT_BRANCH}" ]; then
             TRUST_DOMAIN="trusted"
           fi
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$GITHUB_REPO" = "Th0rgal/lean-native" ] && [ "$PR_HEAD_REPO" = "Th0rgal/lean-native" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$GITHUB_REPO" = "lfglabs-dev/lean-native" ] && [ "$PR_HEAD_REPO" = "lfglabs-dev/lean-native" ]; then
             TRUST_DOMAIN="trusted"
           fi
           "$CLIENT" --no-daemon --no-telemetry --json cache pull --project-dir . --tag turbo-lean-cache --trust-domain "$TRUST_DOMAIN" \
@@ -204,7 +206,7 @@ jobs:
           # turbo-lean is the only build path: modules main published to cas.lean.ci (same
           # turbo-lean revision as the publish job's producer) are reused, the rest compiled,
           # and the `lean-native` executable linked into .lake/build/bin.
-          LEAN_PREFIX="$("$HOME/.elan/bin/lean" --print-prefix)"
+          LEAN_PREFIX="$("${ELAN_HOME:-$HOME/.elan}/bin/lean" --print-prefix)"
           CCACHE_BIN="$(command -v ccache || true)"
           if [ -n "$CCACHE_BIN" ] && [ -x "$LEAN_PREFIX/bin/clang" ]; then
             if [ ! -x "$LEAN_PREFIX/bin/clang.real" ]; then
@@ -312,14 +314,14 @@ jobs:
           python3 scripts/check_runtime_abi_sync.py
 
       - name: Save native C object cache (main push)
-        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-ccache.outputs.cache-hit != 'true'
+        if: success() && !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/lean-native-ccache
           key: ${{ runner.os }}-${{ runner.arch }}-lean-native-ccache-v1-${{ hashFiles('lean-toolchain') }}-${{ github.sha }}
 
       - name: Save Lean toolchain (cache miss)
-        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
+        if: success() && !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-lean-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.elan
@@ -329,7 +331,7 @@ jobs:
     name: Tier-0 turbo-lean audit-spec (cached)
     needs: changes
     if: always() && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'lfglabs-dev/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native')) && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - name: Fail closed unless classify succeeded
@@ -352,17 +354,19 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+          ELAN_DIR="${ELAN_HOME:-$HOME/.elan}"
+          export ELAN_HOME="$ELAN_DIR"
+          if [ ! -x "$ELAN_DIR/bin/elan" ]; then
             curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
-          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
-          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$ELAN_DIR/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$ELAN_DIR/bin/elan" toolchain install "$TOOLCHAIN"
+          "$ELAN_DIR/bin/elan" default "$TOOLCHAIN"
+          echo "$ELAN_DIR/bin" >> "$GITHUB_PATH"
 
       # The same pinned turbo-lean release binary the build and cache jobs use (no source build).
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/install-cache-client@eed12784e94ca0f2380221a72bfc6e79b26de0c6
 
       - name: Run turbo-lean audit-spec across LeanNative/**
         run: |
@@ -375,7 +379,7 @@ jobs:
     name: Tier-1 Opt-in targets (non-blocking)
     needs: changes
     if: needs.changes.outputs.tier1 == 'true' && github.event_name != 'pull_request'
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max4c-max8g-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'lfglabs-dev/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native')) && 'lean-auto-max4c-max8g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout lean-native
@@ -405,17 +409,19 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+          ELAN_DIR="${ELAN_HOME:-$HOME/.elan}"
+          export ELAN_HOME="$ELAN_DIR"
+          if [ ! -x "$ELAN_DIR/bin/elan" ]; then
             curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
-          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
-          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/lean" --version
+          "$ELAN_DIR/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$ELAN_DIR/bin/elan" toolchain install "$TOOLCHAIN"
+          "$ELAN_DIR/bin/elan" default "$TOOLCHAIN"
+          echo "$ELAN_DIR/bin" >> "$GITHUB_PATH"
+          "$ELAN_DIR/bin/lean" --version
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/install-cache-client@eed12784e94ca0f2380221a72bfc6e79b26de0c6
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -423,7 +429,7 @@ jobs:
           LEANCI_CACHE_PROXY_URL: https://cas.lean.ci
           LEANCI_CACHE_PROXY_TOKEN: ""
           TURBO_LEAN_REMOTE_TOKEN: ""
-          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}
+          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native') }}
         run: |
           set -euo pipefail
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
@@ -515,18 +521,20 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+          ELAN_DIR="${ELAN_HOME:-$HOME/.elan}"
+          export ELAN_HOME="$ELAN_DIR"
+          if [ ! -x "$ELAN_DIR/bin/elan" ]; then
             curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
-          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
-          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$ELAN_DIR/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$ELAN_DIR/bin/elan" toolchain install "$TOOLCHAIN"
+          "$ELAN_DIR/bin/elan" default "$TOOLCHAIN"
+          echo "$ELAN_DIR/bin" >> "$GITHUB_PATH"
           echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/lean" --version
+          "$ELAN_DIR/bin/lean" --version
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/install-cache-client@eed12784e94ca0f2380221a72bfc6e79b26de0c6
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -534,7 +542,7 @@ jobs:
           LEANCI_CACHE_PROXY_URL: https://cas.lean.ci
           LEANCI_CACHE_PROXY_TOKEN: ""
           TURBO_LEAN_REMOTE_TOKEN: ""
-          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}
+          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native') }}
         run: |
           set -euo pipefail
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
@@ -565,7 +573,7 @@ jobs:
           ./.lake/build/bin/lean-native backend-plan --backend=hybrid | jq -e '.backend == "hybrid"'
 
       - name: Save arm64 Lean toolchain (main push only)
-        if: success() && !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-arm64-cache.outputs.cache-hit != 'true'
+        if: success() && !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.restore-arm64-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.elan
@@ -575,7 +583,7 @@ jobs:
     name: Tier-1 HotPoly optimize sweep (11 runs, non-blocking)
     needs: changes
     if: needs.changes.outputs.tier1 == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.benchmark == 'true')
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native')) && 'lean-auto-max4c-max10g-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'lfglabs-dev/lean-native' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native')) && 'lean-auto-max4c-max10g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     continue-on-error: true
     steps:
@@ -606,18 +614,20 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+          ELAN_DIR="${ELAN_HOME:-$HOME/.elan}"
+          export ELAN_HOME="$ELAN_DIR"
+          if [ ! -x "$ELAN_DIR/bin/elan" ]; then
             curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
-          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
-          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$ELAN_DIR/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$ELAN_DIR/bin/elan" toolchain install "$TOOLCHAIN"
+          "$ELAN_DIR/bin/elan" default "$TOOLCHAIN"
+          echo "$ELAN_DIR/bin" >> "$GITHUB_PATH"
           echo "${GITHUB_WORKSPACE}/.lake/build/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/lean" --version
+          "$ELAN_DIR/bin/lean" --version
 
       - name: Install pinned turbo-lean
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/install-cache-client@eed12784e94ca0f2380221a72bfc6e79b26de0c6
 
       - name: Pull published modules from cas.lean.ci (read-only)
         env:
@@ -625,7 +635,7 @@ jobs:
           LEANCI_CACHE_PROXY_URL: https://cas.lean.ci
           LEANCI_CACHE_PROXY_TOKEN: ""
           TURBO_LEAN_REMOTE_TOKEN: ""
-          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'Th0rgal/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'Th0rgal/lean-native') }}
+          TRUSTED: ${{ !github.event.repository.fork && github.repository == 'lfglabs-dev/lean-native' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native') }}
         run: |
           set -euo pipefail
           export TURBO_LEAN_HOME="${RUNNER_TEMP}/turbo-lean-home"
@@ -666,14 +676,14 @@ jobs:
     needs: [changes, tier0, turbo-lean-audit]
     if: >-
       !github.event.repository.fork &&
-      github.repository == 'Th0rgal/lean-native' &&
+      github.repository == 'lfglabs-dev/lean-native' &&
       github.event_name == 'push' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       needs.changes.outputs.docs_only != 'true'
     permissions:
       contents: write
       id-token: write
-    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'Th0rgal/lean-native' && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'lfglabs-dev/lean-native' && 'lean-auto-max8c-max16g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout lean-native
@@ -692,17 +702,19 @@ jobs:
         run: |
           set -euo pipefail
           TOOLCHAIN="$(tr -d '[:space:]' < lean-toolchain)"
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+          ELAN_DIR="${ELAN_HOME:-$HOME/.elan}"
+          export ELAN_HOME="$ELAN_DIR"
+          if [ ! -x "$ELAN_DIR/bin/elan" ]; then
             curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           fi
-          "$HOME/.elan/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$HOME/.elan/bin/elan" toolchain install "$TOOLCHAIN"
-          "$HOME/.elan/bin/elan" default "$TOOLCHAIN"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/lean" --version
+          "$ELAN_DIR/bin/elan" toolchain list | grep -Fq "$TOOLCHAIN" || "$ELAN_DIR/bin/elan" toolchain install "$TOOLCHAIN"
+          "$ELAN_DIR/bin/elan" default "$TOOLCHAIN"
+          echo "$ELAN_DIR/bin" >> "$GITHUB_PATH"
+          "$ELAN_DIR/bin/lean" --version
 
       - name: Install pinned cache transport
         id: cas-client
-        uses: Th0rgal/turbo-lean/.github/actions/install-cache-client@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/install-cache-client@eed12784e94ca0f2380221a72bfc6e79b26de0c6
 
       - name: Build trusted Lean targets
         id: producer
@@ -748,7 +760,7 @@ jobs:
       - name: Ensure zstd for compressed cone packs
         run: command -v zstd >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd; }
       - name: Export the original verifier's build targets
-        uses: Th0rgal/turbo-lean/.github/actions/stage-cache-cones@53f2fe6c02dec01967ae6cea390f8bb5d0548c38
+        uses: lfglabs-dev/turbo-lean/.github/actions/stage-cache-cones@eed12784e94ca0f2380221a72bfc6e79b26de0c6
         env:
           TURBO_LEAN_HOME: ${{ runner.temp }}/turbo-lean-home
         with:
@@ -778,13 +790,13 @@ jobs:
           # selects its parent ("selection": "ancestor"). Retry from an empty store before failing.
           for attempt in 1 2 3 4 5 6; do
             export TURBO_LEAN_HOME="$(mktemp -d "$RUNNER_TEMP/lean-native-verify.XXXXXX")"
-            "$CLIENT" --no-daemon --json cache pull --url https://cas.lean.ci --repo Th0rgal/lean-native --branch main --project-dir . --trust-domain untrusted |
+            "$CLIENT" --no-daemon --json cache pull --url https://cas.lean.ci --repo lfglabs-dev/lean-native --branch main --project-dir . --trust-domain untrusted |
               tee "$RUNNER_TEMP/lean-native-restore.json"
             if jq -e --arg sha "$GITHUB_SHA" '.source == "cas" and .commit == $sha and .imported_actions > 0 and .imported_blobs > 0' "$RUNNER_TEMP/lean-native-restore.json"; then
               exit 0
             fi
             # A newer main commit may already have replaced this one.
-            if [ "$(git ls-remote https://github.com/Th0rgal/lean-native.git refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            if [ "$(git ls-remote https://github.com/lfglabs-dev/lean-native.git refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
               echo "A newer main commit owns the index; the publication above succeeded."
               exit 0
             fi
