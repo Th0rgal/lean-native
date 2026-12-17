@@ -89,6 +89,25 @@ X86_SIP_ROUND_V1_BYTES = bytes([
     0xC3,                          # ret
 ])
 
+# Exact 13-byte `<l_rotl32Chacha>` `.text` sequence and 6-byte `<l_sipRoundV0>` prologue
+# pinned in `LeanNative/Proofs/Continuity/X86TranslationValidation.lean`.
+X86_ROTL32_CHACHA_BYTES = bytes([
+    0x89, 0xF1,                    # mov    %esi,%ecx
+    0x89, 0xF8,                    # mov    %edi,%eax
+    0xD3, 0xC0,                    # rol    %cl,%eax
+    0xF6, 0xC1, 0x1F,              # test   $0x1f,%cl
+    0x0F, 0x44, 0xC7,              # cmove  %rdi,%rax
+    0xC3,                          # ret
+])
+X86_SIP_ROUND_V0_BYTES = bytes([
+    0x48, 0x8D, 0x04, 0x37,        # lea    (%rdi,%rsi,1),%rax
+    0x48, 0xC1, 0xC6, 0x0D,        # rol    $0xd,%rsi
+    0x48, 0x31, 0xC6,              # xor    %rax,%rsi
+    0x48, 0xC1, 0xC0, 0x20,        # rol    $0x20,%rax
+    0x48, 0x01, 0xF0,              # add    %rsi,%rax
+    0xC3,                          # ret
+])
+
 NARROW_TY_RE = re.compile(r'\bi(?:1|8|16)\b')
 
 
@@ -114,18 +133,27 @@ def sip_round_v1_ref(v0: int, v1: int, last_rot: int = 17) -> int:
 
 
 def check_lean_proof_byte_pins() -> None:
-    """Ensure `SipRoundSlice.lean` literally pins the exact byte arrays we check."""
-    proof_text = (ROOT / 'LeanNative/Proofs/Continuity/SipRoundSlice.lean').read_text(encoding='utf-8')
-    for label, expected in [('x86Rotl64SipBytes', X86_ROTL64_SIP_BYTES),
-                            ('x86SipRoundV1Bytes', X86_SIP_ROUND_V1_BYTES)]:
-        m = re.search(rf'def {label}\s*:\s*List UInt8\s*:=\s*\[(.*?)\]', proof_text, re.S)
+    """Ensure the Lean sources literally pin the exact byte arrays we check."""
+    sources = {
+        'SipRoundSlice.lean': ROOT / 'LeanNative/Proofs/Continuity/SipRoundSlice.lean',
+        'X86TranslationValidation.lean': ROOT / 'LeanNative/Proofs/Continuity/X86TranslationValidation.lean',
+    }
+    texts = {name: path.read_text(encoding='utf-8') for name, path in sources.items()}
+    pins = [
+        ('SipRoundSlice.lean', 'x86Rotl64SipBytes', X86_ROTL64_SIP_BYTES),
+        ('SipRoundSlice.lean', 'x86SipRoundV1Bytes', X86_SIP_ROUND_V1_BYTES),
+        ('X86TranslationValidation.lean', 'x86SipRoundV0Bytes', X86_SIP_ROUND_V0_BYTES),
+        ('X86TranslationValidation.lean', 'x86Rotl32ChachaBytes', X86_ROTL32_CHACHA_BYTES),
+    ]
+    for source, label, expected in pins:
+        m = re.search(rf'def {label}\s*:\s*List UInt8\s*:=\s*\[(.*?)\]', texts[source], re.S)
         if not m:
-            raise ValueError(f'missing {label} in SipRoundSlice.lean')
+            raise ValueError(f'missing {label} in {source}')
         cleaned = re.sub(r'--[^\n]*', '', m.group(1))
         hexes = re.findall(r'0x[0-9a-fA-F]{2}', cleaned)
         actual = bytes(int(h, 16) for h in hexes)
         if actual != expected:
-            raise ValueError(f'{label} in SipRoundSlice.lean diverged from validator pin')
+            raise ValueError(f'{label} in {source} diverged from validator pin')
 
 
 def parse_nm_defined(obj_path: Path) -> dict[str, str]:
@@ -262,6 +290,10 @@ def check_symbol_partition_and_relocations(
     elf_rot_vma, elf_rot_bytes, elf_rot_relocs = parse_objdump_fn_bytes_and_relocs(elf_bin, 'l_rotl64Sip')
     lnir_sip_vma, lnir_sip_bytes, lnir_sip_relocs = parse_objdump_fn_bytes_and_relocs(lnir_o, 'l_sipRoundV1')
     lnir_rot_vma, lnir_rot_bytes, lnir_rot_relocs = parse_objdump_fn_bytes_and_relocs(lnir_o, 'l_rotl64Sip')
+    elf_v0_vma, elf_v0_bytes, elf_v0_relocs = parse_objdump_fn_bytes_and_relocs(elf_bin, 'l_sipRoundV0')
+    elf_r32_vma, elf_r32_bytes, elf_r32_relocs = parse_objdump_fn_bytes_and_relocs(elf_bin, 'l_rotl32Chacha')
+    lnir_v0_vma, lnir_v0_bytes, lnir_v0_relocs = parse_objdump_fn_bytes_and_relocs(lnir_o, 'l_sipRoundV0')
+    lnir_r32_vma, lnir_r32_bytes, lnir_r32_relocs = parse_objdump_fn_bytes_and_relocs(lnir_o, 'l_rotl32Chacha')
 
     if lnir_sip_relocs or elf_sip_relocs:
         raise ValueError(f'unexpected relocations inside l_sipRoundV1: lnir.o={lnir_sip_relocs}, elf={elf_sip_relocs}')
@@ -286,8 +318,65 @@ def check_symbol_partition_and_relocations(
             f'l_rotl64Sip .text bytes diverged from certified 17-byte sequence: '
             f'lnir.o={lnir_rot_bytes.hex()} elf={elf_rot_bytes.hex()} expected={X86_ROTL64_SIP_BYTES.hex()}'
         )
+    if lnir_v0_relocs or elf_v0_relocs:
+        raise ValueError(f'unexpected relocations inside l_sipRoundV0: lnir.o={lnir_v0_relocs}, elf={elf_v0_relocs}')
+    if lnir_r32_relocs or elf_r32_relocs:
+        raise ValueError(f'unexpected relocations inside l_rotl32Chacha: lnir.o={lnir_r32_relocs}, elf={elf_r32_relocs}')
+    if lnir_v0_bytes != X86_SIP_ROUND_V0_BYTES or elf_v0_bytes != X86_SIP_ROUND_V0_BYTES:
+        raise ValueError(
+            f'l_sipRoundV0 .text bytes diverged from certified sequence: '
+            f'lnir.o={lnir_v0_bytes.hex()} elf={elf_v0_bytes.hex()} expected={X86_SIP_ROUND_V0_BYTES.hex()}'
+        )
+    if lnir_r32_bytes != X86_ROTL32_CHACHA_BYTES or elf_r32_bytes != X86_ROTL32_CHACHA_BYTES:
+        raise ValueError(
+            f'l_rotl32Chacha .text bytes diverged from certified 13-byte sequence: '
+            f'lnir.o={lnir_r32_bytes.hex()} elf={elf_r32_bytes.hex()} expected={X86_ROTL32_CHACHA_BYTES.hex()}'
+        )
     if elf_syms.get('l_sipRoundV1') != 'T' or elf_syms.get('l_rotl64Sip') != 'T':
         raise ValueError('final ELF missing global T symbols for l_sipRoundV1 or l_rotl64Sip')
+    if elf_syms.get('l_sipRoundV0') != 'T' or elf_syms.get('l_rotl32Chacha') != 'T':
+        raise ValueError('final ELF missing global T symbols for l_sipRoundV0 or l_rotl32Chacha')
+
+    # Verify the resolved `call rel32` encoding inside `<_lean_main>` in the final ELF:
+    # parse `<_lean_main>` strictly up to the next `<symbol>:` header (or section header),
+    # collecting disassembled `(insn_vma, insn_bytes)` tuples so we never drift into
+    # subsequent functions/padding or match stray `0xe8` bytes inside other instructions.
+    main_header_re = re.compile(r'^([0-9a-fA-F]+)\s+<_lean_main>:\s*$')
+    any_header_re = re.compile(r'^[0-9a-fA-F]+\s+<[^>]+>:\s*$')
+    ins_line_re = re.compile(r'^\s*([0-9a-fA-F]+):\t([0-9a-fA-F]{2}(?: [0-9a-fA-F]{2})*)\s*(?:\t(.*))?$')
+    in_main = False
+    found_main_header = False
+    main_insns: list[tuple[int, bytes]] = []
+    for line in elf_main_dis.splitlines():
+        hm = main_header_re.match(line)
+        if hm:
+            in_main = True
+            found_main_header = True
+            continue
+        if in_main:
+            if any_header_re.match(line) or line.startswith('Disassembly of section'):
+                break
+            im = ins_line_re.match(line)
+            if im:
+                insn_vma = int(im.group(1), 16)
+                insn_bytes = bytes(int(b, 16) for b in im.group(2).split())
+                mnemonic = (im.group(3) or '').strip()
+                if not mnemonic and main_insns and insn_vma == main_insns[-1][0] + len(main_insns[-1][1]):
+                    # Continuation line of a >7-byte objdump instruction (no mnemonic column).
+                    prev_vma, prev_bytes = main_insns[-1]
+                    main_insns[-1] = (prev_vma, prev_bytes + insn_bytes)
+                else:
+                    main_insns.append((insn_vma, insn_bytes))
+    if not found_main_header or not main_insns:
+        raise ValueError('final ELF disassembly lacks <_lean_main> header or instructions')
+    call_ok = any(
+        len(insn_bytes) == 5
+        and insn_bytes[0] == 0xe8
+        and insn_vma + 5 + int.from_bytes(insn_bytes[1:5], 'little', signed=True) == elf_sip_vma
+        for insn_vma, insn_bytes in main_insns
+    )
+    if not call_ok:
+        raise ValueError('final ELF <_lean_main> lacks a resolved e8 rel32 call whose target VMA is <l_sipRoundV1>')
 
     return {
         'link_plan': report.link_plan(has_native=True, stock_main=True),
@@ -300,6 +389,13 @@ def check_symbol_partition_and_relocations(
         'rotl64Sip_text_bytes_hex': elf_rot_bytes.hex(),
         'sipRoundV1_reloc_count': 0,
         'rotl64Sip_reloc_count': 0,
+        'elf_sipRoundV0_vma': f'0x{elf_v0_vma:x}',
+        'elf_rotl32Chacha_vma': f'0x{elf_r32_vma:x}',
+        'sipRoundV0_text_bytes_hex': elf_v0_bytes.hex(),
+        'rotl32Chacha_text_bytes_hex': elf_r32_bytes.hex(),
+        'sipRoundV0_reloc_count': 0,
+        'rotl32Chacha_reloc_count': 0,
+        'lean_main_call_rel32_resolved': True,
     }
 
 

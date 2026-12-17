@@ -61,6 +61,11 @@ def sample_valid_l4_receipt():
             'rotl64Sip_text_bytes_hex': report.X86_ROTL64_SIP_HEX,
             'sipRoundV1_reloc_count': 0,
             'rotl64Sip_reloc_count': 0,
+            'sipRoundV0_text_bytes_hex': report.X86_SIP_ROUND_V0_HEX,
+            'rotl32Chacha_text_bytes_hex': report.X86_ROTL32_CHACHA_HEX,
+            'sipRoundV0_reloc_count': 0,
+            'rotl32Chacha_reloc_count': 0,
+            'lean_main_call_rel32_resolved': True,
         },
         'execution_checks': {
             'pinned_vectors': [
@@ -151,6 +156,16 @@ class ContinuityTests(unittest.TestCase):
         bad_mut['negative_controls']['rot18_binary_mutant_live_output'] = 15032795139
         with self.assertRaises(ValueError):
             report.report(artifact_receipt=bad_mut)
+
+        for reloc_key in ('sipRoundV0_reloc_count', 'rotl32Chacha_reloc_count'):
+            bad_reloc = copy.deepcopy(rec)
+            bad_reloc['elf_checks'][reloc_key] = 1
+            with self.assertRaises(ValueError):
+                report.report(artifact_receipt=bad_reloc)
+            missing_reloc = copy.deepcopy(rec)
+            del missing_reloc['elf_checks'][reloc_key]
+            with self.assertRaises(ValueError):
+                report.report(artifact_receipt=missing_reloc)
 
     def test_stale_tree_or_dirty_driver(self):
         real = report.git

@@ -137,6 +137,7 @@ import LeanNative.Proofs.Continuity.EmitContinuity
 import LeanNative.Proofs.Continuity.TwoWordAdmission
 import LeanNative.Proofs.Continuity.SipRoundSlice
 import LeanNative.Proofs.Continuity.ZeroEmitCDispatch
+import LeanNative.Proofs.Continuity.X86TranslationValidation
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -1872,6 +1873,16 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.x86SipRoundV1ByteMutant18_refuted
   , ``LeanNative.Proofs.Continuity.rotl64SipUnguarded64ShiftMutant_refuted
   , ``LeanNative.Proofs.Continuity.sipRoundDroppedHelperMutant_rejected
+  , ``LeanNative.Proofs.Continuity.x86_rotl64Sip_tv_correct
+  , ``LeanNative.Proofs.Continuity.x86_sipRoundV0_tv_correct
+  , ``LeanNative.Proofs.Continuity.x86_sipRoundV1_tv_correct
+  , ``LeanNative.Proofs.Continuity.x86_rotl32Chacha_tv_correct
+  , ``LeanNative.Proofs.Continuity.x86_sipRoundV1_llvm_to_elf_bytes_correct
+  , ``LeanNative.Proofs.Continuity.x86_linked_call_and_branch_tv_correct
+  , ``LeanNative.Proofs.Continuity.x86_bad_reloc_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.x86_flip_cmov_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.x86_backward_call_and_branch_tv_correct
+  , ``LeanNative.Proofs.Continuity.x86_underflow_target_pc_faults
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj_mem
   , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp

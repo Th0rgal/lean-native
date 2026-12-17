@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = '2c4c713a009a1c78d8bde4669bbc74f686d52a43'
+BASE = '483cd319a417bdd5c20866a5386c03d2be015cc9'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -19,6 +19,8 @@ INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmb
 HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 X86_ROTL64_SIP_HEX = '4889f14889f848d3c0f6c13f480f44c7c3'
 X86_SIP_ROUND_V1_HEX = '488d0c374889f048c1c00d4831c848c1c1204801c148c1c0114831c8c3'
+X86_SIP_ROUND_V0_HEX = '488d043748c1c60d4831c648c1c0204801f0c3'
+X86_ROTL32_CHACHA_HEX = '89f189f8d3c0f6c11f0f44c7c3'
 
 
 def git(*args):
@@ -82,7 +84,7 @@ def program():
     return data
 
 
-TREE = 'aaebc158e1cdd20dfde17ba5740b004c774f93e157aa2d15fedd919919ab44a3'
+TREE = '5de767c6b4cb831445576ef5c550375fdc21c49a669f258b0c208b78ce3cfa1b'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -119,7 +121,15 @@ CONTRACTS = {
               (CONT + 'EmitContinuity', 'pipeline_emit_llvm_sim_fn')],
     'object': [(CONT + 'SipRoundSlice', 'x86Rotl64SipBytes_decoded_correct'),
                (CONT + 'SipRoundSlice', 'x86SipRoundV1Bytes_decoded_correct'),
-               (CONT + 'SipRoundSlice', 'x86SipRoundV1ByteMutant18_refuted')],
+               (CONT + 'SipRoundSlice', 'x86SipRoundV1ByteMutant18_refuted'),
+               (CONT + 'X86TranslationValidation', 'x86_rotl64Sip_tv_correct'),
+               (CONT + 'X86TranslationValidation', 'x86_sipRoundV0_tv_correct'),
+               (CONT + 'X86TranslationValidation', 'x86_sipRoundV1_tv_correct'),
+               (CONT + 'X86TranslationValidation', 'x86_rotl32Chacha_tv_correct'),
+               (CONT + 'X86TranslationValidation', 'x86_sipRoundV1_llvm_to_elf_bytes_correct'),
+               (CONT + 'X86TranslationValidation', 'x86_linked_call_and_branch_tv_correct'),
+               (CONT + 'X86TranslationValidation', 'x86_bad_reloc_mutant_refuted'),
+               (CONT + 'X86TranslationValidation', 'x86_flip_cmov_mutant_refuted')],
 }
 
 # Concrete discharged instance theorems & elaboration checks for the SipRound vertical slice.
@@ -380,7 +390,16 @@ def verify_artifact_receipt(receipt: dict, expected_tree: str = TREE) -> None:
         raise ValueError('ELF l_sipRoundV1 .text bytes do not match kernel-certified 29-byte sequence')
     if elf.get('rotl64Sip_text_bytes_hex') != X86_ROTL64_SIP_HEX:
         raise ValueError('ELF l_rotl64Sip .text bytes do not match kernel-certified 17-byte sequence')
-    if elf.get('sipRoundV1_reloc_count') != 0 or elf.get('rotl64Sip_reloc_count') != 0:
+    if elf.get('sipRoundV0_text_bytes_hex') != X86_SIP_ROUND_V0_HEX:
+        raise ValueError('ELF l_sipRoundV0 .text bytes do not match kernel-certified sequence')
+    if elf.get('rotl32Chacha_text_bytes_hex') != X86_ROTL32_CHACHA_HEX:
+        raise ValueError('ELF l_rotl32Chacha .text bytes do not match kernel-certified 13-byte sequence')
+    if elf.get('lean_main_call_rel32_resolved') is not True:
+        raise ValueError('ELF <_lean_main> resolved e8 rel32 call to l_sipRoundV1 missing')
+    if (elf.get('sipRoundV1_reloc_count') != 0
+            or elf.get('rotl64Sip_reloc_count') != 0
+            or elf.get('sipRoundV0_reloc_count') != 0
+            or elf.get('rotl32Chacha_reloc_count') != 0):
         raise ValueError('certified leaf/kernel functions must have 0 internal relocations')
     if elf.get('global_symbol_overlap') != [] or not elf.get('lean_main_to_sipRoundV1_relocs'):
         raise ValueError('ELF symbol partition or _lean_main -> l_sipRoundV1 relocation missing')
