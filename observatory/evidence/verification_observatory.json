@@ -1999,7 +1999,7 @@
       }
     ]
   },
-  "git_revision": "d5c026fc4285975c79631eb8956517977b922dd6",
+  "git_revision": "f822dfca07c166e06261c55c53b7b81309e07a79",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",
