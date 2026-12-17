@@ -1,4 +1,5 @@
 .lake/
+verification/lean4lean-bridge/.lake/
 build/
 *.o
 *.so

@@ -81,7 +81,7 @@ host CPU hardware.
 
 ### Nullary constant reads and project FFI calls
 
-`LeanNative/IR/LCNFIngest.lean`, 820 lines\
+`LeanNative/IR/LCNFIngest.lean`, 823 lines\
 `LeanNative/Driver/BuildExe.lean`, 519 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and

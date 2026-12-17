@@ -175,6 +175,10 @@ import LeanNative.Proofs.Ingest.IngestRelParams
 import LeanNative.Proofs.Ingest.IngestUnfoldSim
 import LeanNative.Proofs.Continuity.ObjInterproc
 import LeanNative.Proofs.Continuity.RuntimeShimLLVMProofs
+import LeanNative.Semantics.Wave4ClosureSpecs
+import LeanNative.Proofs.Lowering.ClosureApplyProofs
+import LeanNative.Semantics.MultiIsaReloc
+import LeanNative.Proofs.Continuity.MultiIsaCFGTV
 
 /-!
 # In-Kernel Transitive Axiom Audit (`LeanNative.Proofs.AxiomAudit`)
@@ -2192,6 +2196,118 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.CUDA.barExchangeKernel_eval
   , ``LeanNative.CUDA.dropBarExchangeKernel_race
   , ``LeanNative.CUDA.mapDoubleKernel_eval
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyFuel_length
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyFuel_sound
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyFuel_complete
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyFuel_iff
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyShim_iff
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyShim_rejects_over_cap
+  , ``LeanNative.Proofs.Lowering.ClosureApply.closure_apply_omni_correct
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyShim_contract
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyShim_underPosWitness
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyShim_exactPosWitness
+  , ``LeanNative.Proofs.Lowering.ClosureApply.wave4ApplyShim_overPosWitness
+  , ``LeanNative.Proofs.Lowering.ClosureApply.arityOffByOneApplyMutant_refuted
+  , ``LeanNative.Proofs.Lowering.ClosureApply.droppedCaptureApplyMutant_refuted
+  , ``LeanNative.Proofs.Lowering.ClosureApply.overApplyTailDropMutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_field_x86_plt32
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_field_x86_pc32
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_field_aarch64_call26
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_field_aarch64_condbr19
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_field_riscv_jal
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_field_riscv_branch
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_applicator_off_by_delta
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_4
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_8
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_12
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_16
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_20
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_24
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_rd10
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_rd11
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_eq_nt
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_eq_t
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_imm
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_jal
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_jalr
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_write0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_cfg_decodes
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_inv_branch_dec_8
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_inv_branch_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bne_taken
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_beq_taken
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_beq_fallthrough
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_jal_epilogue
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_jal_target_split
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_jalr_return
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bad_branch_decodes
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_call_decodes
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bad_jal_reloc
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bad_branch_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bad_branch_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bad_jal_dec_20
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_dec_28
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_backward_images
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.reloc_backward_mutants_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_img_exec
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_inv_branch_exec_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bad_jal_exec_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_leaf_boundaries
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.rv_bad_jal_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_dec_4
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_dec_8
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_dec_12
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_dec_16
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_dec_20
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_target_zero
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_target_one
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_diamond_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_call_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_call_dec_4
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_call_dec_8
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_call_dec_12
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_call_target
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_call_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_inv_branch_dec_4
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_inv_branch_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_inv_branch_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_dec_4
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_dec_8
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_dec_12
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_dec_16
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_dec_20
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_target_zero
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbnz_target_four
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_cbz_cbnz_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_bad_branch_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_bad_branch_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_bad_call_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_bad_call_dec_4
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_bad_call_dec_8
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_bad_call_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.a64_bad_call_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_call_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_call_dec_5
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_call_dec_6
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_call_dec_9
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_call_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_branch_dec_0
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_branch_dec_3
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_branch_dec_5
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_branch_dec_8
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_branch_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_bad_branch_dec_3
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_bad_branch_dec_6
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_bad_branch_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_bad_branch_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_bad_call_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_bad_call_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_inv_branch_dec_3
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_inv_branch_witness
+  , ``LeanNative.Proofs.Continuity.MultiIsaCFGTV.x86_inv_branch_mutant_refuted
   ]
 
 elab "#verify_lean_native_axioms" : command => do

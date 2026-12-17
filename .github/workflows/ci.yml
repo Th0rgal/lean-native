@@ -500,6 +500,34 @@ jobs:
           python3 scripts/check_lachesis_bridge_sync.py --self-test
           python3 scripts/check_lachesis_bridge_sync.py
 
+      - name: Fetch pinned dependencies and compile lean4lean agreement proofs
+        run: |
+          set -euo pipefail
+          if ! command -v elan >/dev/null; then
+            curl --retry 5 --retry-all-errors -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+            export PATH="$HOME/.elan/bin:$PATH"
+          fi
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          root = Path('verification/lean4lean-bridge')
+          manifest = json.loads((root / 'lake-manifest.json').read_text())
+          for pkg in manifest['packages']:
+              if pkg['type'] != 'git':
+                  continue
+              dest = root / '.lake/packages' / pkg['name']
+              dest.mkdir(parents=True)
+              def git(*args):
+                  subprocess.run(['git', *args], cwd=dest, check=True)
+              git('init', '-q')
+              git('remote', 'add', 'origin', pkg['url'])
+              git('fetch', '--depth=1', 'origin', pkg['rev'])
+              git('checkout', '--detach', pkg['rev'])
+          PY
+          python3 scripts/check_lean4lean_bridge_sync.py --self-test
+          python3 scripts/check_lean4lean_bridge_sync.py
+          (cd verification/lean4lean-bridge && LEAN_NUM_THREADS=2 timeout 300 lake build)
+
   tier1-arm64:
     name: Tier-1 Native arm64 build (non-blocking)
     needs: changes

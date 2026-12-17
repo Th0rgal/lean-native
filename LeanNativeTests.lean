@@ -21,3 +21,4 @@ import LeanNative.Tests.ExprLCNFSpecLock
 import LeanNative.Tests.WaveT5bRV32BridgeSpecLock
 import LeanNative.Tests.IngestEmitSpecLock
 import LeanNative.Tests.WaveT4ObjShimsSpecLock
+import LeanNative.Tests.WaveNext4ClosuresMultiIsaSpecLock

@@ -59,6 +59,8 @@ jobs:
           python3 scripts/check_sail_riscv_bridge_sync.py
           python3 scripts/check_lachesis_bridge_sync.py --self-test
           python3 scripts/check_lachesis_bridge_sync.py
+          python3 scripts/check_lean4lean_bridge_sync.py --self-test
+          python3 scripts/check_lean4lean_bridge_sync.py --offline-pins-only
           python3 registry/validate_registry.py --self-test
           python3 registry/validate_registry.py --check-index
           python3 -B verification/continuity/test_report.py
