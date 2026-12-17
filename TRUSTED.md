@@ -125,6 +125,13 @@ host CPU hardware.
 
 ## Not trusted
 
+`runtime/lean_native_par_rt.c`, 81 lines
+
+Standalone G10 measurement driver, compiled only by `benchmarks/g10_scaling.py`.
+It is not linked into the compiler or its generated executables. Neither the kernel
+proofs nor compiler correctness rely on this driver. Its results depend on the host
+C compiler, POSIX threads and clock, and are checked against an independent oracle.
+
 Checked directly in the pure Lean 4 kernel (`only [propext, Classical.choice, Quot.sound]`):
 - `OmniEval` meta-theory (`OmniEval.mono`, `OmniEval.nonempty`, `OmniEval.conj`),
 - Observational value-tree refinement (`RefinesOn.refl`, `RefinesOn.trans`, zero-rollback
