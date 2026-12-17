@@ -12,6 +12,7 @@ on:
       - scripts/check_*_sync.py
       - runtime/**
       - verification/**
+      - observatory/**
       - LeanNative/CUDA/**
       - LeanNative/Backend/RuntimeAbi.lean
       - LeanNative/Backend/TargetIR.lean
@@ -62,3 +63,5 @@ jobs:
           python3 registry/validate_registry.py --check-index
           python3 -B verification/continuity/test_report.py
           python3 -B verification/continuity/report.py --require-l3 >/dev/null
+          python3 -B observatory/collect_observatory.py --self-test
+          python3 -B observatory/collect_observatory.py --check
