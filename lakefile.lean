@@ -43,6 +43,10 @@ lean_lib «LeanNativeTests» where
     .submodules `LeanNative.Tests
   ]
 
+lean_lib «LeanNativeAMDGPU» where
+  roots := #[`LeanNativeAMDGPU]
+  globs := #[.one `LeanNativeAMDGPU, .submodules `LeanNative.AMDGPU]
+
 /-- Opt-in Apple Metal 3.0 compute target (`lake build LeanNativeMetal`). -/
 lean_lib «LeanNativeMetal» where
   roots := #[`LeanNativeMetal]

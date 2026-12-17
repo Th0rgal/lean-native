@@ -19,6 +19,7 @@ import LeanNative.Tests.CallSiteExtAttrSpecLock
 import LeanNative.Tests.WaveT5aX86TVSpecLock
 import LeanNative.Tests.ExprLCNFSpecLock
 import LeanNative.Tests.WaveT5bRV32BridgeSpecLock
+import LeanNative.Tests.WaveNext2AMDGPUSpecLock
 import LeanNative.Tests.IngestEmitSpecLock
 import LeanNative.Tests.WaveT4ObjShimsSpecLock
 import LeanNative.Tests.WaveNext4ClosuresMultiIsaSpecLock

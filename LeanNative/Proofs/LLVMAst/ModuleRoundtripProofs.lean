@@ -692,6 +692,18 @@ private theorem typeChars_head_ne_coldcc (ty : LLVMType) (rest r : List Char) :
   | array _ _ => intro h; cases h
   | vec _ _ => intro h; cases h
 
+private theorem typeChars_head_ne_amdgpu_kernel (ty : LLVMType) (rest r : List Char) :
+    PP.typeChars ty ++ rest ≠
+      'a' :: 'm' :: 'd' :: 'g' :: 'p' :: 'u' :: '_' :: 'k' :: 'e' :: 'r' :: 'n' :: 'e' :: 'l' :: ' ' :: r := by
+  cases ty with
+  | void => intro h; cases h
+  | int w => cases w <;> intro h <;> cases h
+  | float fw => cases fw <;> intro h <;> cases h
+  | ptr as_ => by_cases hz : as_ == 0 <;> simp [PP.typeChars, hz] <;> intro h <;> cases h
+  | structFields packed fs => cases packed <;> cases fs <;> intro h <;> cases h
+  | array _ _ => intro h; cases h
+  | vec _ _ => intro h; cases h
+
 private theorem parseCallCC_append (cc : CallingConv) (retTy : LLVMType) (rest : List Char) :
     let ccStr := if cc == .ccc then "" else PP.ppCC cc ++ " "
     Parse.parseCallCC (ccStr.toList ++ (PP.ppType retTy).toList ++ rest) =
@@ -699,6 +711,7 @@ private theorem parseCallCC_append (cc : CallingConv) (retTy : LLVMType) (rest :
   cases cc with
   | fastcc => rfl
   | coldcc => rfl
+  | amdgpu_kernel => rfl
   | ccc =>
     simp only [beq_self_eq_true, ↓reduceIte, tl_empty, List.nil_append]
     have hchars : (PP.ppType retTy).toList = PP.typeChars retTy := by simp [PP.ppType]
@@ -707,6 +720,7 @@ private theorem parseCallCC_append (cc : CallingConv) (retTy : LLVMType) (rest :
     split
     · rename_i r heq; exact False.elim (typeChars_head_ne_fastcc retTy rest r heq)
     · rename_i r heq; exact False.elim (typeChars_head_ne_coldcc retTy rest r heq)
+    · rename_i r heq; exact False.elim (typeChars_head_ne_amdgpu_kernel retTy rest r heq)
     · rfl
 
 private theorem typeChars_head_ne_rp (ty : LLVMType) (rest r : List Char) :
@@ -1159,6 +1173,7 @@ private theorem parseCallCC_append_retExt (cc : CallingConv) (r : Option ParamAt
   cases cc with
   | fastcc => rfl
   | coldcc => rfl
+  | amdgpu_kernel => rfl
   | ccc =>
     simp only [beq_self_eq_true, ↓reduceIte, tl_empty, List.nil_append]
     rcases hr with rfl | rfl | rfl
@@ -1169,16 +1184,19 @@ private theorem parseCallCC_append_retExt (cc : CallingConv) (r : Option ParamAt
       split
       · rename_i r' heq; exact False.elim (typeChars_head_ne_fastcc retTy rest r' heq)
       · rename_i r' heq; exact False.elim (typeChars_head_ne_coldcc retTy rest r' heq)
+      · rename_i r' heq; exact False.elim (typeChars_head_ne_amdgpu_kernel retTy rest r' heq)
       · rfl
     · simp only [PP.ppRetExtAttr]; rw [tl_zeroextSp]
       unfold Parse.parseCallCC
       split
       · rename_i r' heq; simp at heq
       · rename_i r' heq; simp at heq
+      · rename_i r' heq; simp at heq
       · rfl
     · simp only [PP.ppRetExtAttr]; rw [tl_signextSp]
       unfold Parse.parseCallCC
       split
+      · rename_i r' heq; simp at heq
       · rename_i r' heq; simp at heq
       · rename_i r' heq; simp at heq
       · rfl

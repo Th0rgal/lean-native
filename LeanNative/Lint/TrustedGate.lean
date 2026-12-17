@@ -154,6 +154,8 @@ def forbiddenCoreImports : List String :=
   , "LeanNative.Semantics"
   , "LeanNative.Tests"
   , "LeanNativeProofs"
+  , "LeanNative.AMDGPU"
+  , "LeanNativeAMDGPU"
   , "LeanNativeTests"
   , "LeanNative.Metal"
   , "LeanNative.CUDA"

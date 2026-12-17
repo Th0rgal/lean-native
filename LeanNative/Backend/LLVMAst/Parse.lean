@@ -378,11 +378,15 @@ def parseCC : List Char → Option (CallingConv × List Char)
   | 'c' :: 'c' :: 'c' :: rest => some (.ccc, rest)
   | 'f' :: 'a' :: 's' :: 't' :: 'c' :: 'c' :: rest => some (.fastcc, rest)
   | 'c' :: 'o' :: 'l' :: 'd' :: 'c' :: 'c' :: rest => some (.coldcc, rest)
+  | 'a' :: 'm' :: 'd' :: 'g' :: 'p' :: 'u' :: '_' :: 'k' :: 'e' :: 'r' :: 'n' :: 'e' :: 'l' :: rest =>
+    some (.amdgpu_kernel, rest)
   | _ => none
 
 def parseCallCC : List Char → CallingConv × List Char
   | 'f' :: 'a' :: 's' :: 't' :: 'c' :: 'c' :: ' ' :: rest => (.fastcc, rest)
   | 'c' :: 'o' :: 'l' :: 'd' :: 'c' :: 'c' :: ' ' :: rest => (.coldcc, rest)
+  | 'a' :: 'm' :: 'd' :: 'g' :: 'p' :: 'u' :: '_' :: 'k' :: 'e' :: 'r' :: 'n' :: 'e' :: 'l' :: ' ' :: rest =>
+    (.amdgpu_kernel, rest)
   | cs => (.ccc, cs)
 
 def parseAttr : List Char → Option (ParamAttr × List Char)
