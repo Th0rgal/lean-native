@@ -17,6 +17,7 @@
       "mechanism": "Lean.collectAxioms per registered theorem plus a direct ConstantInfo cone walk; fails closed on duplicates, missing theorems, non-standard axioms, and executable-cone violations."
     },
     "families": {
+      "AMDGPU.HsacoTV": 14,
       "Backend.LLVMAst": 1,
       "Backend.SimdChoose": 2,
       "CUDA.barExchangeKernel_eval": 1,
@@ -829,8 +830,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2271,
-    "pure_kernel_theorem_unique": 2271,
+    "pure_kernel_theorem_entries": 2285,
+    "pure_kernel_theorem_unique": 2285,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -850,7 +851,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "af9311a9b18295b9f9331e5444002a7941b3a03c5cb9c798b2470fe986431ead",
+  "continuity_tree_sha256": "e264c6bc76afe264a870ab8da97cc149a6f67c7c51a78c235908a57a867bdc0f",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1822,6 +1823,15 @@
     "note": "Sync gates are auto-discovered from scripts/check_*_sync.py so Waves 2-5 merges appear without collector edits; discovered-but-uncurated gates are reported with their parsed pins. Pins are quoted from the gate scripts themselves.",
     "sync_gates": [
       {
+        "category": "discovered_not_curated",
+        "curated": false,
+        "pinned_commits": [],
+        "pinned_toolchains": [],
+        "purpose": "Reconstruct the AMDGCN decoder tables from pinned GPUOpen XML, offline.",
+        "script": "scripts/check_amdgpu_isa_sync.py",
+        "upstream_urls": []
+      },
+      {
         "category": "external_bridge",
         "curated": true,
         "pinned_commits": [
@@ -1928,6 +1938,11 @@
     ],
     "verification_packages": [
       {
+        "curated": false,
+        "kind": "discovered_package",
+        "path": "verification/amdgpu-isa/"
+      },
+      {
         "curated": true,
         "kind": "verified_fixture_package",
         "path": "verification/c2-lake-packages/"
@@ -1984,15 +1999,18 @@
       }
     ]
   },
-  "git_revision": "e740212c132bf9470a91af21c962da5a64a40cfe",
+  "git_revision": "d5c026fc4285975c79631eb8956517977b922dd6",
   "hardware_targets": {
     "auto_bumped_cells": [
+      "amdgpu.compiles",
+      "amdgpu.formal_semantic_evidence",
+      "amdgpu.implemented_lowering",
       "spirv.compiles",
       "spirv.formal_semantic_evidence",
       "spirv.implemented_lowering"
     ],
     "discovered_target_dirs": {
-      "AMDGPU": false,
+      "AMDGPU": true,
       "GPU": true,
       "SPIRV": true
     },
@@ -2096,9 +2114,11 @@
             "status": "unsupported"
           },
           "compiles": {
-            "evidence": [],
-            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/AMDGPU/"
+            ],
+            "note": "LeanNative/AMDGPU/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
+            "status": "in_flight_wave"
           },
           "differential_testing": {
             "evidence": [],
@@ -2106,9 +2126,11 @@
             "status": "unsupported"
           },
           "formal_semantic_evidence": {
-            "evidence": [],
-            "note": "No AMDGPU implementation exists at this revision, so this distinction is not applicable yet.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/AMDGPU/"
+            ],
+            "note": "LeanNative/AMDGPU/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
+            "status": "in_flight_wave"
           },
           "hardware_execution": {
             "evidence": [],
@@ -2116,9 +2138,11 @@
             "status": "unsupported"
           },
           "implemented_lowering": {
-            "evidence": [],
-            "note": "No AMDGPU target exists at this revision; the collector auto-discovers LeanNative/AMDGPU/ when a wave adds it.",
-            "status": "unsupported"
+            "evidence": [
+              "LeanNative/AMDGPU/"
+            ],
+            "note": "LeanNative/AMDGPU/ exists at this revision (wave in flight); the observatory has not yet measured its verification status. Extend the curated matrix when the wave lands.",
+            "status": "in_flight_wave"
           },
           "remaining_external_assumptions": {
             "evidence": [],
@@ -2870,6 +2894,10 @@
     {
       "command": "python3 scripts/check_rv32_scalar.py --elf-out <work>/kernels.elf && python3 scripts/test_rv32_linked.py <work>/kernels.elf",
       "purpose": "relink RV32 scalar fixtures and reject linked mutations (CI Tier-0)"
+    },
+    {
+      "command": "python3 scripts/check_amdgpu_isa_sync.py --self-test && python3 scripts/check_amdgpu_isa_sync.py",
+      "purpose": "sync gate: discovered gate; run --self-test first"
     },
     {
       "command": "python3 scripts/check_lachesis_bridge_sync.py --self-test && python3 scripts/check_lachesis_bridge_sync.py",
