@@ -24,6 +24,21 @@
       "CUDA.drf_cta_serial_equivalence": 1,
       "CUDA.dropBarExchangeKernel_race": 1,
       "CUDA.mapDoubleKernel_eval": 1,
+      "Dataflow.MapReduceFusionLaw": 1,
+      "Dataflow.addLaw": 1,
+      "Dataflow.bandLaw": 1,
+      "Dataflow.borLaw": 1,
+      "Dataflow.checkedSound": 1,
+      "Dataflow.chunkCoverage": 1,
+      "Dataflow.chunkFold": 1,
+      "Dataflow.chunkedSound": 1,
+      "Dataflow.foldHom": 1,
+      "Dataflow.foldSeed": 1,
+      "Dataflow.indexSafe": 1,
+      "Dataflow.mulLaw": 1,
+      "Dataflow.subNonAssoc": 1,
+      "Dataflow.sumOfSquaresSound": 1,
+      "Dataflow.xorLaw": 1,
       "GPU.DSL": 2,
       "GPU.Tile": 46,
       "GPU.aliasedOutLaunch_not_wellFormed": 1,
@@ -830,8 +845,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2285,
-    "pure_kernel_theorem_unique": 2285,
+    "pure_kernel_theorem_entries": 2300,
+    "pure_kernel_theorem_unique": 2300,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -851,7 +866,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "32ca752e0e6bd578e2aa3ab84ca924d1a1f2f3642c0afca946af4e3092d3d78b",
+  "continuity_tree_sha256": "19e9160cc8e84158e3cbf72e2f2acbd839e604c1e1b2fb2ecf71078c6eff7de9",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1999,7 +2014,7 @@
       }
     ]
   },
-  "git_revision": "28eb8c6e1a6274cee3b3f610c32cc04bcfb35e5a",
+  "git_revision": "aedf0f1a5408568032b3dbe59e861a94a067041a",
   "hardware_targets": {
     "auto_bumped_cells": [
       "amdgpu.compiles",

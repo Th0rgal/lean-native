@@ -79,3 +79,4 @@ import LeanNative.Proofs.Lowering.ClosureApplyProofs
 import LeanNative.Semantics.MultiIsaReloc
 import LeanNative.Proofs.Continuity.MultiIsaCFGTV
 import LeanNative.Proofs.AxiomAudit
+import LeanNative.Proofs.Dataflow.ScheduleSoundness

@@ -1,5 +1,7 @@
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
+import LeanNative.Dataflow.Extract
+import LeanNative.Dataflow.Lower
 import LeanNative.IR.LCNFIngest
 import LeanNative.Transform.Pipeline
 import LeanNative.Backend.TargetIR

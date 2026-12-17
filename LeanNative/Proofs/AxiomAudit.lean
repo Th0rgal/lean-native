@@ -1,4 +1,5 @@
 import Lean
+import LeanNative.Proofs.Dataflow.ScheduleSoundness
 import LeanNative.Proofs.AxiomCone
 import LeanNative.Proofs.Continuity.ExprToLCNFContinuity
 import LeanNative.Proofs.RV32Leaf
@@ -220,6 +221,21 @@ open Lean Elab Command
 /-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]`. -/
 def pureKernelTheorems : List Name :=
   [ ``LeanNative.AMDGPU.HsacoTV.parsed_source
+  , ``LeanNative.Dataflow.addLaw
+  , ``LeanNative.Dataflow.mulLaw
+  , ``LeanNative.Dataflow.xorLaw
+  , ``LeanNative.Dataflow.bandLaw
+  , ``LeanNative.Dataflow.borLaw
+  , ``LeanNative.Dataflow.subNonAssoc
+  , ``LeanNative.Dataflow.chunkCoverage
+  , ``LeanNative.Dataflow.foldSeed
+  , ``LeanNative.Dataflow.foldHom
+  , ``LeanNative.Dataflow.chunkFold
+  , ``LeanNative.Dataflow.MapReduceFusionLaw
+  , ``LeanNative.Dataflow.indexSafe
+  , ``LeanNative.Dataflow.chunkedSound
+  , ``LeanNative.Dataflow.checkedSound
+  , ``LeanNative.Dataflow.sumOfSquaresSound
   , ``LeanNative.AMDGPU.HsacoTV.llvm_vec_add_i32
   , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx1036
   , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx942

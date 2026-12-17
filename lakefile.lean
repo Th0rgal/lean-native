@@ -18,6 +18,7 @@ lean_lib «LeanNative» where
   globs := #[
     .one `LeanNative,
     .one `LeanNative.Spec,
+    .submodules `LeanNative.Dataflow,
     .submodules `LeanNative.IR,
     .submodules `LeanNative.Transform,
     .submodules `LeanNative.Backend,
