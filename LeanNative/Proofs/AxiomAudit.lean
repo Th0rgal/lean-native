@@ -1900,9 +1900,49 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.expr_overapplied_beq_refuted
   , ``LeanNative.Proofs.Continuity.expr_wrong_instance_beq_refuted
   , ``LeanNative.Proofs.Continuity.expr_wrong_instance_ofnat_refuted
+  , ``LeanNative.Proofs.Continuity.rv32_callSiteExtAttrSafe_of_checkConeWide
+  , ``LeanNative.Proofs.Continuity.rv32_pipeEmitFnOK_of_shared_cone
+  , ``LeanNative.Proofs.Continuity.rv32Kernels_cone_wide
+  , ``LeanNative.Proofs.Continuity.rv32_mix_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.rv32_difference_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.rv32_maskedRotate_pipeEmitFnOK
+  , ``LeanNative.Proofs.Continuity.rv32I32Obs_closed
+  , ``LeanNative.Proofs.Continuity.tr32_ofNat_u32
+  , ``LeanNative.Proofs.Continuity.tr_i32_ofNat_u32
+  , ``LeanNative.Proofs.Continuity.tr_i32_shl
+  , ``LeanNative.Proofs.Continuity.tr_i32_lshr
+  , ``LeanNative.Proofs.Continuity.shl7_eq
+  , ``LeanNative.Proofs.Continuity.mix_tr_eq
+  , ``LeanNative.Proofs.Continuity.rv32Mix_omni
+  , ``LeanNative.Proofs.Continuity.i32_clamp_ofNat_toNat
+  , ``LeanNative.Proofs.Continuity.i32_ult_iff
+  , ``LeanNative.Proofs.Continuity.clamp_i32_idem_ofNat
+  , ``LeanNative.Proofs.Continuity.eval_ult_i32
+  , ``LeanNative.Proofs.Continuity.eval_zext_i1_i8
+  , ``LeanNative.Proofs.Continuity.hC01_lemma
+  , ``LeanNative.Proofs.Continuity.rv32Difference_omni
+  , ``LeanNative.Proofs.Continuity.mod32_and31
+  , ``LeanNative.Proofs.Continuity.tr32_i32
+  , ``LeanNative.Proofs.Continuity.tr32_ofNat_u32'
+  , ``LeanNative.Proofs.Continuity.tr32_i32_ofNat_u32'
+  , ``LeanNative.Proofs.Continuity.tr32_and
+  , ``LeanNative.Proofs.Continuity.tr32_or
+  , ``LeanNative.Proofs.Continuity.tr32_sub
+  , ``LeanNative.Proofs.Continuity.tr32_shl_raw
+  , ``LeanNative.Proofs.Continuity.tr32_shl'
+  , ``LeanNative.Proofs.Continuity.tr32_lshr_raw
+  , ``LeanNative.Proofs.Continuity.tr32_lshr'
+  , ``LeanNative.Proofs.Continuity.mr_tr_eq
+  , ``LeanNative.Proofs.Continuity.mr_tr_eq'
+  , ``LeanNative.Proofs.Continuity.rv32MaskedRotate_omni
   , ``LeanNative.Proofs.Continuity.rv32I32Admission
-  , ``LeanNative.Proofs.Continuity.rv32I32ValLL
+  , ``LeanNative.Proofs.Continuity.ofNat64_toBitVec
+  , ``LeanNative.Proofs.Continuity.clamp_ofNat_eq
   , ``LeanNative.Proofs.Continuity.bits_eq
+  , ``LeanNative.Proofs.Continuity.rv32I32ValLL
+  , ``LeanNative.Proofs.Continuity.rv32_mix_initState_nonvacuous
+  , ``LeanNative.Proofs.Continuity.rv32_difference_initState_nonvacuous
+  , ``LeanNative.Proofs.Continuity.rv32_maskedRotate_initState_nonvacuous
   , ``LeanNative.Proofs.Continuity.core_emit_fn
   , ``LeanNative.Proofs.Continuity.RV32Mutant.rv32SwappedDifference_bounded
   , ``LeanNative.Proofs.Continuity.rv32_mix_lnir_to_elf_firstExit

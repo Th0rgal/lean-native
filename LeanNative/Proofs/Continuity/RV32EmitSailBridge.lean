@@ -4,22 +4,40 @@ import LeanNative.Proofs.RV32Scalar
 import LeanNative.Proofs.RV32ScalarTactic
 
 /-!
-# RV32 Kernels LNIR0 → Emitted LLVM → Linked RV32IMAC ELF Bridge (`RV32EmitSailBridge`)
+# RV32 Kernels LNIR0 → Emitted LLVM → `RV32Scalar.FirstExit` ELF Bridge (`RV32EmitSailBridge`)
 
 Certifies the `LeanNative/Tests/RV32Kernels.lean` vertical slice for `mix`, `difference`, and
-`maskedRotate`:
+`maskedRotate`.
 
-1. **Exact 30-declaration ingested `LNIR0.Module` (`rv32KernelsRawModule`)** produced by
-   `LCNFIngest.ingestLocalImpureModule`.
+## Scope and Trust Boundary
+
+This module bridges `LNIR0` (`OmniEval`) -> `emitModuleLLVMExtAttr? _ .riscv64` -> parsed
+`LLVMAst.execFn` directly to `LeanNative.RV32Scalar.FirstExit` (`RV32Memory.run` over the
+`clang-18 --target=riscv32-unknown-elf` static ELF `.text` bytes in `LeanNative.Proofs.RV32Images`:
+`mixPC`/`mixBytes`, `differencePC`/`differenceBytes`, `maskedRotatePC`/`maskedRotateBytes`).
+The downstream `RV32Scalar.FirstExit -> Sail RV32IMAC` refinement lives in `verification/rv32-sail`.
+
+Specifically, this module proves:
+
+1. **Exact 30-declaration ingested `LNIR0.Module` (`rv32KernelsRawModule`)** matching live
+   `LCNFIngest.ingestLocalImpureModule` (verified at elaboration time with `IngestCert.validateDecl`
+   in `LeanNative.Tests.WaveT5bRV32BridgeSpecLock`).
 2. **Kernel-checked emission admissibility** (`pipeEmitFnOK` at `.riscv64`) for
    `"l_LeanNative_RV32Kernels_mix"`, `"l_LeanNative_RV32Kernels_difference"`, and
    `"l_LeanNative_RV32Kernels_maskedRotate"` via shared cone witnesses.
 3. **Universal `OmniEval` semantics** for all `x y : UInt32` and arbitrary heaps `h : Heap`.
-4. **Universal source-to-parsed-emitted-LLVM simulation at `.riscv64`**, directly conjoined with
-   `RV32Scalar.FirstExit` on the linked static RV32IMAC ELF `.text` bytes (`mixPC`/`mixBytes`,
-   `differencePC`/`differenceBytes`, `maskedRotatePC`/`maskedRotateBytes`).
+4. **Genuine cross-semantic composition on admitted initial RV32 states**: for every `x y : UInt32`,
+   admitted initial RV32 CPU state `s` (`s.pc = pc`, `s.regs 10 = x`, `s.regs 11 = y`,
+   `RV32Scalar.aligned imageUsesRVC (s.regs 1)`, `RV32Scalar.image pc bytes (s.regs 1) = none`),
+   loaded `fetch`, `allowed`, and `data`, exposes together:
+   - `LNIR0` `OmniEval` returning `rv32I32Obs` for the kernel specification value,
+   - parsed emitted `LLVMAst.execFn` returning `.returned (some (.bits .i32 res.toBitVec))`,
+   - `RV32Memory.run fetch allowed steps ⟨s, data⟩ = some ⟨s', data⟩` exiting first at `s.regs 1`,
+   - explicit cross-semantic equality `res = s'.regs 10` (`= s'.read 10` = spec value),
+   - plus concrete non-vacuity initial-state witnesses showing the RV32 initial-state hypotheses
+     are satisfiable.
 5. **Binary-mutation negative control**: flipping the conditional branch byte of `differenceBytes`
-   (`0x66 -> 0x76`, `bltu -> bgeu`) refutes `FirstExit`.
+   (`0x66 -> 0x76`, `bltu -> bgeu`) refutes `FirstExit imageUsesRVC`.
 -/
 
 namespace LeanNative.Proofs.Continuity
@@ -57,23 +75,29 @@ def rv32BoxedTwoI32Body (callee : String) : Code :=
   .ret 5
 
 /-- The exact `___boxed` wrapper `Decl` for a two-`i32` scalar kernel. -/
-def rv32BoxedDecl (name callee : String) : Decl :=
+def rv32BoxedDecl (name callee : String) (p0 : String := "x") (p1 : String := "y") : Decl :=
   { name := name
-    params := [{ id := 0, name := "x", ty := .obj, borrow := false },
-               { id := 1, name := "y", ty := .obj, borrow := false }]
+    params := [{ id := 0, name := p0, ty := .obj, borrow := false },
+               { id := 1, name := p1, ty := .obj, borrow := false }]
     retTy := .obj
     recursive := false
     body := rv32BoxedTwoI32Body callee }
 
-/-- The exact two-`i32` scalar parameter list. -/
+/-- The exact two-`i32` scalar parameter list (`x`, `y`). -/
 def rv32I32Params : List Param :=
   [{ id := 0, name := "x", ty := .scalar .i32, borrow := false },
    { id := 1, name := "y", ty := .scalar .i32, borrow := false }]
 
+/-- The exact two-`i32` scalar parameter list (`acc`, `count`). -/
+def rv32AccCountParams : List Param :=
+  [{ id := 0, name := "acc", ty := .scalar .i32, borrow := false },
+   { id := 1, name := "count", ty := .scalar .i32, borrow := false }]
+
 /-- The exact two-`i32` scalar `Decl` header. -/
-def rv32I32Decl (name : String) (recursive : Bool) (body : Code) : Decl :=
+def rv32I32Decl (name : String) (recursive : Bool) (body : Code)
+    (params : List Param := rv32I32Params) : Decl :=
   { name := name
-    params := rv32I32Params
+    params := params
     retTy := .scalar .i32
     recursive := recursive
     body := body }
@@ -189,6 +213,7 @@ def rv32FoldDownDecl : Decl :=
                            (.ret 10))))))),
              .litAlt (.word .i8 0x1#64) (.ret 0)]
             none))))
+    rv32AccCountParams
 
 /-- Exact ingested declaration `l_LeanNative_RV32Kernels_hashDown`. -/
 def rv32HashDownDecl : Decl :=
@@ -207,6 +232,7 @@ def rv32HashDownDecl : Decl :=
                            (.ret 10))))))),
              .litAlt (.word .i8 0x1#64) (.ret 0)]
             none))))
+    rv32AccCountParams
 
 /-- Exact ingested declaration `l_LeanNative_RV32Kernels_seededFold`. -/
 def rv32SeededFoldDecl : Decl :=
@@ -214,6 +240,7 @@ def rv32SeededFoldDecl : Decl :=
     (.letLit 2 (.scalar .i32) (.word .i32 0x11#64)
       (.letOp 3 (.scalar .i32) (.add .i32) [0, 2]
         (.call 4 (.scalar .i32) "l_LeanNative_RV32Kernels_foldDown" [3, 1] (.ret 4))))
+    rv32AccCountParams
 
 /-- Exact ingested declaration `l_LeanNative_RV32Kernels_boundedHash`. -/
 def rv32BoundedHashDecl : Decl :=
@@ -223,6 +250,7 @@ def rv32BoundedHashDecl : Decl :=
         (.letLit 4 (.scalar .i32) (.word .i32 0xff#64)
           (.letOp 5 (.scalar .i32) (.band .i32) [1, 4]
             (.call 6 (.scalar .i32) "l_LeanNative_RV32Kernels_hashDown" [3, 5] (.ret 6))))))
+    rv32AccCountParams
 
 /-- Exact `externSigs` table emitted by `ingestLocalImpureModule` on `RV32Kernels.lean`. -/
 def rv32KernelsExternSigs : List (String × List LNIRType × LNIRType) :=
@@ -246,13 +274,13 @@ def rv32KernelsExternSigs : List (String × List LNIRType × LNIRType) :=
 def rv32KernelsRawModule : Module :=
   { moduleName := rv32KernelsPath
     decls := [rv32BoundedHashDecl,
-              rv32BoxedDecl "l_LeanNative_RV32Kernels_foldDown___boxed" "l_LeanNative_RV32Kernels_foldDown",
+              rv32BoxedDecl "l_LeanNative_RV32Kernels_foldDown___boxed" "l_LeanNative_RV32Kernels_foldDown" "acc" "count",
               rv32BoxedDecl "l_LeanNative_RV32Kernels_mix2___boxed" "l_LeanNative_RV32Kernels_mix2",
               rv32BoxedDecl "l_LeanNative_RV32Kernels_mix___boxed" "l_LeanNative_RV32Kernels_mix",
               rv32BoxedDecl "l_LeanNative_RV32Kernels_cappedSum___boxed" "l_LeanNative_RV32Kernels_cappedSum",
               rv32DifferenceDecl,
               rv32BoxedDecl "l_LeanNative_RV32Kernels_minimum___boxed" "l_LeanNative_RV32Kernels_minimum",
-              rv32BoxedDecl "l_LeanNative_RV32Kernels_seededFold___boxed" "l_LeanNative_RV32Kernels_seededFold",
+              rv32BoxedDecl "l_LeanNative_RV32Kernels_seededFold___boxed" "l_LeanNative_RV32Kernels_seededFold" "acc" "count",
               rv32BoxedDecl "l_LeanNative_RV32Kernels_maximum___boxed" "l_LeanNative_RV32Kernels_maximum",
               rv32MixedMaxDecl,
               rv32BoxedDecl "l_LeanNative_RV32Kernels_reorder___boxed" "l_LeanNative_RV32Kernels_reorder",
@@ -269,12 +297,12 @@ def rv32KernelsRawModule : Module :=
               rv32BoxedDecl "l_LeanNative_RV32Kernels_rotate___boxed" "l_LeanNative_RV32Kernels_rotate",
               rv32BoxedDecl "l_LeanNative_RV32Kernels_maskedRotate___boxed" "l_LeanNative_RV32Kernels_maskedRotate",
               rv32Mix2Decl,
-              rv32BoxedDecl "l_LeanNative_RV32Kernels_boundedHash___boxed" "l_LeanNative_RV32Kernels_boundedHash",
+              rv32BoxedDecl "l_LeanNative_RV32Kernels_boundedHash___boxed" "l_LeanNative_RV32Kernels_boundedHash" "acc" "count",
               rv32CappedSumDecl,
               rv32MaskedRotateDecl,
               rv32RotateDecl,
               rv32MixDecl,
-              rv32BoxedDecl "l_LeanNative_RV32Kernels_hashDown___boxed" "l_LeanNative_RV32Kernels_hashDown"]
+              rv32BoxedDecl "l_LeanNative_RV32Kernels_hashDown___boxed" "l_LeanNative_RV32Kernels_hashDown" "acc" "count"]
     externSigs := rv32KernelsExternSigs
     constReads := [] }
 
@@ -382,11 +410,6 @@ theorem rv32_pipeEmitFnOK_of_shared_cone {extSig : Sig} {raw : Module}
 
 /-- Single shared kernel-checked cone witness for `rv32KernelsRawModule` at `.riscv64`. -/
 theorem rv32Kernels_cone_wide : rv32CheckConeWide rv32KernelsRawModule [] = true := by
-  decide +kernel
-
-/-- Shared `pipeOwnOK` check for the three scalar functions of `rv32KernelsRawModule`. -/
-theorem rv32Kernels_scalar_ownOK :
-    pipeOwnOK rv32EmptyExtSig rv32KernelsRawModule rv32KernelsScalarNames = true := by
   decide +kernel
 
 /-- Kernel-checked `pipeEmitFnOK` for `"l_LeanNative_RV32Kernels_mix"` at `.riscv64`. -/
@@ -550,24 +573,6 @@ theorem i32_ult_iff (x y : UInt32) :
   simp only [i32_clamp_ofNat_toNat]
   rfl
 
-
-theorem diff_tr_eq (x y : UInt32) :
-    (if decide (x < y) then
-      tr ScalarTy.i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)))
-     else
-      tr ScalarTy.i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))))
-      = (LeanNative.RV32Kernels.difference x y).toBitVec := by
-  by_cases h : x < y
-  · rw [if_pos (decide_eq_true h)]
-    rw [tr_sub, tr_i32_ofNat_u32 x, tr_i32_ofNat_u32 y]
-    rw [LeanNative.RV32Kernels.difference, if_pos h]
-    exact (UInt32.toBitVec_sub (a := y) (b := x))
-  · rw [if_neg (by simp [h])]
-    rw [tr_sub, tr_i32_ofNat_u32 x, tr_i32_ofNat_u32 y]
-    rw [LeanNative.RV32Kernels.difference, if_neg h]
-    exact (UInt32.toBitVec_sub (a := x) (b := y))
-
-
 theorem clamp_i32_idem_ofNat (u : UInt32) :
     ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 u.toNat))
       = ScalarTy.i32.clamp (BitVec.ofNat 64 u.toNat) :=
@@ -577,14 +582,14 @@ theorem eval_ult_i32 (x y : UInt32) (h : Heap) :
     evalPrimOp (.ult .i32) [.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)), .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))] h
       = some (.word .i1 ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64))) := by
   rw [evalPrimOp]
-  simp only [Bool.and_self, ↓reduceIte, ite_true, beq_self_eq_true]
+  simp only [Bool.and_self, ↓reduceIte, beq_self_eq_true]
   rw [clamp_i32_idem_ofNat x, clamp_i32_idem_ofNat y]
   rw [i32_ult_iff x y]
 
 theorem eval_zext_i1_i8 (c : BitVec 64) (hc : c = 0#64 ∨ c = 1#64) (h : Heap) :
     evalPrimOp (.zext .i1 .i8) [.word .i1 c] h = some (.word .i8 c) := by
   rw [evalPrimOp]
-  simp only [Nat.le_refl, Bool.and_self, ↓reduceIte, ite_true, beq_self_eq_true]
+  simp only [beq_self_eq_true]
   apply congrArg some
   apply congrArg (Val.word .i8)
   apply BitVec.eq_of_toNat_eq
@@ -594,10 +599,10 @@ theorem hC01_lemma (x y : UInt32) :
     ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64)) = 0#64 ∨ ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64)) = 1#64 := by
   by_cases hlt : x < y
   · right
-    simp only [hlt, decide_true, if_true]
+    simp only [hlt, decide_true, ite_true]
   · left
     have hnf : decide (x < y) = false := decide_eq_false hlt
-    simp only [hnf, Bool.false_eq_true, if_false]
+    simp only [hnf, Bool.false_eq_true, ite_false]
 
 theorem rv32Difference_omni (prog : ProgEnv) (h : Heap) (x y : UInt32) :
     OmniEval prog (rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)) (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))) [] h rv32DifferenceDecl.body
@@ -614,7 +619,7 @@ theorem rv32Difference_omni (prog : ProgEnv) (h : Heap) (x y : UInt32) :
       (v := .word .i8 ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64))) (by simp [rv32I32Env, lookup_bind]) hz ?_
   by_cases hlt : x < y
   · have hC : ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64)) = 1#64 := by
-      simp only [hlt, decide_true, if_true]
+      simp only [hlt, decide_true, ite_true]
     rw [hC]
     refine OmniEval.cases (scrutVal := .word .i8 (1#64))
         (env' := ((rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)) (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))).bind 2 (.word .i1 ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64)))).bind 3 (.word .i8 ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64))))
@@ -622,12 +627,12 @@ theorem rv32Difference_omni (prog : ProgEnv) (h : Heap) (x y : UInt32) :
         (by simp [rv32I32Env, lookup_bind]) ?_ ?_
     · have h0 : (Val.word .i8 (ScalarTy.i8.clamp (ScalarTy.i8.clamp 0#64)) == Val.word .i8 (1#64 : BitVec 64)) = false := by decide
       have h1 : (Val.word .i8 (ScalarTy.i8.clamp (ScalarTy.i8.clamp 1#64)) == Val.word .i8 (1#64 : BitVec 64)) = true := by decide
-      simp only [matchCases, evalLit, Lit.normalized, h0, h1, Bool.false_eq_true, if_false, if_true, hC]
+      simp only [matchCases, evalLit, Lit.normalized, h0, h1, Bool.false_eq_true, ite_false, ite_true, hC]
     · have hres : LeanNative.RV32Kernels.difference x y = y - x := by
-        rw [LeanNative.RV32Kernels.difference, if_pos hlt]
+        rw [LeanNative.RV32Kernels.difference, ite_eq_left hlt]
       have hsub : evalPrimOp (.sub .i32) [.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)), .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))] h
           = some (.word .i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)))) := by
-        simp only [evalPrimOp, Bool.and_self, ↓reduceIte, ite_true, beq_self_eq_true]
+        simp only [evalPrimOp, Bool.and_self, ↓reduceIte, beq_self_eq_true]
       refine OmniEval.letOp (argVals := [.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)), .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))])
           (v := .word .i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)))) (by simp [rv32I32Env, lookup_bind]) hsub ?_
       refine OmniEval.ret (v := .word .i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))))
@@ -637,19 +642,19 @@ theorem rv32Difference_omni (prog : ProgEnv) (h : Heap) (x y : UInt32) :
       rfl
   · have hC : ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64)) = 0#64 := by
       have hnf : decide (x < y) = false := decide_eq_false hlt
-      simp only [hnf, Bool.false_eq_true, if_false]
+      simp only [hnf, Bool.false_eq_true, ite_false]
     rw [hC]
     refine OmniEval.cases (scrutVal := .word .i8 (0#64))
         (env' := ((rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)) (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))).bind 2 (.word .i1 ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64)))).bind 3 (.word .i8 ((if decide (x < y) = true then (1#64 : BitVec 64) else 0#64))))
         (branch := .letOp 4 (.scalar .i32) (.sub .i32) [0, 1] (.ret 4))
         (by simp [rv32I32Env, lookup_bind]) ?_ ?_
     · have h0 : (Val.word .i8 (ScalarTy.i8.clamp (ScalarTy.i8.clamp 0#64)) == Val.word .i8 (0#64 : BitVec 64)) = true := by decide
-      simp only [matchCases, evalLit, Lit.normalized, h0, Bool.false_eq_true, if_false, if_true, hC]
+      simp only [matchCases, evalLit, Lit.normalized, h0, ite_true, hC]
     · have hres : LeanNative.RV32Kernels.difference x y = x - y := by
-        rw [LeanNative.RV32Kernels.difference, if_neg hlt]
+        rw [LeanNative.RV32Kernels.difference, ite_eq_right hlt]
       have hsub : evalPrimOp (.sub .i32) [.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)), .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))] h
           = some (.word .i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)))) := by
-        simp only [evalPrimOp, Bool.and_self, ↓reduceIte, ite_true, beq_self_eq_true]
+        simp only [evalPrimOp, Bool.and_self, ↓reduceIte, beq_self_eq_true]
       refine OmniEval.letOp (argVals := [.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)), .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))])
           (v := .word .i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)))) (by simp [rv32I32Env, lookup_bind]) hsub ?_
       refine OmniEval.ret (v := .word .i32 (ScalarTy.i32.clamp (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat) - ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))))
@@ -793,7 +798,7 @@ theorem rv32MaskedRotate_omni (prog : ProgEnv) (h : Heap) (x y : UInt32) :
     simp [rv32I32Env, lookup_bind, eY]
   refine OmniEval.letLit ?_
   refine OmniEval.letOp (argVals := [.word .i32 (eY y), .word .i32 e1f])
-      (v := .word .i32 (eB y)) (by simp [rv32I32Env, lookup_bind, evalLit, e1f, eY, eB]) ?_ ?_
+      (v := .word .i32 (eB y)) (by simp [rv32I32Env, lookup_bind, evalLit, e1f, eY]) ?_ ?_
   · simp [evalPrimOp, eB, eY, e1f]
   · refine OmniEval.letOp (argVals := [.word .i32 (eX x), .word .i32 (eB y)])
         (v := .word .i32 (eS4 x y)) (by simp [rv32I32Env, lookup_bind, eB]) ?_ ?_
@@ -884,19 +889,6 @@ theorem ofNat64_toBitVec (z : UInt32) :
   apply BitVec.eq_of_toNat_eq
   simp
 
-theorem rv32I32ArgsLL_toBitVec (x y : UInt32)
-    (hx : ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat) = BitVec.ofNat 64 x.toNat)
-    (hy : ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat) = BitVec.ofNat 64 y.toNat) :
-    ArgsLL rv32I32Params
-      [.word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat)),
-       .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))]
-      [.bits .i32 x.toBitVec, .bits .i32 y.toBitVec] := by
-  refine ⟨?_, ?_, trivial⟩
-  · rw [hx]; exact ⟨rfl, congrArg (LLVMVal.bits .i32) (ofNat64_toBitVec x).symm⟩
-  · rw [hy]; exact ⟨rfl, congrArg (LLVMVal.bits .i32) (ofNat64_toBitVec y).symm⟩
-
-
-
 theorem clamp_ofNat_eq (u : UInt32) :
     ScalarTy.i32.clamp (BitVec.ofNat 64 u.toNat) = BitVec.ofNat 64 u.toNat := by
   apply BitVec.eq_of_toNat_eq
@@ -927,8 +919,69 @@ theorem rv32I32ValLL (u : UInt32) :
   refine ⟨rfl, ?_⟩
   exact congrArg (LLVMVal.bits .i32) (ofNat64_toBitVec u).symm
 
+/-- Canonical admitted initial RV32 register state for non-vacuity witnesses (`x1 = 0x400`, `x10 = x`, `x11 = y`). -/
+def rv32InitRegs (x y : UInt32) : LeanNative.RV32Leaf.Reg → UInt32 :=
+  fun reg => if reg = 10 then x else if reg = 11 then y else 0x400
+
+/-- Canonical admitted initial RV32 CPU state at entry `pc` with `a0 = x`, `a1 = y`, `ra = 0x400`. -/
+def rv32InitState (pc x y : UInt32) : LeanNative.RV32Leaf.State :=
+  ⟨pc, rv32InitRegs x y⟩
+
+/-- Non-vacuity witness: the admitted initial RV32 CPU state and loaded `fetch` hypotheses for
+`mixPC`/`mixBytes` are satisfiable for all `x y : UInt32`. -/
+theorem rv32_mix_initState_nonvacuous (x y : UInt32) :
+    let s := rv32InitState LeanNative.RV32Kernels.mixPC x y
+    let fetch := LeanNative.RV32Scalar.image LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes
+    s.pc = LeanNative.RV32Kernels.mixPC ∧
+    s.regs 10 = x ∧
+    s.regs 11 = y ∧
+    LeanNative.RV32Scalar.aligned LeanNative.RV32Kernels.imageUsesRVC (s.regs 1) ∧
+    LeanNative.RV32Scalar.image LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes (s.regs 1) = none ∧
+    LeanNative.RV32Leaf.Loaded fetch LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes := by
+  refine ⟨rfl, rfl, rfl, ?_, ?_, LeanNative.RV32Scalar.image_loaded (by decide +kernel)⟩
+  · change (0x400 : UInt32).toNat % (if LeanNative.RV32Kernels.imageUsesRVC then 2 else 4) = 0
+    decide +kernel
+  · change LeanNative.RV32Scalar.image LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes 0x400 = none
+    decide +kernel
+
+/-- Non-vacuity witness: the admitted initial RV32 CPU state and loaded `fetch` hypotheses for
+`differencePC`/`differenceBytes` are satisfiable for all `x y : UInt32`. -/
+theorem rv32_difference_initState_nonvacuous (x y : UInt32) :
+    let s := rv32InitState LeanNative.RV32Kernels.differencePC x y
+    let fetch := LeanNative.RV32Scalar.image LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes
+    s.pc = LeanNative.RV32Kernels.differencePC ∧
+    s.regs 10 = x ∧
+    s.regs 11 = y ∧
+    LeanNative.RV32Scalar.aligned LeanNative.RV32Kernels.imageUsesRVC (s.regs 1) ∧
+    LeanNative.RV32Scalar.image LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes (s.regs 1) = none ∧
+    LeanNative.RV32Leaf.Loaded fetch LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes := by
+  refine ⟨rfl, rfl, rfl, ?_, ?_, LeanNative.RV32Scalar.image_loaded (by decide +kernel)⟩
+  · change (0x400 : UInt32).toNat % (if LeanNative.RV32Kernels.imageUsesRVC then 2 else 4) = 0
+    decide +kernel
+  · change LeanNative.RV32Scalar.image LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes 0x400 = none
+    decide +kernel
+
+/-- Non-vacuity witness: the admitted initial RV32 CPU state and loaded `fetch` hypotheses for
+`maskedRotatePC`/`maskedRotateBytes` are satisfiable for all `x y : UInt32`. -/
+theorem rv32_maskedRotate_initState_nonvacuous (x y : UInt32) :
+    let s := rv32InitState LeanNative.RV32Kernels.maskedRotatePC x y
+    let fetch := LeanNative.RV32Scalar.image LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes
+    s.pc = LeanNative.RV32Kernels.maskedRotatePC ∧
+    s.regs 10 = x ∧
+    s.regs 11 = y ∧
+    LeanNative.RV32Scalar.aligned LeanNative.RV32Kernels.imageUsesRVC (s.regs 1) ∧
+    LeanNative.RV32Scalar.image LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes (s.regs 1) = none ∧
+    LeanNative.RV32Leaf.Loaded fetch LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes := by
+  refine ⟨rfl, rfl, rfl, ?_, ?_, LeanNative.RV32Scalar.image_loaded (by decide +kernel)⟩
+  · change (0x400 : UInt32).toNat % (if LeanNative.RV32Kernels.imageUsesRVC then 2 else 4) = 0
+    decide +kernel
+  · change LeanNative.RV32Scalar.image LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes 0x400 = none
+    decide +kernel
+
 theorem core_emit_fn (fn : String) (d : Decl) (x y : UInt32) (p q : Param)
     (f : UInt32 → UInt32 → UInt32) (compressed : Bool) (pc : UInt32) (bytes : List UInt8)
+    (s : LeanNative.RV32Leaf.State) (fetch : LeanNative.RV32Leaf.Fetch)
+    (allowed : LeanNative.RV32Memory.Writable) (data : LeanNative.RV32Memory.Bytes)
     (hd : rv32KernelsRawModule.decls.find? (·.name == fn) = some d)
     (hpq : d.params = [p, q]) (hpp : rv32I32Params = [p, q])
     (hp : p.ty = .scalar .i32) (hq : q.ty = .scalar .i32) (hne : p.id ≠ q.id)
@@ -943,8 +996,20 @@ theorem core_emit_fn (fn : String) (d : Decl) (x y : UInt32) (p q : Param)
          .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))] [] =
         some (rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))
           (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))))
-    (hFE : LeanNative.RV32Scalar.FirstExit compressed pc bytes f) :
-    ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat),
+    (hFE : LeanNative.RV32Scalar.FirstExit compressed pc bytes f)
+    (hPc : s.pc = pc)
+    (hX : s.regs 10 = x)
+    (hY : s.regs 11 = y)
+    (hLink : LeanNative.RV32Scalar.aligned compressed (s.regs 1))
+    (hOutside : LeanNative.RV32Scalar.image pc bytes (s.regs 1) = none)
+    (hLoaded : LeanNative.RV32Leaf.Loaded fetch pc bytes) :
+    ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat)
+      (steps : Nat) (s' : LeanNative.RV32Leaf.State) (res : UInt32),
+      OmniEval (LeanNative.Proofs.Passes.ModRefines.progOf (fun _ _ _ _ => False) rv32KernelsRawModule)
+        (rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))
+          (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)))
+        [] ({} : Heap) d.body
+        (rv32I32Obs (BitVec.ofNat 64 res.toNat)) ∧
       emitModuleLLVMExtAttr? (selected rv32KernelsPath rv32KernelsRawModule [] .riscv64) .riscv64 = some llText ∧
       lowerModuleChecked (selected rv32KernelsPath rv32KernelsRawModule [] .riscv64) .riscv64 = some llSel ∧
       parseModule llText = some llEmit ∧
@@ -952,8 +1017,18 @@ theorem core_emit_fn (fn : String) (d : Decl) (x y : UInt32) (p q : Param)
       llEmit.fns.find? (·.name == fn) = some fnEmit ∧
       (∀ k, k₀ ≤ k →
         execFn llEmit fnEmit [.bits .i32 x.toBitVec, .bits .i32 y.toBitVec] (k + 1) =
-          .returned (some (.bits .i32 (f x y).toBitVec))) ∧
-      LeanNative.RV32Scalar.FirstExit compressed pc bytes f := by
+          .returned (some (.bits .i32 res.toBitVec))) ∧
+      0 < steps ∧
+      LeanNative.RV32Memory.run fetch allowed steps ⟨s, data⟩ = some ⟨s', data⟩ ∧
+      s'.pc = s.regs 1 ∧
+      (∀ reg, LeanNative.RV32Scalar.temporary reg = false → s'.read reg = s.read reg) ∧
+      (∀ index, index < steps → ∃ middle inst,
+        LeanNative.RV32Memory.run fetch allowed index ⟨s, data⟩ = some ⟨middle, data⟩ ∧
+        middle.pc ≠ s.regs 1 ∧
+        LeanNative.RV32Leaf.fetchInst (LeanNative.RV32Scalar.image pc bytes) middle.pc = some inst ∧
+        LeanNative.RV32Leaf.fetchInst fetch middle.pc = some inst) ∧
+      res = s'.regs 10 ∧
+      res = f x y := by
   have hAdmFull := rv32I32Admission fn p q hp hq hne
     (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))
     (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))
@@ -1020,27 +1095,58 @@ theorem core_emit_fn (fn : String) (d : Decl) (x y : UInt32) (p q : Param)
        .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat))]
       [.bits .i32 x.toBitVec, .bits .i32 y.toBitVec]
       hd hadm'' (rv32I32Obs_closed _) hAdmEnv hAdmLL' hAdmNorm hbody
+  -- Unpack `FirstExit` directly onto the admitted initial RV32 CPU state `s`.
+  obtain ⟨_bound, hRuns⟩ := hFE
+  obtain ⟨steps, hPos, _hBound, hExec⟩ := hRuns s.regs hLink hOutside
+  obtain ⟨s', hRun, hExitPc, hRead10, hCalleeSaved, hFirst⟩ := hExec fetch hLoaded allowed data
+  have hsEq : LeanNative.RV32Leaf.State.mk pc s.regs = s := by
+    cases s
+    cases hPc
+    rfl
+  rw [hsEq] at hRun hCalleeSaved hFirst
+  have hResEq : s'.regs 10 = f x y := by
+    have h10 : s'.read 10 = s'.regs 10 := by
+      simp [LeanNative.RV32Leaf.State.read]
+    rw [← h10, hRead10]
+    dsimp only
+    rw [hX, hY]
   refine ⟨llText, llSel, llEmit, fnEmit,
     4097 * (topoJ
       (subOf (optimizeModule rv32KernelsRawModule).1
         (closeOver fn (optimizeModule rv32KernelsRawModule).1))).length + 4096,
-    hEmit, hlSel, hParse, hSafe, hfn, ?_, hFE⟩
-  intro k hle
-  obtain ⟨lv, v, ty, hx, hq', hvl, _⟩ := hk k hle
-  obtain ⟨b, rfl, hb⟩ := hq'
-  cases ty with
-  | scalar _ =>
-    obtain ⟨rfl, rfl⟩ := hvl
-    have hbit := bits_eq b _ hb
-    rw [show LLVMVal.bits (intWidthOfScalar ScalarTy.i32) (BitVec.ofNat (intWidthOfScalar ScalarTy.i32).bits b.toNat)
-      = LLVMVal.bits .i32 (BitVec.ofNat 32 b.toNat) from rfl] at hx
-    rw [hx, hbit]
-  | obj | unit =>
-    simp [ValLL] at hvl
+    steps, s', s'.regs 10, ?_, hEmit, hlSel, hParse, hSafe, hfn, ?_,
+    hPos, hRun, hExitPc, hCalleeSaved, hFirst, rfl, hResEq⟩
+  · rw [hResEq]
+    exact hbody
+  · intro k hle
+    obtain ⟨lv, v, ty, hx, hq', hvl, _⟩ := hk k hle
+    obtain ⟨b, rfl, hb⟩ := hq'
+    cases ty with
+    | scalar _ =>
+      obtain ⟨rfl, rfl⟩ := hvl
+      have hbit := bits_eq b _ hb
+      rw [show LLVMVal.bits (intWidthOfScalar ScalarTy.i32) (BitVec.ofNat (intWidthOfScalar ScalarTy.i32).bits b.toNat)
+        = LLVMVal.bits .i32 (BitVec.ofNat 32 b.toNat) from rfl] at hx
+      rw [hx, hbit, hResEq]
+    | obj | unit =>
+      simp [ValLL] at hvl
 
 theorem rv32_mix_lnir_to_elf_firstExit :
-    ∀ (x y : UInt32),
-      ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat),
+    ∀ (x y : UInt32) (s : LeanNative.RV32Leaf.State) (fetch : LeanNative.RV32Leaf.Fetch)
+      (allowed : LeanNative.RV32Memory.Writable) (data : LeanNative.RV32Memory.Bytes),
+      s.pc = LeanNative.RV32Kernels.mixPC →
+      s.regs 10 = x →
+      s.regs 11 = y →
+      LeanNative.RV32Scalar.aligned LeanNative.RV32Kernels.imageUsesRVC (s.regs 1) →
+      LeanNative.RV32Scalar.image LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes (s.regs 1) = none →
+      LeanNative.RV32Leaf.Loaded fetch LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes →
+      ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat)
+        (steps : Nat) (s' : LeanNative.RV32Leaf.State) (res : UInt32),
+        OmniEval (LeanNative.Proofs.Passes.ModRefines.progOf (fun _ _ _ _ => False) rv32KernelsRawModule)
+          (rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))
+            (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)))
+          [] ({} : Heap) rv32MixDecl.body
+          (rv32I32Obs (BitVec.ofNat 64 res.toNat)) ∧
         emitModuleLLVMExtAttr?
           (selected rv32KernelsPath rv32KernelsRawModule [] .riscv64) .riscv64 = some llText ∧
         lowerModuleChecked
@@ -1050,14 +1156,22 @@ theorem rv32_mix_lnir_to_elf_firstExit :
         llEmit.fns.find? (·.name == "l_LeanNative_RV32Kernels_mix") = some fnEmit ∧
         (∀ k, k₀ ≤ k →
           execFn llEmit fnEmit [.bits .i32 x.toBitVec, .bits .i32 y.toBitVec] (k + 1) =
-            .returned (some (.bits .i32 (RV32Kernels.mix x y).toBitVec))) ∧
-        LeanNative.RV32Scalar.FirstExit LeanNative.RV32Kernels.imageUsesRVC
-          LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes
-          LeanNative.RV32Kernels.mix := by
-  intro x y
+            .returned (some (.bits .i32 res.toBitVec))) ∧
+        0 < steps ∧
+        LeanNative.RV32Memory.run fetch allowed steps ⟨s, data⟩ = some ⟨s', data⟩ ∧
+        s'.pc = s.regs 1 ∧
+        (∀ reg, LeanNative.RV32Scalar.temporary reg = false → s'.read reg = s.read reg) ∧
+        (∀ index, index < steps → ∃ middle inst,
+          LeanNative.RV32Memory.run fetch allowed index ⟨s, data⟩ = some ⟨middle, data⟩ ∧
+          middle.pc ≠ s.regs 1 ∧
+          LeanNative.RV32Leaf.fetchInst (LeanNative.RV32Scalar.image LeanNative.RV32Kernels.mixPC LeanNative.RV32Kernels.mixBytes) middle.pc = some inst ∧
+          LeanNative.RV32Leaf.fetchInst fetch middle.pc = some inst) ∧
+        res = s'.regs 10 ∧
+        res = LeanNative.RV32Kernels.mix x y := by
+  intro x y s fetch allowed data hPc hX hY hLink hOutside hLoaded
   exact core_emit_fn "l_LeanNative_RV32Kernels_mix" rv32MixDecl x y rv32I32Params[0] rv32I32Params[1]
     RV32Kernels.mix LeanNative.RV32Kernels.imageUsesRVC LeanNative.RV32Kernels.mixPC
-    LeanNative.RV32Kernels.mixBytes (by rfl) rfl rfl rfl rfl (by decide)
+    LeanNative.RV32Kernels.mixBytes s fetch allowed data (by rfl) rfl rfl rfl rfl (by decide)
     rv32_mix_pipeEmitFnOK
     (rv32Mix_omni _ {} x y)
     (by
@@ -1068,13 +1182,28 @@ theorem rv32_mix_lnir_to_elf_firstExit :
         (clamp_i32_idem_ofNat x) (clamp_i32_idem_ofNat y)
       exact hb)
     (LeanNative.RV32Scalar.BoundedImplements.place
+      (compressed := LeanNative.RV32Kernels.imageUsesRVC)
       (LeanNative.RV32Kernels.mix_correct.toBounded)
       (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
       |>.firstExit)
+    hPc hX hY hLink hOutside hLoaded
 
 theorem rv32_difference_lnir_to_elf_firstExit :
-    ∀ (x y : UInt32),
-      ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat),
+    ∀ (x y : UInt32) (s : LeanNative.RV32Leaf.State) (fetch : LeanNative.RV32Leaf.Fetch)
+      (allowed : LeanNative.RV32Memory.Writable) (data : LeanNative.RV32Memory.Bytes),
+      s.pc = LeanNative.RV32Kernels.differencePC →
+      s.regs 10 = x →
+      s.regs 11 = y →
+      LeanNative.RV32Scalar.aligned LeanNative.RV32Kernels.imageUsesRVC (s.regs 1) →
+      LeanNative.RV32Scalar.image LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes (s.regs 1) = none →
+      LeanNative.RV32Leaf.Loaded fetch LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes →
+      ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat)
+        (steps : Nat) (s' : LeanNative.RV32Leaf.State) (res : UInt32),
+        OmniEval (LeanNative.Proofs.Passes.ModRefines.progOf (fun _ _ _ _ => False) rv32KernelsRawModule)
+          (rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))
+            (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)))
+          [] ({} : Heap) rv32DifferenceDecl.body
+          (rv32I32Obs (BitVec.ofNat 64 res.toNat)) ∧
         emitModuleLLVMExtAttr?
           (selected rv32KernelsPath rv32KernelsRawModule [] .riscv64) .riscv64 = some llText ∧
         lowerModuleChecked
@@ -1084,15 +1213,23 @@ theorem rv32_difference_lnir_to_elf_firstExit :
         llEmit.fns.find? (·.name == "l_LeanNative_RV32Kernels_difference") = some fnEmit ∧
         (∀ k, k₀ ≤ k →
           execFn llEmit fnEmit [.bits .i32 x.toBitVec, .bits .i32 y.toBitVec] (k + 1) =
-            .returned (some (.bits .i32 (RV32Kernels.difference x y).toBitVec))) ∧
-        LeanNative.RV32Scalar.FirstExit LeanNative.RV32Kernels.imageUsesRVC
-          LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes
-          LeanNative.RV32Kernels.difference := by
-  intro x y
+            .returned (some (.bits .i32 res.toBitVec))) ∧
+        0 < steps ∧
+        LeanNative.RV32Memory.run fetch allowed steps ⟨s, data⟩ = some ⟨s', data⟩ ∧
+        s'.pc = s.regs 1 ∧
+        (∀ reg, LeanNative.RV32Scalar.temporary reg = false → s'.read reg = s.read reg) ∧
+        (∀ index, index < steps → ∃ middle inst,
+          LeanNative.RV32Memory.run fetch allowed index ⟨s, data⟩ = some ⟨middle, data⟩ ∧
+          middle.pc ≠ s.regs 1 ∧
+          LeanNative.RV32Leaf.fetchInst (LeanNative.RV32Scalar.image LeanNative.RV32Kernels.differencePC LeanNative.RV32Kernels.differenceBytes) middle.pc = some inst ∧
+          LeanNative.RV32Leaf.fetchInst fetch middle.pc = some inst) ∧
+        res = s'.regs 10 ∧
+        res = LeanNative.RV32Kernels.difference x y := by
+  intro x y s fetch allowed data hPc hX hY hLink hOutside hLoaded
   exact core_emit_fn "l_LeanNative_RV32Kernels_difference" rv32DifferenceDecl x y
     rv32I32Params[0] rv32I32Params[1]
-    RV32Kernels.difference false LeanNative.RV32Kernels.differencePC
-    LeanNative.RV32Kernels.differenceBytes (by rfl) rfl rfl rfl rfl (by decide)
+    RV32Kernels.difference LeanNative.RV32Kernels.imageUsesRVC LeanNative.RV32Kernels.differencePC
+    LeanNative.RV32Kernels.differenceBytes s fetch allowed data (by rfl) rfl rfl rfl rfl (by decide)
     rv32_difference_pipeEmitFnOK
     (rv32Difference_omni _ {} x y)
     (by
@@ -1103,14 +1240,28 @@ theorem rv32_difference_lnir_to_elf_firstExit :
         (clamp_i32_idem_ofNat x) (clamp_i32_idem_ofNat y)
       exact hb)
     (LeanNative.RV32Scalar.BoundedImplements.place
-      (compressed := false)
+      (compressed := LeanNative.RV32Kernels.imageUsesRVC)
       (LeanNative.RV32Kernels.difference_correct)
       (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
       |>.firstExit)
+    hPc hX hY hLink hOutside hLoaded
 
 theorem rv32_maskedRotate_lnir_to_elf_firstExit :
-    ∀ (x y : UInt32),
-      ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat),
+    ∀ (x y : UInt32) (s : LeanNative.RV32Leaf.State) (fetch : LeanNative.RV32Leaf.Fetch)
+      (allowed : LeanNative.RV32Memory.Writable) (data : LeanNative.RV32Memory.Bytes),
+      s.pc = LeanNative.RV32Kernels.maskedRotatePC →
+      s.regs 10 = x →
+      s.regs 11 = y →
+      LeanNative.RV32Scalar.aligned LeanNative.RV32Kernels.imageUsesRVC (s.regs 1) →
+      LeanNative.RV32Scalar.image LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes (s.regs 1) = none →
+      LeanNative.RV32Leaf.Loaded fetch LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes →
+      ∃ (llText : String) (llSel llEmit : LLVMModule) (fnEmit : LLVMFn) (k₀ : Nat)
+        (steps : Nat) (s' : LeanNative.RV32Leaf.State) (res : UInt32),
+        OmniEval (LeanNative.Proofs.Passes.ModRefines.progOf (fun _ _ _ _ => False) rv32KernelsRawModule)
+          (rv32I32Env (ScalarTy.i32.clamp (BitVec.ofNat 64 x.toNat))
+            (ScalarTy.i32.clamp (BitVec.ofNat 64 y.toNat)))
+          [] ({} : Heap) rv32MaskedRotateDecl.body
+          (rv32I32Obs (BitVec.ofNat 64 res.toNat)) ∧
         emitModuleLLVMExtAttr?
           (selected rv32KernelsPath rv32KernelsRawModule [] .riscv64) .riscv64 = some llText ∧
         lowerModuleChecked
@@ -1120,15 +1271,23 @@ theorem rv32_maskedRotate_lnir_to_elf_firstExit :
         llEmit.fns.find? (·.name == "l_LeanNative_RV32Kernels_maskedRotate") = some fnEmit ∧
         (∀ k, k₀ ≤ k →
           execFn llEmit fnEmit [.bits .i32 x.toBitVec, .bits .i32 y.toBitVec] (k + 1) =
-            .returned (some (.bits .i32 (RV32Kernels.maskedRotate x y).toBitVec))) ∧
-        LeanNative.RV32Scalar.FirstExit LeanNative.RV32Kernels.imageUsesRVC
-          LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes
-          LeanNative.RV32Kernels.maskedRotate := by
-  intro x y
+            .returned (some (.bits .i32 res.toBitVec))) ∧
+        0 < steps ∧
+        LeanNative.RV32Memory.run fetch allowed steps ⟨s, data⟩ = some ⟨s', data⟩ ∧
+        s'.pc = s.regs 1 ∧
+        (∀ reg, LeanNative.RV32Scalar.temporary reg = false → s'.read reg = s.read reg) ∧
+        (∀ index, index < steps → ∃ middle inst,
+          LeanNative.RV32Memory.run fetch allowed index ⟨s, data⟩ = some ⟨middle, data⟩ ∧
+          middle.pc ≠ s.regs 1 ∧
+          LeanNative.RV32Leaf.fetchInst (LeanNative.RV32Scalar.image LeanNative.RV32Kernels.maskedRotatePC LeanNative.RV32Kernels.maskedRotateBytes) middle.pc = some inst ∧
+          LeanNative.RV32Leaf.fetchInst fetch middle.pc = some inst) ∧
+        res = s'.regs 10 ∧
+        res = LeanNative.RV32Kernels.maskedRotate x y := by
+  intro x y s fetch allowed data hPc hX hY hLink hOutside hLoaded
   exact core_emit_fn "l_LeanNative_RV32Kernels_maskedRotate" rv32MaskedRotateDecl x y
     rv32I32Params[0] rv32I32Params[1]
-    RV32Kernels.maskedRotate false LeanNative.RV32Kernels.maskedRotatePC
-    LeanNative.RV32Kernels.maskedRotateBytes (by rfl) rfl rfl rfl rfl (by decide)
+    RV32Kernels.maskedRotate LeanNative.RV32Kernels.imageUsesRVC LeanNative.RV32Kernels.maskedRotatePC
+    LeanNative.RV32Kernels.maskedRotateBytes s fetch allowed data (by rfl) rfl rfl rfl rfl (by decide)
     rv32_maskedRotate_pipeEmitFnOK
     (rv32MaskedRotate_omni _ {} x y)
     (by
@@ -1139,10 +1298,11 @@ theorem rv32_maskedRotate_lnir_to_elf_firstExit :
         (clamp_i32_idem_ofNat x) (clamp_i32_idem_ofNat y)
       exact hb)
     (LeanNative.RV32Scalar.BoundedImplements.place
-      (compressed := false)
+      (compressed := LeanNative.RV32Kernels.imageUsesRVC)
       (LeanNative.RV32Kernels.maskedRotate_correct)
       (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
       |>.firstExit)
+    hPc hX hY hLink hOutside hLoaded
 
 namespace RV32Mutant
 
@@ -1158,19 +1318,20 @@ theorem rv32SwappedDifference_bounded :
 end RV32Mutant
 
 theorem rv32_difference_branch_mutant_refuted :
-    ¬ LeanNative.RV32Scalar.FirstExit false
+    ¬ LeanNative.RV32Scalar.FirstExit LeanNative.RV32Kernels.imageUsesRVC
         LeanNative.RV32Kernels.differencePC
         (LeanNative.RV32Kernels.differenceBytes.set 1 0x76)
         LeanNative.RV32Kernels.difference := by
   intro claimed
-  have placed : LeanNative.RV32Scalar.Placed false
+  have placed : LeanNative.RV32Scalar.Placed LeanNative.RV32Kernels.imageUsesRVC
       LeanNative.RV32Kernels.differencePC
       (LeanNative.RV32Kernels.differenceBytes.set 1 0x76)
       RV32Mutant.rv32SwappedDifference :=
     RV32Mutant.rv32SwappedDifference_bounded.place
+      (compressed := LeanNative.RV32Kernels.imageUsesRVC)
       (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) (by decide +kernel) (by decide +kernel)
   have same := claimed.unique placed.firstExit placed.witness (link := 0x400)
-    (by unfold LeanNative.RV32Scalar.aligned; decide) (by decide +kernel)
+    (by unfold LeanNative.RV32Scalar.aligned; decide +kernel) (by decide +kernel)
   have clash := congrFun (congrFun same 1) 2
   revert clash
   decide +kernel
