@@ -4,11 +4,11 @@ import LeanNative.Analysis.AiPcc
 # Soundness Proofs for the Reduced-Product `AiPcc` Checker (`LeanNative.Proofs.Passes.AiPccProofs`)
 
 Kernel-checked soundness theorems for `LeanNative.Analysis.AiPcc` (`0 sorryAx`, `0 native_decide`,
-`0 bv_decide`, `0 trustCompiler`).  Every type is declared in the Analysis file because
+`0 trustCompiler`).  Every type is declared in the Analysis file because
 `turbo-lean.toml` forbids `inductive` / `structure` declarations under `LeanNative/Proofs/**`.
 
 Proof engineering: all bit reasoning goes through `Nat.testBit` + `Nat.eq_of_testBit_eq`, so no
-goal ever needs bit-blasting or `bv_decide`; `omega` only ever sees linear index arithmetic.
+goal ever needs bit-blasting; `omega` only ever sees linear index arithmetic.
 -/
 
 namespace LeanNative.Proofs.Passes

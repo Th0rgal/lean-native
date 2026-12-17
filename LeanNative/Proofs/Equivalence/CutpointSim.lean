@@ -1,4 +1,3 @@
-import Std.Tactic.BVDecide
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 import LeanNative.Semantics.HeapAndPrim
@@ -98,11 +97,20 @@ def AdmittedHashCone (roots : List Addr) (env : VarEnv) (h : Heap) : Prop :=
 
 private theorem double_eq_shl1 (x : BitVec 64) :
     x + x = x <<< (1#64 &&& 63#64) := by
-  bv_decide
+  have h1 : (1#64 &&& 63#64) = (1 : BitVec 64) := by decide
+  rw [h1]
+  have hsh : x <<< (1 : BitVec 64) = BitVec.ofNat 64 (x.toNat <<< 1) := rfl
+  rw [hsh]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add]
+  change (x.toNat + x.toNat) % 2^64 = (x.toNat <<< 1) % 2^64
+  rw [Nat.shiftLeft_eq]
+  have hx := x.isLt
+  omega
 
 private theorem add_sub_cancel64 (w y : BitVec 64) :
-    (w + y) - y = w := by
-  bv_decide
+    (w + y) - y = w :=
+  BitVec.add_sub_cancel w y
 
 private theorem scalarTy_beq_self (s : ScalarTy) : (s == s) = true := by
   cases s <;> rfl

@@ -1,4 +1,3 @@
-import Std.Tactic.BVDecide
 import LeanNative.Semantics.OmniEval
 import LeanNative.Semantics.Equiv
 
@@ -6,7 +5,7 @@ import LeanNative.Semantics.Equiv
 # `lnir_wp` Weakest-Precondition Tactic for `OmniEval` (`LeanNative.Proofs.WP`)
 
 Provides deterministic, syntax-directed weakest-precondition stepping rules over `LNIR0.Code`
-and the `lnir_wp` tactic macro combining ANF symbolic execution with `bv_decide` and `omega`
+and the `lnir_wp` tactic macro combining ANF symbolic execution with `decide` and `omega`
 on fixed-width word and arithmetic proof obligations.
 -/
 
@@ -58,7 +57,7 @@ theorem wp_guard {prog : ProgEnv} {env : VarEnv} {jps : JPEnv} {h : Heap}
   | false => exact .guardFalse hCond (hFall rfl)
 
 /-- Step-by-step `OmniEval` weakest-precondition automation discharging scalar word & index obligations
-    via `simp`, `bv_decide`, and `omega`. -/
+    via `simp`, `decide`, and `omega`. -/
 macro "lnir_wp_step" : tactic =>
   `(tactic|
     first
@@ -73,15 +72,30 @@ macro "lnir_wp_step" : tactic =>
     | (apply OmniEval.cases; (try rfl); (try rfl))
     | (apply OmniEval.jmp; (try rfl); (try rfl); (try rfl)))
 
+/-- `BitVec` word algebra fallback for `lnir_wp`: strips full-width `&&& mask64` and
+    discharges re-associated `^^^`/`&&&` identities in the pure kernel (no SAT solver). -/
+private theorem bitvec_mask64_and (x : BitVec 64) :
+    x &&& 18446744073709551615#64 = x := by
+  have h : (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 := by decide
+  rw [h, BitVec.and_allOnes]
+
+private theorem bitvec_xor_self_assoc (a b c : BitVec 64) :
+    a ^^^ b ^^^ (a ^^^ b ^^^ c) = c := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i
+  simp only [BitVec.getLsbD_xor]
+  cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> exact fun _ => rfl
+
 macro "lnir_wp" : tactic =>
   `(tactic|
     ((repeat lnir_wp_step);
      (try simp [VarEnv.lookup?, VarEnv.bind, evalLit, evalPrimOp, ScalarTy.clamp, ScalarTy.mask64,
                 ScalarTy.shiftMask64, valWellFormed, Heap.isLive, Heap.lookup?, Heap.writeCell,
                 ObsEquiv, observe, denote, denoteAux, denoteListAux]);
-     (try first | rfl | decide | bv_decide | omega)))
+     (try simp only [bitvec_mask64_and]);
+     (try first | rfl | decide | omega | exact bitvec_xor_self_assoc _ _ _)))
 
-/-- Concrete `lnir_wp` witness (`bv_decide`-backed): XOR swap in `LNIR0` returns swapped 64-bit words. -/
+/-- Concrete `lnir_wp` witness (`decide`-backed): XOR swap in `LNIR0` returns swapped 64-bit words. -/
 def xorSwapFirstCode : Code :=
   .letOp 2 (.scalar .i64) (.bxor .i64) [0, 1]
     (.letOp 3 (.scalar .i64) (.bxor .i64) [2, 1]

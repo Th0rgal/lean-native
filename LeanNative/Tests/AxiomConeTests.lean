@@ -48,7 +48,7 @@ run_cmd do
 
 run_cmd do
   let env ← Lean.getEnv
-  let roots := pureKernelTheorems.take 3 ++ bvDecideTheorems.take 2
+  let roots := pureKernelTheorems.take 5
   let vs := auditCone env roots
   unless vs.isEmpty do
     throwError "clean roots: expected no cone violations, found {renderConeViolations vs}"

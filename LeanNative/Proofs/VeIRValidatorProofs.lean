@@ -1,4 +1,3 @@
-import Std.Tactic.BVDecide
 import LeanNative.Backend.TargetIR
 import LeanNative.Backend.LLVMAst
 import LeanNative.Backend.VeIRValidator
@@ -11,7 +10,7 @@ Kernel-checked theorems (`0 sorryAx`, `0 native_decide`, `0 trustCompiler`) esta
    for 64-bit leaf SSA instructions (`veir64_add_agrees_llvmAst`, `veir64_xor_agrees_llvmAst`,
    `veir64_shl_inrange_agrees_llvmAst`, `veir64_shl_overshift_agrees_llvmAst`, and
    `veir64_shl_poison_lhs_agrees_llvmAst` proving poison-operand shifts yield `.poison` rather than UB).
-2. Symbolic `bv_decide`-backed leaf `LLVMFn` equivalence (`veir_xorDirect_refines_xorViaArith`) across all
+2. Symbolic kernel-checked leaf `LLVMFn` equivalence (`veir_xorDirect_refines_xorViaArith`) across all
    `2^128` 64-bit input pairs `(a, b : BitVec 64)`.
 3. Two-sided poison mutant refutation (`veir_unmaskedShiftMutant_not_refines`): proves an unmasked
    `shl i64` mutant introduces LLVM `poison` on `b = 64#64` and fails `VeIRLeafRefines2`!
@@ -138,7 +137,106 @@ theorem veir64_shl_poison_lhs_agrees_llvmAst (mod_ : LLVMModule) (fuel : Nat) (s
   · simp [venv, ins, stepVeIRInstr, evalVeIROperand, lookupVeIR?, hNe, clampWidth_i64, IntWidth.bits]
   · simp [ins, stepInstr, stepInstrBy, evalOperand, ha, hb, shiftResult, bindReg]
 
-/-! ## Symbolic `bv_decide` Leaf `LLVMFn` Equivalence & Two-Sided Overshift-Poison Mutant -/
+/-! ## Symbolic Kernel-Checked Leaf `LLVMFn` Equivalence & Two-Sided Overshift-Poison Mutant -/
+
+theorem or_add_and (a b : Nat) : a ||| b = (a ^^^ b) + (a &&& b) := by
+  have hg : ∀ (x y p q : Nat), p < 2 → q < 2 →
+      (2*x + p) ||| (2*y + q) = 2*(x ||| y) + (p ||| q) := by
+    intro x y p q hp hq
+    have h3 : (p ||| q) < 2 := by
+      have := Nat.or_lt_two_pow (n := 1) hp hq; simpa using this
+    apply Nat.eq_of_testBit_eq; intro k
+    cases k with
+    | zero =>
+      have h1 : (2*x + p) % 2 = p % 2 := by omega
+      have h2 : (2*y + q) % 2 = q % 2 := by omega
+      have h4 : (2*(x|||y) + (p|||q)) % 2 = (p|||q) % 2 := by omega
+      have h5 : (p|||q) % 2 = p % 2 ||| q % 2 := Nat.or_mod_two
+      have hpq : (2*x + p ||| 2*y + q) % 2 = (p ||| q) % 2 := by
+        rw [Nat.or_mod_two, h1, h2, ← h5]
+      rw [Nat.testBit_zero, Nat.testBit_zero, hpq, h4]
+    | succ k =>
+      have h1 : (2*x + p)/2 = x := by omega
+      have h2 : (2*y + q)/2 = y := by omega
+      have h4 : (2*(x|||y) + (p|||q))/2 = x|||y := by omega
+      rw [Nat.testBit_succ, Nat.testBit_succ, Nat.or_div_two, h1, h2, h4]
+  have hx : ∀ (x y p q : Nat), p < 2 → q < 2 →
+      (2*x + p) ^^^ (2*y + q) = 2*(x ^^^ y) + (p ^^^ q) := by
+    intro x y p q hp hq
+    have h3 : (p ^^^ q) < 2 := by
+      have := Nat.xor_lt_two_pow (n := 1) hp hq; simpa using this
+    apply Nat.eq_of_testBit_eq; intro k
+    cases k with
+    | zero =>
+      have h1 : (2*x + p) % 2 = p % 2 := by omega
+      have h2 : (2*y + q) % 2 = q % 2 := by omega
+      have h4 : (2*(x^^^y) + (p^^^q)) % 2 = (p^^^q) % 2 := by omega
+      have h5 : (p^^^q) % 2 = p % 2 ^^^ q % 2 := by simpa using Nat.xor_mod_two_pow (a := p) (b := q) (n := 1)
+      have hpq : (2*x + p ^^^ 2*y + q) % 2 = (p ^^^ q) % 2 := by
+        have h6 : (2*x + p ^^^ 2*y + q) % 2 = ((2*x + p) % 2 ^^^ (2*y + q) % 2) := by
+          simpa using Nat.xor_mod_two_pow (a := 2*x + p) (b := 2*y + q) (n := 1)
+        rw [h6, h1, h2, ← h5]
+      rw [Nat.testBit_zero, Nat.testBit_zero, hpq, h4]
+    | succ k =>
+      have h1 : (2*x + p)/2 = x := by omega
+      have h2 : (2*y + q)/2 = y := by omega
+      have h4 : (2*(x^^^y) + (p^^^q))/2 = x^^^y := by omega
+      rw [Nat.testBit_succ, Nat.testBit_succ, Nat.xor_div_two, h1, h2, h4]
+  have ha : ∀ (x y p q : Nat), p < 2 → q < 2 →
+      (2*x + p) &&& (2*y + q) = 2*(x &&& y) + (p &&& q) := by
+    intro x y p q hp hq
+    have h3 : (p &&& q) < 2 := by
+      have := Nat.and_lt_two_pow p (n := 1) hq; simpa using this
+    apply Nat.eq_of_testBit_eq; intro k
+    cases k with
+    | zero =>
+      have h1 : (2*x + p) % 2 = p % 2 := by omega
+      have h2 : (2*y + q) % 2 = q % 2 := by omega
+      have h4 : (2*(x&&&y) + (p&&&q)) % 2 = (p&&&q) % 2 := by omega
+      have h5 : (p&&&q) % 2 = p % 2 &&& q % 2 := by simpa using Nat.and_mod_two_pow (a := p) (b := q) (n := 1)
+      have hpq : (2*x + p &&& 2*y + q) % 2 = (p &&& q) % 2 := by
+        have h6 : (2*x + p &&& 2*y + q) % 2 = ((2*x + p) % 2 &&& (2*y + q) % 2) := by
+          simpa using Nat.and_mod_two_pow (a := 2*x + p) (b := 2*y + q) (n := 1)
+        rw [h6, h1, h2, ← h5]
+      rw [Nat.testBit_zero, Nat.testBit_zero, hpq, h4]
+    | succ k =>
+      have h1 : (2*x + p)/2 = x := by omega
+      have h2 : (2*y + q)/2 = y := by omega
+      have h4 : (2*(x&&&y) + (p&&&q))/2 = x&&&y := by omega
+      rw [Nat.testBit_succ, Nat.testBit_succ, Nat.and_div_two, h1, h2, h4]
+  have hmain : ∀ s a b : Nat, a + b = s → a ||| b = (a ^^^ b) + (a &&& b) := by
+    intro s
+    induction s using Nat.strongRecOn with
+    | ind s ih =>
+      intro a b hs
+      obtain rfl | ha0 := Nat.eq_zero_or_pos a
+      · simp
+      obtain rfl | hb0 := Nat.eq_zero_or_pos b
+      · simp
+      have hp : a % 2 < 2 := Nat.mod_lt a (by decide)
+      have hq : b % 2 < 2 := Nat.mod_lt b (by decide)
+      have hsum : a/2 + b/2 < s := by omega
+      have ih' := ih (a/2 + b/2) hsum (a/2) (b/2) rfl
+      have hpq : (a%2) ||| (b%2) = (a%2 ^^^ b%2) + (a%2 &&& b%2) := by
+        rcases Nat.mod_two_eq_zero_or_one a with h1|h1 <;> rcases Nat.mod_two_eq_zero_or_one b with h2|h2 <;>
+          (rw [h1,h2]; decide)
+      rw [← Nat.div_add_mod a 2, ← Nat.div_add_mod b 2, hg _ _ _ _ hp hq, ih', hx _ _ _ _ hp hq, ha _ _ _ _ hp hq, hpq]
+      omega
+  exact hmain (a+b) a b rfl
+
+
+private theorem or_sub_and_eq_xor (a b : BitVec 64) :
+    (a ||| b) - (a &&& b) = a ^^^ b := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub, BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_xor]
+  have ha := a.isLt
+  have hb := b.isLt
+  have hor : (a.toNat ||| b.toNat) < 2^64 := Nat.or_lt_two_pow ha hb
+  have h1 := or_add_and a.toNat b.toNat
+  have hxor : (a.toNat ^^^ b.toNat) < 2^64 := Nat.xor_lt_two_pow ha hb
+  have hand : (a.toNat &&& b.toNat) < 2^64 := by
+    have := Nat.and_le_right (m := a.toNat) (n := b.toNat); omega
+  omega
 
 /-- Reference leaf `LLVMFn`: `((a | b) - (a & b))` (arithmetic identity for bitwise XOR!). -/
 def llvmXorViaArithFn : LLVMFn := {
@@ -170,7 +268,10 @@ def llvmXorDirectFn : LLVMFn := {
   }]
 }
 
-/-- Positive `VeIR` leaf LLVM translation-validation certificate proved for ALL `2^128` 64-bit pairs via `bv_decide`! -/
+/-- `LeanNative.Proofs`-namespace alias for the poison-aware leaf LLVM refinement predicate. -/
+abbrev VeIRLeafRefines2 := LeanNative.Backend.VeIRValidator.VeIRLeafRefines2
+
+/-- Positive `VeIR` leaf LLVM translation-validation certificate proved for ALL `2^128` 64-bit pairs in the Lean kernel. -/
 theorem veir_xorDirect_refines_xorViaArith :
     VeIRLeafRefines2 llvmXorViaArithFn llvmXorDirectFn := by
   intro a b
@@ -182,8 +283,7 @@ theorem veir_xorDirect_refines_xorViaArith :
           evalVeIRInstrs, stepVeIRInstr, evalVeIROperand, lookupVeIR?, clampWidth_i64, IntWidth.bits]
   rw [hRef, hOpt]
   dsimp only
-  simp only [VeIROutcome.ok.injEq, VeIRWord.bits.injEq, true_and]
-  bv_decide
+  rw [or_sub_and_eq_xor]
 
 /-- Safe shift leaf `LLVMFn` emitted by `LLVMLower.emitSafeShift`: masks shift amount by `63`. -/
 def llvmMaskedShiftFn : LLVMFn := {

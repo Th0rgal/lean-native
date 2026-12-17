@@ -11,7 +11,7 @@ Tests:
    and `heapReuse` exclusive `rc == 1` in-place vs shared `rc > 1` fresh allocation vs self-alias/dangling rejection).
 3. LCNF lowering and validation distinguish ordinary decrement from shallow deletion.
 4. `twins` detector (detects twin declarations and `"kept for"` / `"legacy"` / `"deprecated"` comments).
-5. Line-locked `TRUSTED.md` gate (detects unlisted `unsafe`/`bv_decide`/`@[inline, extern]` markers and line-count drift).
+5. Line-locked `TRUSTED.md` gate (detects unlisted `unsafe`/`@[inline, extern]` markers and line-count drift).
 -/
 
 namespace LeanNative.Tests.Wave1BTests

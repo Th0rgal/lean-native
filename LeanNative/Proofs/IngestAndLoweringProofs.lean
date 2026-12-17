@@ -1,4 +1,3 @@
-import Std.Tactic.BVDecide
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 import LeanNative.IR.LCNFIngest
@@ -186,29 +185,38 @@ theorem safeSRem64_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
 theorem safeSDiv1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.sdiv .i1) [.word .i1 a, .word .i1 b] h =
       some (.word .i1 ((a &&& 1#64) &&& (b &&& 1#64))) := by
+  have hBit : ∀ x : BitVec 64, (x &&& 1#64) = 0#64 ∨ (x &&& 1#64) = 1#64 := by
+    intro x
+    have hx : (x &&& 1#64).toNat = x.toNat &&& 1 := by
+      rw [BitVec.toNat_and, show (1#64).toNat = 1 from rfl]
+    have hxlt : (x &&& 1#64).toNat < 2 := by
+      rw [hx]; exact Nat.and_lt_two_pow x.toNat (y := 1) (n := 1) (by decide)
+    have hcases := Nat.mod_two_eq_zero_or_one (x &&& 1#64).toNat
+    rw [Nat.mod_eq_of_lt hxlt] at hcases
+    rcases hcases with h0 | h1
+    · left; apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat]; omega
+    · right; apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat]; omega
   simp only [evalPrimOp, scalarTy_beq_i1, Bool.and_self, ↓reduceIte,
     ScalarTy.clamp, ScalarTy.mask64, ScalarTy.intMin64, ScalarTy.signExtendTo64, ScalarTy.bits]
-  by_cases hb : (b &&& 1#64) = 0#64
-  · simp [hb]
-  · have hb1 : (b &&& 1#64) = 1#64 := by bv_decide
-    by_cases ha : (a &&& 1#64) = 1#64
-    · simp [hb1, ha]
-    · have ha0 : (a &&& 1#64) = 0#64 := by bv_decide
-      simp [hb1, ha0]
+  rcases hBit a with ha | ha <;> rcases hBit b with hb | hb <;> simp [ha, hb]
 
 theorem safeSRem1_eq_evalPrimOp (a b : BitVec 64) (h : Heap) :
     evalPrimOp (.srem .i1) [.word .i1 a, .word .i1 b] h =
       some (.word .i1 ((a &&& 1#64) &&& ((b &&& 1#64) ^^^ 1#64))) := by
+  have hBit : ∀ x : BitVec 64, (x &&& 1#64) = 0#64 ∨ (x &&& 1#64) = 1#64 := by
+    intro x
+    have hx : (x &&& 1#64).toNat = x.toNat &&& 1 := by
+      rw [BitVec.toNat_and, show (1#64).toNat = 1 from rfl]
+    have hxlt : (x &&& 1#64).toNat < 2 := by
+      rw [hx]; exact Nat.and_lt_two_pow x.toNat (y := 1) (n := 1) (by decide)
+    have hcases := Nat.mod_two_eq_zero_or_one (x &&& 1#64).toNat
+    rw [Nat.mod_eq_of_lt hxlt] at hcases
+    rcases hcases with h0 | h1
+    · left; apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat]; omega
+    · right; apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat]; omega
   simp only [evalPrimOp, scalarTy_beq_i1, Bool.and_self, ↓reduceIte,
     ScalarTy.clamp, ScalarTy.mask64, ScalarTy.intMin64, ScalarTy.signExtendTo64, ScalarTy.bits]
-  by_cases hb : (b &&& 1#64) = 0#64
-  · have hIdem : (a &&& 1#64) &&& 1#64 = a &&& 1#64 := by bv_decide
-    simp [hb, hIdem]
-  · have hb1 : (b &&& 1#64) = 1#64 := by bv_decide
-    by_cases ha : (a &&& 1#64) = 1#64
-    · simp [hb1, ha]
-    · have ha0 : (a &&& 1#64) = 0#64 := by bv_decide
-      simp [hb1, ha0]
+  rcases hBit a with ha | ha <;> rcases hBit b with hb | hb <;> simp [ha, hb]
 
 /-- Direct structural link on `LLVMLower.emitSafeDivRem`: `.i1` signed division/remainder emits purely
     algebraic `.and_` / `.xor` instructions (`0` LLVM `sdiv` or `srem` instructions). -/
@@ -353,7 +361,10 @@ theorem divOneFastGuardCode_refines (prog : ProgEnv) :
       injection hOp with hV; subst hV
       simp only [VarEnv.lookup?, VarEnv.bind, List.find?_cons, beq_self_eq_true, Option.map_some] at hRet
       injection hRet with hVr; subst hVr
-      have hMask : ∀ x : BitVec 64, x &&& 18446744073709551615#64 = x := by intro x; bv_decide
+      have hMask : ∀ x : BitVec 64, x &&& 18446744073709551615#64 = x := by
+        intro x
+        have hAll : (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 := by decide
+        rw [hAll, BitVec.and_allOnes]
       by_cases hb1 : b = 1#64
       · subst hb1
         apply OmniEval.guardTrue
