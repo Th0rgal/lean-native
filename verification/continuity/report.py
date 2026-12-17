@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 'd61b4f76a7a61768ba3673b7b39f71764f17e1d8'
+BASE = '2c4c713a009a1c78d8bde4669bbc74f686d52a43'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -82,7 +82,7 @@ def program():
     return data
 
 
-TREE = '44b3cb86d0924bbb359c32e060aafb40d6309eaa04181d4bc4b0ce6f3bc9b775'
+TREE = 'aaebc158e1cdd20dfde17ba5740b004c774f93e157aa2d15fedd919919ab44a3'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -112,6 +112,7 @@ CONTRACTS = {
              (CONT + 'TwoWordAdmission', 'twoBoxedAliasedRc1_rejected')],
     'attrs': [(CONT + 'AttrContinuity', 'execution_eq'),
               (CONT + 'AttrContinuity', 'emitExtAttr_continuity'),
+              (CONT + 'AttrContinuity', 'callSiteExtAttrSafe_annotateExtAttrs'),
               (CONT + 'EmitContinuity', 'annotateExtAttrs_eq_of_wide')],
     'print': [(ROUND, 'verifyModuleRoundtrip_parse_pp'),
               ('Proofs/LLVMAst/ModuleRoundtripProofs', 'ppModule_roundtrip'),
@@ -215,8 +216,8 @@ EDGES = [
      'Compose ObjPipe ByteMem shim simulation across internal scalar helper calls.'),
     ('attrs', ['lower'], ATTRS, 'annotateExtAttrs', 'LLVM AST / execFn', 'annotated LLVM AST',
      'x86-64 narrow return/parameter and call conventions; unknown host rejected',
-     'Pure-kernel emitExtAttr_continuity + callSiteExtAttrSafe .x86_64 = true', 'abi', 'high',
-     'Emit and parse call-site zeroext/signext annotations for narrow-integer direct calls.'),
+     'Pure-kernel emitExtAttr_continuity + callSiteExtAttrSafe_annotateExtAttrs', 'abi', 'high',
+     'Validate call-site extension attributes against live target C ABI lowering across non-x86-64 targets (arm64/riscv64/macos).'),
     ('print', ['attrs'], ATTRS, 'emitModuleLLVMExtAttr?', 'annotated LLVM AST', 'LLVM text / parseModule',
      'ppModule_roundtrip + verifyModuleRoundtrip; project parser vs Clang LLVM IR parser',
      'Pure-kernel pipeline_emit_llvm_sim_fn + sipRoundV1_emitted_llvm_correct', 'kernel', 'high',
@@ -281,16 +282,6 @@ PROOF_GAP_LEDGER = [
         'blocking_tcb': 'toolchain',
         'summary': 'x86SipRoundV1Bytes (29B) and x86Rotl64SipBytes (17B) are decoded and proved equivalent for all 2^128 inputs in the Lean kernel and matched in lnir.o/ELF, but general Clang -O3 outputs are not yet decoded in-kernel.',
         'closure_criteria': 'Build a general Lean x86-64 basic-block/CFG instruction decoder and simulation checker for arbitrary scalar/shim native cones.',
-    },
-    {
-        'id': 'gap-narrow-int-callsite-pp-parse',
-        'boundaries': ['attrs'],
-        'severity': 'high',
-        'current_level': 'L3 (wide/checked) / fail-closed',
-        'target_level': 'L3 (all widths)',
-        'blocking_tcb': 'abi',
-        'summary': 'callSiteExtAttrSafe certifies absence of narrow (i1/i8/i16) non-intrinsic call arguments/returns on the slice, because LLVMAst.PP prints call instructions without zeroext/signext.',
-        'closure_criteria': 'Extend LLVMAst.LLVMInstr.call, PP, Parse, and ModuleRoundtripProofs to carry call-site parameter/return extension attributes.',
     },
     {
         'id': 'gap-stock-emitc-io-harness',
@@ -421,7 +412,7 @@ TRUST_RATCHET = {
     'max_trusted_sections': 3,
     'max_trusted_subsections': 5,
     'max_trusted_file_entries': 6,
-    'max_open_gaps': 5,
+    'max_open_gaps': 4,
 }
 
 BV_DECIDE_FORBIDDEN_FILES = (

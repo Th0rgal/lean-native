@@ -847,7 +847,7 @@ def stepInstrBy
       if c == 1#1 then .inr (bindReg st dst (evalTypedOperand st ty tOp))
       else .inr (bindReg st dst (evalTypedOperand st ty eOp))
     | _ => .inl (.ub "select condition is not i1")
-  | .call dst? retTy callee args cc =>
+  | .call dst? retTy callee args cc _ _ =>
     let argVals := args.map fun pair => evalTypedOperand st pair.fst pair.snd
     runCall st dst? cc retTy callee argVals
   | .atomicrmw dst op ptrOp ty valOp _ord align _as =>

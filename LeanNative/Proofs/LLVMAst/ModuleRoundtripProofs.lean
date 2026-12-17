@@ -98,6 +98,10 @@ private theorem tl_weakSp : "weak_odr ".toList = ['w', 'e', 'a', 'k', '_', 'o', 
 private theorem tl_constSp : "constant ".toList = ['c', 'o', 'n', 's', 't', 'a', 'n', 't', ' '] := rfl
 private theorem tl_globSp : "global ".toList = ['g', 'l', 'o', 'b', 'a', 'l', ' '] := rfl
 private theorem tl_ptrtointSp : " = ptrtoint ".toList = [' ', '=', ' ', 'p', 't', 'r', 't', 'o', 'i', 'n', 't', ' '] := rfl
+private theorem tl_spZeroext : " zeroext".toList = [' ','z','e','r','o','e','x','t'] := rfl
+private theorem tl_spSignext : " signext".toList = [' ','s','i','g','n','e','x','t'] := rfl
+private theorem tl_zeroextSp : "zeroext ".toList = ['z','e','r','o','e','x','t',' '] := rfl
+private theorem tl_signextSp : "signext ".toList = ['s','i','g','n','e','x','t',' '] := rfl
 
 private theorem str_join_append (a : String) (xs : List String) :
     List.foldl (· ++ ·) a xs = a ++ String.join xs := by
@@ -759,9 +763,103 @@ private theorem parseGepIdxs_append (idxs : List (IntWidth × Operand)) (rest : 
       simp only [Bind.bind, Option.bind]
       rw [ih f (by simp at hf; omega) hwfRest]
 
+private theorem parseExtAttrSuffix_space_ne (c : Char) (cs : List Char) (hc : c ≠ 'z' ∧ c ≠ 's') :
+    Parse.parseExtAttrSuffix (' ' :: c :: cs) = (none, ' ' :: c :: cs) := by
+  unfold Parse.parseExtAttrSuffix
+  split
+  · rename_i r heq; simp_all
+  · rename_i r heq; simp_all
+  · rfl
+
+private theorem parseExtAttrSuffix_at_zeroinitializer (rest : List Char) :
+    Parse.parseExtAttrSuffix
+        (' ' :: 'z' :: 'e' :: 'r' :: 'o' :: 'i' :: 'n' :: 'i' :: 't' :: 'i' :: 'a' :: 'l' ::
+          'i' :: 'z' :: 'e' :: 'r' :: rest) =
+      (none, ' ' :: 'z' :: 'e' :: 'r' :: 'o' :: 'i' :: 'n' :: 'i' :: 't' :: 'i' :: 'a' :: 'l' ::
+          'i' :: 'z' :: 'e' :: 'r' :: rest) := by
+  unfold Parse.parseExtAttrSuffix
+  split
+  · rename_i r heq; simp at heq
+  · rename_i r heq; simp at heq
+  · rfl
+
+private theorem op_head_not_attr (ty : LLVMType) (op : Operand) (h : WellFormedRawOp ty op)
+    (hne : op ≠ .constZero) :
+    ∃ c cs, c ≠ 'a' ∧ c ≠ 'z' ∧ c ≠ 's' ∧ (PP.ppVal op).toList = c :: cs := by
+  cases op with
+  | constZero => exact absurd rfl hne
+  | reg r => exact ⟨'%', r.toList, by decide, by decide, by decide,
+      by simp [PP.ppVal, str_append_toList, tl_pct]⟩
+  | global g => exact ⟨'@', g.toList, by decide, by decide, by decide,
+      by simp [PP.ppVal, str_append_toList, tl_at]⟩
+  | constNull => exact ⟨'n', _, by decide, by decide, by decide, rfl⟩
+  | constUndef => exact ⟨'u', _, by decide, by decide, by decide, rfl⟩
+  | poison => exact ⟨'p', _, by decide, by decide, by decide, rfl⟩
+  | aggNil | aggCons _ _ => exact False.elim h
+  | constFloat fw bv =>
+    cases fw with
+    | f32 => exact False.elim h
+    | f64 =>
+      refine ⟨'0', 'x' :: PP.toHex16Aux 16 bv.toNat.toUInt64.toNat [], by decide, by decide, by decide, ?_⟩
+      change ("0x" ++ String.ofList (PP.toHex16Aux 16 bv.toNat.toUInt64.toNat [])).toList = _
+      simp only [str_append_toList, String.toList_ofList, tl_0x]
+      rfl
+  | constInt w bv =>
+    rcases natDigits_nonempty_digit bv.toNat with ⟨c, cs, hc, heq⟩
+    have hne' : c ≠ 'a' ∧ c ≠ 'z' ∧ c ≠ 's' := by
+      simp only [isDigitChar, Bool.and_eq_true, decide_eq_true_eq] at hc
+      exact ⟨by intro h1; subst h1; simp at hc, by intro h1; subst h1; simp at hc,
+        by intro h1; subst h1; simp at hc⟩
+    exact ⟨c, cs, hne'.1, hne'.2.1, hne'.2.2, by simp [PP.ppVal, PP.ppInt, TargetIR.ppInt, heq]⟩
+
+private theorem parseExtAttrSuffix_at_op (ty : LLVMType) (op : Operand) (rest : List Char)
+    (h : WellFormedRawOp ty op) :
+    Parse.parseExtAttrSuffix (' ' :: ((PP.ppVal op).toList ++ rest)) =
+      (none, ' ' :: ((PP.ppVal op).toList ++ rest)) := by
+  by_cases hc : op = .constZero
+  · subst hc
+    exact parseExtAttrSuffix_at_zeroinitializer rest
+  · rcases op_head_not_attr ty op h hc with ⟨c, cs, _, hz, hs, hop⟩
+    rw [hop, List.cons_append]
+    exact parseExtAttrSuffix_space_ne c (cs ++ rest) ⟨hz, hs⟩
+
+private theorem parseCallArg_append (ty : LLVMType) (a : Option ParamAttr) (op : Operand)
+    (rest : List Char) (hwf : WellFormedOp ty op)
+    (ha : a = none ∨ a = some .zeroext ∨ a = some .signext)
+    (hni : NotIdentHead rest) (hnd : NotDigitHead rest) :
+    Parse.parseCallArg ((PP.ppCallArg ty a op).toList ++ rest) = some ((ty, op), a, rest) := by
+  unfold PP.ppCallArg
+  rw [ppBareVal_eq_ppVal_of_wf ty op hwf]
+  simp only [str_append_toList, List.append_assoc, tl_sp, List.cons_append, List.nil_append]
+  simp only [Parse.parseCallArg]
+  have hsuf : PP.ValidTypeSuffix ((PP.ppExtAttr a).toList ++ ' ' :: ((PP.ppVal op).toList ++ rest)) := by
+    rcases ha with rfl | rfl | rfl
+    · simp only [PP.ppExtAttr, tl_empty, List.nil_append]
+      rcases op_head_ne_a ty op (wellFormedOp_toRaw ty op hwf) with ⟨c, cs, hca, hop⟩
+      rw [hop, List.cons_append]
+      exact .spaceNeA c (cs ++ rest) hca
+    · simp [PP.ppExtAttr, tl_spZeroext, str_append_toList]; exact .spaceNeA 'z' _ (by decide)
+    · simp [PP.ppExtAttr, tl_spSignext, str_append_toList]; exact .spaceNeA 's' _ (by decide)
+  rw [parseTypeFull_append ty _ hsuf]
+  simp only [Bind.bind, Option.bind]
+  have hsufA : Parse.parseExtAttrSuffix
+      ((PP.ppExtAttr a).toList ++ ' ' :: ((PP.ppVal op).toList ++ rest)) =
+      (a, ' ' :: ((PP.ppVal op).toList ++ rest)) := by
+    rcases ha with rfl | rfl | rfl
+    · simp only [PP.ppExtAttr, tl_empty, List.nil_append]
+      exact parseExtAttrSuffix_at_op ty op rest (wellFormedOp_toRaw ty op hwf)
+    · show Parse.parseExtAttrSuffix (" zeroext".toList ++ ' ' :: ((PP.ppVal op).toList ++ rest)) = _
+      rw [tl_spZeroext]; rfl
+    · show Parse.parseExtAttrSuffix (" signext".toList ++ ' ' :: ((PP.ppVal op).toList ++ rest)) = _
+      rw [tl_spSignext]; rfl
+  rw [hsufA]
+  simp only [Bind.bind, Option.bind, Parse.parseLit, beq_self_eq_true, ↓reduceIte]
+  rw [parseOp_raw_append ty op rest (wellFormedOp_toRaw ty op hwf) hni hnd]
+
 private theorem parseCallArgsAux_step_done (f : Nat) (cs r1 : List Char) (arg : LLVMType × Operand)
-    (hne : ∀ r, cs ≠ ')' :: r) (h : Parse.parseTypedOp cs = some (arg, ')' :: r1)) :
-    Parse.parseCallArgsAux (f + 1) cs = some ([arg], r1) := by
+    (a : Option ParamAttr)
+    (hne : ∀ r, cs ≠ ')' :: r) (h : Parse.parseCallArg cs = some (arg, a, ')' :: r1)) :
+    Parse.parseCallArgsAux (f + 1) cs = some (([arg], [a]), r1) := by
   cases cs with
   | nil => simp [Parse.parseCallArgsAux, h]
   | cons c cs =>
@@ -774,9 +872,10 @@ private theorem parseCallArgsAux_step_done (f : Nat) (cs r1 : List Char) (arg : 
       · simp [h]
 
 private theorem parseCallArgsAux_step_more (f : Nat) (cs r1 : List Char) (arg : LLVMType × Operand)
-    (hne : ∀ r, cs ≠ ')' :: r) (h : Parse.parseTypedOp cs = some (arg, ',' :: ' ' :: r1)) :
+    (a : Option ParamAttr)
+    (hne : ∀ r, cs ≠ ')' :: r) (h : Parse.parseCallArg cs = some (arg, a, ',' :: ' ' :: r1)) :
     Parse.parseCallArgsAux (f + 1) cs =
-      Option.bind (Parse.parseCallArgsAux f r1) (fun p => some (arg :: p.1, p.2)) := by
+      Option.bind (Parse.parseCallArgsAux f r1) (fun p => some ((arg :: p.1.1, a :: p.1.2), p.2)) := by
   cases cs with
   | nil => simp [Parse.parseCallArgsAux, h]
   | cons c cs =>
@@ -788,45 +887,78 @@ private theorem parseCallArgsAux_step_more (f : Nat) (cs r1 : List Char) (arg : 
       · rename_i r heq; injection heq with h1; exact absurd h1 hc
       · rename_i fuel' _ h1 _; injection h1 with hf; subst hf; simp [h]
 
-private theorem parseCallArgsAux_append (args : List (LLVMType × Operand)) (rest : List Char)
-    (fuel : Nat) (hf : args.length < fuel)
+private theorem parseCallArgsAux_step_cons (f : Nat) (ty : LLVMType) (op : Operand)
+    (a : Option ParamAttr) (q : LLVMType × Operand) (qs : List (LLVMType × Operand))
+    (b : Option ParamAttr) (bs : List (Option ParamAttr)) (rest : List Char) (tail : List Char)
+    (hwf0 : WellFormedOp ty op)
+    (ha : a = none ∨ a = some .zeroext ∨ a = some .signext)
+    (hhd : ∀ t r, (PP.ppCallArg ty a op).toList ++ t ≠ ')' :: r)
+    (hni : NotIdentHead (',' :: ' ' :: tail)) (hnd : NotDigitHead (',' :: ' ' :: tail))
+    (hrec : Parse.parseCallArgsAux f tail = some ((q :: qs, b :: bs), rest)) :
+    Parse.parseCallArgsAux (f + 1)
+      ((PP.ppCallArg ty a op).toList ++ ',' :: ' ' :: tail) =
+      some (((ty, op) :: q :: qs, a :: b :: bs), rest) := by
+  rw [parseCallArgsAux_step_more f _ _ (ty, op) a (fun r hh => hhd _ r hh)
+    (parseCallArg_append ty a op (',' :: ' ' :: tail) hwf0 ha hni hnd), hrec]
+  rfl
+
+private theorem parseCallArgsAux_append (args : List (LLVMType × Operand))
+    (es : List (Option ParamAttr)) (hlen : es.length = args.length)
+    (hes : ∀ a ∈ es, a = none ∨ a = some .zeroext ∨ a = some .signext)
+    (rest : List Char) (fuel : Nat) (hf : args.length < fuel)
     (hwf : ∀ p ∈ args, WellFormedOp p.1 p.2) :
     Parse.parseCallArgsAux fuel
-      ((String.intercalate ", " (args.map fun (ty, op) => PP.ppTypedOperand ty op)).toList ++ ')' :: rest) =
-      some (args, rest) := by
-  induction args generalizing fuel with
+      ((String.intercalate ", " ((args.zip es).map fun p => PP.ppCallArg p.1.1 p.2 p.1.2)).toList ++ ')' :: rest) =
+      some ((args, es), rest) := by
+  induction args generalizing es fuel with
   | nil =>
+    have hesNil : es = [] := by cases es <;> simp_all
+    subst hesNil
     cases fuel with
     | zero => omega
     | succ f => rfl
   | cons p ps ih =>
-    cases fuel with
-    | zero => omega
-    | succ f =>
-      rcases p with ⟨ty, op⟩
-      have hwf0 := hwf (ty, op) (List.mem_cons_self ..)
-      have hwfRest : ∀ q ∈ ps, WellFormedOp q.1 q.2 := fun q hq => hwf q (List.mem_cons_of_mem _ hq)
-      have hhd : ∀ t r, (PP.ppTypedOperand ty op).toList ++ t ≠ ')' :: r := by
-        intro t r h
-        have hc : (PP.ppTypedOperand ty op).toList = PP.typeChars ty ++ (" " ++ PP.ppBareVal ty op).toList := by
-          simp [PP.ppTypedOperand, PP.ppType, str_append_toList]
-        rw [hc, List.append_assoc] at h
-        exact typeChars_head_ne_rp ty _ r h
-      cases ps with
-      | nil =>
-        simp only [List.map_cons, List.map_nil, str_intercalate_cons]
-        exact parseCallArgsAux_step_done f _ rest (ty, op) (hhd (')' :: rest))
-          (parseTypedOp_append ty op (')' :: rest) hwf0 (by simp [NotIdentHead, isIdentChar]) (by simp [NotDigitHead, isDigitChar]))
-      | cons q qs =>
-        simp only [List.map_cons]
-        rw [str_intercalate_cons2]
-        simp only [str_append_toList, List.append_assoc]
-        rw [parseCallArgsAux_step_more f _ _ (ty, op) (hhd _)
-          (by simpa only [tl_comma, List.cons_append, List.nil_append] using
-            parseTypedOp_append ty op _ hwf0 (by simp [tl_comma, NotIdentHead, isIdentChar]) (by simp [tl_comma, NotDigitHead, isDigitChar]))]
-        have hrec := ih f (by simp at hf; omega) hwfRest
-        simp only [List.map_cons] at hrec
-        rw [hrec]; rfl
+    cases es with
+    | nil => simp at hlen
+    | cons a as =>
+      cases fuel with
+      | zero => omega
+      | succ f =>
+        rcases p with ⟨ty, op⟩
+        have hwf0 := hwf (ty, op) (List.mem_cons_self ..)
+        have hwfRest : ∀ q ∈ ps, WellFormedOp q.1 q.2 := fun q hq => hwf q (List.mem_cons_of_mem _ hq)
+        have ha : a = none ∨ a = some .zeroext ∨ a = some .signext := hes a (by simp)
+        have has : ∀ x ∈ as, x = none ∨ x = some .zeroext ∨ x = some .signext :=
+          fun x hx => hes x (List.mem_cons_of_mem _ hx)
+        have hhd : ∀ t r, (PP.ppCallArg ty a op).toList ++ t ≠ ')' :: r := by
+          intro t r h
+          have hc : (PP.ppCallArg ty a op).toList =
+              PP.typeChars ty ++ ((PP.ppExtAttr a ++ " " ++ PP.ppBareVal ty op).toList) := by
+            simp [PP.ppCallArg, PP.ppType, str_append_toList]
+          rw [hc, List.append_assoc] at h
+          exact typeChars_head_ne_rp ty _ r h
+        cases hps : ps with
+        | nil =>
+          have hasNil : as = [] := by cases as <;> simp_all
+          subst hasNil
+          simp only [List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.map_nil,
+            str_intercalate_cons]
+          exact parseCallArgsAux_step_done f _ rest (ty, op) a (hhd (')' :: rest))
+            (parseCallArg_append ty a op (')' :: rest) hwf0 ha
+              (by simp [NotIdentHead, isIdentChar]) (by simp [NotDigitHead, isDigitChar]))
+        | cons q qs =>
+          subst hps
+          have hasPair : ∃ b bs, as = b :: bs := by
+            cases as with
+            | nil => simp at hlen
+            | cons b bs => exact ⟨b, bs, rfl⟩
+          rcases hasPair with ⟨b, bs, rfl⟩
+          have hrec := ih (b :: bs) (by simp_all) (fun x hx => has x hx) f (by simp at hf; omega) hwfRest
+          simp only [List.zip_cons_cons, List.map_cons] at hrec ⊢
+          rw [str_intercalate_cons2]
+          simp only [str_append_toList, List.append_assoc, tl_comma, List.cons_append, List.nil_append]
+          exact parseCallArgsAux_step_cons f ty op a q qs b bs rest _ hwf0 ha hhd
+            (by simp [NotIdentHead, isIdentChar]) (by simp [NotDigitHead, isDigitChar]) hrec
 
 private theorem parseMaskItems_append (mask : List Nat) (rest : List Char)
     (fuel : Nat) (hf : mask.length < fuel) :
@@ -907,21 +1039,149 @@ private theorem parseNatTail_append (idxs : List Nat) (rest : List Char)
       simp only [Bind.bind, Option.bind]
       rw [ih f (by simp at hf; omega)]
 
-private theorem callArgs_len_le (args : List (LLVMType × Operand)) (rest : List Char) :
-    args.length < ((String.intercalate ", " (args.map fun (ty, op) => PP.ppTypedOperand ty op)).toList ++ ')' :: rest).length + 1 := by
-  induction args with
+private theorem zip_take_right_args (xs : List (LLVMType × Operand))
+    (ys : List (Option ParamAttr)) :
+    xs.zip ys = xs.zip (ys.take xs.length) := by
+  induction xs generalizing ys with
+  | nil => rfl
+  | cons x xs ih =>
+    cases ys with
+    | nil => rfl
+    | cons y ys => simpa using ih ys
+
+private theorem callArgs_len_le (args : List (LLVMType × Operand)) (es : List (Option ParamAttr))
+    (hlen : es.length = args.length) (rest : List Char) :
+    args.length <
+      ((String.intercalate ", " ((args.zip es).map fun p => PP.ppCallArg p.1.1 p.2 p.1.2)).toList ++
+        ')' :: rest).length + 1 := by
+  induction args generalizing es with
   | nil => simp
   | cons p ps ih =>
-    rcases p with ⟨ty, op⟩
-    cases ps with
+    cases es with
+    | nil => simp at hlen
+    | cons a as =>
+      rcases p with ⟨ty, op⟩
+      cases ps with
+      | nil =>
+        simp only [List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.map_nil,
+          str_intercalate_cons, List.length_append, List.length_cons, List.length_nil]
+        omega
+      | cons q qs =>
+        have hasPair : ∃ b bs, as = b :: bs := by
+          cases as with | nil => simp at hlen | cons b bs => exact ⟨b, bs, rfl⟩
+        rcases hasPair with ⟨b, bs, rfl⟩
+        have hrec := ih (b :: bs) (by simp_all)
+        simp only [List.zip_cons_cons, List.map_cons, str_intercalate_cons2, str_append_toList,
+          List.length_append, List.length_cons] at hrec ⊢
+        have hcomma : ", ".toList.length = 2 := rfl
+        omega
+
+private def callArgAttrs (args : List (LLVMType × Operand)) (es : List (Option ParamAttr)) :
+    List (Option ParamAttr) :=
+  (es ++ List.replicate args.length none).take args.length
+
+private theorem callArgAttrs_length (args : List (LLVMType × Operand)) (es : List (Option ParamAttr))
+    (h : es = [] ∨ es.length = args.length) :
+    (callArgAttrs args es).length = args.length := by
+  unfold callArgAttrs
+  rcases h with h | h
+  · rw [h]; simp
+  · simp [List.length_take, h]
+
+private theorem callArgs_str (args : List (LLVMType × Operand)) (es : List (Option ParamAttr)) :
+    (args.zip (es ++ List.replicate args.length none)).map
+      (fun p => PP.ppCallArg p.1.1 p.2 p.1.2) =
+    (args.zip (callArgAttrs args es)).map (fun p => PP.ppCallArg p.1.1 p.2 p.1.2) := by
+  simp only [callArgAttrs]
+  rw [zip_take_right_args]
+
+private theorem callArgAttrs_known (args : List (LLVMType × Operand)) (es : List (Option ParamAttr))
+    (h : ∀ a ∈ es, a = none ∨ a = some .zeroext ∨ a = some .signext) :
+    ∀ a ∈ callArgAttrs args es, a = none ∨ a = some .zeroext ∨ a = some .signext := by
+  intro a ha
+  have hm : a ∈ es ++ List.replicate args.length none := by
+    unfold callArgAttrs at ha
+    exact List.mem_of_mem_take ha
+  rcases List.mem_append.mp hm with h1 | h1
+  · exact h a h1
+  · have hnone : a = none := by
+      simp only [List.mem_replicate] at h1
+      exact h1.2
+    exact Or.inl hnone
+
+private theorem callArgAttrs_eq (args : List (LLVMType × Operand)) (es : List (Option ParamAttr))
+    (hlen : es = [] ∨ es.length = args.length) :
+    callArgAttrs args es = if es = [] then List.replicate args.length none else es := by
+  rcases hlen with h | h
+  · simp only [callArgAttrs, h, List.nil_append]
+    rw [List.take_replicate]; simp [h]
+  · have htake :
+        (es ++ List.replicate args.length none).take args.length = es := by
+      rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    unfold callArgAttrs
+    rw [htake]
+    by_cases hh : es = []
+    · rw [hh]
+      have : args.length = 0 := by rw [← h, hh]; rfl
+      simp [this]
+    · simp [hh]
+
+private theorem callArgAttrs_parse (args : List (LLVMType × Operand)) (es : List (Option ParamAttr))
+    (hall : ¬ es.all (fun a => a.isNone) ∨ es = [])
+    (hlen : es = [] ∨ es.length = args.length) :
+    (if args.isEmpty then ([] : List (Option ParamAttr))
+     else if (callArgAttrs args es).all (fun a => a.isNone) then [] else callArgAttrs args es) = es := by
+  rw [callArgAttrs_eq args es hlen]
+  rcases hlen with h | hl
+  · rw [h]; cases args with
+    | nil => rfl
+    | cons p ps => simp
+  · cases hnn : args with
     | nil =>
-      simp only [List.map_cons, List.map_nil, str_intercalate_cons, List.length_cons, List.length_nil,
-        List.length_append, PP.ppTypedOperand, str_append_toList, tl_sp]
-      omega
-    | cons q qs =>
-      simp only [List.map_cons, str_intercalate_cons, str_append_toList, tl_comma, List.length_append,
-        List.length_cons] at ih ⊢
-      omega
+      have h0 : es.length = 0 := by rw [hl, hnn]; rfl
+      have : es = [] := List.length_eq_zero_iff.mp h0
+      simp only [this, hnn]
+      rfl
+    | cons p ps =>
+      by_cases hh : es = []
+      · simp [hh]
+      · simp only [hh, ↓reduceIte, List.isEmpty_cons]
+        rcases hall with hall | hall
+        · simp [hall]
+        · exact absurd hall hh
+
+private theorem parseCallCC_append_retExt (cc : CallingConv) (r : Option ParamAttr)
+    (retTy : LLVMType) (rest : List Char)
+    (hr : r = none ∨ r = some .zeroext ∨ r = some .signext) :
+    let ccStr := if cc == .ccc then "" else PP.ppCC cc ++ " "
+    Parse.parseCallCC (ccStr.toList ++ ((PP.ppRetExtAttr r).toList ++ ((PP.ppType retTy).toList ++ rest))) =
+      (cc, (PP.ppRetExtAttr r).toList ++ ((PP.ppType retTy).toList ++ rest)) := by
+  cases cc with
+  | fastcc => rfl
+  | coldcc => rfl
+  | ccc =>
+    simp only [beq_self_eq_true, ↓reduceIte, tl_empty, List.nil_append]
+    rcases hr with rfl | rfl | rfl
+    · simp only [PP.ppRetExtAttr, tl_empty, List.nil_append]
+      have hchars : (PP.ppType retTy).toList = PP.typeChars retTy := by simp [PP.ppType]
+      rw [hchars]
+      unfold Parse.parseCallCC
+      split
+      · rename_i r' heq; exact False.elim (typeChars_head_ne_fastcc retTy rest r' heq)
+      · rename_i r' heq; exact False.elim (typeChars_head_ne_coldcc retTy rest r' heq)
+      · rfl
+    · simp only [PP.ppRetExtAttr]; rw [tl_zeroextSp]
+      unfold Parse.parseCallCC
+      split
+      · rename_i r' heq; simp at heq
+      · rename_i r' heq; simp at heq
+      · rfl
+    · simp only [PP.ppRetExtAttr]; rw [tl_signextSp]
+      unfold Parse.parseCallCC
+      split
+      · rename_i r' heq; simp at heq
+      · rename_i r' heq; simp at heq
+      · rfl
 
 private theorem gepIdxs_len_le (idxs : List (IntWidth × Operand)) (rest : List Char) :
     idxs.length < ((String.join (idxs.map fun (w, op) => ", " ++ w.pp ++ " " ++ PP.ppVal op)).toList ++ rest).length + 1 := by
@@ -959,25 +1219,77 @@ private theorem maskItems_len_le (mask : List Nat) (rest : List Char) :
         List.length_cons] at ih ⊢
       omega
 
+private theorem typeChars_head_not_attr (ty : LLVMType) (rest : List Char) :
+    ∃ c cs, c ≠ 'z' ∧ c ≠ 's' ∧ PP.typeChars ty ++ rest = c :: cs := by
+  cases ty with
+  | void => exact ⟨'v', _, by decide, by decide, rfl⟩
+  | int w => cases w <;> exact ⟨'i', _, by decide, by decide, rfl⟩
+  | float fw =>
+    cases fw with
+    | f32 => exact ⟨'f', _, by decide, by decide, rfl⟩
+    | f64 => exact ⟨'d', _, by decide, by decide, rfl⟩
+  | ptr as =>
+    cases h0 : as == 0 <;> simp [PP.typeChars, h0]
+  | structFields pk fs =>
+    cases pk <;> cases fs <;> simp [PP.typeChars]
+  | array n et => exact ⟨'[', _, by decide, by decide, rfl⟩
+  | vec n et => exact ⟨'<', _, by decide, by decide, rfl⟩
+
+private theorem retExtAttr_parse (r : Option ParamAttr) (ty : LLVMType) (rest : List Char)
+    (hr : r = none ∨ r = some .zeroext ∨ r = some .signext) :
+    Parse.parseExtAttrPrefix ((PP.ppRetExtAttr r).toList ++ ((PP.ppType ty).toList ++ rest)) =
+      (r, (PP.ppType ty).toList ++ rest) := by
+  rcases hr with rfl | rfl | rfl
+  · simp only [PP.ppRetExtAttr, tl_empty, List.nil_append]
+    have hc : (PP.ppType ty).toList = PP.typeChars ty := by simp [PP.ppType]
+    rw [hc]
+    rcases typeChars_head_not_attr ty rest with ⟨c, cs, hz, hs, hhold⟩
+    rw [hhold]
+    unfold Parse.parseExtAttrPrefix
+    split
+    · rename_i r' heq; injection heq with h1; exact absurd h1 hz
+    · rename_i r' heq; injection heq with h1; exact absurd h1 hs
+    · rfl
+  · simp only [PP.ppRetExtAttr]; rw [tl_zeroextSp]; rfl
+  · simp only [PP.ppRetExtAttr]; rw [tl_signextSp]; rfl
+
 private theorem parseCallRest_append (dst? : Option RegName) (retTy : LLVMType) (callee : GlobalSym)
-    (args : List (LLVMType × Operand)) (cc : CallingConv) (rest : List Char)
-    (hcallee : ValidIdent callee) (hargs : ∀ p ∈ args, WellFormedOp p.1 p.2) :
+    (args : List (LLVMType × Operand)) (cc : CallingConv) (retExtAttr : Option ParamAttr)
+    (argExtAttrs : List (Option ParamAttr)) (rest : List Char)
+    (hcallee : ValidIdent callee) (hargs : ∀ p ∈ args, WellFormedOp p.1 p.2)
+    (hret : retExtAttr = none ∨ retExtAttr = some .zeroext ∨ retExtAttr = some .signext)
+    (hes : ∀ a ∈ argExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext)
+    (hall : ¬ argExtAttrs.all (fun a => a.isNone) ∨ argExtAttrs = [])
+    (hlen : argExtAttrs = [] ∨ argExtAttrs.length = args.length) :
     let ccStr := if cc == .ccc then "" else PP.ppCC cc ++ " "
-    let argStr := String.intercalate ", " (args.map fun (ty, op) => PP.ppTypedOperand ty op)
-    Parse.parseCallRest dst? ((ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ rest) =
-      some (.call dst? retTy callee args cc, rest) := by
+    let argStr := PP.ppCallArgs args argExtAttrs
+    Parse.parseCallRest dst?
+      ((ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ rest) =
+      some (.call dst? retTy callee args cc retExtAttr argExtAttrs, rest) := by
   intro ccStr argStr
-  simp only [str_append_toList, List.append_assoc, tl_spAt, tl_lp, tl_rp, List.cons_append, List.nil_append]
+  have h1 : (ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ rest =
+      ccStr.toList ++ ((PP.ppRetExtAttr retExtAttr).toList ++ ((PP.ppType retTy).toList ++ ' ' :: '@' ::
+        (callee.toList ++ '(' :: (argStr.toList ++ ')' :: rest)))) := by
+    simp only [str_append_toList, List.append_assoc, tl_spAt, tl_lp, tl_rp, List.cons_append, List.nil_append]
+  rw [h1]
   simp only [Parse.parseCallRest]
-  have hcc := parseCallCC_append cc retTy (' ' :: '@' :: (callee.toList ++ '(' :: (argStr.toList ++ ')' :: rest)))
-  rw [← List.append_assoc ccStr.toList]
-  rw [hcc]
-  simp only
+  rw [parseCallCC_append_retExt cc retExtAttr retTy _ hret]
+  simp only []
+  rw [retExtAttr_parse retExtAttr retTy _ hret]
+  simp only []
   rw [parseTypeFull_append retTy _ (.spaceNeA '@' _ (by decide))]
   simp only [Bind.bind, Option.bind, Parse.parseLit, beq_self_eq_true, ↓reduceIte]
   rw [parseIdent_append callee _ hcallee (by simp [NotIdentHead, isIdentChar])]
   simp only [Bind.bind, Option.bind, Parse.parseLit, beq_self_eq_true, ↓reduceIte]
-  rw [parseCallArgsAux_append args rest _ (callArgs_len_le args rest) hargs]
+  simp only [argStr, PP.ppCallArgs]
+  rw [callArgs_str args argExtAttrs,
+    parseCallArgsAux_append args (callArgAttrs args argExtAttrs)
+      (callArgAttrs_length args argExtAttrs hlen)
+      (callArgAttrs_known args argExtAttrs hes) rest _
+      (callArgs_len_le args (callArgAttrs args argExtAttrs)
+        (callArgAttrs_length args argExtAttrs hlen) rest) hargs]
+  simp only []
+  rw [callArgAttrs_parse args argExtAttrs hall hlen]
 
 private theorem intWidth_head_eq_i (w : IntWidth) : ∃ cs, w.pp.toList = 'i' :: cs := by
   cases w <;> exact ⟨_, rfl⟩
@@ -1800,29 +2112,40 @@ private theorem parseInstr_append (ins : LLVMInstr) (rest : List Char)
     simp only [Bind.bind, Option.bind, Parse.parseLit, beq_self_eq_true, ↓reduceIte]
     rw [parseTypedOp_append ty eOp ('\n' :: rest) he hniNL hndNL]
     simp
-  | call dst? retTy callee args cc =>
-    rcases hwf with ⟨hdst, hcallee, hargs⟩
+  | call dst? retTy callee args cc retExtAttr argExtAttrs =>
+    rcases hwf with ⟨hdst, hcallee, hargs, hknown⟩
+    rcases hknown with ⟨hretD, hesD, hallD, hlenD⟩
+    have hret : retExtAttr = none ∨ retExtAttr = some .zeroext ∨ retExtAttr = some .signext :=
+      of_decide_eq_true hretD
+    have hes : ∀ a ∈ argExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext :=
+      of_decide_eq_true hesD
+    have hall : ¬ argExtAttrs.all (fun a => a.isNone) ∨ argExtAttrs = [] := of_decide_eq_true hallD
+    have hlen : argExtAttrs = [] ∨ argExtAttrs.length = args.length := of_decide_eq_true hlenD
     let ccStr := if cc == .ccc then "" else PP.ppCC cc ++ " "
-    let argStr := String.intercalate ", " (args.map fun (ty, op) => PP.ppTypedOperand ty op)
+    let argStr := PP.ppCallArgs args argExtAttrs
     cases dst? with
     | none =>
-      have h2 : (PP.ppInstr (.call none retTy callee args cc)).toList ++ '\n' :: rest =
-          'c' :: 'a' :: 'l' :: 'l' :: ' ' :: ((ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ '\n' :: rest) := by
-        change ("" ++ "call " ++ ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ '\n' :: rest = _
+      have h2 : (PP.ppInstr (.call none retTy callee args cc retExtAttr argExtAttrs)).toList ++ '\n' :: rest =
+          'c' :: 'a' :: 'l' :: 'l' :: ' ' ::
+            ((ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ '\n' :: rest) := by
+        change ("" ++ "call " ++ ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ '\n' :: rest = _
         simp only [String.empty_append, str_append_toList, List.append_assoc, tl_call, List.cons_append, List.nil_append]
       rw [h2]
-      exact parseCallRest_append none retTy callee args cc ('\n' :: rest) hcallee hargs
+      exact parseCallRest_append none retTy callee args cc retExtAttr argExtAttrs ('\n' :: rest)
+        hcallee hargs hret hes hall hlen
     | some dst =>
-      have h1 : PP.ppInstr (.call (some dst) retTy callee args cc) =
-          "%" ++ dst ++ " = " ++ ("call " ++ (ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")")) := by
-        change ("%" ++ dst ++ " = ") ++ "call " ++ ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")" = _
+      have h1 : PP.ppInstr (.call (some dst) retTy callee args cc retExtAttr argExtAttrs) =
+          "%" ++ dst ++ " = " ++ ("call " ++ (ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")")) := by
+        change ("%" ++ dst ++ " = ") ++ "call " ++ ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")" = _
         simp only [String.append_assoc]
       rw [h1, parseInstr_dst_prefix dst _ _ (hdst dst rfl)]
-      have h2 : ("call " ++ (ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")")).toList ++ '\n' :: rest =
-          'c' :: 'a' :: 'l' :: 'l' :: ' ' :: ((ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ '\n' :: rest) := by
+      have h2 : ("call " ++ (ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")")).toList ++ '\n' :: rest =
+          'c' :: 'a' :: 'l' :: 'l' :: ' ' ::
+            ((ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ '\n' :: rest) := by
         simp only [str_append_toList, List.append_assoc, tl_alloca, tl_extVal, tl_call, List.cons_append, List.nil_append]
       rw [h2]
-      exact parseCallRest_append (some dst) retTy callee args cc ('\n' :: rest) hcallee hargs
+      exact parseCallRest_append (some dst) retTy callee args cc retExtAttr argExtAttrs ('\n' :: rest)
+        hcallee hargs hret hes hall hlen
   | atomicrmw dst op ptrOp ty valOp ord align as_ =>
     rcases hwf with ⟨hdst, hptr, hval, hal⟩
     have h1 : PP.ppInstr (.atomicrmw dst op ptrOp ty valOp ord align as_) =
@@ -2257,18 +2580,18 @@ private theorem parsePhi_on_instr_none (ins : LLVMInstr) (rest : List Char)
   cases ins with
   | store _ _ _ _ _ _ =>
     simp [PP.ppInstr, str_append_toList, tl_store, Parse.parsePhi, Parse.parseLit]
-  | call dst? retTy callee args cc =>
+  | call dst? retTy callee args cc retExtAttr argExtAttrs =>
     let ccStr := if cc == .ccc then "" else PP.ppCC cc ++ " "
-    let argStr := String.intercalate ", " (args.map fun (ty, op) => PP.ppTypedOperand ty op)
+    let argStr := PP.ppCallArgs args argExtAttrs
     cases dst? with
     | none =>
-      change Parse.parsePhi (("" ++ "call " ++ ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ rest) = none
+      change Parse.parsePhi (("" ++ "call " ++ ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")").toList ++ rest) = none
       simp only [String.empty_append, str_append_toList, List.append_assoc, tl_call, List.cons_append, List.nil_append]
       rfl
     | some dst =>
-      have h1 : PP.ppInstr (.call (some dst) retTy callee args cc) =
-          "%" ++ dst ++ " = " ++ ("call " ++ (ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")")) := by
-        change ("%" ++ dst ++ " = ") ++ "call " ++ ccStr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")" = _
+      have h1 : PP.ppInstr (.call (some dst) retTy callee args cc retExtAttr argExtAttrs) =
+          "%" ++ dst ++ " = " ++ ("call " ++ (ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")")) := by
+        change ("%" ++ dst ++ " = ") ++ "call " ++ ccStr ++ PP.ppRetExtAttr retExtAttr ++ PP.ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")" = _
         simp only [String.append_assoc]
       rw [h1]
       exact hdst_ne_phi dst _ 'c' _ (hwf.1 dst rfl) (by simp only [str_append_toList, tl_call, List.cons_append]; rfl) (by decide)
@@ -2830,45 +3153,6 @@ private theorem blocks_len_le (bs : List LLVMBlock) (rest : List Char) :
       simp only [List.map_cons, str_intercalate_cons, str_append_toList, tl_nl, List.length_append, List.length_cons] at ih ⊢
       omega
 
-
-private theorem tl_spZeroext : " zeroext".toList = [' ','z','e','r','o','e','x','t'] := rfl
-private theorem tl_spSignext : " signext".toList = [' ','s','i','g','n','e','x','t'] := rfl
-private theorem tl_zeroextSp : "zeroext ".toList = ['z','e','r','o','e','x','t',' '] := rfl
-private theorem tl_signextSp : "signext ".toList = ['s','i','g','n','e','x','t',' '] := rfl
-
-private theorem typeChars_head_not_attr (ty : LLVMType) (rest : List Char) :
-    ∃ c cs, c ≠ 'z' ∧ c ≠ 's' ∧ PP.typeChars ty ++ rest = c :: cs := by
-  cases ty with
-  | void => exact ⟨'v', _, by decide, by decide, rfl⟩
-  | int w => cases w <;> exact ⟨'i', _, by decide, by decide, rfl⟩
-  | float fw =>
-    cases fw with
-    | f32 => exact ⟨'f', _, by decide, by decide, rfl⟩
-    | f64 => exact ⟨'d', _, by decide, by decide, rfl⟩
-  | ptr as =>
-    cases h0 : as == 0 <;> simp [PP.typeChars, h0]
-  | structFields pk fs =>
-    cases pk <;> cases fs <;> simp [PP.typeChars]
-  | array n et => exact ⟨'[', _, by decide, by decide, rfl⟩
-  | vec n et => exact ⟨'<', _, by decide, by decide, rfl⟩
-
-private theorem retExtAttr_parse (r : Option ParamAttr) (ty : LLVMType) (rest : List Char)
-    (hr : r = none ∨ r = some .zeroext ∨ r = some .signext) :
-    Parse.parseExtAttrPrefix ((PP.ppRetExtAttr r).toList ++ ((PP.ppType ty).toList ++ rest)) =
-      (r, (PP.ppType ty).toList ++ rest) := by
-  rcases hr with rfl | rfl | rfl
-  · simp only [PP.ppRetExtAttr, tl_empty, List.nil_append]
-    have hc : (PP.ppType ty).toList = PP.typeChars ty := by simp [PP.ppType]
-    rw [hc]
-    rcases typeChars_head_not_attr ty rest with ⟨c, cs, hz, hs, hhold⟩
-    rw [hhold]
-    unfold Parse.parseExtAttrPrefix
-    split
-    · rename_i r' heq; injection heq with h1; exact absurd h1 hz
-    · rename_i r' heq; injection heq with h1; exact absurd h1 hs
-    · rfl
-  · simp only [PP.ppRetExtAttr]; rw [tl_zeroextSp]; rfl
-  · simp only [PP.ppRetExtAttr]; rw [tl_signextSp]; rfl
 
 private theorem parseFn_append (fn : LLVMFn) (rest : List Char) (hwf : WellFormedFn fn) :
     Parse.parseFn ((PP.ppFn fn).toList ++ rest) = some (fn, rest) := by

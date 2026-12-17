@@ -60,7 +60,7 @@ open LeanNative.Proofs.Lowering.LowerSim
 
 /-- True iff an instruction either is not `.call` or targets a callee satisfying `P`. -/
 def InstrCallsIn (P : String → Bool) : LLVMInstr → Bool
-  | .call _ _ callee _ _ => P callee
+  | .call _ _ callee _ _ _ _ => P callee
   | _ => true
 
 /-- True iff every instruction in `b.body` targets only callees satisfying `P`. -/
@@ -1327,12 +1327,23 @@ private theorem assembleModule_congr {m1 m2 : Module} (arch : TargetArch)
   subst hE
   rfl
 
+/-- True iff `annotateCallInstr` leaves `ins` unchanged: a non-intrinsic call whose return and every
+    argument type require no extension attribute and which carries no return or argument attribute. -/
+def wideCallInstr : LLVMInstr → Bool
+  | .call _ retTy callee args _ retExtAttr argExtAttrs =>
+    if isIntrinsicCallee callee then true
+    else (PP.extAttrOfTy retTy).isNone && retExtAttr.isNone &&
+      (args.all fun p => (PP.extAttrOfTy p.1).isNone) && argExtAttrs.isEmpty
+  | _ => true
+
 /-- True iff no function or extern signature in `ll` carries a narrow (`i1`/`i8`/`i16`) integer
-    parameter or return type (so `annotateExtAttrs arch ll = ll` identically). -/
+    parameter or return type and no call site needs annotation (so `annotateExtAttrs arch ll = ll`
+    identically). -/
 def wideLLVMSigs (ll : LLVMModule) : Bool :=
   (ll.fns.all fun fn =>
     (PP.extAttrOfTy fn.retTy).isNone &&
-    fn.params.all fun p => (PP.extAttrOfTy p.ty).isNone) &&
+    (fn.params.all fun p => (PP.extAttrOfTy p.ty).isNone) &&
+    (fn.blocks.all fun b => b.body.all wideCallInstr)) &&
   (ll.externs.all fun e =>
     (PP.extAttrOfTy e.retTy).isNone &&
     e.paramExtAttrs.isEmpty &&
@@ -1344,23 +1355,76 @@ private theorem list_map_eq_self {α : Type _} (f : α → α) :
   | x :: xs, h => by
     rw [List.map_cons, h x (by simp), list_map_eq_self f xs (fun y hy => h y (by simp [hy]))]
 
+private theorem mergeArgAttrs_nil_all_none :
+    ∀ (args : List (LLVMType × Operand)),
+      args.all (fun p => (PP.extAttrOfTy p.1).isNone) = true →
+      (mergeArgAttrs args []).all (fun a => a.isNone) = true
+  | [], _ => rfl
+  | (ty, _) :: ps, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    simp only [mergeArgAttrs, List.all_cons, Bool.and_eq_true]
+    exact ⟨h.1, mergeArgAttrs_nil_all_none ps h.2⟩
+
+private theorem annotateCallInstr_eq_of_wide (ins : LLVMInstr) :
+    wideCallInstr ins = true → annotateCallInstr ins = ins := by
+  cases ins with
+  | call dst? retTy callee args cc retExtAttr argExtAttrs =>
+    intro h
+    simp only [wideCallInstr] at h
+    by_cases hi : isIntrinsicCallee callee = true
+    · simp only [annotateCallInstr, hi, ↓reduceIte]
+    · have hi' : isIntrinsicCallee callee = false := Bool.eq_false_iff.2 hi
+      simp only [hi', Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at h
+      obtain ⟨⟨⟨hRet, hRetAttr⟩, hArgs⟩, hAttrs⟩ := h
+      have hRetNone : PP.extAttrOfTy retTy = none := Option.isNone_iff_eq_none.1 hRet
+      have hRetAttrNone : retExtAttr = none := Option.isNone_iff_eq_none.1 hRetAttr
+      have hAttrsNil : argExtAttrs = [] := List.isEmpty_iff.1 hAttrs
+      subst hRetAttrNone hAttrsNil
+      simp only [annotateCallInstr, hi', Bool.false_eq_true, ↓reduceIte, hRetNone]
+      have hAll : (mergeArgAttrs args []).all (fun a => a.isNone) = true :=
+        mergeArgAttrs_nil_all_none args hArgs
+      unfold callArgExtAttrs
+      simp only [hAll, ↓reduceIte]
+      rfl
+  | _ =>
+    intro _
+    rfl
+
 theorem annotateExtAttrs_eq_of_wide (arch : TargetArch) (ll : LLVMModule)
     (hWide : wideLLVMSigs ll = true) :
     annotateExtAttrs arch ll = ll := by
   unfold annotateExtAttrs
   split
   · rfl
-  · simp only [wideLLVMSigs, Bool.and_eq_true, List.all_eq_true] at hWide
-    obtain ⟨hFns, hExts⟩ := hWide
+  · simp only [wideLLVMSigs, Bool.and_eq_true] at hWide
+    obtain ⟨hFnsAll, hExtsAll⟩ := hWide
+    have hFns : ∀ fn ∈ ll.fns,
+        ((PP.extAttrOfTy fn.retTy).isNone = true ∧
+          (fn.params.all fun p => (PP.extAttrOfTy p.ty).isNone) = true) ∧
+          (fn.blocks.all fun b => b.body.all wideCallInstr) = true := by
+      intro fn hfn
+      have h := List.all_eq_true.mp hFnsAll fn hfn
+      simp only [Bool.and_eq_true] at h
+      exact h
+    have hExts : ∀ e ∈ ll.externs,
+        ((PP.extAttrOfTy e.retTy).isNone = true ∧ e.paramExtAttrs.isEmpty = true) ∧
+          (e.paramTys.all fun ty => (PP.extAttrOfTy ty).isNone) = true := by
+      intro e he
+      have h := List.all_eq_true.mp hExtsAll e he
+      simp only [Bool.and_eq_true] at h
+      exact h
     have hMapFns : (ll.fns.map fun fn : LLVMFn =>
         { fn with
           retExtAttr := fn.retExtAttr <|> PP.extAttrOfTy fn.retTy
           params := fn.params.map fun p =>
-            if p.attrs.isEmpty then { p with attrs := (PP.extAttrOfTy p.ty).toList } else p }) =
+            if p.attrs.isEmpty then { p with attrs := (PP.extAttrOfTy p.ty).toList } else p
+          blocks := fn.blocks.map annotateBlock }) =
         ll.fns := by
       apply list_map_eq_self
       intro fn hfn
-      obtain ⟨hRet, hPs⟩ := hFns fn hfn
+      obtain ⟨⟨hRet, hPsAll⟩, hBlksAll⟩ := hFns fn hfn
+      have hPs := List.all_eq_true.mp hPsAll
+      have hBlks := List.all_eq_true.mp hBlksAll
       have hRetNone : PP.extAttrOfTy fn.retTy = none := Option.isNone_iff_eq_none.1 hRet
       have hPsEq : (fn.params.map fun p : LLVMParam =>
           if p.attrs.isEmpty then { p with attrs := (PP.extAttrOfTy p.ty).toList } else p) =
@@ -1376,10 +1440,21 @@ theorem annotateExtAttrs_eq_of_wide (arch : TargetArch) (ll : LLVMModule)
           subst ha
           rfl
         | cons _ _ => rfl
+      have hBlksEq : (fn.blocks.map annotateBlock) = fn.blocks := by
+        apply list_map_eq_self
+        intro b hb
+        have hBody := List.all_eq_true.mp (hBlks b hb)
+        have hBodyEq : (b.body.map annotateCallInstr) = b.body := by
+          apply list_map_eq_self
+          intro i hi
+          exact annotateCallInstr_eq_of_wide i (hBody i hi)
+        cases b
+        dsimp only at hBodyEq ⊢
+        simp only [annotateBlock, hBodyEq]
       cases fn with
       | mk nm rt ps cc blks rea =>
-        dsimp only at hRetNone hPsEq ⊢
-        rw [hRetNone, hPsEq]
+        dsimp only at hRetNone hPsEq hBlksEq ⊢
+        rw [hRetNone, hPsEq, hBlksEq]
         cases rea <;> rfl
     have hZipAllNone : ∀ (tys : List LLVMType),
         (∀ ty ∈ tys, (PP.extAttrOfTy ty).isNone = true) →
@@ -1404,7 +1479,8 @@ theorem annotateExtAttrs_eq_of_wide (arch : TargetArch) (ll : LLVMModule)
         ll.externs := by
       apply list_map_eq_self
       intro e he
-      obtain ⟨⟨hRet, hPaEmpty⟩, hTys⟩ := hExts e he
+      obtain ⟨⟨hRet, hPaEmpty⟩, hTysAll⟩ := hExts e he
+      have hTys := List.all_eq_true.mp hTysAll
       have hRetNone : PP.extAttrOfTy e.retTy = none := Option.isNone_iff_eq_none.1 hRet
       have hPaNil : e.paramExtAttrs = [] := List.isEmpty_iff.1 hPaEmpty
       cases e with
@@ -1465,6 +1541,14 @@ def checkVecOp : Operand → Bool
   | .constZero | .poison => true
   | _ => false
 
+/-- Decidable mirror of `Parse.KnownCallExtAttrs` for call-site extension attributes. -/
+def checkKnownCallExtAttrs (args : List (LLVMType × Operand)) (retExtAttr : Option ParamAttr)
+    (argExtAttrs : List (Option ParamAttr)) : Bool :=
+  decide (retExtAttr = none ∨ retExtAttr = some .zeroext ∨ retExtAttr = some .signext) &&
+    decide (∀ a ∈ argExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext) &&
+    decide (¬ argExtAttrs.all (fun a => a.isNone) ∨ argExtAttrs = []) &&
+    decide (argExtAttrs = [] ∨ argExtAttrs.length = args.length)
+
 def checkWellFormedInstr : LLVMInstr → Bool
   | .alloca dst _ align => checkValidIdent dst && checkValidAlign align
   | .load dst _ _ ptrOp align as_ =>
@@ -1495,9 +1579,10 @@ def checkWellFormedInstr : LLVMInstr → Bool
   | .select dst condOp ty tOp eOp =>
     checkValidIdent dst && checkWellFormedRawOp (.int .i1) condOp &&
       checkWellFormedOp ty tOp && checkWellFormedOp ty eOp
-  | .call dst? _ callee args _ =>
-    (match dst? with | none => true | some d => checkValidIdent d) &&
-      checkValidIdent callee && args.all fun p => checkWellFormedOp p.1 p.2
+  | .call dst? _ callee args _ retExtAttr argExtAttrs =>
+    ((match dst? with | none => true | some d => checkValidIdent d) &&
+      checkValidIdent callee && (args.all fun p => checkWellFormedOp p.1 p.2)) &&
+      checkKnownCallExtAttrs args retExtAttr argExtAttrs
   | .atomicrmw dst _ ptrOp ty valOp _ align as_ =>
     checkValidIdent dst && checkWellFormedRawOp (.ptr as_) ptrOp &&
       checkWellFormedOp ty valOp && checkValidAlign align
@@ -1639,11 +1724,13 @@ private theorem wfInstr_of_check {ins : LLVMInstr}
     exact ⟨validIdent_of_check h.1.1, wfRawOp_of_check h.1.2, fun p hp => wfRawOp_of_check (h.2 p hp)⟩
   case select =>
     exact ⟨validIdent_of_check h.1.1.1, wfRawOp_of_check h.1.1.2, wfOp_of_check h.1.2, wfOp_of_check h.2⟩
-  case call dst? _ _ _ _ =>
-    refine ⟨?_, validIdent_of_check h.1.2, fun p hp => wfOp_of_check (h.2 p hp)⟩
-    intro d hd
-    subst hd
-    exact validIdent_of_check h.1.1
+  case call dst? _ _ _ _ retExtAttr argExtAttrs =>
+    refine ⟨?_, validIdent_of_check h.1.1.2, fun p hp => wfOp_of_check (h.1.2 p hp), ?_⟩
+    · intro d hd
+      subst hd
+      exact validIdent_of_check h.1.1.1
+    · simp only [checkKnownCallExtAttrs, Bool.and_eq_true] at h
+      exact ⟨h.2.1.1.1, h.2.1.1.2, h.2.1.2, h.2.2⟩
   case atomicrmw =>
     exact ⟨validIdent_of_check h.1.1.1, wfRawOp_of_check h.1.1.2, wfOp_of_check h.1.2, validAlign_of_check h.2⟩
   case insertelement =>

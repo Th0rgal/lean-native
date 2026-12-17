@@ -15,7 +15,7 @@ def isFreestandingModule (arch : EmbeddedArch) (m : LLVMModule) : Bool :=
     fn.blocks.all fun blk =>
       blk.body.all fun ins =>
         match ins with
-        | .call _ _ callee _ _ =>
+        | .call _ _ callee _ _ _ _ =>
           m.fns.any (·.name == callee)
         | .alloca .. => false
         | .add .. | .sub .. | .mul .. | .udiv .. | .sdiv .. | .urem .. | .srem ..

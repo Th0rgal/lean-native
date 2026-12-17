@@ -269,6 +269,16 @@ def ppBareVal (ty : LLVMType) (op : Operand) : String :=
 def ppTypedOperand (ty : LLVMType) (op : Operand) : String :=
   ppType ty ++ " " ++ ppBareVal ty op
 
+/-- Call argument carrying an optional ABI extension attribute: `<ty>[ zeroext| signext] <op>`. -/
+def ppCallArg (ty : LLVMType) (a : Option ParamAttr) (op : Operand) : String :=
+  ppType ty ++ ppExtAttr a ++ " " ++ ppBareVal ty op
+
+/-- Comma-separated call argument list; `argExtAttrs` shorter than `args` is padded with `none`. -/
+def ppCallArgs (args : List (LLVMType × Operand)) (argExtAttrs : List (Option ParamAttr)) : String :=
+  String.intercalate ", "
+    ((args.zip (argExtAttrs ++ List.replicate args.length none)).map
+      fun p => ppCallArg p.1.1 p.2 p.1.2)
+
 def ppAlign (align : Nat) : String :=
   if align != 0 && isPow2 align then ", align " ++ ppInt align else ""
 
@@ -345,11 +355,12 @@ def ppInstr : LLVMInstr → String
     "%" ++ dst ++ " = " ++ ppGEP inbounds_ ty baseOp idxs as_
   | .select dst condOp ty tOp eOp =>
     "%" ++ dst ++ " = select i1 " ++ ppVal condOp ++ ", " ++ ppTypedOperand ty tOp ++ ", " ++ ppTypedOperand ty eOp
-  | .call dst? retTy callee args cc =>
+  | .call dst? retTy callee args cc retExtAttr argExtAttrs =>
     let lhs := match dst? with | none => "" | some dst => "%" ++ dst ++ " = "
-    let argStr := String.intercalate ", " (args.map fun (ty, op) => ppTypedOperand ty op)
+    let argStr := ppCallArgs args argExtAttrs
     let ccStr := if cc == .ccc then "" else ppCC cc ++ " "
-    lhs ++ "call " ++ ccStr ++ ppType retTy ++ " @" ++ callee ++ "(" ++ argStr ++ ")"
+    lhs ++ "call " ++ ccStr ++ ppRetExtAttr retExtAttr ++ ppType retTy ++ " @" ++ callee ++
+      "(" ++ argStr ++ ")"
   | .atomicrmw dst op ptrOp ty valOp ord align as_ =>
     "%" ++ dst ++ " = atomicrmw " ++ ppRMW op ++ " " ++ ppPtr as_ ++ " " ++ ppVal ptrOp ++ ", " ++ ppTypedOperand ty valOp ++
       " " ++ ppOrdering ord ++ ppAlign align

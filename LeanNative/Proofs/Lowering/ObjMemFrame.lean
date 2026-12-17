@@ -92,7 +92,7 @@ theorem step_keep {cl : String → Bool} {R : RunCall}
     (hR : ∀ σ d c t f a, cl f = true → KeepMem σ (R σ d c t f a))
     (σ : ExecState) (ins : LLVMInstr) (hm : memFreeI cl ins = true) : KeepMem σ (stepInstrBy R σ ins) := by
   cases ins <;> simp only [memFreeI, Bool.false_eq_true] at hm
-  case call d t f args cc => exact hR _ _ _ _ _ _ hm
+  case call d t f args cc _ _ => exact hR _ _ _ _ _ _ hm
   all_goals first
     | (simp only [stepInstrBy]; exact binResult_keep ..)
     | (simp only [stepInstrBy]; exact divOrRem_keep ..)

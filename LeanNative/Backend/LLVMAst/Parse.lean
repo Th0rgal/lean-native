@@ -86,6 +86,15 @@ def VecOperandWellFormed (_n : Nat) (_w : IntWidth) : Operand → Prop
   | .poison => True
   | _ => False
 
+/-- Return and argument extension attributes the printer/parser roundtrip carries on a call
+    instruction: only `zeroext`/`signext`, with an all-`none` argument list normalized to `[]`. -/
+def KnownCallExtAttrs (args : List (LLVMType × Operand)) (retExtAttr : Option ParamAttr)
+    (argExtAttrs : List (Option ParamAttr)) : Prop :=
+  decide (retExtAttr = none ∨ retExtAttr = some .zeroext ∨ retExtAttr = some .signext) = true ∧
+    decide (∀ a ∈ argExtAttrs, a = none ∨ a = some .zeroext ∨ a = some .signext) = true ∧
+    decide (¬ argExtAttrs.all (fun a => a.isNone) ∨ argExtAttrs = []) = true ∧
+    decide (argExtAttrs = [] ∨ argExtAttrs.length = args.length) = true
+
 /-- Well-formedness of an `LLVMInstr` for exact `ppInstr`/`parseInstr` roundtrip. -/
 def WellFormedInstr : LLVMInstr → Prop
   | .alloca dst _ align => ValidIdent dst ∧ ValidAlign align
@@ -117,9 +126,10 @@ def WellFormedInstr : LLVMInstr → Prop
   | .select dst condOp ty tOp eOp =>
     ValidIdent dst ∧ WellFormedRawOp (.int .i1) condOp ∧
       WellFormedOp ty tOp ∧ WellFormedOp ty eOp
-  | .call dst? _ callee args _ =>
+  | .call dst? _ callee args _ retExtAttr argExtAttrs =>
     (∀ d, dst? = some d → ValidIdent d) ∧ ValidIdent callee ∧
-      ∀ p ∈ args, WellFormedOp p.1 p.2
+      (∀ p ∈ args, WellFormedOp p.1 p.2) ∧
+      KnownCallExtAttrs args retExtAttr argExtAttrs
   | .atomicrmw dst _ ptrOp ty valOp _ align as_ =>
     ValidIdent dst ∧ WellFormedRawOp (.ptr as_) ptrOp ∧
       WellFormedOp ty valOp ∧ ValidAlign align
@@ -424,6 +434,24 @@ def parseTypedOp (cs : List Char) : Option ((LLVMType × Operand) × List Char) 
   let (op, cs3) ← parseOp ty cs2
   some ((ty, op), cs3)
 
+def parseExtAttrPrefix : List Char → Option ParamAttr × List Char
+  | 'z' :: 'e' :: 'r' :: 'o' :: 'e' :: 'x' :: 't' :: ' ' :: rest => (some .zeroext, rest)
+  | 's' :: 'i' :: 'g' :: 'n' :: 'e' :: 'x' :: 't' :: ' ' :: rest => (some .signext, rest)
+  | cs => (none, cs)
+
+def parseExtAttrSuffix : List Char → Option ParamAttr × List Char
+  | ' ' :: 'z' :: 'e' :: 'r' :: 'o' :: 'e' :: 'x' :: 't' :: rest => (some .zeroext, rest)
+  | ' ' :: 's' :: 'i' :: 'g' :: 'n' :: 'e' :: 'x' :: 't' :: rest => (some .signext, rest)
+  | cs => (none, cs)
+
+/-- Call argument `<ty>[ zeroext| signext] <op>` with its optional ABI extension attribute. -/
+def parseCallArg (cs : List Char) : Option ((LLVMType × Operand) × Option ParamAttr × List Char) := do
+  let (ty, r0) ← parseTypeFull cs
+  let (a, r1) := parseExtAttrSuffix r0
+  let r2 ← parseLit [' '] r1
+  let (op, r3) ← parseOp ty r2
+  some ((ty, op), a, r3)
+
 def parseGepIdxs : Nat → List Char → Option (List (IntWidth × Operand) × List Char)
   | 0, cs => some ([], cs)
   | fuel + 1, ',' :: ' ' :: rest => do
@@ -434,26 +462,29 @@ def parseGepIdxs : Nat → List Char → Option (List (IntWidth × Operand) × L
     some ((w, op) :: more, r4)
   | _ + 1, cs => some ([], cs)
 
-def parseCallArgsAux : Nat → List Char → Option (List (LLVMType × Operand) × List Char)
+def parseCallArgsAux : Nat → List Char →
+    Option ((List (LLVMType × Operand) × List (Option ParamAttr)) × List Char)
   | 0, _ => none
-  | _ + 1, ')' :: rest => some ([], rest)
+  | _ + 1, ')' :: rest => some (([], []), rest)
   | fuel + 1, cs => do
-    let (arg, r1) ← parseTypedOp cs
+    let (arg, a, r1) ← parseCallArg cs
     match r1 with
-    | ')' :: rest => some ([arg], rest)
+    | ')' :: rest => some (([arg], [a]), rest)
     | ',' :: ' ' :: rest =>
-      let (more, r2) ← parseCallArgsAux fuel rest
-      some (arg :: more, r2)
+      let (q, r2) ← parseCallArgsAux fuel rest
+      some ((arg :: q.1, a :: q.2), r2)
     | _ => none
 
 def parseCallRest (dst? : Option RegName) (cs : List Char) : Option (LLVMInstr × List Char) := do
   let (cc, r1) := parseCallCC cs
-  let (retTy, r2) ← parseTypeFull r1
+  let (retExtAttr, r1b) := parseExtAttrPrefix r1
+  let (retTy, r2) ← parseTypeFull r1b
   let r3 ← parseLit [' ', '@'] r2
   let (callee, r4) ← parseIdent r3
   let r5 ← parseLit ['('] r4
-  let (args, r6) ← parseCallArgsAux (r5.length + 1) r5
-  some (.call dst? retTy callee args cc, r6)
+  let (q, r6) ← parseCallArgsAux (r5.length + 1) r5
+  let pa := if q.1.isEmpty then [] else if q.2.all (fun a => a.isNone) then [] else q.2
+  some (.call dst? retTy callee q.1 cc retExtAttr pa, r6)
 
 def parseMaskItems : Nat → List Char → Option (List Nat × List Char)
   | 0, _ => none
@@ -868,16 +899,6 @@ def parseBlocksAux : Nat → List Char → Option (List LLVMBlock × List Char)
       let (more, r2) ← parseBlocksAux fuel rest
       some (b :: more, r2)
     | _ => none
-
-def parseExtAttrPrefix : List Char → Option ParamAttr × List Char
-  | 'z' :: 'e' :: 'r' :: 'o' :: 'e' :: 'x' :: 't' :: ' ' :: rest => (some .zeroext, rest)
-  | 's' :: 'i' :: 'g' :: 'n' :: 'e' :: 'x' :: 't' :: ' ' :: rest => (some .signext, rest)
-  | cs => (none, cs)
-
-def parseExtAttrSuffix : List Char → Option ParamAttr × List Char
-  | ' ' :: 'z' :: 'e' :: 'r' :: 'o' :: 'e' :: 'x' :: 't' :: rest => (some .zeroext, rest)
-  | ' ' :: 's' :: 'i' :: 'g' :: 'n' :: 'e' :: 'x' :: 't' :: rest => (some .signext, rest)
-  | cs => (none, cs)
 
 def parseFn (cs : List Char) : Option (LLVMFn × List Char) := do
   let r1 ← parseLit ['d', 'e', 'f', 'i', 'n', 'e', ' '] cs
