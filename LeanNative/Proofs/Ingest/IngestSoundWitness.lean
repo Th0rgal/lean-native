@@ -163,9 +163,9 @@ def shimN (sym : String) (args : List Val) (h : Heap) (Q : Val → Heap → Prop
       args = [.ptr a, .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 i)), .word .usize b] ∧
       h.lookup? a = some o ∧ fieldSlot? o (i * 8) .usize = some j ∧ heapScalarSet h a j .usize b = some h' ∧
       Q .unit h') ∨
-  (∃ (ty : Lean.Expr) (sw s : ScalarTy) (a : Addr) (o : HeapObj) (i off j : Nat) (b : BitVec 64) (h' : Heap), ssetShim? ty = .ok (sym, sw) ∧ scalarOfType? ty = some s ∧
+  (∃ (ty : Lean.Expr) (sw s : ScalarTy) (a : Addr) (o : HeapObj) (i off : Nat) (b : BitVec 64) (h' : Heap), ssetShim? ty = .ok (sym, sw) ∧ scalarOfType? ty = some s ∧
       args = [.ptr a, .word .i32 (ScalarTy.i32.clamp (BitVec.ofNat 64 (8 * i + off))), .word s b] ∧
-      h.lookup? a = some o ∧ fieldSlot? o (i * 8 + off) s = some j ∧ heapScalarSet h a j s b = some h' ∧
+      h.lookup? a = some o ∧ writeLcnfScalar? h a (i * 8 + off) s b = some h' ∧
       Q .unit h') ∨
   (∃ (a : Addr) (c : Nat) (h' : Heap), sym = "lean_native_rt_ctor_set_tag" ∧
       args = [.ptr a, .word .i8 (ScalarTy.i8.clamp (BitVec.ofNat 64 c))] ∧ heapTagSet h a c = some h' ∧
@@ -251,9 +251,9 @@ theorem wit_shim : ShimAgree progN where
     Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨a, i, v, h', rfl, rfl, hs, hQ⟩)))))
   uset := fun _ h' a o i j b _ hl hf hs hQ =>
     Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨a, o, i, j, b, h', rfl, rfl, hl, hf, hs, hQ⟩))))))
-  sset := fun ty _ sw s _ h' a o i off j b _ hsh hsc hl hf hs hQ =>
+  sset := fun ty _ sw s _ h' a o i off b _ hsh hsc hl hs hQ =>
     Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-      (Or.inl ⟨ty, sw, s, a, o, i, off, j, b, h', hsh, hsc, rfl, hl, hf, hs, hQ⟩)))))))
+      (Or.inl ⟨ty, sw, s, a, o, i, off, b, h', hsh, hsc, rfl, hl, hs, hQ⟩)))))))
   setTag := fun _ h' a c _ hs hQ =>
     Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨a, c, h', rfl, rfl, hs, hQ⟩)))))))
 
@@ -330,7 +330,7 @@ theorem extN_not_vacuous (w : BitVec 64) (h : Heap) : ¬ extN "wit_ext_add2" [.w
   rintro (⟨_, _, _, hQ⟩ | hS)
   · exact hQ
   · rcases hS with ⟨_, _, _, _, h1, _⟩ | ⟨_, _, _, _, h1, _⟩ | ⟨_, _, _, _, _, hs4, h1, _⟩ | ⟨_, _, _, h1, _⟩ |
-      ⟨_, _, _, _, h1, _⟩ | ⟨_, _, _, _, _, _, h1, _⟩ | ⟨_, _, _, _, _, _, _, _, _, _, h1, _⟩ | ⟨_, _, _, h1, _⟩
+      ⟨_, _, _, _, h1, _⟩ | ⟨_, _, _, _, _, _, h1, _⟩ | ⟨_, _, _, _, _, _, _, _, _, h1, _⟩ | ⟨_, _, _, h1, _⟩
     · exact absurd h1 (by decide)
     · exact absurd h1 (by decide)
     · rcases hs4 with rfl | rfl | rfl | rfl <;> exact absurd h1 (by decide)

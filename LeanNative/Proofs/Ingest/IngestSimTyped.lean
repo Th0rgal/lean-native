@@ -25,9 +25,12 @@ open LeanNative.Semantics.LCNFImpure
 /-! ## Checked interim fragment -/
 
 /-- Checked (`Bool`): every `let`/join-point binder is not a world token (`notVoidTy`), no `reset`/`reuse`,
-    no `del`, every `cases` has at most one `default` (`CexDefault`), and every non-intrinsic call target is
-    covered (`calleeCoveredB`) and, when untabled, not a runtime-shim name (`matchRuntimeShimFap?` maps such a
-    call to the shim whatever the module declares; stream C2's `shimName_local_covered`). -/
+    no `del`, every `cases` has at most one `default` (`CexDefault`), every `ctor` has layout-compatible
+    `c.ssize ≤ 1` and every `sproj` reads a single-byte scalar (`scalarOfType? d.type == some .i8`,
+    matching `LNIR0.Heap`'s single-slot `padTys` layout vs `LCNFEval`'s byte-granular scalar area), and
+    every non-intrinsic call target is covered (`calleeCoveredB`) and, when untabled, not a runtime-shim
+    name (`matchRuntimeShimFap?` maps such a call to the shim whatever the module declares; stream C2's
+    `shimName_local_covered`). -/
 def simFrag (decls : List (Lean.Compiler.LCNF.Decl .impure)) (callees : List (Lean.Name × CalleeInfo)) :
     Nat → Lean.Compiler.LCNF.Code .impure → Bool
   | 0, _ => false
@@ -37,6 +40,8 @@ def simFrag (decls : List (Lean.Compiler.LCNF.Decl .impure)) (callees : List (Le
       notVoidTy d.type &&
         (match d.value with
          | .reset .. | .reuse .. => false
+         | .ctor c _ _ => isBoolCtor c || decide (c.ssize ≤ 1)
+         | .sproj .. => scalarOfType? d.type == some .i8
          | .fap fn _ _ =>
            (matchScalarPrimOp? fn).isSome ||
              (calleeCoveredB decls callees fn &&

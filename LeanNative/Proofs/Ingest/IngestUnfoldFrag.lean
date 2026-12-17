@@ -25,14 +25,22 @@ theorem scalarPaddingTys_eq_padTys : ∀ (f n : Nat), scalarPaddingTys f n = pad
     · simp only [scalarPaddingTys, padTys, hn, ↓reduceIte, ge_iff_le, beq_iff_eq]
       rw [scalarPaddingTys_eq_padTys f]
 
-/-- With no explicit scalar arguments (`haveBytes = 0`), ingest pads exactly the semantics' zeroed area. -/
+/-- With no explicit scalar arguments (`haveBytes = 0`), ingest pads with `usize` slots followed by
+    `padTys c.ssize c.ssize`. -/
 theorem ctorPaddingTys_zero (c : Lean.Compiler.LCNF.CtorInfo) :
     ctorPaddingTys c 0 = List.replicate c.usize ScalarTy.usize ++ padTys c.ssize c.ssize := by
   simp [ctorPaddingTys, scalarPaddingTys_eq_padTys]
 
-theorem ctorScalarArea_eq (c : Lean.Compiler.LCNF.CtorInfo) :
+/-- When `c.ssize ≤ 1` (the scalar-layout-compatible fragment where byte-granular `ctorScalarArea`
+    and `LNIR0`'s `padTys` agree identically), `ctorScalarArea c = (ctorPaddingTys c 0).map (·, 0#64)`. -/
+theorem ctorScalarArea_eq (c : Lean.Compiler.LCNF.CtorInfo) (hss : c.ssize ≤ 1) :
     ctorScalarArea c = (ctorPaddingTys c 0).map (·, 0#64) := by
-  rw [ctorPaddingTys_zero]; rfl
+  rw [ctorPaddingTys_zero]
+  unfold ctorScalarArea
+  have hpad : padTys c.ssize c.ssize = List.replicate c.ssize ScalarTy.i8 := by
+    have : c.ssize = 0 ∨ c.ssize = 1 := by omega
+    rcases this with h | h <;> rw [h] <;> rfl
+  rw [hpad]
 
 /-! ## `inFragAux`: fuel monotonicity -/
 

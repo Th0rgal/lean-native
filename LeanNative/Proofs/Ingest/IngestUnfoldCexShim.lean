@@ -109,7 +109,7 @@ theorem s_shim : ShimAgree progNS := by
       simp only [progNS, List.mem_cons, List.mem_nil_iff, or_false] at hd
       rcases hd with rfl | rfl <;> decide +kernel
     exact hn ((beq_iff_eq.1 he) ▸ hpre)
-  · intro ty shim sw _ _ _ _ _ _ _ _ _ _ hsh _ _ _ _ _
+  · intro ty shim sw _ _ _ _ _ _ _ _ _ hsh _ _ _ _
     exact fun he _ => absurd he (shimNames_ne _ (sset_ne hsh))
 
 theorem m_omni_wrong (env : VarEnv) (h : Heap) (henv : env.lookup? 0 = some (.imm 7)) :

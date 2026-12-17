@@ -237,6 +237,23 @@ theorem HeapConf.scalarSet {h h' : Heap} {a j ty bv} (hc : HeapConf h)
       · simp at H
     · simp at H
 
+theorem HeapConf.writeLcnfScalar {h h' : Heap} {a off s bv} (hc : HeapConf h)
+    (H : writeLcnfScalar? h a off s bv = some h') : HeapConf h' := by
+  simp only [writeLcnfScalar?, bind, Option.bind_eq_some_iff] at H
+  obtain ⟨o, hl, H⟩ := H
+  split at H
+  · cases H
+  · split at H
+    · cases H
+    · split at H
+      · rw [Option.bind_eq_some_iff] at H
+        obtain ⟨sc', -, he⟩ := H
+        cases he
+        exact hc.writeCell a (fun x hx => hc.lookup hl x hx)
+      · rw [Option.bind_eq_some_iff] at H
+        obtain ⟨j, -, hs⟩ := H
+        exact hc.scalarSet hs
+
 theorem HeapConf.tagSet {h h' : Heap} {a t} (hc : HeapConf h)
     (H : Wave1Specs.heapTagSet h a t = some h') : HeapConf h' := by
   unfold Wave1Specs.heapTagSet at H
@@ -635,6 +652,22 @@ theorem readScalar_conf {o : HeapObj} {off s v} (h : readScalar? o off s = some 
   obtain ⟨i, -, p, -, hv⟩ := h
   cases hv; exact valConf_canon (clamp_idem _ _)
 
+theorem readLcnfScalar_conf {o : HeapObj} {off s v} (h : readLcnfScalar? o off s = some v) :
+    ValConf (.word s) v := by
+  unfold readLcnfScalar? at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · split at h
+      · cases h; exact valConf_canon (clamp_idem _ _)
+      · cases h
+    · split at h
+      · split at h
+        · cases h; exact valConf_canon (clamp_idem _ _)
+        · cases h
+      · cases h
+
 theorem boolCtor_conf {c : Lean.Compiler.LCNF.CtorInfo} (h1 : isBoolCtor c = true) (h2 : boolCidxOK c = true) :
     ValConf (.word .i8) (.word .i8 (BitVec.ofNat 64 c.cidx)) := by
   have hlt : c.cidx < 2 ^ ScalarTy.i8.bits := by
@@ -795,7 +828,7 @@ theorem conform_main {prog : LProg} {callees : List (Lean.Name × CalleeInfo)}
     obtain ⟨s', rfl⟩ := isWord_eq hL.1
     have := tclsOf_word hdc
     rw [h2] at this; cases this
-    exact .sproj h1 h2 h3 h4 h5 (ih _ J r n' m' hT' hC' (hEnv.bind _ (readScalar_conf h5)) hJ hH)
+    exact .sproj h1 h2 h3 h4 h5 (ih _ J r n' m' hT' hC' (hEnv.bind _ (readLcnfScalar_conf h5)) hJ hH)
   | ctorBool h1 h2 hk ih =>
     intro Γ J r n m hT hC hEnv hJ hH
     obtain ⟨n', m', dc, hdc, hL, hLC, hT', hC'⟩ := let_inv hT hC
@@ -999,7 +1032,7 @@ theorem conform_main {prog : LProg} {callees : List (Lean.Name × CalleeInfo)}
     simp only [typedAux, Bool.and_eq_true] at hT
     simp only [callsAux] at hC
     exact .uset h1 h2 h3 h4 h5 (ih Γ J r n m hT.2 hC hEnv hJ (hH.scalarSet h5))
-  | sset h1 h2 h3 h4 h5 h6 hk ih =>
+  | sset h1 h2 h3 h4 h5 hk ih =>
     intro Γ J r n m hT hC hEnv hJ hH
     cases n with
     | zero => simp [typedAux] at hT
@@ -1009,7 +1042,7 @@ theorem conform_main {prog : LProg} {callees : List (Lean.Name × CalleeInfo)}
     | succ m =>
     simp only [typedAux, Bool.and_eq_true] at hT
     simp only [callsAux] at hC
-    exact .sset h1 h2 h3 h4 h5 h6 (ih Γ J r n m hT.2 hC hEnv hJ (hH.scalarSet h6))
+    exact .sset h1 h2 h3 h4 h5 (ih Γ J r n m hT.2 hC hEnv hJ (hH.writeLcnfScalar h5))
   | setTag h1 h2 hk ih =>
     intro Γ J r n m hT hC hEnv hJ hH
     cases n with

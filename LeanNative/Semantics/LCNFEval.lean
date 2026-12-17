@@ -19,14 +19,17 @@ syntactic fragment classifiers (`InFragment`/`inFragAux`) share the primitive/ty
 (`matchScalarPrimOp?`, `classifyImpureType?`, `matchRuntimeShimFap?`):
 - literals: `uintN` gives `.word`, a small `Nat` gives `lean_box n` (`.imm n`), `erased` gives `lean_box(0)`;
 - `oproj`/`uproj`/`sproj` read `lean_ctor_get{,_usize,_uintN}` at byte offset `8 * i (+ off)` from the
-  start of the fields; a scalar is found by its exact slot (`fieldSlot?`);
+  start of the fields; `uproj` uses the `.usize` slot (`fieldSlot?`), while `sproj` reads 1/2/4/8
+  little-endian `.i8` byte slots (or a matching single scalar slot) via `readLcnfScalar?`;
 - `ctor`: `Bool.false/true` give `.word .i8 0/1`; a nullary constructor gives `lean_box cidx`; otherwise
-  `lean_alloc_ctor` with the object arguments and a zeroed scalar area (`ctorScalarArea`);
+  `lean_alloc_ctor` with the object arguments and a zeroed scalar area (`ctorScalarArea`, byte-granular
+  `.i8` slots after the `c.usize` `.usize` slots);
 - `reset n x` (`EmitC.emitReset`): if `x` is exclusive, release its first `n` fields
   (`lean_ctor_release`: `dec`, then store `lean_box(0)`) and bind the token to `x`; otherwise
   `lean_dec_ref x` and bind `lean_box(0)`;
 - `reuse tok c u args` (`EmitC.emitReuse`): a scalar token allocates; a pointer token is rewritten in
-  place (tag updated when `u`), its scalar area kept;
+  place (requiring `rc = 1`, matching object arity, and no self-reference; tag updated when `u`), its
+  scalar area kept;
 - `box`/`unbox` (`lean_box`/`lean_box_uint64`/`lean_box_usize` and inverses), `isShared` (`!lean_is_exclusive`);
 - `fap`: scalar intrinsics through `lcnfScalarFap` (Lean core operations, `LCNFPrim`), local declarations
   nested like `OmniEval.callInternal`, anything else through `prog.extCall` keyed by Lean name;
@@ -34,7 +37,8 @@ syntactic fragment classifiers (`InFragment`/`inFragAux`) share the primitive/ty
   scalar is UB, so it has no rule; persistent RC operations (a no-op in `EmitC`) and
   `lean_dec_ref_known` (`objs? = some _`) have no rule; `del` is `lean_del_object` (frees the cell
   without touching its fields);
-- `oset`/`uset`/`sset`/`setTag` through `Wave1Specs.heapObjSet`/`heapScalarSet`/`heapTagSet`;
+- `oset`/`uset`/`setTag` through `Wave1Specs.heapObjSet`/`heapScalarSet`/`heapTagSet`, and `sset`
+  through little-endian byte-granular `writeLcnfScalar?`;
 - `cases` takes the first `ctorAlt` whose `cidx` is the scrutinee tag, else the `default` branch, else
   it is stuck (conservative w.r.t. `EmitC`, which falls through to the last alternative);
 - `jp`/`jmp` capture lexically through `LJPEntry`, copying `OmniEval.{jp,jmp}`.
@@ -126,7 +130,8 @@ def isPtrVal : Val → Bool
 
 /-! ## Constructor layout and field access -/
 
-/-- Greedy slot types covering `n` scalar bytes, largest word first. -/
+/-- Greedy slot types covering `n` scalar bytes, largest word first (retained for `LNIR0` layout
+    comparison; `LCNFEval.ctorScalarArea` itself models `c.ssize` at byte granularity). -/
 def padTys : Nat → Nat → List ScalarTy
   | 0, _ => []
   | fuel + 1, n =>
@@ -135,9 +140,12 @@ def padTys : Nat → Nat → List ScalarTy
       let s : ScalarTy := if 8 ≤ n then .i64 else if 4 ≤ n then .i32 else if 2 ≤ n then .i16 else .i8
       s :: padTys fuel (n - s.byteSize)
 
-/-- Zeroed scalar area of `lean_alloc_ctor(cidx, size, usize * 8 + ssize)`: `usize` slots first. -/
+/-- Zeroed scalar area of `lean_alloc_ctor(cidx, size, usize * 8 + ssize)`: `c.usize` `.usize`
+    slots first, followed by `c.ssize` `.i8` byte slots.
+    TCB note: `ctorScalarArea` zero-initializes the scalar bytes, whereas C `lean_alloc_ctor`
+    leaves the scalar payload uninitialized until written by `uset`/`sset`. -/
 def ctorScalarArea (c : CtorInfo) : List (ScalarTy × BitVec 64) :=
-  (List.replicate c.usize ScalarTy.usize ++ padTys c.ssize c.ssize).map (·, 0#64)
+  (List.replicate c.usize ScalarTy.usize ++ List.replicate c.ssize ScalarTy.i8).map (·, 0#64)
 
 /-- Index of the scalar slot of type `s` starting exactly at byte `off` of a scalar area. -/
 def slotAt? : Nat → ScalarTy → List (ScalarTy × BitVec 64) → Option Nat
@@ -156,6 +164,67 @@ def readScalar? (o : HeapObj) (byteOff : Nat) (s : ScalarTy) : Option Val := do
   let p ← o.scalars[i]?
   some (.word s (s.clamp p.2))
 
+/-- Read `count` consecutive `.i8` byte slots starting at slot index `idx` as a little-endian word. -/
+def readBytesLE? (sc : List (ScalarTy × BitVec 64)) (idx : Nat) : Nat → Option (BitVec 64)
+  | 0 => some 0#64
+  | k + 1 => do
+    let p ← sc[idx + k]?
+    if p.1 = .i8 then
+      let lo ← readBytesLE? sc idx k
+      let byteVal := ScalarTy.i8.clamp p.2
+      some (lo ||| (byteVal <<< BitVec.ofNat 64 (8 * k)))
+    else none
+
+/-- Write the low `count` little-endian bytes of `bv` into consecutive `.i8` byte slots starting at `idx`. -/
+def writeBytesLE? (sc : List (ScalarTy × BitVec 64)) (idx : Nat) (bv : BitVec 64) :
+    Nat → Option (List (ScalarTy × BitVec 64))
+  | 0 => some sc
+  | k + 1 => do
+    let sc1 ← writeBytesLE? sc idx bv k
+    let p ← sc1[idx + k]?
+    if p.1 = .i8 then
+      let byteVal := ScalarTy.i8.clamp (bv >>> BitVec.ofNat 64 (8 * k))
+      some (sc1.set (idx + k) (.i8, byteVal))
+    else none
+
+/-- Read a scalar of width `s` at byte offset `byteOff` from the start of `o`'s fields.
+    Reads `s.byteSize` consecutive `.i8` byte slots in little-endian order (supporting packed multi-field
+    constructors such as `Pair32`), or falls back to an exact typed slot `slotAt?` (e.g. `boxWide`). -/
+def readLcnfScalar? (o : HeapObj) (byteOff : Nat) (s : ScalarTy) : Option Val :=
+  if byteOff < o.objs.length * 8 then none
+  else
+    let relOff := byteOff - o.objs.length * 8
+    match slotAt? relOff .i8 o.scalars with
+    | some idx =>
+      match readBytesLE? o.scalars idx s.byteSize with
+      | some bv => some (.word s (s.clamp bv))
+      | none => none
+    | none =>
+      match slotAt? relOff s o.scalars with
+      | some i =>
+        match o.scalars[i]? with
+        | some p => some (.word s (s.clamp p.2))
+        | none => none
+      | none => none
+
+/-- Exclusive write of a scalar of width `s` at byte offset `byteOff` in cell `a`.
+    Writes `s.byteSize` consecutive `.i8` byte slots in little-endian order when the scalar area is
+    byte-granular, or updates an exact typed slot `slotAt?` via `heapScalarSet`. -/
+def writeLcnfScalar? (h : Heap) (a : Addr) (byteOff : Nat) (s : ScalarTy) (bv : BitVec 64) :
+    Option Heap := do
+  let o ← h.lookup? a
+  if o.rc ≠ 1 then none
+  else if byteOff < o.objs.length * 8 then none
+  else
+    let relOff := byteOff - o.objs.length * 8
+    match slotAt? relOff .i8 o.scalars with
+    | some idx => do
+      let sc' ← writeBytesLE? o.scalars idx (s.clamp bv) s.byteSize
+      some (h.writeCell a { o with scalars := sc' })
+    | none => do
+      let j ← slotAt? relOff s o.scalars
+      heapScalarSet h a j s bv
+
 /-- `lean_ctor_release` on fields `0 … n-1`: decrement each field, then store `lean_box(0)`. -/
 def releaseFields (h : Heap) (a : Addr) : Nat → Option Heap
   | 0 => some h
@@ -167,10 +236,11 @@ def releaseFields (h : Heap) (a : Addr) : Nat → Option Heap
     let o2 ← h2.lookup? a
     some (h2.writeCell a { o2 with objs := o2.objs.set i (.imm 0) })
 
-/-- In-place `reuse` of cell `a`: same object arity, tag updated when `update`, scalar area kept. -/
+/-- In-place `reuse` of exclusive cell `a`: requires `rc = 1`, matching object arity, and no
+    self-reference (`valWellFormed (h.eraseCell a)`), matching `heapObjSet` and `heapReuse`. -/
 def reuseInPlace (h : Heap) (a : Addr) (c : CtorInfo) (update : Bool) (objs : List Val) : Option Heap := do
   let o ← h.lookup? a
-  if objs.length = o.objs.length ∧ objs.all (valWellFormed h) = true then
+  if o.rc == 1 && objs.length == o.objs.length && objs.all (valWellFormed (h.eraseCell a)) then
     some (h.writeCell a { o with tag := if update then c.cidx else o.tag, objs := objs })
   else none
 
@@ -237,7 +307,7 @@ inductive LCNFEval (prog : LProg) :
       scalarOfType? d.type = some s →
       ρ.lookup? y = some (.ptr a) →
       h.lookup? a = some o →
-      readScalar? o (n * 8 + off) s = some v →
+      readLcnfScalar? o (n * 8 + off) s = some v →
       LCNFEval prog (ρ.bind d.fvarId v) jps h k Q →
       LCNFEval prog ρ jps h (.let d k) Q
   | ctorBool {ρ jps h d c args k Q} :
@@ -393,13 +463,12 @@ inductive LCNFEval (prog : LProg) :
       heapScalarSet h a j .usize b = some h' →
       LCNFEval prog ρ jps h' k Q →
       LCNFEval prog ρ jps h (.uset y i z k) Q
-  | sset {ρ jps h h' y i off z ty s a o b j k Q} :
+  | sset {ρ jps h h' y i off z ty s a o b k Q} :
       scalarOfType? ty = some s →
       ρ.lookup? y = some (.ptr a) →
       ρ.lookup? z = some (.word s b) →
       h.lookup? a = some o →
-      fieldSlot? o (i * 8 + off) s = some j →
-      heapScalarSet h a j s b = some h' →
+      writeLcnfScalar? h a (i * 8 + off) s b = some h' →
       LCNFEval prog ρ jps h' k Q →
       LCNFEval prog ρ jps h (.sset y i off z ty k) Q
   | setTag {ρ jps h h' y c a k Q} :
@@ -460,7 +529,7 @@ theorem LCNFEval.mono {prog : LProg} {ρ : LEnv} {jps : List LJPEntry} {h : Heap
   | delScalar h1 _ ih => exact .delScalar h1 (ih hImp)
   | oset h1 h2 h3 _ ih => exact .oset h1 h2 h3 (ih hImp)
   | uset h1 h2 h3 h4 h5 _ ih => exact .uset h1 h2 h3 h4 h5 (ih hImp)
-  | sset h1 h2 h3 h4 h5 h6 _ ih => exact .sset h1 h2 h3 h4 h5 h6 (ih hImp)
+  | sset h1 h2 h3 h4 h5 _ ih => exact .sset h1 h2 h3 h4 h5 (ih hImp)
   | setTag h1 h2 _ ih => exact .setTag h1 h2 (ih hImp)
   | cases h1 h2 h3 _ ih => exact .cases h1 h2 h3 (ih hImp)
   | jp _ ih => exact .jp (ih hImp)

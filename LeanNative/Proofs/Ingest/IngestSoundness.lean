@@ -133,6 +133,8 @@ theorem simFrag_let {decls callees} {f : Nat} {d : Lean.Compiler.LCNF.LetDecl .i
     ∃ f', notVoidTy d.type = true ∧ simFrag decls callees f' k = true ∧
       (match d.value with
        | .reset .. | .reuse .. => false
+       | .ctor c _ _ => isBoolCtor c || decide (c.ssize ≤ 1)
+       | .sproj .. => scalarOfType? d.type == some .i8
        | .fap fn _ _ =>
          (matchScalarPrimOp? fn).isSome ||
            (calleeCoveredB decls callees fn &&
@@ -265,20 +267,23 @@ theorem sim_main (hP : ProgInFragment lp callees = true) (hX : ExtResultsConform
   | @sproj ρ jps h d m off y a o s v k Q hv hs hy ha hr _ ih =>
     intro Γ J r nT mC fS n ctx c ctx' env jpsN kk hT hC hF hE hH hl hw hn hTy hcal hA hJ
     obtain ⟨nT', mC', dc, hdc, hL, -, hT', hC'⟩ := let_inv hT hC
-    obtain ⟨fS', -, hF', -⟩ := simFrag_let hF
-    rw [hv] at hL
+    obtain ⟨fS', -, hF', hR⟩ := simFrag_let hF
+    rw [hv] at hL hR
     simp only [letClsOK, Bool.and_eq_true, beq_iff_eq] at hL
     obtain ⟨s', rfl⟩ := isWord_eq hL.1
     have := tclsOf_word hdc
     rw [hs] at this; cases this
+    have hs8 : s = .i8 := by
+      simp only [hs, beq_iff_eq, Option.some.injEq] at hR
+      exact hR
     cases n with
     | zero => exact absurd hl (lower_zero _ _ _)
     | succ n =>
     obtain ⟨srcId, sty, s'', k', hty, hlk, hk, rfl⟩ := lower_let_sproj_inv hv hl
     rw [classify_of_scalarOfType hs] at hty
     cases hty
-    refine .letOp (argVals := [.ptr a]) ?_ (readScalar_projScalar ha hr)
-      (ih.post hT' hC' hF' hE (readScalar_conf hr) hH rfl (scalar_ne_unit _) (BumpOf.refl _)
+    refine .letOp (argVals := [.ptr a]) ?_ (readLcnfScalar_projScalar ha (Or.inl hs8) hr)
+      (ih.post hT' hC' hF' hE (readLcnfScalar_conf hr) hH rfl (scalar_ne_unit _) (BumpOf.refl _)
         hk hw hn hTy hcal (hA.bind hw _ _ _) hJ)
     simp [hA.lookup hy hlk]
   | @ctorBool ρ jps h d cinfo args k Q hv hb _ ih =>
@@ -333,8 +338,11 @@ theorem sim_main (hP : ProgInFragment lp callees = true) (hX : ExtResultsConform
   | @ctorAlloc ρ jps h h' d cinfo args vs v k Q hv hb hz hvs hlen hal _ ih =>
     intro Γ J r nT mC fS n ctx c ctx' env jpsN kk hT hC hF hE hH hl hw hn hTy hcal hA hJ
     obtain ⟨nT', mC', dc, hdc, hL, -, hT', hC'⟩ := let_inv hT hC
-    obtain ⟨fS', -, hF', -⟩ := simFrag_let hF
-    rw [hv] at hL
+    obtain ⟨fS', -, hF', hR⟩ := simFrag_let hF
+    rw [hv] at hL hR
+    have hss : cinfo.ssize ≤ 1 := by
+      simp only [hb, Bool.false_or, decide_eq_true_eq] at hR
+      exact hR
     simp only [letClsOK, hb, Bool.false_eq_true, ite_false, Bool.and_eq_true, beq_iff_eq] at hL
     obtain ⟨rfl, hao⟩ := hL
     obtain ⟨a, rfl⟩ := heapAlloc_ptr hal
@@ -348,7 +356,7 @@ theorem sim_main (hP : ProgInFragment lp callees = true) (hX : ExtResultsConform
     obtain ⟨ov, sv, ctx1, wrap, k', hc, hk, rfl⟩ := lower_let_ctor_alloc_inv hv hb.1 hb.2 hz' hl
     have hb1 := ctorFields_bump hc
     have hw1 : CtxWF ctx1 := hb1.wf hw
-    refine ctorFields_sim hc hw hA hvs hlen (fun env1 hA1 _ hm hsc => ?_)
+    refine ctorFields_sim hc hw hA hvs hlen hss (fun env1 hA1 _ hm hsc => ?_)
     exact .alloc hm hsc hal (ih.post hT' hC' hF' hE rfl hH' rfl obj_ne_unit hb1 hk hw hn hTy hcal
       (hA1.bind hw1 _ _ _) hJ)
   | resetExcl hv =>
@@ -720,7 +728,7 @@ theorem sim_main (hP : ProgInFragment lp callees = true) (hX : ExtResultsConform
       exact ih Γ J r nT mC fS n _ k' ctx' _ jpsN kk hT.2 hC hF hE (hH.scalarSet hs) hk
         (allocTemp_wf (allocTemp_wf hw)) (hn.of_vars rfl) (hTy.of_vars rfl) hcal
         (varAgreeEx_nil.1 (hAx.temp2V hw _ _)) (JPT_ctx _ _ _ _ (c1 := ctx) rfl hJ)
-  | @sset ρ jps h h' y i off z ty s a o b j k Q hst hy hz ha hj hs _ ih =>
+  | @sset ρ jps h h' y i off z ty s a o b k Q hst hy hz ha hs _ ih =>
     intro Γ J r nT mC fS n ctx c ctx' env jpsN kk hT hC hF hE hH hl hw hn hTy hcal hA hJ
     cases nT with
     | zero => simp [typedAux] at hT
@@ -741,11 +749,11 @@ theorem sim_main (hP : ProgInFragment lp callees = true) (hX : ExtResultsConform
     obtain ⟨xId, xTy, yId, yTy, shim, sw, k', hlx, hly, hsh, hk, rfl⟩ := lower_sset_inv hl
     refine .letLit (.callExtern (Qmid := fun v h'' => v = .unit ∧ h'' = h') ?_
       (hShim.ext _ (Or.inr (Or.inr (Or.inr ⟨ty, sw, hsh⟩))))
-      (hShim.sset _ _ _ _ _ _ _ _ _ _ _ _ _ hsh hst ha hj hs ⟨rfl, rfl⟩) ?_)
+      (hShim.sset _ _ _ _ _ _ _ _ _ _ _ _ hsh hst ha hs ⟨rfl, rfl⟩) ?_)
     · simp [IngestCtx.allocTemp, evalLit, venv_lookup_bind_self, lookup_belowV hAx hw (List.not_mem_nil) hy hlx,
         lookup_belowV hAx hw (List.not_mem_nil) hz hly]
     · rintro w hm ⟨rfl, rfl⟩
-      exact ih Γ J r nT mC fS n _ k' ctx' _ jpsN kk hT.2 hC hF hE (hH.scalarSet hs) hk
+      exact ih Γ J r nT mC fS n _ k' ctx' _ jpsN kk hT.2 hC hF hE (hH.writeLcnfScalar hs) hk
         (allocTemp_wf (allocTemp_wf hw)) (hn.of_vars rfl) (hTy.of_vars rfl) hcal
         (varAgreeEx_nil.1 (hAx.temp2V hw _ _)) (JPT_ctx _ _ _ _ (c1 := ctx) rfl hJ)
   | @setTag ρ jps h h' y cidx a k Q hy ht _ ih =>

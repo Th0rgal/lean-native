@@ -51,7 +51,11 @@ open LeanNative.Proofs.Passes.InlOwn
     For any `.impure` program in the Track C fragment and any declaration lowered to the raw
     module `raw` that passes `pipeEmitFnOK`, an `LCNFEval` run on conforming inputs and a
     conforming bind yields a parsed `llEmit` whose `execFn` returns a conforming value with the
-    declared return class. -/
+    declared return class.
+
+    Scope note: because `pipeEmitFnOK` targets the closed scalar / non-mutating LLVM lowering
+    fragment (`jCode` + `callModJOK`), `lcnf_pipeline_emit_llvm_sim_fn` proves `Q v h` at the
+    unchanged entry heap `h` (no heap mutation or external FFI calls along the emitted slice). -/
 theorem lcnf_pipeline_emit_llvm_sim_fn
     {lp : LProg} {ext : ExtOracle} {extSig : Sig}
     (pkgPfx filePath : String) (raw : Module)
@@ -167,8 +171,6 @@ private theorem inc64_pipeOK :
     pipeEmitFnOK (fun _ _ => ([], false)) "inc64_wit" inc64Module [] ["l_inc64"] "l_inc64"
         .x86_64 = true :=
   pipeEmitFnOK_of_fast (extSig := fun _ _ => ([], false)) "inc64_wit" inc64_fastOK
-
-private def inc64Ext : ExtOracle := fun _ _ _ _ => False
 
 private theorem inc64_body_calls :
     collectCalleeNames 16384 (LCNFEvalWit.inc64BodyWith ``UInt64.add) = [``UInt64.add] := rfl
@@ -334,19 +336,6 @@ private theorem inc64_adm (x : BitVec 64) :
     rw [List.mem_singleton] at hv
     subst hv
     exact LeanNative.Proofs.Passes.AiPccJoinProofs.i64_clamp x
-
-set_option maxHeartbeats 2000000 in
-private theorem inc64_omni (x : BitVec 64) :
-    OmniEval (progOf inc64Ext inc64Module) (VarEnv.bind [] 0 (.word .i64 x)) [] ({} : Heap)
-      inc64Decl.body (fun v _ => v = .word .i64 (x + 1#64)) := by
-  refine OmniEval.letLit ?_
-  refine OmniEval.letOp (v := .word .i64 (x + 1#64))
-    (argVals := [.word .i64 x, .word .i64 1#64]) ?_ ?_ ?_
-  · rfl
-  · simp [evalPrimOp, LeanNative.Proofs.Passes.AiPccJoinProofs.i64_clamp]
-  · refine OmniEval.ret ?_ rfl rfl
-    simp [VarEnv.bind, VarEnv.lookup?]
-
 
 set_option maxHeartbeats 4000000 in
 private theorem inc64_topoJ_le (k : Nat) (hk : 8193 ≤ k) :

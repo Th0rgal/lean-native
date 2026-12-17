@@ -65,11 +65,10 @@ theorem simH_resetReuseExcl {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h hL h
     (hvs : argVals (ρ.bind dR.fvarId (.ptr a)) args = some vs)
     (hreuse : reuseInPlace hL a c u vs = some hL')
     {P : IngestCtx → Prop} (hPc : HeapPClosed P) (ih : HeapIH P progN jpsN [] ((ρ.bind dR.fvarId (.ptr a)).bind dU.fvarId (.ptr a)) hL' k Q)
-    -- static (`ResetDisciplined`: `info.size == n`, `args.size == n`)
-    (hcs : c.size = nR) (hsz : args.size = nR)
+    -- static (`ResetDisciplined`: `info.size == n`, `args.size == n`, layout-compatible `c.ssize ≤ 1`)
+    (hcs : c.size = nR) (hsz : args.size = nR) (hss : c.ssize ≤ 1)
     -- dynamic
     (hsc : o.scalars = ctorScalarArea c) (htag : (if u then c.cidx else o.tag) = c.cidx)
-    (hself : ∀ w ∈ vs, w ≠ .ptr a)
     (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let dR (.let dU k)) = .ok (cd, ctx')) (hw : CtxWF ctx)
     (hP : P ctx) (hA : VarAgree ctx ρ env) : OmniEval progN env jpsN h cd Q := by
@@ -99,10 +98,12 @@ theorem simH_resetReuseExcl {progN : ProgEnv} {jpsN : JPEnv} {ρ : LEnv} {h hL h
   have hn : nR = o.objs.length := by
     simp only [reuseInPlace, hoL, Option.bind_eq_bind, Option.bind_some] at hreuse
     split at hreuse
-    · rename_i hc'; rw [← hoLlen, ← hc'.1, hlen, hcs]
+    · rename_i hc'
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc'
+      rw [← hoLlen, ← hc'.1.2, hlen, hcs]
     · cases hreuse
-  have hR := reset_reuse_lcnf ha hrc hn hrel hreuse hself hsc htag
-  refine ctorFields_sim hc hwR hAR hvs hlen (fun env1 hA1 hF hm hsc' => ?_)
+  have hR := reset_reuse_lcnf ha hrc hn hrel hreuse hsc htag
+  refine ctorFields_sim hc hwR hAR hvs hlen hss (fun env1 hA1 hF hm hsc' => ?_)
   have hslot1 : env1.lookup? slotId = some (.ptr a) := by
     rw [hF slotId (Nat.lt_succ_of_lt hslt), venv_lookup_bind_ne _ _ (Nat.ne_of_lt hslt), hsrc]
   exact .reuse hslot1 hm hsc' hR (ih n _ _ _ _ hk (allocVar_wf hw1 _ _)

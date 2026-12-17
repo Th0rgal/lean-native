@@ -85,14 +85,15 @@ theorem simHP_sproj {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgEnv} 
     {s : ScalarTy} {v : Val} {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
     (hv : d.value = .sproj m off y) (hs : scalarOfType? d.type = some s) (hyS : y ∉ S)
     (hy : ρ.lookup? y = some (.ptr a)) (ha : h.lookup? a = some o)
-    (hr : readScalar? o (m * 8 + off) s = some v) (ih : SimIHP P progN jpsN S (ρ.bind d.fvarId v) h k Q)
+    (hs1 : s = .i8 ∨ (o.objs.length * 8 ≤ m * 8 + off → slotAt? (m * 8 + off - o.objs.length * 8) .i8 o.scalars = none))
+    (hr : readLcnfScalar? o (m * 8 + off) s = some v) (ih : SimIHP P progN jpsN S (ρ.bind d.fvarId v) h k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.let d k) = .ok (c, ctx')) (hw : CtxWF ctx) (hp : P ctx)
     (hA : VarAgreeEx ctx S ρ env) : OmniEval progN env jpsN h c Q := by
   obtain ⟨srcId, sty, s', k', hty, hlk, hk, rfl⟩ := lower_let_sproj_inv hv hl
   rw [classify_of_scalarOfType hs] at hty
   cases hty
-  refine .letOp (argVals := [.ptr a]) ?_ (readScalar_projScalar ha hr)
+  refine .letOp (argVals := [.ptr a]) ?_ (readLcnfScalar_projScalar ha hs1 hr)
     (ih n _ _ _ _ hk (allocVar_wf hw _ _) (hP.alloc _ (by simp) hp) (hA.bindV hw _ _ _))
   simp [hA.lookup hyS hy hlk]
 
@@ -151,13 +152,13 @@ theorem simHP_uset {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgEnv} {
     exact ih n _ _ _ _ hk (allocTemp_wf (allocTemp_wf hw)) (hP.temp (hP.temp hp)) (hA.temp2V hw _ _)
 
 theorem simHP_sset {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgEnv} {jpsN : JPEnv}
-    {S : List FVarId} {ρ : LEnv} {h h' : Heap} {y z : FVarId} {i off j : Nat}
+    {S : List FVarId} {ρ : LEnv} {h h' : Heap} {y z : FVarId} {i off : Nat}
     {ty : Lean.Expr} {s : ScalarTy} {a : Addr} {o : HeapObj} {b : BitVec 64}
     {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
     (hS : ShimAgree progN) (hst : scalarOfType? ty = some s) (hyS : y ∉ S) (hzS : z ∉ S)
     (hy : ρ.lookup? y = some (.ptr a))
     (hz : ρ.lookup? z = some (.word s b)) (ha : h.lookup? a = some o)
-    (hj : fieldSlot? o (i * 8 + off) s = some j) (hs : heapScalarSet h a j s b = some h')
+    (hs : writeLcnfScalar? h a (i * 8 + off) s b = some h')
     (ih : SimIHP P progN jpsN S ρ h' k Q)
     (n : Nat) (ctx : IngestCtx) (c : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
     (hl : lowerImpureCode (n + 1) ctx (.sset y i off z ty k) = .ok (c, ctx')) (hw : CtxWF ctx) (hp : P ctx)
@@ -165,7 +166,7 @@ theorem simHP_sset {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgEnv} {
   obtain ⟨xId, xTy, yId, yTy, shim, sw, k', hlx, hly, hsh, hk, rfl⟩ := lower_sset_inv hl
   refine .letLit (.callExtern (Qmid := fun v h'' => v = .unit ∧ h'' = h') ?_
     (hS.ext _ (Or.inr (Or.inr (Or.inr ⟨ty, sw, hsh⟩))))
-    (hS.sset _ _ _ _ _ _ _ _ _ _ _ _ _ hsh hst ha hj hs ⟨rfl, rfl⟩) ?_)
+    (hS.sset _ _ _ _ _ _ _ _ _ _ _ _ hsh hst ha hs ⟨rfl, rfl⟩) ?_)
   · simp [IngestCtx.allocTemp, evalLit, venv_lookup_bind_self, lookup_belowV hA hw hyS hy hlx,
       lookup_belowV hA hw hzS hz hly]
   · rintro v hm ⟨rfl, rfl⟩
@@ -235,7 +236,7 @@ theorem simHP_ctorAlloc {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgE
     {k : Lean.Compiler.LCNF.Code .impure} {Q : Val → Heap → Prop}
     (hv : d.value = .ctor c args) (hb : isBoolCtor c = false) (hz : ¬ (c.size = 0 ∧ c.usize = 0 ∧ c.ssize = 0))
     (hargS : ∀ fv, Lean.Compiler.LCNF.Arg.fvar fv ∈ args.toList → fv ∉ S)
-    (hvs : argVals ρ args = some vs) (hlen : vs.length = c.size)
+    (hvs : argVals ρ args = some vs) (hlen : vs.length = c.size) (hss : c.ssize ≤ 1)
     (hal : heapAlloc h c.cidx vs (ctorScalarArea c) = some (v, h'))
     (ih : SimIHP P progN jpsN S (ρ.bind d.fvarId v) h' k Q)
     (n : Nat) (ctx : IngestCtx) (cd : LNIR0.Code) (ctx' : IngestCtx) (env : VarEnv)
@@ -249,7 +250,7 @@ theorem simHP_ctorAlloc {P : IngestCtx → Prop} (hP : PClosed P) {progN : ProgE
   have hvs' : argVals (dropToks S ρ) args = some vs := by
     rw [← hvs]; unfold argVals
     exact mapM_argVal_congr _ (fun a ha => argVal_dropToks a (fun fv e => hargS fv (e ▸ ha)))
-  refine ctorFields_sim hc hw hA.toDrop hvs' hlen (fun env1 hA1 _ hm hsc => ?_)
+  refine ctorFields_sim hc hw hA.toDrop hvs' hlen hss (fun env1 hA1 _ hm hsc => ?_)
   have hA1' : VarAgreeEx ctx1 S ρ env1 :=
     VarAgreeEx.of_lookup_eq hA1 (fun fv hS => (lookup_dropToks hS ρ).symm)
   exact .alloc hm hsc hal (ih n _ _ _ _ hk (allocVar_wf hw1 _ _)

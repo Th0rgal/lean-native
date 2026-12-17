@@ -2007,12 +2007,16 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.reuseTagDecl_not_inFragment
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.reuseTag_only_noReuse
   , ``LeanNative.Proofs.Ingest.LCNFEvalWit.declInFragment_noReuse
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.pair32_lcnfEval
+  , ``LeanNative.Proofs.Ingest.LCNFEvalWit.pair32_progSimFrag_rejected
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_val
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_agree_cmp
   , ``LeanNative.Proofs.Ingest.PrimAgree.lcnfScalarFap_none_of_match_none
   , ``LeanNative.Proofs.Ingest.reset_reuse_lcnf
   , ``LeanNative.Proofs.Ingest.bindParams_varRel
   , ``LeanNative.Proofs.Ingest.ingest_sound_SL
+  , ``LeanNative.Proofs.Ingest.readLcnfScalar_i8_eq_readScalar
+  , ``LeanNative.Proofs.Ingest.readLcnfScalar_projScalar
   , ``LeanNative.Proofs.Ingest.simH_uproj
   , ``LeanNative.Proofs.Ingest.simH_sproj
   , ``LeanNative.Proofs.Ingest.simH_unboxWide
@@ -2050,6 +2054,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.HeapConf.reuseInPlace
   , ``LeanNative.Proofs.Ingest.HeapConf.objSet
   , ``LeanNative.Proofs.Ingest.HeapConf.scalarSet
+  , ``LeanNative.Proofs.Ingest.HeapConf.writeLcnfScalar
   , ``LeanNative.Proofs.Ingest.HeapConf.tagSet
   , ``LeanNative.Proofs.Ingest.HeapConf.writeCell
   , ``LeanNative.Proofs.Ingest.HeapConf.eraseCell
@@ -2071,6 +2076,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Ingest.boolCtor_conf
   , ``LeanNative.Proofs.Ingest.lit_conf
   , ``LeanNative.Proofs.Ingest.readScalar_conf
+  , ``LeanNative.Proofs.Ingest.readLcnfScalar_conf
   , ``LeanNative.Proofs.Ingest.clamp_of_lt
   , ``LeanNative.Proofs.Ingest.isObj_iff
   , ``LeanNative.Proofs.Ingest.altFor_match

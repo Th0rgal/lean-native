@@ -134,7 +134,6 @@ theorem reset_reuse_lcnf {h hL hL' : Heap} {a : Addr} {o : HeapObj} {n : Nat}
     (hlook : h.lookup? a = some o) (hrc : o.rc = 1) (hn : n = o.objs.length)
     (hrel : LCNFImpure.releaseFields h a n = some hL)
     (hreuse : LCNFImpure.reuseInPlace hL a c u vs = some hL')
-    (hself : ∀ w ∈ vs, w ≠ .ptr a)
     (hsc : o.scalars = scalars) (htag : (if u then c.cidx else o.tag) = c.cidx) :
     heapReuse h (.ptr a) c.cidx vs scalars = some (.ptr a, hL') := by
   subst hn
@@ -146,12 +145,9 @@ theorem reset_reuse_lcnf {h hL hL' : Heap} {a : Addr} {o : HeapObj} {n : Nat}
   · rename_i hcond
     simp only [Option.some.injEq] at hreuse
     subst hreuse
-    obtain ⟨hlen, hwf⟩ := hcond
+    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+    obtain ⟨⟨_, hlen⟩, hwf'⟩ := hcond
     have hlen' : vs.length = o.objs.length := by simpa [releasedObj] using hlen
-    have hwf' : vs.all (valWellFormed (hL.eraseCell a)) = true := by
-      rw [List.all_eq_true] at hwf ⊢
-      intro w hw
-      rw [valWellFormed_eraseCell (hself w hw)]; exact hwf w hw
     have hrc1 : (o.rc == 1) = true := by simp [hrc]
     simp only [heapReuse, hlook, hrc1, Option.bind_eq_bind, Option.bind_some, ite_true, hdrop',
       hwf', Bool.not_true, Bool.false_eq_true, ite_false, hlen', hsc, beq_self_eq_true,

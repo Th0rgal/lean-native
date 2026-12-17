@@ -3,6 +3,7 @@ import LeanNative.Proofs.IngestAndLoweringProofs
 import LeanNative.Proofs.Ingest.IngestUnfoldCex
 import LeanNative.Proofs.Ingest.IngestRelReset
 import LeanNative.Proofs.Ingest.IngestSimPrimWorld
+import LeanNative.Proofs.Ingest.IngestSimTyped
 
 /-!
 # `LCNFEval` witnesses (`LeanNative.Proofs.Ingest.LCNFEvalWit`)
@@ -317,5 +318,66 @@ theorem declInFragment_noReuse {d : Decl .impure} (h : DeclInFragment d) :
     ∃ c, d.value = .code c ∧ noReuse 16384 c = true := by
   obtain ⟨-, c, hv, -, -, -, hn, -⟩ := DeclInFragment_iff.1 h
   exact ⟨c, hv, hn⟩
+
+/-! ## Packed multi-scalar constructor (`Pair32`): non-vacuous `LCNFEval` + `progSimFrag` rejection
+
+`Pair32` (`structure Pair32 where a b : UInt32`, `c.ssize = 8`, `c.size = 0`, `c.usize = 0`):
+- Under byte-granular `ctorScalarArea` + `writeLcnfScalar?` + `readLcnfScalar?`, `LCNFEval`
+  allocates `Pair32` (8 `.i8` byte slots), writes `a = 0x11223344` at byte offset `0` and
+  `b = 0x55667788` at byte offset `4`, projects both `UInt32` fields via `sproj`, and returns
+  `a + b = 0x6688aacc` (non-vacuous!).
+- Because `LCNFIngest.ctorFields` still pads `c.ssize = 8` as a single `.i64` slot in `LNIR0`,
+  `progSimFrag` explicitly rejects `Pair32` (preventing silent vacuity in `ingest_sound_final`). -/
+
+private def fvP32 : Lean.FVarId := ⟨`p32⟩
+private def fvA32 : Lean.FVarId := ⟨`a32⟩
+private def fvB32 : Lean.FVarId := ⟨`b32⟩
+private def fvRa : Lean.FVarId := ⟨`ra32⟩
+private def fvRb : Lean.FVarId := ⟨`rb32⟩
+private def fvSum : Lean.FVarId := ⟨`sum32⟩
+private def u32Expr : Lean.Expr := Lean.mkConst ``UInt32
+
+def ciPair32 : Lean.Compiler.LCNF.CtorInfo :=
+  { name := `Pair32.mk, cidx := 0, size := 0, usize := 0, ssize := 8 }
+
+/-- Allocate `Pair32` (`c.ssize = 8`), `sset` `a` at `off = 0` and `b` at `off = 4`,
+    then `sproj` both `UInt32` fields and return `a + b`. -/
+def pair32Code : Code .impure :=
+  .let ⟨fvP32, `p, objExpr, .ctor ciPair32 #[]⟩
+    (.sset fvP32 0 0 fvA32 u32Expr
+      (.sset fvP32 0 4 fvB32 u32Expr
+        (.let ⟨fvRa, `ra, u32Expr, .sproj 0 0 fvP32⟩
+          (.let ⟨fvRb, `rb, u32Expr, .sproj 0 4 fvP32⟩
+            (.let ⟨fvSum, `sum, u32Expr, .fap ``UInt32.add #[.fvar fvRa, .fvar fvRb]⟩
+              (.return fvSum))))))
+
+def pair32Decl : Decl .impure :=
+  { name := `pair32Sum, levelParams := [],
+    type := .forallE `a u32Expr (.forallE `b u32Expr u32Expr .default) .default,
+    params := #[⟨fvA32, `a, u32Expr, false⟩, ⟨fvB32, `b, u32Expr, false⟩],
+    safe := true, value := .code pair32Code, recursive := false, inlineAttr? := none }
+
+def pair32Prog : LProg := { decls := [pair32Decl] }
+
+/-- Non-vacuous `LCNFEval` witness on `Pair32` (`c.ssize = 8`, two `UInt32` fields at `off = 0` and `off = 4`):
+    `ctorAlloc -> sset 0 -> sset 4 -> sproj 0 -> sproj 4 -> UInt32.add` evaluates to `0x6688aacc`. -/
+theorem pair32_lcnfEval (prog : LProg) :
+    LCNFEval prog [(fvA32, .word .i32 0x11223344#64), (fvB32, .word .i32 0x55667788#64)] [] {} pair32Code
+      (fun v _ => v = .word .i32 0x6688aacc#64) := by
+  refine .ctorAlloc rfl rfl (by decide) rfl rfl (by rfl) ?_
+  refine .sset (s := .i32) rfl rfl rfl rfl (by rfl) ?_
+  refine .sset (s := .i32) rfl rfl rfl rfl (by rfl) ?_
+  refine .sproj (s := .i32) rfl rfl rfl rfl (by rfl) ?_
+  refine .sproj (s := .i32) rfl rfl rfl rfl (by rfl) ?_
+  refine .fapPrim rfl rfl (by rfl) ?_
+  exact .ret rfl rfl rfl
+
+/-- `Pair32` is well-typed in `DeclInFragment`, and `progSimFrag` rejects it (preventing silent
+    vacuity against `LNIR0.Heap`'s single-slot `padTys` layout). -/
+theorem pair32_progSimFrag_rejected :
+    DeclInFragment pair32Decl ∧ Proofs.Ingest.progSimFrag pair32Prog [] = false := by
+  constructor
+  · unfold DeclInFragment; decide
+  · decide
 
 end LeanNative.Proofs.Ingest.LCNFEvalWit

@@ -55,7 +55,7 @@ def shimNames : List String :=
 theorem shimAgree_true (ds : List LNIR0.Decl) (hds : ∀ d ∈ ds, d.name ∉ shimNames) :
     ShimAgree { decls := ds, extCall := fun _ _ _ _ => True } := by
   refine ⟨?_, fun _ _ _ _ _ _ _ _ => trivial, fun _ _ _ _ _ _ _ _ _ _ _ _ => trivial,
-    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial, fun _ _ _ _ _ _ _ => trivial⟩
+    fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial, fun _ _ _ _ _ _ _ => trivial⟩
   intro s hs
   have hpre : s ∈ shimNames := by
     rcases hs with rfl | rfl | rfl | ⟨ty, sw, hsh⟩
