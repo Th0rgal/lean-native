@@ -3735,4 +3735,16 @@ theorem ppModule_roundtrip (m : LLVMModule) (hwf : WellFormed m) :
     simpa [fnsCs, List.append_nil] using sec_len_le m.fns PP.ppFn []
   rw [parseFnsSec_append m.fns _ hfnsLen hfns]
 
+/-- **Accumulator-fused printer roundtrip**: since `ppModuleFast_eq` proves the fused
+printer emits the exact same text as `PP.ppModule`, `parseModule (ppModuleFast m)`
+recovers `some m` on every `WellFormed` module. -/
+theorem ppModuleFast_roundtrip (m : LLVMModule) (hwf : WellFormed m) :
+    parseModule (ppModuleFast m) = some m := by
+  rw [ppModuleFast_eq m]
+  exact ppModule_roundtrip m hwf
+
+/-- Text-equality corollary: the fused printer and the reference printer agree on all modules. -/
+theorem ppModuleFast_eq_ppModule (m : LLVMModule) : ppModuleFast m = PP.ppModule m :=
+  ppModuleFast_eq m
+
 end LeanNative.Backend.LLVMAst

@@ -1,0 +1,186 @@
+{
+  "schema_version": "lean-native.benchmark_result.v1",
+  "generated_at_utc": "2026-12-17T21:45:17Z",
+  "suite": "single",
+  "runs": 11,
+  "workload_id": "WL-COMPILER-PPMODULE",
+  "workload_name": "LLVMAst.PP.ppModule printer round-trip workload",
+  "source_path": "LeanNative/Backend/LLVMAst/PP.lean",
+  "source_sha256": "7732e7bba0ad62c0d00d9d8498b032ab047a86704f913449d9a738762035d251",
+  "pair_id": "pp-fusion-csimp",
+  "pair_kind": "csimp_stock",
+  "description": "PP.ppModule (@[csimp] ppModule_eq_fast -> ppModuleFast accumulator fusion) versus the inline String.intercalate reference printer, 5000-function LLVMModule fixture, 50 render+digest rounds per invocation",
+  "applicable": true,
+  "gate_passed": true,
+  "evidence_quality": "promotion_grade",
+  "tree_clean": true,
+  "tree_clean_detail": "clean",
+  "git_head": "24998ee2a50d350ebc56454cef32aa11e15ac293",
+  "git_base": "e6feb61443199e0270ec257e7d761e482050bf81",
+  "environment": {
+    "cpu_model": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "arch": "x86_64",
+    "os": "Linux",
+    "kernel": "7.0.0-38-generic",
+    "core_count": 16,
+    "governor": null,
+    "mem_total_kb": 65839132,
+    "python_version": "3.14.4",
+    "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+    "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "lean_sysroot_present": true,
+    "lean_native_version": "lean-native v2.0.0",
+    "lean_native_binary_sha256": "9e20991d2223c283c29c1f5433e6564bd74107919347e7efd943721e0746cf20"
+  },
+  "ref": {
+    "label": "inline String.intercalate reference printer (PPModuleBench.ppModuleUnfusedRef)",
+    "variant": "RefEntry"
+  },
+  "opt": {
+    "label": "PP.ppModule rewritten by @[csimp] ppModule_eq_fast to ppModuleFast",
+    "variant": "OptEntry"
+  },
+  "compile_command_ref": "lean RefEntry.lean -c RefEntry.c && leanc -O3 -mbranches-within-32B-boundaries RefEntry.c PP.o Syntax.o TargetIR.o -o RefEntry",
+  "compile_command_opt": "lean OptEntry.lean -c OptEntry.c && leanc -O3 -mbranches-within-32B-boundaries OptEntry.c PP.o Syntax.o TargetIR.o -o OptEntry",
+  "compile_ref_ms": 467.574,
+  "compile_opt_ms": 426.977,
+  "compile_breakdown_ms": {
+    "ref_lean_ms": 194.97,
+    "ref_leanc_ms": 272.604,
+    "opt_lean_ms": 165.633,
+    "opt_leanc_ms": 261.344,
+    "dependency_objects": [
+      {
+        "object": "PP.o",
+        "source": "LeanNative/Backend/LLVMAst/PP.c",
+        "source_sha256": "61e9c81fc21272dab59401796a0b4f3e313c0794f31567f039d1021f5ebd432d",
+        "compile_ms": 3389.084
+      },
+      {
+        "object": "Syntax.o",
+        "source": "LeanNative/Backend/LLVMAst/Syntax.c",
+        "source_sha256": "c57c1a2ee0688044f18b910020f61cb9eb684722f2ff81832a95cff234bcf5f7",
+        "compile_ms": 2094.241
+      },
+      {
+        "object": "TargetIR.o",
+        "source": "LeanNative/Backend/TargetIR.c",
+        "source_sha256": "6e7a88cd19e30f94a13ae30ba30e6f7a2ab0cf5fb6a526cac44dbf03c9585c37",
+        "compile_ms": 428.421
+      }
+    ]
+  },
+  "code_size_ref_bytes": 5594608,
+  "code_size_opt_bytes": 5595584,
+  "code_size": {
+    "ref_binary_bytes": 5594608,
+    "opt_binary_bytes": 5595584,
+    "ref_entry_c_bytes": 77670,
+    "opt_entry_c_bytes": 73342,
+    "fact": "code size is the linked single-entry executable; the shared PP.o/Syntax.o/TargetIR.o closure is identical for both entries"
+  },
+  "peak_rss_ref_kb": 45284,
+  "peak_rss_opt_kb": 37848,
+  "aa_ref1_median_ns": 894630945,
+  "aa_ref2_median_ns": 890199690,
+  "aa_spread_permille": 4,
+  "ab_ref_median_ns": 889706822,
+  "ab_opt_median_ns": 747140927,
+  "ab_gain_permille": 160,
+  "speedup_ratio": 1.191,
+  "work_units": 1,
+  "digest_u64": 1698413720013866096,
+  "cert_check_ms": null,
+  "cert_check_kind": null,
+  "validator_smoke_ms": null,
+  "validator_smoke_kind": null,
+  "correctness": {
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true,
+    "digest_u64": 1698413720013866096,
+    "work_units": 1,
+    "observation_count": 46,
+    "fixture_cli_ref": {
+      "work_units": 1,
+      "error_count": 0,
+      "digest_u64": 1698413720013866096
+    },
+    "fixture_cli_opt": {
+      "work_units": 1,
+      "error_count": 0,
+      "digest_u64": 1698413720013866096
+    },
+    "fixture_output_bytes_per_round": 3684344
+  },
+  "raw_samples": {
+    "aa_pairs_ns": [
+      [896094228, 890199690],
+      [899180172, 925128851],
+      [915955987, 898985005],
+      [894630945, 908756946],
+      [899422989, 893328996],
+      [910430273, 885134512],
+      [881496349, 878737760],
+      [893965453, 895845048],
+      [889101504, 881559617],
+      [881785673, 883314078],
+      [884412154, 886268806]
+    ],
+    "ab_pairs_ns": [
+      [884258043, 746290798],
+      [876721107, 739335174],
+      [883585548, 755650153],
+      [897803131, 753928935],
+      [890001957, 748268558],
+      [883721504, 732404858],
+      [888073480, 763614864],
+      [894374572, 746353446],
+      [889785701, 747140927],
+      [905714723, 760168282],
+      [889706822, 746429169]
+    ],
+    "warmup_ns": [872178081, 764387979]
+  },
+  "gate": {
+    "runs_ok": true,
+    "beats_control_2x": true,
+    "passed": true,
+    "reason": "ok"
+  },
+  "stderr_notes": [],
+  "harness_sha256": "0e2a26e93751ac97f0ce7db6bac293ec13c5e2e7fb5a57326b0864f1046ff308",
+  "benchmark_source_sha256": "045d2cd09d761cafa502fbd29bb92d2a7f24ab9fc3f073edaf5a43948433e7c3",
+  "reproduction_command": "python3 benchmarks/run_pp_fusion_bench.py --runs 11 --out benchmarks/results/LN-G8-02_bench_receipt.json",
+  "csimp_check": {
+    "ref_entry_calls_intercalate": true,
+    "ref_entry_rewritten_to_ppModuleFast": false,
+    "opt_entry_calls_ppModuleFast": true,
+    "opt_entry_calls_unfused_ppModule": false,
+    "ref_problems": [],
+    "opt_problems": [],
+    "passed": true
+  },
+  "csimp_verification": {
+    "theorem": "ppModule_eq_fast",
+    "pp_source_sha256": "7732e7bba0ad62c0d00d9d8498b032ab047a86704f913449d9a738762035d251",
+    "pp_c_declares_ppModuleFast": true,
+    "pp_c_declares_old_ppModule": true
+  },
+  "fixture": {
+    "functions": 5000,
+    "globals": 3,
+    "externs": 1,
+    "blocks_per_function": 3,
+    "rounds_per_invocation": 50,
+    "digest": "64-bit FNV-1a over every rendered byte, XOR-mixed with the round index times 0x9E3779B97F4A7C15"
+  },
+  "build": {
+    "toolchain": "lean / leanc from lean-toolchain; clang --sysroot $LEAN_SYSROOT -O3 -DNDEBUG -DLEAN_EXPORTING",
+    "shared_objects": ["PP.o", "Syntax.o", "TargetIR.o"],
+    "work_dir": "/tmp/ppbench-build",
+    "pin_cpu": "0"
+  }
+}
