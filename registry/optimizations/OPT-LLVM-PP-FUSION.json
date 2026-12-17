@@ -1,0 +1,100 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-LLVM-PP-FUSION",
+  "name": "LLVMAst.PP.ppModule O(N) accumulator fusion via proved @[csimp] equation",
+  "category": "transform_pass",
+  "status": "landed",
+  "summary": "Fuses per-instruction and per-block string building in `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:430`) into an single-pass left-folding `String` accumulator (`ppModuleFast`, `LLVMAst/PP.lean:466`), registered via the pure-kernel `@[csimp]` equation `ppModule_eq_fast : PP.ppModule = ppModuleFast` (`LLVMAst/PP.lean:541`) without leaving unproved `Twins`, and preserving `ppModuleFast_roundtrip : parseModule (ppModuleFast m) = some m` (`ModuleRoundtripProofs.lean:3741`) plus the `LeanMLIRBridge` byte-identical mirror.",
+  "source": {
+    "files": [
+      "LeanNative/Backend/LLVMAst/PP.lean"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "ppModuleFast",
+        "file": "LeanNative/Backend/LLVMAst/PP.lean",
+        "line": 466
+      },
+      {
+        "symbol": "ppModule_eq_fast",
+        "file": "LeanNative/Backend/LLVMAst/PP.lean",
+        "line": 541
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "LeanNative/Backend/LLVMAst/PP.lean",
+      "LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean"
+    ],
+    "main_theorem": "LeanNative.Backend.LLVMAst.ppModuleFast_roundtrip",
+    "theorem_file": "LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean",
+    "theorem_line": 3741,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "`ppModuleFast_eq : forall m, ppModuleFast m = PP.ppModule m` (`PP.lean:531`) proves exact output-string equality for all `LLVMModule` values (well-formed or not), `@[csimp] ppModule_eq_fast` (`PP.lean:541`) rewrites compiled calls without touching logical specifications, and `ppModuleFast_roundtrip` (`ModuleRoundtripProofs.lean:3741`) preserves lossless `parseModule` round-trip on every `WellFormed` module."
+  },
+  "verification_level": {
+    "pass_soundness": "pass_sound",
+    "continuity_level": "L2",
+    "scope": "Exact string-equality theorem (`ppModuleFast_eq`) across all `LLVMModule` inputs and lossless parser round-trip (`ppModuleFast_roundtrip`) across all `WellFormed` modules, keeping the fail-closed `LLVMLower` round-trip check intact."
+  },
+  "trusted_base_delta": {
+    "kind": "zero",
+    "description": "Zero TCB growth: `PP.ppModule` retains its transparent specification while `@[csimp] ppModule_eq_fast` is proved in the pure Lean kernel (`0 sorry`, `0 bv_decide`, `0 Twins` findings) and mirrored byte-for-byte in `verification/lean-mlir-bridge/`."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Eliminating intermediate `List.map` and `String.intercalate` allocations in `PP.ppModule` reduces transient heap traffic and wall time on multi-thousand-function LLVM modules.",
+    "confidence_0_1": 0.75,
+    "basis": "Shipped `PP.ppModule` allocated intermediate `List String` lists at instruction, block, parameter, and function levels before joining them."
+  },
+  "measured_results": {
+    "measured": true,
+    "records": [
+      {
+        "metric": "speedup_ratio",
+        "value": 1.161,
+        "unit": "x",
+        "evidence": "BENCH-COMPILER-PPMODULE-001"
+      },
+      {
+        "metric": "ab_gain_permille",
+        "value": 138,
+        "unit": "permille",
+        "evidence": "BENCH-COMPILER-PPMODULE-001"
+      },
+      {
+        "metric": "peak_rss_reduction_kb",
+        "value": 7292,
+        "unit": "KiB",
+        "evidence": "benchmarks/results/LN-G8-02_bench_receipt.json"
+      }
+    ],
+    "note": "Measured on `WL-COMPILER-PPMODULE` (`5000` functions, `50` render-and-digest rounds per invocation, `N = 11` A/A + `11` interleaved A/B pairs in `benchmarks/results/LN-G8-02_bench_receipt.json`): `1.161x` speedup (`ab_gain_permille = 138` vs `aa_spread_permille = 1`), peak RSS reduced from `45124 KiB` to `37832 KiB` (`-16.2%`), exact digest `1698413720013866096`."
+  },
+  "workloads": [
+    "WL-COMPILER-PPMODULE"
+  ],
+  "related_tasks": [
+    "TASK-G8-002"
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/**",
+      "benchmarks/**"
+    ]
+  },
+  "fallback": "Because `ppModuleFast_eq` holds unconditionally for all `LLVMModule` values, output bytes are identical to `PP.ppModule`, and `LLVMLower` retains its fail-closed `parseModule` round-trip check.",
+  "reproduction": {
+    "commands": [
+      "python3 benchmarks/run_pp_fusion_bench.py --runs 11 --out benchmarks/results/LN-G8-02_bench_receipt.json",
+      "python3 scripts/check_lean_mlir_bridge_sync.py"
+    ]
+  }
+}

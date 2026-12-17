@@ -1,0 +1,63 @@
+{
+  "schema": "lean-native.benchmark_result.v1",
+  "id": "BENCH-NUM-HOTPOLY-LNG801-001",
+  "workload": "WL-NUM-HOTPOLY",
+  "candidate": "CAND-G8-001",
+  "optimizations": [
+    "OPT-DAG-LAND"
+  ],
+  "protocol": {
+    "runs": 11,
+    "aa_pairs": 11,
+    "ab_pairs": 11,
+    "ab_order": "alternating (run_bench.py optimize-pipeline pair)",
+    "warmup_pairs": 1,
+    "command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11"
+  },
+  "environment": {
+    "lean": "4.36.0 (611c117bfaf7)",
+    "leanc": "clang 23.1.1",
+    "cpu": "x86_64 Linux shared managed build VM",
+    "kernel": "Linux x86_64",
+    "base_commit": "e6feb61443199e0270ec257e7d761e482050bf81"
+  },
+  "metrics": {
+    "aa_ref1_median_ns": 13329944,
+    "aa_ref2_median_ns": 12950563,
+    "aa_spread_permille": 29,
+    "ab_ref_median_ns": 11351767,
+    "ab_opt_median_ns": 11780619,
+    "ab_gain_permille": 0,
+    "speedup_x1000": 963
+  },
+  "correctness": {
+    "work_units": 2000000,
+    "digest": 10211761356198449153,
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true
+  },
+  "gate": {
+    "name": "benchmarkGate",
+    "runs_at_least_11": true,
+    "error_count_zero": true,
+    "work_units_digest_matched": true,
+    "ab_gain_positive": false,
+    "ab_gain_at_least_double_aa_spread": false,
+    "passed": false
+  },
+  "evidence": {
+    "source": "benchmarks/results/LN-G8-01_bench_receipt.json",
+    "receipt": "BENCH-NUM-HOTPOLY-LNG801-001",
+    "base_commit": "e6feb61443199e0270ec257e7d761e482050bf81"
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/**",
+      "LeanNative/**"
+    ]
+  }
+}

@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G8-001",
   "title": "DagLand producer: algebraic and bitwise rules on i64 cones",
-  "status": "open",
+  "status": "done",
   "goal": "Extend the built-in untrusted DAG producer beyond the current eight rules (`cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`, `shift_mask_elim`, `band_lowmask`) with new algebraic/bitwise i64 rewrite rules, each landed only through `DagLand.landDagModule_refinesOn` with a `CtxFact` discharge and a refusing mutant.",
   "contract": {
     "statement": "For every landed sub-cone C -> C', `landDagModule_refinesOn` holds under the RefinesOn precondition and the CtxFact context, and uncovered/oversized candidates are returned unchanged (`landDagModule_none`, `landDagModule_not_admitted` stays true: sub-cone landing is RefinesOn only, not whole-module admission).",

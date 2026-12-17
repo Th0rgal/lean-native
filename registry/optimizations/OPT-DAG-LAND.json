@@ -4,7 +4,7 @@
   "name": "DagLand landing (untrusted DAG producer + pure-kernel RefinesOn landing)",
   "category": "landing_driver",
   "status": "landed",
-  "summary": "Lands an untrusted e-graph/DAG producer's candidate rewrite into LNIR0 (`landSubConesWith`, `landDagModule`, `backMap`) only through the kernel-checked `landDagModule_refinesOn` contract; rules covered by the built-in producer: `cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`, `shift_mask_elim`, `band_lowmask`. Sub-cone landing is `RefinesOn` only, not admitted whole-module (`landDagModule_not_admitted`).",
+  "summary": "Lands an untrusted e-graph or DAG producer's candidate rewrite into LNIR0 (`landSubConesWith`, `landDagModule`, `backMap`) only through the kernel-checked `landDagModule_refinesOn` contract; 17 rules covered by the built-in producer after `LN-G8-01` (#284, `e6feb614`): `cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`, `shift_mask_elim`, `band_lowmask`, `band_zero_lhs`, `sub_self`, `sub_zero`, `or_zero`, `or_idem`, `mul_one`, `shl_zero`, `lshr_zero`, and `add_assoc_const`. Sub-cone landing is `RefinesOn` only, not admitted whole-module (`landDagModule_not_admitted`).",
   "source": {
     "files": [
       "LeanNative/Transform/DagLand.lean",

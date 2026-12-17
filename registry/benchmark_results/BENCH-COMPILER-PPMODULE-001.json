@@ -1,0 +1,63 @@
+{
+  "schema": "lean-native.benchmark_result.v1",
+  "id": "BENCH-COMPILER-PPMODULE-001",
+  "workload": "WL-COMPILER-PPMODULE",
+  "candidate": "CAND-G8-002",
+  "optimizations": [
+    "OPT-LLVM-PP-FUSION"
+  ],
+  "protocol": {
+    "runs": 11,
+    "aa_pairs": 11,
+    "ab_pairs": 11,
+    "ab_order": "alternating (even rounds ref first, pinned CPU 0)",
+    "warmup_pairs": 1,
+    "command": "python3 benchmarks/run_pp_fusion_bench.py --runs 11 --out benchmarks/results/LN-G8-02_bench_receipt.json"
+  },
+  "environment": {
+    "lean": "4.36.0 (611c117bfaf7)",
+    "leanc": "clang 23.1.1",
+    "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor (x86_64)",
+    "kernel": "Linux 7.0.0-38-generic",
+    "base_commit": "8cf845a427aa9d15c68dede0b07644a40b7a67e6"
+  },
+  "metrics": {
+    "aa_ref1_median_ns": 751649678,
+    "aa_ref2_median_ns": 752887315,
+    "aa_spread_permille": 1,
+    "ab_ref_median_ns": 758905336,
+    "ab_opt_median_ns": 653672343,
+    "ab_gain_permille": 138,
+    "speedup_x1000": 1160
+  },
+  "correctness": {
+    "work_units": 1,
+    "digest": 1698413720013866096,
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true
+  },
+  "gate": {
+    "name": "benchmarkGate",
+    "runs_at_least_11": true,
+    "error_count_zero": true,
+    "work_units_digest_matched": true,
+    "ab_gain_positive": true,
+    "ab_gain_at_least_double_aa_spread": true,
+    "passed": true
+  },
+  "evidence": {
+    "source": "benchmarks/results/LN-G8-02_bench_receipt.json",
+    "receipt": "BENCH-COMPILER-PPMODULE-001",
+    "base_commit": "8cf845a427aa9d15c68dede0b07644a40b7a67e6"
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/**",
+      "LeanNative/**"
+    ]
+  }
+}

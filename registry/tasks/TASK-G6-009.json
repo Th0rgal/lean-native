@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G6-009",
   "title": "Static zero-database public performance and verification dashboard",
-  "status": "open",
+  "status": "done",
   "goal": "Build a deterministic, stdlib-only static HTML/SVG dashboard generator under site/** consuming versioned JSON evidence from observatory/evidence/verification_observatory.json, benchmarks/lab/results/*.json, and registry/** without creating a competing source of truth or hiding unverified/unmeasured states.",
   "contract": {
     "statement": "Every displayed metric, theorem count, capability cell, and candidate outcome links directly to its pinned git revision, hardware environment, and versioned repository JSON artifact; unverified, conditional, unsupported, and unmeasured states are rendered with distinct visual badges and never summed into composite percentages.",

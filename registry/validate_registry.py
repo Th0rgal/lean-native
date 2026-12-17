@@ -26,9 +26,8 @@ REGISTRY = Path(__file__).resolve().parent
 REPO_ROOT = REGISTRY.parent
 SCHEMA_DIR = REGISTRY / "schemas"
 ACTIVE_RESERVED_GLOBS = (
-    # Wave Next-2: AMDGPU + .hsaco ELF64 TV
+    # Wave Next-2: AMDGPU + .hsaco ELF64 TV (LLVMAst/** released after LN-G8-02 #286 merged at 8cf845a4)
     "LeanNative/AMDGPU/**",
-    "LeanNative/Backend/LLVMAst/**",
     "scripts/check_amdgpu_isa_sync.py",
     # Wave Next-3: Perceus .mono <-> .impure TV & 8-Byte <lean/lean.h> Shims
     "LeanNative/Semantics/MonoEval.lean",

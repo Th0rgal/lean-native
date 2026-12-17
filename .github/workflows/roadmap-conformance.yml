@@ -13,6 +13,7 @@ on:
       - runtime/**
       - verification/**
       - observatory/**
+      - site/**
       - LeanNative/CUDA/**
       - LeanNative/AMDGPU/**
       - LeanNative/Backend/RuntimeAbi.lean
@@ -73,3 +74,5 @@ jobs:
           python3 -B verification/continuity/report.py --require-l3 >/dev/null
           python3 -B observatory/collect_observatory.py --self-test
           python3 -B observatory/collect_observatory.py --check
+          python3 -B site/build_site.py --self-test
+          python3 -B site/build_site.py --check

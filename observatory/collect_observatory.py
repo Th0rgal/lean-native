@@ -41,6 +41,7 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -59,6 +60,7 @@ TOP_LEVEL_KEYS = [
     "schema_version",
     "git_revision",
     "continuity_tree_sha256",
+    "evidence_tree_sha256",
     "axiom_audit",
     "trusted_base",
     "coverage_dimensions",
@@ -272,6 +274,27 @@ def is_ancestor(candidate: str, descendant: str) -> bool:
         return True
     except subprocess.CalledProcessError:
         return False
+
+
+def compute_evidence_tree_sha256() -> str:
+    """Deterministic SHA-256 over all tracked paths and working-tree bytes outside observatory/ and site/."""
+    raw = subprocess.check_output(
+        ["git", "-C", str(REPO_ROOT), "ls-files", "-z", "--", ".", ":(exclude)observatory", ":(exclude)site"]
+    )
+    outer = hashlib.sha256()
+    for entry in sorted(p for p in raw.decode("utf-8").split("\0") if p):
+        target = REPO_ROOT / entry
+        if target.is_symlink():
+            kind = "symlink"
+            digest = hashlib.sha256(os.readlink(target).encode("utf-8")).hexdigest()
+        elif target.is_file():
+            kind = "file"
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        else:
+            kind = "missing"
+            digest = "0" * 64
+        outer.update(f"{kind}\0{entry}\0{digest}\n".encode("utf-8"))
+    return outer.hexdigest()
 
 
 def load_continuity():
@@ -1422,6 +1445,7 @@ def collect(revision: str | None = None, cont=None) -> dict:
         "schema_version": SCHEMA_VERSION,
         "git_revision": revision,
         "continuity_tree_sha256": cont.TREE,
+        "evidence_tree_sha256": compute_evidence_tree_sha256(),
         "axiom_audit": collect_axiom_audit(cont),
         "trusted_base": collect_trusted_base(cont),
         "coverage_dimensions": {
@@ -1686,10 +1710,13 @@ def render_readme(doc: dict) -> str:
     a("## Determinism and revision pinning")
     a("")
     a("Output is deterministic for a given working tree and HEAD (sorted JSON keys, no "
-      "timestamps). `git_revision` pins the observed revision; `--check` accepts a snapshot "
-      "whose recorded revision is an ancestor of HEAD only when no evidence path outside "
-      "`observatory/**` changed since that pin, so additive observatory commits keep the "
-      "committed snapshot checkable while any evidence change forces regeneration.")
+      "timestamps). `git_revision` pins the observed revision and `evidence_tree_sha256` "
+      "pins the SHA-256 over all tracked paths and bytes outside `observatory/**` and "
+      "`site/**`; `--check` accepts a snapshot whose recorded revision is an ancestor of "
+      "HEAD (or a pre-squash commit after a GitHub squash-merge) only when no evidence path "
+      "outside `observatory/**` and `site/**` changed (`evidence_tree_sha256` matches), so "
+      "additive observatory/site commits and squash-merges keep the committed snapshot "
+      "checkable while any evidence change forces regeneration.")
     a("")
     a("## Scope")
     a("")
@@ -1797,6 +1824,9 @@ def run_self_test(cont) -> tuple[bool, list[str]]:
     record("continuity_tree_pin",
            [] if doc["continuity_tree_sha256"] == cont.TREE and re.fullmatch(r"[0-9a-f]{64}", doc["continuity_tree_sha256"])
            else ["continuity_tree_sha256 does not match verification/continuity/report.py TREE"])
+    record("evidence_tree_pin",
+           [] if re.fullmatch(r"[0-9a-f]{64}", doc["evidence_tree_sha256"])
+           else ["evidence_tree_sha256 is not a 64-char lowercase hex sha256"])
 
     record("no_composite_stage_metrics", check_no_composite_metrics(doc))
 
@@ -2018,6 +2048,13 @@ def run_self_test(cont) -> tuple[bool, list[str]]:
     stripped_regions = [dict(r, evidence=[]) if r["id"] == "gpu-general-refineson" else dict(r) for r in regions]
     if not validate_unverified_regions(stripped_regions):
         neg_problems.append("validate_unverified_regions failed to reject empty evidence on gpu-general-refineson")
+    squash_pin = "f" * 40 if rev_now != "f" * 40 else "e" * 40
+    squash_ok_json = canonical_json(dict(doc, git_revision=squash_pin))
+    if not check_comparison(doc, squash_ok_json, rev_now)[0]:
+        neg_problems.append("check_comparison failed to accept squash-merged pin with identical evidence_tree_sha256")
+    squash_bad_tree_json = canonical_json(dict(doc, git_revision=squash_pin, evidence_tree_sha256="0" * 64))
+    if check_comparison(doc, squash_bad_tree_json, rev_now)[0]:
+        neg_problems.append("check_comparison failed to reject non-ancestor pin with mismatched evidence_tree_sha256")
     record("adversarial_negative_controls", neg_problems)
 
     return ok_all, results
@@ -2079,15 +2116,26 @@ def check_comparison(doc: dict, disk_text: str, revision: str) -> tuple[bool, li
             return False, [f"regenerated snapshot differs from disk in keys: {differing}"]
         return False, ["on-disk JSON is non-canonical or has modified types/keys relative to canonical regeneration"]
     if pinned != revision:
-        if not is_ancestor(pinned, revision):
-            problems.append(f"on-disk git_revision {pinned} is not an ancestor of HEAD {revision}")
-        else:
+        disk_ev_tree = disk.get("evidence_tree_sha256")
+        doc_ev_tree = doc.get("evidence_tree_sha256")
+        ev_tree_ok = (
+            isinstance(disk_ev_tree, str)
+            and bool(re.fullmatch(r"[0-9a-f]{64}", disk_ev_tree))
+            and disk_ev_tree == doc_ev_tree
+        )
+        if is_ancestor(pinned, revision):
             changed = git("diff", "--name-only", pinned, revision, "--", ".", ":(exclude)observatory", ":(exclude)site")
             if changed:
                 problems.append(
                     "evidence changed since the on-disk revision pin; regenerate with --write:\n"
                     + "\n".join(f"       {path}" for path in changed.splitlines()[:20])
                 )
+            elif not ev_tree_ok:
+                problems.append("working-tree evidence differs from on-disk evidence_tree_sha256; regenerate with --write")
+        elif not ev_tree_ok:
+            problems.append(
+                f"on-disk git_revision {pinned} is not an ancestor of HEAD {revision} and evidence_tree_sha256 does not match"
+            )
     return (len(problems) == 0), problems
 
 

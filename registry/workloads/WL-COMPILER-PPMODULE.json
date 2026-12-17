@@ -3,13 +3,13 @@
   "id": "WL-COMPILER-PPMODULE",
   "name": "LLVMAst.PP.ppModule printer round-trip workload",
   "domain": "compiler",
-  "status": "proposed",
-  "description": "LLVM AST pretty-printer `LeanNative.Backend.LLVMAst.PP.ppModule` (LLVMAst/PP.lean:430) over a fixed `LLVMModule` fixture, with the round-trip contract `parseModule (PP.ppModule m) = some m` for `WellFormed m` (`ModuleRoundtripProofs.ppModule_roundtrip`, line ~3645) and the fail-closed self-check in `LLVMLower.lean:985`. Correctness digest is the serialized round-trip module hash; timing compares an O(N) accumulator-fused `ppModule` candidate against the shipped printer.",
+  "status": "active",
+  "description": "LLVM AST pretty-printer `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:430`) over the deterministic 5000-function `LLVMModule` fixture in `benchmarks/PPModuleBench.lean` (50 render-and-digest rounds per invocation), with the round-trip contract `parseModule (PP.ppModule m) = some m` and `parseModule (ppModuleFast m) = some m` for `WellFormed m` (`ModuleRoundtripProofs.ppModuleFast_roundtrip`, line 3741) and the fail-closed self-check in `LLVMLower.lean:985`. Correctness digest is the 64-bit FNV-1a rendered-byte digest XOR-mixed across 50 rounds; timing compares `PP.ppModule` (rewritten via `@[csimp] ppModule_eq_fast` to `ppModuleFast`) against `PPModuleBench.ppModuleUnfusedRef`.",
   "inputs": {
-    "source": "LeanNative/Backend/LLVMAst/PP.lean",
-    "generator": "deterministic LLVMModule fixture built in Lean (e.g. SipMain / Wave3 emitters); no fixture binary is committed yet",
+    "source": "benchmarks/PPModuleBench.lean",
+    "generator": "deterministic 5000-function LLVMModule fixture in benchmarks/PPModuleBench.lean driven by benchmarks/run_pp_fusion_bench.py",
     "pinned": true,
-    "pinned_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d"
+    "pinned_revision": "8cf845a427aa9d15c68dede0b07644a40b7a67e6"
   },
   "protocol": {
     "warmup_runs": 1,
@@ -21,9 +21,9 @@
   },
   "correctness": {
     "work_units": 1,
-    "digest": 0,
+    "digest": 1698413720013866096,
     "error_count_must_be_zero": true,
-    "reference_kernel": "PP.ppModule (shipped) vs O(N) accumulator-fused candidate"
+    "reference_kernel": "PPModuleBench.ppModuleUnfusedRef (inline String.intercalate reference) vs PP.ppModule (@[csimp] ppModule_eq_fast -> ppModuleFast)"
   },
   "hardware_targets": [
     "x86_64"
@@ -45,13 +45,14 @@
     "prohibited": [
       "LeanNative/Backend/LLVMAst/PP.lean",
       "LeanNative/Backend/LLVMAst/Parse.lean",
-      "LeanNative/Proofs/LLVMAst/**"
+      "LeanNative/Proofs/LLVMAst/**",
+      "benchmarks/PPModuleBench.lean"
     ]
   },
   "reproduction": {
     "commands": [
-      "lake build LeanNative.Backend.LLVMAst.PP",
-      "lake env lean LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean"
+      "python3 benchmarks/run_pp_fusion_bench.py --runs 11 --out benchmarks/results/LN-G8-02_bench_receipt.json",
+      "lake build LeanNative.Backend.LLVMAst.PP"
     ]
   }
 }
