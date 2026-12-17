@@ -485,6 +485,8 @@ jobs:
           python3 scripts/check_lnsym_bridge_sync.py
           python3 scripts/check_sail_riscv_bridge_sync.py --self-test
           python3 scripts/check_sail_riscv_bridge_sync.py
+          python3 scripts/check_lachesis_bridge_sync.py --self-test
+          python3 scripts/check_lachesis_bridge_sync.py
 
   tier1-arm64:
     name: Tier-1 Native arm64 build (non-blocking)

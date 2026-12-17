@@ -71,4 +71,5 @@ import LeanNative.Proofs.Ingest.IngestUnfoldSim
 import LeanNative.Proofs.Continuity.IngestEmitContinuity
 import LeanNative.Proofs.Continuity.ObjInterproc
 import LeanNative.Proofs.Continuity.RuntimeShimLLVMProofs
+import LeanNative.CUDA.LachesisBridge
 import LeanNative.Proofs.AxiomAudit

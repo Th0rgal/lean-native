@@ -1,0 +1,11 @@
+name = "lachesis-bridge"
+defaultTargets = ["LachesisBridge"]
+
+[[require]]
+name = "Lachesis"
+git = "https://github.com/builtin-pb/lachesis.git"
+rev = "52a52d7825e892590faa7e020fa6247598e65591"
+subDir = "Lachesis"
+
+[[lean_lib]]
+name = "LachesisBridge"
