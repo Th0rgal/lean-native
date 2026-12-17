@@ -6,9 +6,10 @@ Every change to `lean-native` must preserve the kernel-verified boundary: **zero
 
 | What you need | Where to go |
 | --- | --- |
-| Available work | Check [contribution targets](ROADMAP.md) and [unassigned help-wanted issues](https://github.com/Th0rgal/lean-native/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22). Each issue should name the problem, a contact and one way to verify the result. |
-| Claimed work | Check [open PRs, including drafts](https://github.com/Th0rgal/lean-native/pulls) and the owner or claim comment on the issue. Claim a target by commenting on its issue with a branch or draft PR; a maintainer can assign the issue. |
-| Needs a maintainer decision | Use the existing [question queue](https://github.com/Th0rgal/lean-native/issues?q=is%3Aissue+is%3Aopen+label%3Aquestion). Link the PR, state the decision needed and identify who can make it. |
+| Available work | Check [contribution targets](ROADMAP.md), [`docs/AGENT_CONTRIBUTING.md`](docs/AGENT_CONTRIBUTING.md), and [unassigned help-wanted issues](https://github.com/lfglabs-dev/lean-native/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22help+wanted%22). Each issue or task names the contract, allowed paths, and one way to verify the result. |
+| Claimed work | Check [open PRs, including drafts](https://github.com/lfglabs-dev/lean-native/pulls) and the owner or claim comment on the issue. Claim a target by opening a draft PR or commenting on its issue. |
+| Needs a maintainer decision | Use the [question queue](https://github.com/lfglabs-dev/lean-native/issues?q=is%3Aissue+is%3Aopen+label%3Aquestion). Link the PR, state the decision needed, and identify who can make it. |
+| Program architecture & governance | Read [`docs/ROADMAP_V4.md`](docs/ROADMAP_V4.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/VERIFICATION.md`](docs/VERIFICATION.md), [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md), [`docs/OPTIMIZATION_RESEARCH.md`](docs/OPTIMIZATION_RESEARCH.md), and [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md). |
 
 GitHub applies PR triage labels automatically. For a fixture or measurement, give the reviewer the input, command and observed result. Changes to proof assumptions, acceptance criteria or trusted code follow the protected review lane below. Cite the commit reviewed; identify agent-assisted reviews when posting with a maintainer account.
 

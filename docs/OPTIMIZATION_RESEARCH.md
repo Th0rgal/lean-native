@@ -1,0 +1,75 @@
+# Autonomous Optimization Discovery, Evaluation & Registry Lifecycle (`G8`, `G9`)
+
+`lean-native` separates **creative optimization discovery** (untrusted) from **mathematical verification, empirical measurement, and governed promotion** (trusted/audited).
+
+---
+
+## 1. The Seven-Stage Optimization Lifecycle
+
+Every candidate optimization traverses seven explicit stages:
+
+```mermaid
+flowchart LR
+    S1["1. Observed Bottleneck\nProfiler / IR Diff / Census"]
+    S2["2. Frozen Research Task\nregistry/tasks/TASK-*.json"]
+    S3["3. Untrusted Candidate\nAgent / Human / Search"]
+    S4["4. Independent Semantic Check\nFastCheck + Kernel Proof / Gate"]
+    S5["5. Independent Benchmark\nN >= 11 A/A + A/B >= 2x Noise"]
+    S6["6. Governance Quorum\n3-Model Review + CI Gates"]
+    S7A["7a. Production Promotion\nMerged & Enabled"]
+    S7B["7b. Retained Research Result\nRejected / Documented in Registry"]
+
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6
+    S4 -->|"Fails FastCheck or Proof"| S7B
+    S5 -->|"Gain < 2x A/A Noise"| S7B
+    S6 -->|"Approved & Worth Complexity"| S7A
+    S6 -->|"Correct but Low ROI"| S7B
+```
+
+### Stage Invariants
+1. **No Self-Approval**: A candidate generator cannot edit its frozen semantic contract, weaken `AxiomAudit.lean`, relax `benchmarkGate`, or modify `turbo-lean.toml` acceptance thresholds.
+2. **Fast Refutation Before Expensive Proof (`FastCheck`)**: Scalar/cone candidates run `<1 ms` SplitMix64 + boundary + polytope differential sampling (`./.lake/build/bin/lean-native fast-check`) before spending benchmark or kernel-proof compute.
+3. **Separate Correctness from Profitability**:
+   - **Fast + Unproved**: Never promoted as verified.
+   - **Proved + Unprofitable (`ab_gain_permille < 2 * aa_spread_permille`)**: Recorded honestly in `registry/candidates/` as `rejected_retained` (preserving negative research knowledge without adding dead complexity to the default pass pipeline).
+   - **Proved + Reproducibly Profitable + Maintainable**: Promoted to production after passing CI and governance review, always behind a total fallback (`CertifiedGate.withFallback` or total pass proof).
+
+---
+
+## 2. Supported Optimization Families (`G2`)
+
+| Family | Verification Mechanism | Production Entry Point | Example |
+| :--- | :--- | :--- | :--- |
+| **`egraph_dag`** | `CongruenceDag` two-polarity (`eqExact`/`refines`) $O(\|E\|)$ trace checker + `landDagModule_refinesOn` (`0 bv_decide`) | `LeanNative/Transform/DagLand.lean` | `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `CtxFact` `band_lowmask` / `shift_mask_elim` (`LN-G8-01`). |
+| **`static_pass`** | Static `OmniEval` `RefinesOn` theorem composed into `optimizeModuleCore` | `LeanNative/Transform/{InlineCases,UnboxScalarTuple,PerceusReuse,WordPeephole}.lean` | Power-of-two mul/div/rem strength reduction, Perceus safe slot reuse (`LN-G2-03`). |
+| **`aipcc_guard`** | Reduced-product `Tnum x WrappedInterval x StridedCong` WTO post-fixpoint checker + `RefinesOn.guard_intro` | `LeanNative/Analysis/{AiPcc,AiPccJoin}.lean` | Redundant loop guard and shift-mask elimination across `jp`/`jmp`. |
+| **`simd_f2`** | Unit-basis & $\mathbb{F}_2$-linear / bilinear evaluation (`0 bv_decide`) | `LeanNative/Certs/F2Simd.lean` | Wide 128/256-bit byte permutes and carryless multiplies (`LN-G3-06`). |
+| **`csimp_replacement`** | Pure-kernel function equality `@fRef = @fOpt` (`only [propext, Classical.choice, Quot.sound]`) | `@[csimp]` or internal compiler helper fusion | `xxh64Slice_csimp` (`1.98x`), `JsonTape` SWAR (`1.38x`), `sdfRoundedRect16_csimp` (`1.61x`), `LLVMAst.PP` fusion (`LN-G8-02`). |
+
+---
+
+## 3. Transparent Task Prioritization Model (`G9`)
+
+Every task in `registry/tasks/*.json` (`lean-native.research_task.v1`) separates **unverified hypotheses** (`hypothesis_expected_impact`) from **measured results** (`measured_results`) and computes a deterministic priority score:
+
+$$\text{priority\_score} = \text{round}\!\left(\text{confidence} \times \left(3 \cdot P + 2 \cdot F + 2 \cdot V + 1.5 \cdot S + 1.5 \cdot M\right),\, 2\right)$$
+
+where each factor is scored on an explicit `1..5` scale:
+- $P$ (`measured_potential_1_5`): bottleneck share or upper-bound speedup from profiling / IR inspection.
+- $F$ (`workload_frequency_1_5`): how broadly the pattern recurs across real Lean workloads.
+- $V$ (`verification_tractability_1_5`): availability of an existing pure-kernel proof or certificate mechanism (`5` = plugs directly into `CongruenceDag` / `@eq` / `WordPeephole`).
+- $S$ (`implementation_simplicity_1_5`): inverse LOC / architectural surface (`5` = `< 150` LOC in 1–2 disjoint files).
+- $M$ (`maintenance_low_burden_1_5`): long-term maintenance cost (`5` = zero new IR constructors, zero TCB delta).
+- $\text{confidence} \in [0.0, 1.0]$: empirical grounding of the bottleneck (`>= 0.8` when backed by a measured baseline profile; `<= 0.5` for unprofiled hypotheses).
+
+---
+
+## 4. Inspecting & Validating the Registry
+
+```bash
+# Run schema, path-disjointness, priority-formula, and mutant self-tests
+python3 registry/validate_registry.py --self-test
+
+# Validate all committed optimizations, workloads, tasks, and candidate records
+python3 registry/validate_registry.py --check-index
+```
