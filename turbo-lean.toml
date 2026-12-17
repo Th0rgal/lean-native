@@ -32,7 +32,7 @@ test_modules = ["LeanNative.Tests.*", "LeanNativeTests"]
 [cache]
 url = "https://cas.lean.ci"
 auto_pull = true
-repo = "Th0rgal/lean-native"
+repo = "lfglabs-dev/lean-native"
 tag = "turbo-lean-cache"
 
 [verify]
