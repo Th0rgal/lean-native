@@ -36,6 +36,9 @@ Deterministic, fuel-bounded (zero `partial`) 1-to-1 lowering from upstream
 
 namespace LeanNative.IR.LCNFIngest
 
+/-- Nonempty fvar applications use lean_apply_1 through lean_apply_16. -/
+def maxApplyArity : Nat := 16
+
 open Lean
 open Lean.Compiler.LCNF
 open LeanNative.IR
@@ -609,7 +612,7 @@ def lowerImpureCode : Nat → IngestCtx → Lean.Compiler.LCNF.Code .impure → 
           let (k', ctx2) ← lowerImpureCode fuel ctx1 k
           .ok (.letOp dst dstTy .copy [fId] k', ctx2)
         else if dstTy != .obj then .error "closure application with an unboxed result"
-        else if args.size > 16 then .error "closure application beyond lean_apply_16 (lean_apply_m)"
+        else if args.size > maxApplyArity then .error "closure application beyond lean_apply_16 (lean_apply_m)"
         else
           let (argIds, ctx1, wrap) ← resolveArgs ctx args.toList
           let (dst, ctx2) := ctx1.allocVar letDecl.fvarId .obj

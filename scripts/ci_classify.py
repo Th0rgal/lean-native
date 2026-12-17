@@ -41,6 +41,7 @@ GLOBAL_OPTIN = {
 }
 
 BRIDGE_EXACT = {
+    "LeanNative/Semantics/ExprDenote.lean",
     "LeanNative/Backend/TargetIR.lean",
     "LeanNative/Backend/LLVMAst.lean",
     "LeanNative/IR/Types.lean",
@@ -225,6 +226,7 @@ def self_test(root: Path) -> None:
             {"optin_embedded": True, "bridges": True},
         ),
         (["LeanNative/Spec.lean"], {"bridges": True}),
+        (["LeanNative/Semantics/ExprDenote.lean"], {"bridges": True, "tier1": True}),
     ]
     for files, expect in cases:
         got = classify(files, "pull_request", graph)

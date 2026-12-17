@@ -1,0 +1,20 @@
+NOTICE: verification/lean4lean-bridge
+
+This package anchors the LeanNative kernel-denotation fragment to the upstream
+Lean type-checker soundness formalization:
+
+  digama0/lean4lean  https://github.com/digama0/lean4lean.git
+  pinned at commit   d0d21c1f65677ea6b6cbf302e3c5f4b5d55c1436
+  copyright          Lean4Lean contributors
+  license            Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+
+The mirrored slice in Lean4LeanBridge/MirroredModel.lean is reproduced verbatim from
+the root LeanNative repository (LeanNative/Semantics/ExprDenote.lean) and is
+synchronized byte-for-byte by scripts/check_lean4lean_bridge_sync.py.
+
+Transitive dependency: leanprover-community/batteries
+  https://github.com/leanprover-community/batteries  (Apache License, Version 2.0)
+  pinned at rev b4b25a3886a16daacaf6615c2eea7170a6e8f458 (v4.36.0)
+
+No upstream source file is copied into this package beyond the pinned Lake
+dependency in lakefile.toml / lake-manifest.json.

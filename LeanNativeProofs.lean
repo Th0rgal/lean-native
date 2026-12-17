@@ -72,4 +72,8 @@ import LeanNative.Proofs.Continuity.IngestEmitContinuity
 import LeanNative.Proofs.Continuity.ObjInterproc
 import LeanNative.Proofs.Continuity.RuntimeShimLLVMProofs
 import LeanNative.CUDA.LachesisBridge
+import LeanNative.Semantics.Wave4ClosureSpecs
+import LeanNative.Proofs.Lowering.ClosureApplyProofs
+import LeanNative.Semantics.MultiIsaReloc
+import LeanNative.Proofs.Continuity.MultiIsaCFGTV
 import LeanNative.Proofs.AxiomAudit
