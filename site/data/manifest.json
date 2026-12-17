@@ -98,7 +98,7 @@
     {
       "kind": "registry",
       "path": "registry/coverage/COV-G10-SCHEDULE.json",
-      "sha256": "4238d6df3be1fa5a289afdedcea0b97247d91b27e7e35922ca168d6405fa4d83"
+      "sha256": "5d7922bb3b05eca782d1f6e418e064bfa2d2be471e8a34e61f83320589c73a78"
     },
     {
       "kind": "registry",
@@ -118,7 +118,7 @@
     {
       "kind": "registry",
       "path": "registry/optimizations/OPT-DATAFLOW-PAR-REDUCE.json",
-      "sha256": "5b2ff9b1ee413a7540427d71b2d52822b2130da77551109872b6c76b029ef08e"
+      "sha256": "d9aefc807df4f9faeb56563448936bd151ce4f5184e76c275a57d8d0f846d120"
     },
     {
       "kind": "registry",
@@ -153,17 +153,17 @@
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G10-001.json",
-      "sha256": "d1afee147175121a3204b369b570e2bece121ec666c29a39a149d4598abd230e"
+      "sha256": "91f24c4d3e998f289206544ec94625547b388ce6a484d3d0fcbea3076354e78d"
     },
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G10-002.json",
-      "sha256": "7ddb848189059ca3cb893e556a473525f03ec16672fbb22ea9199c352f9dc818"
+      "sha256": "04ef92834cd049c7e8f4f65ab85e56f0154627324be07c3c80a717e3958038da"
     },
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G10-003.json",
-      "sha256": "f59781d7ef708acd028df7f819996cb9300967c688d3ee2b3039720a7044a9bf"
+      "sha256": "240766efb93626878c89f21100a042542bf295d9ff585138e0a04c13e6706a8f"
     },
     {
       "kind": "registry",
@@ -238,7 +238,7 @@
     {
       "kind": "registry",
       "path": "registry/workloads/WL-PAR-SUMSQ.json",
-      "sha256": "ec55234f503676072843f3be58883913101f76cacd299efb6d7fa8f5b4b5bbad"
+      "sha256": "0a10dd89197153a9fd7ac94cc4a4d83f81300460feedfaa5ac62942d853e3d60"
     },
     {
       "kind": "registry",

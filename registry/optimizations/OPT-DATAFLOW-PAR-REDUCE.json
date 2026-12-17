@@ -4,7 +4,7 @@
   "name": "Verified semantic dataflow with kernel-checked parallel reduction schedules",
   "category": "landing_driver",
   "status": "proposed",
-  "summary": "Extracts a pure Semantic Dataflow IR from unannotated pure Lean kernels (`LeanNative.Dataflow`) and lowers an untrusted `Schedule` (chunking, target backend, worker count) only through the kernel-proved `checkScheduleLegal` gate wrapped in `CertifiedGate.withFallback`. Reordering and chunking require explicit user-supplied `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts; non-associative operations such as `UInt64.sub` or `Float.add` without an `ApproxContract` are rejected. Sequential `LNIR0` remains the fail-closed fallback and `LNIR0.Code` stays fixed at 13 constructors.",
+  "summary": "Extracts a pure Semantic Dataflow IR from unannotated pure Lean kernels (`LeanNative.Dataflow`) and lowers an untrusted `Schedule` (chunking, target backend, worker count) only through the kernel-proved exact `checkScheduleLegal` gate wrapped in `CertifiedGate.withFallback`. Reordering and chunking require explicit user-supplied `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts; associativity suffices for ordered contiguous chunk reductions while commutativity is needed only for unordered or strided combines; non-associative operations such as `UInt64.sub` or IEEE-754 `Float.add` reassociation are rejected. Approximate legality (`checkApproxScheduleLegal` + `ApproxContract` + `ErrorRel`) is deferred beyond the initial exact slices. Sequential `LNIR0` remains the fail-closed fallback and `LNIR0.Code` stays fixed at 13 constructors.",
   "source": {
     "files": [
       "LeanNative/Transform/CertifiedGate.lean",
@@ -21,7 +21,7 @@
       {
         "symbol": "runPassWithReceipts",
         "file": "LeanNative/Transform/Pipeline.lean",
-        "line": 1
+        "line": 34
       }
     ]
   },
@@ -38,16 +38,16 @@
       "Classical.choice",
       "Quot.sound"
     ],
-    "notes": "Proposed contract, not yet landed. The listing anchors the existing untrusted-producer / kernel-checked-witness pattern this record reuses (`CertifiedGate.withFallback`, `runPassWithReceipts`); the target G10 theorem `LeanNative.Dataflow.eval_schedule : checkScheduleLegal df sched = true -> Dataflow.eval (execute df sched) = Dataflow.eval df` will be proved in `LeanNative/Proofs/Dataflow/ScheduleProofs.lean` when TASK-G10-002 lands and this record is re-anchored."
+    "notes": "Proposed contract, not yet landed. `pass_soundness` is `none` because no G10 theorem, checker, or receipt exists on `main` yet; `main_theorem`/`theorem_file`/`theorem_line` anchor the existing `LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn` whose untrusted-producer / kernel-checked-witness pattern this record reuses (`CertifiedGate.withFallback` at `LeanNative/Transform/CertifiedGate.lean:29`, `runPassWithReceipts` at `LeanNative/Transform/Pipeline.lean:34`). The proposed target G10 theorem is `LeanNative.Dataflow.checkedSound : Dataflow.execute df facts (checked df facts sched) = Dataflow.evalPlan df` (with exact `checkScheduleLegal df facts sched = true -> Dataflow.execute df facts sched = Dataflow.evalPlan df`), planned for `LeanNative/Proofs/Dataflow/ScheduleProofs.lean` when TASK-G10-002 lands; this record is then re-anchored to it."
   },
   "verification_level": {
-    "pass_soundness": "checker_sound",
+    "pass_soundness": "none",
     "continuity_level": "not_applicable",
-    "scope": "Proposed: kernel-checked schedule legality over an explicitly law-gated parser-free dataflow; extraction theorem `extract_refines` connects the dataflow back to `OmniEval` and sequential `LNIR0` remains the fallback. Until TASK-G10-001 is merged the default path is unchanged."
+    "scope": "Proposed: kernel-checked exact schedule legality over an explicitly law-gated parser-free dataflow; extraction semantic correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` connects the dataflow to the admitted source evaluation, and sequential `LNIR0` remains the fallback. No G10 theorem, checker, or receipt is landed yet; until TASK-G10-001 and TASK-G10-002 merge the default path is unchanged."
   },
   "trusted_base_delta": {
     "kind": "bounded_assumption",
-    "description": "The planner/cost model is untrusted and only the small `checkScheduleLegal` checker is trusted (pure Lean kernel). On the executed path the POSIX pthread worker pool and its release/acquire memory model in `runtime/lean_native_rt.c` are runtime TCB assumptions documented in docs/VERIFICATION.md; they are outside the pure-kernel schedule theorem."
+    "description": "Once landed: the planner/cost model is untrusted and only the small exact `checkScheduleLegal` checker is trusted (pure Lean kernel, `L2`). Compiler-owned `chunkBounds` (`q = n / W`, `r = n % W`), coverage, disjointness, single `init`, and the static scalar/disjoint-buffer restriction are pure-kernel `L2` obligations. Faithful C execution of compiler-emitted `[lo, hi)` bounds is a runtime implementation assumption (`L1` differential testing, no C-to-Lean refinement), and POSIX pthread create/join, atomic worker-team reservation serializing nested calls inline, and release/acquire publication are the runtime/OS TCB documented in `docs/VERIFICATION.md` and `TRUSTED.md`; they are outside the pure-kernel schedule theorem."
   },
   "expected_impact_hypothesis": {
     "statement": "Chunked parallel reductions over associative integer monoids scale wall time roughly inversely with worker count until memory bandwidth saturates, while reorderings of non-associative operations are rejected.",

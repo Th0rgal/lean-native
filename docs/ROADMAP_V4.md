@@ -2,7 +2,7 @@
 
 _Open, Formally Verified Optimizing Compiler & Autonomous Optimization Research Platform_
 
-- **Baseline revision**: `main` @ `44d5b59087017f31e78d27b225d2d3b8a8fe0808`
+- **Baseline revision**: `main` @ `e6feb61443199e0270ec257e7d761e482050bf81`
 - **Live dispatch & path-reservation board**: [`../ROADMAP.md`](../ROADMAP.md)
 - **Prior wave history (`v3`)**: [`ROADMAP_V3.md`](ROADMAP_V3.md)
 - **Semantic dataflow decision**: [`DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md)
@@ -32,7 +32,7 @@ An optimization candidate may originate from an AI agent, a human developer, an 
 
 We maintain a strict boundary between what is **demonstrated on `main` today** and what remains **open or planned**:
 
-| Capability Area | Demonstrated on `main` (`44d5b590`) | Long-Term Program Ambition (`v4`) |
+| Capability Area | Demonstrated on `main` (`e6feb614`) | Long-Term Program Ambition (`v4`) |
 | :--- | :--- | :--- |
 | **Frontend & Ingest** | 1-to-1 `.impure` `LCNFIngest` (`0 partial`), syntactic `IngestCert` uniqueness, `LCNFEval -> OmniEval -> EmitContinuity` on `inc64`, first-order `Lean.Expr` (`ExprDenote`) continuity on `SipRound` ([#268](https://github.com/lfglabs-dev/lean-native/pull/268), [#269](https://github.com/lfglabs-dev/lean-native/pull/269)). | General `lean4lean`-anchored `Expr -> .mono -> .impure` erasure & Perceus RC/closure verification across higher-order Lean programs; fail-closed CLI `IngestCert` gate. |
 | **Core IR & Default Passes** | 13-constructor `LNIR0.Code`, ~110-LOC `OmniEval`, 4 verified passes (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`), `AiPcc` reduced-product join-point PCC, `CongruenceDag` + `DagLand` e-graph landing (`0 bv_decide`, [#265](https://github.com/lfglabs-dev/lean-native/pull/265)). | Extensible multi-mechanism optimization framework (richer `CongruenceDag` rules, loop/allocation/RC optimizations, specialization, pass-ordering search) driven by real workload bottlenecks. |
@@ -56,6 +56,7 @@ All prior and merged workstreams map cleanly into `G1`–`G10` without discardin
 | **Wave Next-3: Perceus `.mono <-> .impure` + 8-Byte `lean.h` (`#280`)** | **Merged** (`bcaa0087`) | `G1` | Closed on `main`; `MonoEval` + `PerceusCert` + mutants, 8-byte `lean_object` header across `Obj*.lean` & parsed `coreRuntimeShimsLL`, `SLICE_INSTANCES['heap'] == 'L3'`. |
 | **Wave Next-4: Closures, `lean4lean` & Multi-ISA CFG TV (`#279`)** | **Merged** (`dac8937e`) | `G1`, `G3` | Closed on `main`; `pap`/`lean_apply` proofs, offline `check_lean4lean_bridge_sync.py`, `MultiIsaCFGTV` across `X86Machine`/`Arm64`/`RV32` + relocation/branch mutants. |
 | **Wave Next-5: Binary `SPIR-V`, Tiles & `@[gpu_kernel]` (`#283`)** | **Merged** (`efa609bd`) | `G3` | Closed on `main`; offline `check_spirv_grammar_sync.py`, `.spv` codec roundtrip + SIMT witness, exact-int tiles, non-vacuous lowered-artifact `@[gpu_kernel]` execution + backend mutants. |
+| **LN-G8-01: Certified `i64` Algebraic/Bitwise Rules (`#284`)** | **Merged** (`e6feb614`) | `G2`, `G8` | Closed on `main`; `CongruenceDag`/`DagLand` `i64` rewrite rules with `landDagModule_refinesOn` (`0 bv_decide`) and `N >= 11` benchmark receipt. |
 | **M1: Observatory (`#281`), Benchmark Lab (`#282`), Static Dashboard (`#285`)** | **Merged** (`8a2c03d0`, `ef79c7bf`, `dd402024`) | `G4`, `G5`, `G6` | Closed on `main`; `collect_observatory.py`, `benchmarks/lab/run_bench.py`, `site/build_site.py` pass `--self-test` and `--check`. |
 | **Branch `refinery/pp-fusion-68c5` (`a9e1037`)** | **Preserved** | `G2`, `G8`, `G9` | Registered as candidate/task `LN-G8-02` (`TASK-G8-002`): evaluate against `ppModule_roundtrip`, `Twins.lean`, and `N >= 11` compile-throughput benchmark before promotion. |
 | **Branch `refinery/veir-bridge-68c5` (`413dbe8`)** | **Preserved** | `G1`, `G2` | Audit against current `LLVMAst.Eval` (`#266` 7-field `.call`) and integrate if non-overlapping and premises connect to production lowering. |
@@ -111,7 +112,7 @@ Provide clean, production-connected extension points supporting multiple sound v
 4. **Wide-SIMD algebraic/basis certificates** (`F2Simd` unit-basis & $\mathbb{F}_2$-linear checks with `0 bv_decide`).
 5. **Reference-proved replacements** (`@[csimp]` equations and compiler internal fusion theorems such as `ppModule` accumulator fusion).
 6. **Pass & strategy compositions** (`optimizeModule_modRefinesOn_own`, certified DAG strategy composition [#262](https://github.com/lfglabs-dev/lean-native/pull/262)).
-7. **Checked dataflow schedules** (`LeanNative.Dataflow` + `checkScheduleLegal` + explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw`, Workstream `G10`).
+7. **Checked dataflow schedules** (`LeanNative.Dataflow` + exact `checkScheduleLegal` + explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw`, Workstream `G10`) *(proposed - G10)*.
 
 ### `G3`: Hardware Targets and Executed Artifact Verification
 Consolidate CPU (`x86-64`, `AArch64`, `RISC-V`, `LLVM`), GPU (`CUDA PTX`, `AMDGPU .hsaco`, `Apple Metal`, `SPIR-V .spv`), accelerator (`StableHLO TPU`), and freestanding MCU (`thumbv6m`, `thumbv8m.main`, `riscv32imac`) backends. Every target is tracked across 8 explicit assurance dimensions in [`VERIFICATION.md`](VERIFICATION.md) and `observatory/`: implemented lowering, compilation, simulator/interpreter execution, real hardware execution, differential testing, formal semantic evidence, binary/artifact validation, and remaining external assumptions.
@@ -135,7 +136,7 @@ Run untrusted bottleneck discovery, missed-rewrite analysis, and candidate gener
 Maintain `registry/` (`schemas/`, `tasks/`, `workloads/`, `optimizations/`, `candidates/`, `coverage/`, `validate_registry.py`) linking observed performance/verification gaps to prioritized tasks, separating unverified hypotheses from measured results, and preserving both promoted wins and rejected negative results.
 
 ### `G10`: Verified Semantic Dataflow, Automatic Parallelization and Hardware-Aware Execution Synthesis
-Separate **what** a pure kernel computes (a pure Semantic Dataflow IR `LeanNative.Dataflow` extracted from unannotated pure Lean `Expr`/`MonoCode`/`LNIR0` `jp`-loops before sequentialization), **how it is scheduled** (an untrusted `Schedule` + `HardwareProfile` cost model checked by the kernel-proved `checkScheduleLegal` gate via `CertifiedGate.withFallback`, governed by explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts so non-associative operations such as `UInt64.sub` or `Float.add` without an explicit `ApproxContract` are rejected), and **how it is executed** (`lean-native`-owned chunk partitioning, a bounded POSIX `pthread` worker pool in `runtime/lean_native_rt.c` preventing nested oversubscription, and multi-target lowering to sequential `LNIR0`, SIMD `F2Simd`/`SimdChoose`, multicore CPU, and `@[gpu_kernel]` backends while keeping `LNIR0.Code` fixed at 13 constructors). See [`ADR-0004`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md) and [`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md).
+Separate **what** a pure kernel computes (a pure Semantic Dataflow IR `LeanNative.Dataflow` extracted from unannotated pure Lean `Expr`/`MonoCode`/`LNIR0` `jp`-loops before sequentialization), **how it is scheduled** (an untrusted `Schedule` + `HardwareProfile` cost model checked by the kernel-proved `checkScheduleLegal` gate via `CertifiedGate.withFallback`, governed by explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts so non-associative operations such as `UInt64.sub` or IEEE-754 `Float.add` reassociation are rejected by exact `checkScheduleLegal`, with approximate legality via `checkApproxScheduleLegal` + `ApproxContract` + `ErrorRel` deferred beyond the initial exact slices), and **how it is executed** (`lean-native`-owned chunk partitioning, a bounded POSIX `pthread` worker pool in `runtime/lean_native_rt.c` preventing nested oversubscription, and multi-target lowering to sequential `LNIR0`, SIMD `F2Simd`/`SimdChoose`, multicore CPU, and `@[gpu_kernel]` backends while keeping `LNIR0.Code` fixed at 13 constructors). See [`ADR-0004`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md) and [`OPTIMIZATION_RESEARCH.md`](OPTIMIZATION_RESEARCH.md).
 
 ---
 

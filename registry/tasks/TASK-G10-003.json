@@ -3,10 +3,10 @@
   "id": "TASK-G10-003",
   "title": "Compiler-owned chunk execution and bounded pthread worker pool",
   "status": "blocked",
-  "goal": "Execute legal chunked schedules through compiler-owned chunk partitioning and a bounded POSIX pthread worker pool in `runtime/lean_native_rt.c` that prevents nested oversubscription (a worker never spawns a nested pool; nested regions serialize on the current worker) and keeps shared mutable Lean heap objects from crossing chunk boundaries. Document the pthread memory model as a runtime TCB assumption in `docs/VERIFICATION.md`. Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
+  "goal": "Track B target (touching `[verify] protected_paths` `runtime/**` and `TRUSTED.md`, requiring a `### Spec Brief` and three-model governance review). Execute legal chunked schedules through compiler-owned chunk partitioning and a bounded POSIX pthread worker pool in `runtime/lean_native_rt.c` that prevents nested oversubscription via atomic worker-team reservation (a worker never spawns a nested pool; nested regions serialize inline on the current worker) and keeps shared mutable Lean heap objects from crossing chunk boundaries. Faithfully execute the compiler-emitted `[lo, hi)` bounds into disjoint per-worker slots under release/acquire publication. Document the pthread/OS memory model and the trustworthy C execution of compiler-emitted bounds as runtime TCB assumptions in `docs/VERIFICATION.md` and `TRUSTED.md`. Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
   "contract": {
-    "statement": "For a legal schedule, chunk bounds are emitted by the compiler rather than the planner, independent chunks run on the bounded pool with release/acquire publication of results, nested parallel regions serialize on the current worker, and the computed work_units/digest equal the sequential `LNIR0` result. The pool and memory model remain outside the pure-kernel theorem.",
-    "frozen_revision": "44d5b59087017f31e78d27b225d2d3b8a8fe0808",
+    "statement": "Four-row trust boundary: (1) compiler-owned pure-kernel obligations `L2`: `chunkBounds` construction (`q = n / W`, `r = n % W`), complete ordered coverage, pairwise disjointness, single `init` application, dependency legality, and static scalar/disjoint-buffer restriction excluding shared mutable `HeapObj` captures across parallel workers; (2) runtime implementation assumption `L1` differential testing: faithful C execution of compiler-emitted `[lo, hi)` bounds into disjoint per-worker slots without C-to-Lean formal refinement; (3) runtime/OS TCB: POSIX `pthread` create/join, atomic worker-team reservation serializing nested calls inline, and release/acquire publication; (4) fail-closed sequential `LNIR0` when the pool cannot start or a schedule is rejected. The computed `work_units`/`digest` must equal the sequential reference on the compiler-owned `WL-PAR-SUMSQ` (`n = 4194304`, digest `6148905895144194048`).",
+    "frozen_revision": "e6feb61443199e0270ec257e7d761e482050bf81",
     "contract_ceiling": "L1"
   },
   "target_optimizations": [
@@ -26,6 +26,7 @@
   },
   "allowed_paths": [
     "runtime/lean_native_rt.c",
+    "TRUSTED.md",
     "LeanNative/Driver/Parallel*.lean",
     "LeanNative/Tests/ParallelPool*",
     "docs/VERIFICATION.md"
@@ -39,9 +40,10 @@
   ],
   "rejection_tests": [
     "a nested parallel region on the same worker does not spawn a second pool and produces the sequential result",
-    "a mutant chunk bound that overlaps a neighbour fails the disjointness check before dispatch",
+    "a mutant chunk bound that overlaps a neighbour fails the pairwise-disjointness check before dispatch",
     "a program with `W = 0` or `W > hardware_concurrency` falls back to sequential execution",
-    "a test with a shared mutable Lean heap object across chunks is rejected before launch"
+    "a test with a shared mutable Lean heap object capture across chunks is rejected before launch by the static scalar/disjoint-buffer restriction",
+    "a mutant C worker that reorders slot publication after join fails the `L1` differential test"
   ],
   "fallback": "when the pool cannot start or the schedule is rejected, execution runs the sequential `LNIR0` chunk-0 path on the calling thread with the same output digest.",
   "reproduction": {
@@ -53,10 +55,11 @@
   "independent_consumer_check": "a consumer builds `WL-PAR-SUMSQ` through `lean-native build-exe` and observes identical work_units/digest across `W = 1, 2, 4, 8, 16` and on the sequential fallback",
   "acceptance": {
     "criteria": [
-      "pool is bounded and never spawns nested pools",
-      "chunk bounds are emitted by the compiler and disjointness is checked",
-      "docs/VERIFICATION.md records the pthread/OS memory-model and shared-heap trust boundary"
+      "pool is bounded and never spawns nested pools (atomic worker-team reservation serializes nested calls inline)",
+      "`chunkBounds` (`q = n / W`, `r = n % W`) construction, complete ordered coverage, pairwise disjointness, single `init`, and the static scalar/disjoint-buffer restriction are compiler-owned pure-kernel `L2` obligations; C execution of the emitted bounds is an `L1` differential-testing assumption with no C-to-Lean refinement",
+      "`docs/VERIFICATION.md` and `TRUSTED.md` record the POSIX pthread/OS memory-model, atomic worker-team reservation, and shared-heap trust boundary",
+      "`### Spec Brief` included and three-model governance review passed for `[verify] protected_paths` changes"
     ],
-    "benchmark_protocol": "on `WL-PAR-SUMSQ`, `N >= 11` interleaved A/A and A/B pairs for each `W = 1..16` and each input size, `error_count = 0`, matching work_units/digest, `ab_gain_permille > 0` and `>= 2 * aa_spread_permille` versus the best smaller `W` where claimed; report runtime, compile time, memory, and `W` separately"
+    "benchmark_protocol": "on `WL-PAR-SUMSQ` (`n = 4194304`, `work_units = 4194304`, exact digest `6148905895144194048`), `N >= 11` interleaved A/A and A/B pairs for each `W = 1..16` and each input size in the scaling sweep `n in {1024, 65536, 4194304, 100000000}`, `error_count = 0`, matching work_units/digest, `ab_gain_permille > 0` and `>= 2 * aa_spread_permille` versus the best smaller `W` where claimed; report runtime, compile time, memory, and `W` separately"
   }
 }
