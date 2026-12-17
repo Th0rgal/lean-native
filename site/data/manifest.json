@@ -1,0 +1,248 @@
+{
+  "artifacts": [
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-CODEC-JSONTAPE.csimp-stock.json",
+      "sha256": "7c7dfc0a6f5a1bfa0bdca40a4163868f4a0a3adcfc2026fb629d4edbcd4c5561"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-CRYPTO-SIPROUND.backend-hybrid.json",
+      "sha256": "6d080630a68505b722fd5cca4f8f1de245bf99aed45134eaf566d01dee90ca63"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-CRYPTO-SIPROUND.backend-lnir.json",
+      "sha256": "b2ff5922c78c8ab3431be21c4c3c4814446b45592b710dabaf78f62b9e69aacf"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-CRYPTO-SIPROUND.optimize-pipeline.json",
+      "sha256": "a57b79b3807c597b53841cf527ba37cd6114b621bab3f5bc1d4c50b3e8494c57"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-HASH-XXH64.csimp-stock.json",
+      "sha256": "e791575e79bf5b1c4e3a1cb243dca96dcb8baabbd0ee6492cd06accb00294218"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-NUM-HOTPOLY.backend-hybrid.json",
+      "sha256": "d121eaca05a10430de2f1f0ec2d8e6921fdd1fe4ab28608d5efe6e56d5389703"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-NUM-HOTPOLY.backend-lnir.json",
+      "sha256": "7450d5c409b4c56972ffd0652f8e012470728e95cde8aa9e995aa9d0bef9af69"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-NUM-HOTPOLY.optimize-pipeline.json",
+      "sha256": "013805046aa8ebda2f4c5e7529bbaf3fbd87d4d2d0059959562ec7b78add9c3d"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/WL-UI-SDF.csimp-stock.json",
+      "sha256": "a67277f348b2cf3874f4ae18d3d1de99e0c150b0a45b668d7f01eeccbc4ac2f6"
+    },
+    {
+      "kind": "benchmark",
+      "path": "benchmarks/lab/results/baseline.json",
+      "sha256": "a980595d372b25a6a56e0f8f345431eb0e366e4d89e9138ac3ede3be07597d0d"
+    },
+    {
+      "kind": "observatory",
+      "path": "observatory/evidence/verification_observatory.json",
+      "sha256": "2978362fa05ef1f00a3eb2d8617793d0c5d87b599010b88aeacf35ebab7699eb"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/benchmark_results/BENCH-CODEC-JSONTAPE-001.json",
+      "sha256": "2093ee90e3ec8a289a8547efaa88293e00d5829d86323e90dcde1f0714ccec81"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/benchmark_results/BENCH-HASH-XXH64-001.json",
+      "sha256": "a9d0b00b82719f86fa62257d8f3643034f16d9288dc5ad1104605ccebf0ef4dc"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/benchmark_results/BENCH-UI-SDF-001.json",
+      "sha256": "e0ee9608ad6a593e4fe2984f0d030300fdb5ebef9e5488ee6b09200183c4a755"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/candidates/CAND-HIST-HOTPOLY-DEFAULT-001.json",
+      "sha256": "ee5423e66eff8fceac028aeee18185aebae03a0b9bb21ad45bb96120c13b1d53"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/candidates/CAND-HIST-JSONTAPE-CSIMP-001.json",
+      "sha256": "2ecccc1823a0238ad653602042371bbb55aad815a91301cf0c5354dd0cffd03f"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/candidates/CAND-HIST-SDF-CSIMP-001.json",
+      "sha256": "f8c3402321b190cfe3c56dd1d8ac13a2574318f9fc046bf54a289934617c7e53"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/candidates/CAND-HIST-XXH64-CSIMP-001.json",
+      "sha256": "1a9336a5736be3bd66f462f2c7db948b2fc7d1e442d6f7807b3e90f3902e150c"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/coverage/COV-CONTINUITY-V3-LINUX-X86-64.json",
+      "sha256": "a03740c7ed9fa8c7c5e7bfe491b3a91baaf3bac942337644cfea9e4e00ce4cb4"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-AIPCC-GUARD.json",
+      "sha256": "a804f1ce03154d1c48314a261f908e830b5191e0d2db295e61b39e0c6a0f47d3"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-CSIMP-DOGFOOD.json",
+      "sha256": "1b0f2ab3a149f5e8ad0aa8cc939d972f3ec9ebbd4243a29770cb3624f55b485a"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-DAG-LAND.json",
+      "sha256": "b1e400ecaac480a2bb7aafd6694df6ad93d1a3eea180f46c78aea0d055e33473"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-PASS-INLINECASES.json",
+      "sha256": "fad6a5c033657eeeb05f6422fa41241fe020a14ec79fb72e7f6a81fd73b67985"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-PASS-PERCEUSREUSE.json",
+      "sha256": "6178a4bfa3df47a29c83ee65e2a36e2f2cdfed99a8e152be15a1c5af8acfd82d"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-PASS-UNBOXTUPLE.json",
+      "sha256": "344aac9658e78d9e646c811b3b3e2663b55eec1f7ffbd1b90832d84257afc0d3"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-PASS-WORDPEEPHOLE.json",
+      "sha256": "d251c208713d9c52165e06d7b00ca87763f733b59f946ffaa1c1e36baf2bb474"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G1-004.json",
+      "sha256": "df6671a104c548756de63aa22800dbf0d9672b87e8f0c7f7b4042ec6395be4c3"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G1-005.json",
+      "sha256": "34271a872ea0e7eb3bf521d10f500fcdc6ebd24c65b304e717c6cd986584f0f8"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G2-003.json",
+      "sha256": "46f311ffa2693bb15fb4da28447823952600a32e9517e18df901690b59734a63"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G3-006.json",
+      "sha256": "14013aec9d6fe685784006fdef209e7952e842f69ce1180ac50c8d000041d21d"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G4-007.json",
+      "sha256": "17781108b758bdc77a407af80da4043d2e7ffcf55865da54c3bd8616d9aa0972"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G5-008.json",
+      "sha256": "0005b1fdf3fd1efab383faf4ebc5b480019d59a3a512a8559b2c197bede77bac"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G6-009.json",
+      "sha256": "710fb47db40e3fe03e0ede7e90dba6cf683f750bf98a3df20f47b75443d3e983"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G8-001.json",
+      "sha256": "0b13dcd1fa2685f840389c5a3241df0df60697ee98312ac558a93e944731ce17"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/tasks/TASK-G8-002.json",
+      "sha256": "7115616652e85dded4182cdb7fe3af91632c2b417780af8e7af9a7cf9d3f0348"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/workloads/WL-CODEC-JSONTAPE.json",
+      "sha256": "b013539c1603919a2c2c542ddb9cbef0cb3f736bbfd884f8c95ecd4a99d83ba4"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/workloads/WL-COMPILER-PPMODULE.json",
+      "sha256": "96eb32a46e2b790ff3282e0ee6d22666d36b841a71b7622aead5cdb02c548d7b"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/workloads/WL-CRYPTO-SIPROUND.json",
+      "sha256": "35c22b6adc058bb11f93565501edeb869ddc141913b2d721808f5b3777eed95c"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/workloads/WL-HASH-XXH64.json",
+      "sha256": "a802ef3640713056da43e91e2aedb31ea87405ca5332c2f0d28559520a7cb119"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/workloads/WL-NUM-HOTPOLY.json",
+      "sha256": "1fa22685195864fa233ecb63e20c3c8369ec054eec55c31e9643a8d84a175826"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/workloads/WL-UI-SDF.json",
+      "sha256": "1dcf10966db3bb1e47e19414a57c78bc364aa6deb50347a42ea7e185587df075"
+    }
+  ],
+  "generator": "site/build_site.py",
+  "honesty": {
+    "clock_fields": "none (deterministic)",
+    "composite_scores": "forbidden",
+    "external_assets": "none",
+    "unverified_regions_projected": "all"
+  },
+  "missing_optional": [],
+  "outputs": {
+    "index": "index.html",
+    "manifest": "data/manifest.json",
+    "readme": "README.md",
+    "style": "assets/style.css"
+  },
+  "pins": {
+    "benchmark_git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "benchmark_harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+    "benchmark_workloads_file": "benchmarks/lab/workloads.json",
+    "continuity_tree_sha256": "af9311a9b18295b9f9331e5444002a7941b3a03c5cb9c798b2470fe986431ead",
+    "measured_revision": "e740212c132bf9470a91af21c962da5a64a40cfe",
+    "observatory_git_revision": "e740212c132bf9470a91af21c962da5a64a40cfe",
+    "observatory_schema_version": "lean-native.verification_coverage.v1"
+  },
+  "schema": "lean-native.site_bundle.v1",
+  "state": "generated",
+  "unverified_regions": [
+    "clang-outside-elf-tv-cone",
+    "cuda-no-device-execution",
+    "diverging-and-stuck-runs",
+    "float-float32-not-native",
+    "general-expr-to-lcnf",
+    "gpu-general-refineson",
+    "metal-paravirtual-device-only",
+    "metal-tpu-embedded-outside-audit",
+    "multithreaded-mrc-negative",
+    "stock-emitc-io-harness",
+    "wave3-dogfood-outside-audit",
+    "wave4-isa-lowering-not-started"
+  ]
+}
