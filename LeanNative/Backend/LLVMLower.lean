@@ -627,6 +627,7 @@ def lowerGuardCond (st : LowerState) : GuardCond → Option (Operand × List LLV
 def emitCtorInitSeq (st : LowerState) (slotOp? : Option Operand) (dstReg : RegName) (tag : Nat)
     (objs : List VarId) (scalars : List (VarId × ScalarTy)) : Option (List LLVMInstr × LowerState) := do
   if tag ≥ 245 then none
+  else if objs.length ≥ 256 then none
   else
     let objOps ← objs.mapM fun v => do
       let (ty, op) ← st.lookupVar? v

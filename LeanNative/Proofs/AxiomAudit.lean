@@ -174,6 +174,8 @@ import LeanNative.Proofs.Ingest.IngestRelLCNF
 import LeanNative.Proofs.Ingest.IngestRelParams
 import LeanNative.Proofs.Ingest.IngestUnfoldSim
 import LeanNative.Proofs.Continuity.ObjInterproc
+import LeanNative.Proofs.Continuity.ParsedObjRuntime
+import LeanNative.Proofs.Lowering.PerceusCertProofs
 import LeanNative.Proofs.Continuity.RuntimeShimLLVMProofs
 import LeanNative.Semantics.Wave4ClosureSpecs
 import LeanNative.Proofs.Lowering.ClosureApplyProofs
@@ -1997,6 +1999,33 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.sipRoundV1Boxed_pipeline_bytemem_correct
   , ``LeanNative.Proofs.Continuity.sipRoundV1Boxed_emitted_llvm_bytemem_correct
   , ``LeanNative.Proofs.Continuity.coreRuntimeShimsLL_parses
+  , ``LeanNative.Proofs.Continuity.parsed_obj_shims
+  , ``LeanNative.Proofs.Continuity.sipRoundBoxed_parsed_runtime
+  , ``LeanNative.Proofs.Lowering.ObjRel.allocMemS_below
+  , ``LeanNative.Proofs.Lowering.ObjRel.hdrWord_toNat
+  , ``LeanNative.Proofs.Lowering.ObjRel.hdrRc_hdrWord
+  , ``LeanNative.Proofs.Lowering.ObjRel.hdrOther_hdrWord
+  , ``LeanNative.Proofs.Lowering.ObjRel.hdrTag_hdrWord
+  , ``LeanNative.Proofs.Lowering.ObjRel.hdrMid_hdrWord
+  , ``LeanNative.Proofs.Lowering.ObjRel.heapMem_field
+  , ``LeanNative.Proofs.Lowering.ObjRel.heapMem_hdr
+  , ``LeanNative.Proofs.Lowering.ObjRel.heapMem_setRc
+  , ``LeanNative.Proofs.Lowering.ObjRel.memDecAux_free
+  , ``LeanNative.Proofs.Lowering.ObjRel.toNat_ptr_bounds
+  , ``LeanNative.Proofs.Lowering.ObjRel.emitCtorInitSeq_st
+  , ``LeanNative.Proofs.Lowering.ObjRel.emitCtorInitSeq_shape
+  , ``LeanNative.Proofs.Lowering.ObjRel.rtOracleC_objShims
+  , ``LeanNative.Proofs.Lowering.ObjRel.swz_end_to_end
+  , ``LeanNative.Proofs.Lowering.perceusCert_sound
+  , ``LeanNative.Proofs.Lowering.replay_liveWeight_le_rc
+  , ``LeanNative.Proofs.Lowering.replay_countPtr_le_rc
+  , ``LeanNative.Proofs.Lowering.PerceusExamples.exclusive_reuses
+  , ``LeanNative.Proofs.Lowering.PerceusExamples.shared_allocates
+  , ``LeanNative.Proofs.Lowering.PerceusExamples.fresh_allocates
+  , ``LeanNative.Proofs.Lowering.PerceusExamples.box_roundtrip
+  , ``LeanNative.Proofs.Lowering.PerceusExamples.use_after_dec_rejected
+  , ``LeanNative.Proofs.Lowering.PerceusExamples.aliased_reset_rejected
+  , ``LeanNative.Proofs.Lowering.PerceusExamples.wrong_unbox_rejected
   , ``LeanNative.Proofs.Continuity.unmaskedExclusiveMutantLL_parses
   , ``LeanNative.Proofs.Continuity.rt_llvm_box_unbox_uint32_roundtrip
   , ``LeanNative.Proofs.Continuity.rt_llvm_box_unbox_uint64_roundtrip

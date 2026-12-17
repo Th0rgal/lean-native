@@ -5,7 +5,7 @@ import LeanNative.Proofs.Lowering.LowerValue
 # Track B (object lowering 9/n): scalar-field region and the scalar `ctor_get` clause
 
 `HeapMem` (#182) covers each cell's `rc` word, length word and object fields
-(`objSize o = 16 + 8·|objs|`). Constructor **scalar** fields follow the object fields:
+(`objSize o = 8 + 8·|objs|`). Constructor **scalar** fields follow the object fields:
 `lean_native_rt_ctor_get_uintN(x, off)` reads at byte offset `off` from the start of the fields, with
 `off ≥ 8·|objs|`.
 
@@ -61,7 +61,7 @@ def ScalarsAt (σ : ByteMem) : Nat → List (ScalarTy × BitVec 64) → Prop
 def HeapMemS (φ : AddrMap) (h : Heap) (σ : ByteMem) : Prop :=
   HeapMem φ h σ ∧
   (∀ a o, h.lookup? a = some o → φ a + objSizeS o < 2 ^ 63 ∧ φ a + objSizeS o ≤ σ.nextAlloc ∧
-      ScalarsAt σ (φ a + 16 + 8 * o.objs.length) o.scalars) ∧
+      ScalarsAt σ (φ a + 8 + 8 * o.objs.length) o.scalars) ∧
   (∀ a b oa ob, h.lookup? a = some oa → h.lookup? b = some ob → a ≠ b →
       rangesDisjoint (φ a) (objSizeS oa) (φ b) (objSizeS ob) = true)
 
@@ -138,17 +138,17 @@ def scGet? : String → Option (IntWidth × Nat)
   | "lean_native_rt_ctor_get_uint64" => some (.i64, 8)
   | _ => none
 
-/-- Model of a scalar get: read `k` bytes at `p + 16 + off`. -/
+/-- Model of a scalar get: read `k` bytes at `p + 8 + off`. -/
 def getSc (w : IntWidth) (k : Nat) (args : List LLVMVal) (σ : ByteMem) : Option ExtResult :=
   match args with
   | [.ptr p, .bits .i32 off] =>
-    (decodeLE (σ.readBytesAt (p.toNat + 16 + off.toNat) k)).map
+    (decodeLE (σ.readBytesAt (p.toNat + 8 + off.toNat) k)).map
       fun x => { dst := some (.bits w (BitVec.ofNat w.bits x)), mem := σ }
   | _ => none
 
 theorem getSc_eq (w : IntWidth) (k : Nat) (p : BitVec 64) (off : Nat) (σ : ByteMem) :
     getSc w k [.ptr p, .bits .i32 (BitVec.ofNat 32 off)] σ =
-      (decodeLE (σ.readBytesAt (p.toNat + 16 + (BitVec.ofNat 32 off).toNat) k)).map
+      (decodeLE (σ.readBytesAt (p.toNat + 8 + (BitVec.ofNat 32 off).toNat) k)).map
         fun x => { dst := some (.bits w (BitVec.ofNat w.bits x)), mem := σ } := rfl
 
 /-- `rtOracle` plus the scalar get shims. -/
@@ -184,7 +184,7 @@ theorem rtOracleS_shimSGet : ShimSGet rtOracleS := by
   obtain ⟨hsg, rfl, hpow⟩ := shim_info hsh
   obtain ⟨-, -, hS⟩ := H.2.1 a o hl
   obtain ⟨bv, rfl, hrd⟩ := scalarsAt_lookup _ _ _ s r hS hr
-  have haddr : φ a + 16 + off = φ a + 16 + 8 * o.objs.length + (off - o.objs.length * 8) := by omega
+  have haddr : φ a + 8 + off = φ a + 8 + 8 * o.objs.length + (off - o.objs.length * 8) := by omega
   refine ⟨_, ?_, rfl, rfl⟩
   show (match scGet? sym with
     | some (w, k) => getSc w k _ σ

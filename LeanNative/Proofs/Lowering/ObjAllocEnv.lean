@@ -48,7 +48,9 @@ theorem emitCtorInitSeq_st {st : LowerState} {d : RegName} {tag : Nat} {objs : L
     (h : emitCtorInitSeq st none d tag objs scs = some (ins, st')) : SameVars st' st := by
   by_cases ht : tag ≥ 245
   · simp [emitCtorInitSeq, ht] at h
-  simp only [emitCtorInitSeq, ht, ite_false, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  by_cases hlen : objs.length ≥ 256
+  · simp [emitCtorInitSeq, ht, hlen] at h
+  simp only [emitCtorInitSeq, ht, hlen, ite_false, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨objOps, -, scR, -, ⟨ai, st1⟩, hai, r1, hr1, r2, hr2, h⟩ := h
   simp only [Option.some.injEq, Prod.mk.injEq] at h
   obtain ⟨-, rfl⟩ := h
@@ -152,7 +154,7 @@ theorem alloc_env_step {oracle : Oracle} (hA : ShimAllocS oracle) (hC : ShimCSet
     (he : emitCtorInitSeq (st.freshVarReg dst).2 none (varReg dst st.nextTmp) tag objs scs = some (ins, st1))
     (HS : HeapMemS φ h σ.mem) (hPB : PtrsBelow h)
     (hov : objs.mapM env.lookup? = some objVals) (hsv : scs.mapM (scPair env) = some scPairs)
-    (hroom : σ.mem.nextAlloc + 24 + 8 * objs.length + scBytes scPairs < 2 ^ 63)
+    (hroom : σ.mem.nextAlloc + 16 + 8 * objs.length + scBytes scPairs < 2 ^ 63)
     (hsz : objs.length * 8 + scBytes scPairs < 2 ^ 31)
     (hal : heapAlloc h tag objVals scPairs = some (v, h')) :
     ∃ σ' φ', execInstrsBy (RC oracle mod_ k) σ ins = .inr σ' ∧ HeapMemS φ' h' σ'.mem ∧ PtrsBelow h' ∧

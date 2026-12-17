@@ -70,6 +70,8 @@ import LeanNative.Proofs.Ingest.IngestRelParams
 import LeanNative.Proofs.Ingest.IngestUnfoldSim
 import LeanNative.Proofs.Continuity.IngestEmitContinuity
 import LeanNative.Proofs.Continuity.ObjInterproc
+import LeanNative.Proofs.Continuity.ParsedObjRuntime
+import LeanNative.Proofs.Lowering.PerceusCertProofs
 import LeanNative.Proofs.Continuity.RuntimeShimLLVMProofs
 import LeanNative.CUDA.LachesisBridge
 import LeanNative.Semantics.Wave4ClosureSpecs

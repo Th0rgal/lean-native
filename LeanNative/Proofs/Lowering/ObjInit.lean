@@ -9,7 +9,7 @@ import LeanNative.Proofs.Lowering.ObjAllocS
 - `ctor_set_uintN(dst, nObjs*8 + cursor, v)` for each scalar field.
 
 This file adds:
-- `ShimCSet oracle`, the separate clause for `ctor_set`: write the 8-byte pointer word at `p + 16 + 8i`,
+- `ShimCSet oracle`, the separate clause for `ctor_set`: write the 8-byte pointer word at `p + 8 + 8i`,
   keep `nextAlloc`, and leave disjoint bytes unchanged.
 - `rtOracleB`, which is `rtOracleA` plus a `ctor_set` branch. It satisfies every clause used so far.
 - `heapMemS_alloc`: a general (object and scalar field) `heapAlloc` re-establishes `HeapMemS` under
@@ -23,20 +23,20 @@ namespace LeanNative.Proofs.Lowering.ObjRel
 open LeanNative.IR LeanNative.IR.LNIR0 LeanNative.Semantics LeanNative.Backend.TargetIR
 open LeanNative.Backend.LLVMAst LeanNative.Backend.LLVMLower LeanNative.Proofs.Lowering.LowerSim
 
-/-- **`ctor_set` clause.** `lean_native_rt_ctor_set p i q` writes `bytes8 q` at `p + 16 + 8i`. -/
+/-- **`ctor_set` clause.** `lean_native_rt_ctor_set p i q` writes `bytes8 q` at `p + 8 + 8i`. -/
 def ShimCSet (oracle : Oracle) : Prop :=
   ∀ σ (p q : BitVec 64) (i : Nat), i < 2 ^ 31 →
     ∃ σ', oracle "lean_native_rt_ctor_set" [.ptr p, .bits .i32 (BitVec.ofNat 32 i), .ptr q] σ =
         some { dst := none, mem := σ' } ∧
-      σ'.readBytesAt (p.toNat + 16 + 8 * i) 8 = bytes8 q ∧ σ'.nextAlloc = σ.nextAlloc ∧
-      ∀ x n, rangesDisjoint (p.toNat + 16 + 8 * i) 8 x n = true → σ'.readBytesAt x n = σ.readBytesAt x n
+      σ'.readBytesAt (p.toNat + 8 + 8 * i) 8 = bytes8 q ∧ σ'.nextAlloc = σ.nextAlloc ∧
+      ∀ x n, rangesDisjoint (p.toNat + 8 + 8 * i) 8 x n = true → σ'.readBytesAt x n = σ.readBytesAt x n
 
 /-- `rtOracleA` plus the `ctor_set` branch. -/
 def rtOracleB : Oracle := fun f args σ =>
   if f = "lean_native_rt_ctor_set" then
     match args with
     | [.ptr p, .bits .i32 i, .ptr q] =>
-      some { dst := none, mem := σ.writeBytesAt (p.toNat + 16 + 8 * i.toNat) (bytes8 q) }
+      some { dst := none, mem := σ.writeBytesAt (p.toNat + 8 + 8 * i.toNat) (bytes8 q) }
     | _ => none
   else rtOracleA f args σ
 
@@ -45,7 +45,7 @@ theorem rtOracleB_shimCSet : ShimCSet rtOracleB := by
   have hot : @BitVec.toNat IntWidth.i32.bits (BitVec.ofNat 32 i) = i := by
     show (BitVec.ofNat 32 i).toNat = i
     rw [BitVec.toNat_ofNat]; apply Nat.mod_eq_of_lt; omega
-  refine ⟨σ.writeBytesAt (p.toNat + 16 + 8 * i) (bytes8 q), by simp only [rtOracleB, ite_true]; rw [hot], ?_,
+  refine ⟨σ.writeBytesAt (p.toNat + 8 + 8 * i) (bytes8 q), by simp only [rtOracleB, ite_true]; rw [hot], ?_,
     writeBytesAt_nextAlloc _ _ _, fun x n hd => ?_⟩
   · rw [← bytes8_length q, ByteMem.readBytesAt_writeBytesAt_same]
   · exact ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by rw [bytes8_length]; exact hd)
@@ -80,7 +80,7 @@ theorem rtOracleB_shimSGet : ShimSGet rtOracleB := by
   rw [rtOracleB_eq e]; exact rtOracleA_shimSGet φ h σ a o lv off s r sym w H hv hl hoff hr hoff31 hsh
 
 /-- **General allocation re-establishes `HeapMemS` under `φ[h.nextAddr ↦ a]`.** Assumes the fresh region
-`[a, a + 16 + 8·|objs| + scBytes scs)` is bounded, below `nextAlloc` and disjoint from live regions,
+`[a, a + 8 + 8·|objs| + scBytes scs)` is bounded, below `nextAlloc` and disjoint from live regions,
 and holds:
 - the header;
 - each field word (related to its value under the old `φ`);
@@ -88,14 +88,14 @@ and holds:
 theorem heapMemS_alloc {φ : AddrMap} {h h' : Heap} {σ : ByteMem} {a tag : Nat} {objs : List Val}
     {scs : List (ScalarTy × BitVec 64)} {v : Val}
     (HS : HeapMemS φ h σ) (hP : PtrsBelow h) (h8 : a % 8 = 0) (hpos : 0 < a)
-    (hlt : a + (16 + 8 * objs.length + scBytes scs) < 2 ^ 63)
-    (hna : a + (16 + 8 * objs.length + scBytes scs) ≤ σ.nextAlloc)
+    (hlt : a + (8 + 8 * objs.length + scBytes scs) < 2 ^ 63)
+    (hna : a + (8 + 8 * objs.length + scBytes scs) ≤ σ.nextAlloc)
     (hdisj : ∀ b o, h.lookup? b = some o →
-      rangesDisjoint (φ b) (objSizeS o) a (16 + 8 * objs.length + scBytes scs) = true)
-    (hrc : σ.readBytesAt a 8 = bytes8 1#64)
-    (hlen : σ.readBytesAt (a + 8) 8 = bytes8 (BitVec.ofNat 64 objs.length))
-    (hfld : ∀ i w, objs[i]? = some w → ∃ p, ValBits φ w p ∧ σ.readBytesAt (a + 16 + 8 * i) 8 = bytes8 p)
-    (hsc : ScalarsAt σ (a + 16 + 8 * objs.length) scs) (hal : heapAlloc h tag objs scs = some (v, h')) :
+      rangesDisjoint (φ b) (objSizeS o) a (8 + 8 * objs.length + scBytes scs) = true)
+    (hlen : objs.length < 2 ^ 8) (htag : tag < 2 ^ 8)
+    (hrc : ∃ mid, σ.readBytesAt a 8 = bytes8 (hdrWord 1 objs.length tag mid))
+    (hfld : ∀ i w, objs[i]? = some w → ∃ p, ValBits φ w p ∧ σ.readBytesAt (a + 8 + 8 * i) 8 = bytes8 p)
+    (hsc : ScalarsAt σ (a + 8 + 8 * objs.length) scs) (hal : heapAlloc h tag objs scs = some (v, h')) :
     v = .ptr h.nextAddr ∧ HeapMemS (extendφ φ h.nextAddr a) h' σ ∧ PtrsBelow h' ∧
       h'.nextAddr = h.nextAddr + 1 ∧ (∀ b, b < h.nextAddr → extendφ φ h.nextAddr a b = φ b) := by
   have hw : objs.all (valWellFormed h) = true := by
@@ -115,9 +115,9 @@ theorem heapMemS_alloc {φ : AddrMap} {h h' : Heap} {σ : ByteMem} {a tag : Nat}
   have hφo : ∀ b, b ≠ h.nextAddr → extendφ φ h.nextAddr a b = φ b := fun b hb => by simp [extendφ, hb]
   have hL := lookup_alloc h { rc := 1, tag := tag, objs := objs, scalars := scs } (Nat.le_refl 1)
   have hsz : objSizeS { rc := 1, tag := tag, objs := objs, scalars := scs } =
-      16 + 8 * objs.length + scBytes scs := by simp [objSizeS, objSize]
+      8 + 8 * objs.length + scBytes scs := by simp [objSizeS, objSize]
   obtain ⟨⟨H1, H2, H3, H4⟩, HS2, HS3⟩ := HS
-  have hdisj0 : ∀ b o, h.lookup? b = some o → rangesDisjoint (φ b) (objSize o) a (16 + 8 * objs.length) = true := by
+  have hdisj0 : ∀ b o, h.lookup? b = some o → rangesDisjoint (φ b) (objSize o) a (8 + 8 * objs.length) = true := by
     intro b o hb
     have := hdisj b o hb
     unfold rangesDisjoint objSizeS at this; unfold rangesDisjoint
@@ -125,7 +125,7 @@ theorem heapMemS_alloc {φ : AddrMap} {h h' : Heap} {σ : ByteMem} {a tag : Nat}
   refine ⟨rfl, ⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_⟩, ?_, rfl, fun b hb => hφo b (Nat.ne_of_lt hb)⟩
   · intro b o hb
     rcases (hL b o).1 hb with ⟨rfl, rfl⟩ | ⟨hne, hb⟩
-    · rw [hφn]; exact ⟨h8, hpos, by simp only [objSize]; omega⟩
+    · rw [hφn]; exact ⟨h8, hpos, by simp only [objSize]; omega, hlen, htag⟩
     · rw [hφo b hne]; exact H1 b o hb
   · intro b c ob oc hb hc hbc
     rcases (hL b ob).1 hb with ⟨rfl, rfl⟩ | ⟨hbn, hb⟩ <;>
@@ -137,15 +137,16 @@ theorem heapMemS_alloc {φ : AddrMap} {h h' : Heap} {σ : ByteMem} {a tag : Nat}
   · intro b o hb
     rcases (hL b o).1 hb with ⟨rfl, rfl⟩ | ⟨hne, hb⟩
     · rw [hφn]
-      refine ⟨hrc, hlen, fun i w hw' => ?_⟩
+      obtain ⟨mid, hr⟩ := hrc
+      refine ⟨_, hr, hdrRc_hdrWord, hdrOther_hdrWord, hdrTag_hdrWord, fun i w hw' => ?_⟩
       obtain ⟨p, hp, hr⟩ := hfld i w hw'
       refine ⟨p, valBits_extend (fun c hc => ?_) hp, hr⟩
       subst hc
       exact hob c (List.mem_of_getElem? hw')
     · rw [hφo b hne]
-      obtain ⟨R1, R2, R3⟩ := H3 b o hb
-      refine ⟨R1, R2, fun i w hw' => ?_⟩
-      obtain ⟨p, hp, hr⟩ := R3 i w hw'
+      obtain ⟨w, R1, R2, R3, R4, R6⟩ := H3 b o hb
+      refine ⟨w, R1, R2, R3, R4, fun i w hw' => ?_⟩
+      obtain ⟨p, hp, hr⟩ := R6 i w hw'
       refine ⟨p, valBits_extend (fun c hc => ?_) hp, hr⟩
       subst hc
       exact (hP b o hb).2 c (List.mem_of_getElem? hw')
@@ -180,9 +181,9 @@ def CSetsRun (oracle : Oracle) (p : BitVec 64) : Nat → List (BitVec 64) → By
 /-- **Object-field loop lays out the field words.** -/
 theorem csetsRun_fields {oracle : Oracle} (hC : ShimCSet oracle) (p : BitVec 64) :
     ∀ (qs : List (BitVec 64)) (i : Nat) (σ σ' : ByteMem), CSetsRun oracle p i qs σ σ' → i + qs.length ≤ 2 ^ 31 →
-      (∀ j q, qs[j]? = some q → σ'.readBytesAt (p.toNat + 16 + 8 * (i + j)) 8 = bytes8 q) ∧
+      (∀ j q, qs[j]? = some q → σ'.readBytesAt (p.toNat + 8 + 8 * (i + j)) 8 = bytes8 q) ∧
       σ'.nextAlloc = σ.nextAlloc ∧
-      ∀ x n, rangesDisjoint (p.toNat + 16 + 8 * i) (8 * qs.length) x n = true →
+      ∀ x n, rangesDisjoint (p.toNat + 8 + 8 * i) (8 * qs.length) x n = true →
         σ'.readBytesAt x n = σ.readBytesAt x n
   | [], _, σ, σ', hr, _ => by
     simp only [CSetsRun] at hr; subst hr
@@ -214,7 +215,8 @@ theorem allocInit_sim {oracle : Oracle} (hA : ShimAllocS oracle) (hC : ShimCSet 
     {φ : AddrMap} {h h' : Heap} {σ σ1 σ2 σ3 : ByteMem} {tag : Nat} {objs : List Val} {qs : List (BitVec 64)}
     {scs : List (ScalarTy × BitVec 64)} {v : Val} {lv : LLVMVal} (t : BitVec 32)
     (HS : HeapMemS φ h σ) (hP : PtrsBelow h)
-    (hroom : σ.nextAlloc + 24 + 8 * objs.length + scBytes scs < 2 ^ 63)
+    (hlen : objs.length < 2 ^ 8) (htag : tag < 2 ^ 8) (ht : tag = t.toNat)
+    (hroom : σ.nextAlloc + 16 + 8 * objs.length + scBytes scs < 2 ^ 63)
     (hsz : objs.length * 8 + scBytes scs < 2 ^ 31)
     (hqs : qs.length = objs.length ∧ ∀ (j : Nat) (w : Val), objs[j]? = some w → ∃ q, qs[j]? = some q ∧ ValBits φ w q)
     (ho : oracle "lean_native_rt_alloc_ctor" [.bits .i32 t, .bits .i32 (BitVec.ofNat 32 objs.length),
@@ -227,10 +229,20 @@ theorem allocInit_sim {oracle : Oracle} (hA : ShimAllocS oracle) (hC : ShimCSet 
     rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
   have hst : (BitVec.ofNat 32 (scBytes scs)).toNat = scBytes scs := by
     rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-  obtain ⟨σ', a, ho', HS1, h8, hpos, hlt, hna, hdisj, hrc, hlen⟩ :=
-    hA φ h σ t (BitVec.ofNat 32 objs.length) (BitVec.ofNat 32 (scBytes scs)) HS (by rw [hkt, hst]; omega)
-  rw [ho] at ho'; cases ho'
-  simp only [hkt, hst] at hlt hna hdisj hlen
+  obtain ⟨σ', a, ho', HS1, h8, hpos, hlt, hna, hdisj, hrc⟩ :=
+    hA φ h σ t (BitVec.ofNat 32 objs.length) (BitVec.ofNat 32 (scBytes scs)) HS
+      (by rw [← ht]; exact htag) (by rw [hkt, hst]; omega)
+  rw [ho] at ho'
+  have hmem : σ1 = σ' := by
+    have h := congrArg (fun o : Option ExtResult => o.map ExtResult.mem) ho'
+    simpa using h
+  have hdst : some lv = some (.ptr (BitVec.ofNat 64 a)) := by
+    have h := congrArg (fun o : Option ExtResult => o.map ExtResult.dst) ho'
+    simpa using h
+  have hlv : lv = .ptr (BitVec.ofNat 64 a) := Option.some.inj hdst
+  subst hmem hlv
+  simp only [hkt, hst] at hlt hna hdisj hrc
+  rw [← ht] at hrc
   have hpa : (BitVec.ofNat 64 a).toNat = a := by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
   obtain ⟨hf, hna2, hfr2⟩ := csetsRun_fields hC _ qs 0 σ1 σ2 (hrun1 _ rfl) (by omega)
   obtain ⟨hsc, hna3, hfr3⟩ := setsRun_scalarsAt hS _ scs (objs.length * 8) σ2 σ3 (hrun2 _ rfl) (by omega)
@@ -240,11 +252,11 @@ theorem allocInit_sim {oracle : Oracle} (hA : ShimAllocS oracle) (hC : ShimCSet 
     (fun b o hb => disj_sub (hdisj b o hb) (Nat.le_refl _) (Nat.le_refl _) (by omega) (by omega)) hfr2
   have HS3 : HeapMemS φ h σ3 := heapMemS_frame_away HS2 (by omega)
     (fun b o hb => disj_sub (hdisj b o hb) (Nat.le_refl _) (Nat.le_refl _) (by omega) (by omega)) hfr3
-  have hrd : ∀ x n, x + n ≤ a + 16 → σ3.readBytesAt x n = σ1.readBytesAt x n := fun x n hx => by
+  have hrd : ∀ x n, x + n ≤ a + 8 → σ3.readBytesAt x n = σ1.readBytesAt x n := fun x n hx => by
     rw [hfr3 x n (by unfold rangesDisjoint; simp only [decide_eq_true_eq]; omega),
       hfr2 x n (by unfold rangesDisjoint; simp only [decide_eq_true_eq]; omega)]
-  obtain ⟨rfl, H'', hP', -, hag⟩ := heapMemS_alloc HS3 hP h8 hpos hlt (by omega) hdisj
-    (by rw [hrd _ _ (by omega)]; exact hrc) (by rw [hrd _ _ (by omega)]; exact hlen)
+  obtain ⟨rfl, H'', hP', -, hag⟩ := heapMemS_alloc HS3 hP h8 hpos (by omega) (by omega) hdisj
+    hlen htag (by rw [hrd _ _ (by omega)]; exact hrc)
     (fun i w hw => by
       obtain ⟨q, hq, hb⟩ := hqs.2 i w hw
       have hi : i < objs.length := (List.getElem?_eq_some_iff.1 hw).1
@@ -252,7 +264,7 @@ theorem allocInit_sim {oracle : Oracle} (hA : ShimAllocS oracle) (hC : ShimCSet 
       rw [hfr3 _ _ (by unfold rangesDisjoint; simp only [decide_eq_true_eq]; omega)]
       have := hf i q hq
       rwa [Nat.zero_add] at this)
-    (by rw [show a + 16 + 8 * objs.length = a + 16 + objs.length * 8 by omega]; exact hsc) hal
+    (by rw [show a + 8 + 8 * objs.length = a + 8 + objs.length * 8 by omega]; exact hsc) hal
   refine ⟨extendφ φ h.nextAddr a, H'', hP', ⟨_, ?_, rfl⟩, hag⟩
   show BitVec.ofNat 64 a = BitVec.ofNat 64 (if h.nextAddr = h.nextAddr then a else φ h.nextAddr)
   simp

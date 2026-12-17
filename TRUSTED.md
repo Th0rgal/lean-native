@@ -56,9 +56,9 @@ host CPU hardware.
   - `clang -O2 -DNDEBUG` lowers `runtime/lean_native_rt.c` faithfully to the LLVM IR whose core
     `box`/`unbox`, `box_uint32`/`unbox_uint32`, `is_scalar`, `is_exclusive_obj` (tagged scalar and
     heap `m_rc` branches), and `ctor_get_uint64`/`ctor_set_uint64` bodies are proved in
-    `RuntimeShimLLVMProofs`; `ObjInterproc`'s abstract `ObjShims` oracle (16-byte model header,
-    `p + 16 + off`) is not yet discharged against `<lean/lean.h>`'s 8-byte `{ i32, i32 }` header
-    (`p + 8 + off`) or the C `alloc_ctor`/`inc`/`dec` runtime implementations.
+    `RuntimeShimLLVMProofs`. `ParsedObjRuntime` models the 8-byte `HeapMemS` header (unconstrained
+    `m_cs_sz`), fresh allocation and single-threaded RC fast path. Heap stays L2: C forwarders
+    delegate to `libleanshared`; linked allocation and recursive `lean_del_object` remain trusted.
 - **Not tested:** Concurrent multi-threaded `m_rc < 0` (`MT`) atomic reference-count transitions
   inside `OmniEval`, which models single-threaded positive reference counts (`rc ≥ 1`).
 

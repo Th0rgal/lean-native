@@ -103,6 +103,7 @@ theorem lnir_beq : ∀ {a b : LNIRType}, (a == b) = true → a = b
 theorem emitCtorInitSeq_shape {st : LowerState} {d : RegName} {tag : Nat} {objs : List VarId}
     {scs : List (VarId × ScalarTy)} {ins : List LLVMInstr} {st' : LowerState}
     (h : emitCtorInitSeq st none d tag objs scs = some (ins, st')) :
+    tag < 245 ∧ objs.length < 256 ∧
     ∃ (objOps : List Operand) (scR : List (Operand × ScalarTy × String × IntWidth)),
       (objOps.length = objs.length ∧ ∀ (i : Nat) (v : VarId), objs[i]? = some v →
         ∃ op, objOps[i]? = some op ∧ st.lookupVar? v = some (.obj, op)) ∧
@@ -113,7 +114,9 @@ theorem emitCtorInitSeq_shape {st : LowerState} {d : RegName} {tag : Nat} {objs 
         (objOps.zipIdx.map (csetInstr d) ++ scEmit d (objs.length * 8) scR) := by
   by_cases ht : tag ≥ 245
   · simp [emitCtorInitSeq, ht] at h
-  simp only [emitCtorInitSeq, ht, ite_false, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  by_cases hlen : objs.length ≥ 256
+  · simp [emitCtorInitSeq, ht, hlen] at h
+  simp only [emitCtorInitSeq, ht, hlen, ite_false, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨objOps, hobj, scR, hsc, ⟨ai, st1⟩, hai, r1, hr1, r2, hr2, h⟩ := h
   simp only [Option.some.injEq, Prod.mk.injEq] at h
   obtain ⟨rfl, -⟩ := h
@@ -140,7 +143,7 @@ theorem emitCtorInitSeq_shape {st : LowerState} {d : RegName} {tag : Nat} {objs 
     split at hai
     · simp only [Option.some.injEq, Prod.mk.injEq] at hai; exact hai.1.symm
     · cases hai
-  refine ⟨objOps, scR, ⟨hl1, fun i v hv => ?_⟩, ⟨hl2, fun i v s hv => ?_⟩, ?_⟩
+  refine ⟨by omega, by omega, objOps, scR, ⟨hl1, fun i v hv => ?_⟩, ⟨hl2, fun i v s hv => ?_⟩, ?_⟩
   · obtain ⟨op, hop, hf⟩ := ho1 i v hv
     refine ⟨op, hop, ?_⟩
     simp only [Option.bind_eq_some_iff] at hf
@@ -297,19 +300,20 @@ theorem ctorInit_instrs_sim {oracle : Oracle} (hA : ShimAllocS oracle) (hC : Shi
         evalTypedOperand s' (.int (intWidthOfScalar s)) op =
           .bits (intWidthOfScalar s) (BitVec.ofNat (intWidthOfScalar s).bits bv.toNat))
     (HS : HeapMemS φ h es.mem) (hP : PtrsBelow h)
-    (hroom : es.mem.nextAlloc + 24 + 8 * objs.length + scBytes (List.zipWith (fun x bv => (x.2, bv)) scs bvs) < 2 ^ 63)
+    (hroom : es.mem.nextAlloc + 16 + 8 * objs.length + scBytes (List.zipWith (fun x bv => (x.2, bv)) scs bvs) < 2 ^ 63)
     (hsz : objs.length * 8 + scBytes (List.zipWith (fun x bv => (x.2, bv)) scs bvs) < 2 ^ 31)
     (hal : heapAlloc h tag objVals (List.zipWith (fun x bv => (x.2, bv)) scs bvs) = some (v, h')) :
     ∃ es' lv φ', execInstrsBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) es ins = .inr es' ∧
       es'.regs = (d, lv) :: es.regs ∧ es'.globals = es.globals ∧
       HeapMemS φ' h' es'.mem ∧ PtrsBelow h' ∧ ValRel φ' v lv ∧ (∀ b, b < h.nextAddr → φ' b = φ b) := by
-  obtain ⟨objOps, scR, ⟨hl1, ho1⟩, ⟨hl2, ho2⟩, rfl⟩ := emitCtorInitSeq_shape he
+  obtain ⟨htag8, hlen, objOps, scR, ⟨hl1, ho1⟩, ⟨hl2, ho2⟩, rfl⟩ := emitCtorInitSeq_shape he
   have htot := foldl_bytes scs bvs 0 hlb
   rw [Nat.zero_add] at htot
   have hkt : (BitVec.ofNat 32 objs.length).toNat = objs.length := by
     rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
   obtain ⟨σ1, a, ho, -⟩ := hA φ h es.mem (BitVec.ofNat 32 tag) (BitVec.ofNat 32 objs.length)
     (BitVec.ofNat 32 (scBytes (List.zipWith (fun x bv => (x.2, bv)) scs bvs))) HS (by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega) (by
       rw [hkt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
   let es1 : ExecState := bindReg { es with mem := σ1 } d (.ptr (BitVec.ofNat 64 a))
   have hstep : stepInstrBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) es
@@ -352,6 +356,7 @@ theorem ctorInit_instrs_sim {oracle : Oracle} (hA : ShimAllocS oracle) (hC : Shi
     obtain ⟨op', sym', w', hy, -, -⟩ := ho2 i x' s0 h2
     rw [h1] at hy; cases hy; rfl)] at hr3
   obtain ⟨φ', HS', hP', hrel, hag⟩ := allocInit_sim (qs := qs) hA hC hS (BitVec.ofNat 32 tag) HS hP
+    (by omega) (by omega) (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
     (by omega) (by omega)
     ⟨by omega, fun j w hw => by
       have hj : j < objs.length := by have := (List.getElem?_eq_some_iff.1 hw).1; omega

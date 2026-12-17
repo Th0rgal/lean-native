@@ -46,7 +46,7 @@ theorem rcBound_erase {h : Heap} (a : Addr) (H : RcBound h) : RcBound (h.eraseCe
   fun b o hb => H b o (lookup_erase_some hb).1
 
 theorem rcBound_setRc {h : Heap} {a : Addr} {o : HeapObj} (k : Nat) (H : RcBound h) (hk1 : 1 ≤ k)
-    (hk : k < 2 ^ 64) : RcBound (h.writeCell a { o with rc := k }) := by
+    (hk : k < 2 ^ 32) : RcBound (h.writeCell a { o with rc := k }) := by
   intro b ob hb
   rcases (lookup_writeCell_iff h a b { o with rc := k } ob hk1).1 hb with ⟨_, rfl⟩ | ⟨_, hb⟩
   · exact hk
@@ -56,7 +56,7 @@ theorem rcBound_setRc {h : Heap} {a : Addr} {o : HeapObj} (k : Nat) (H : RcBound
 theorem readWords_objs {φ : AddrMap} {h : Heap} {σ : ByteMem} {a : Addr} {o : HeapObj}
     (H : HeapMem φ h σ) (hl : h.lookup? a = some o) :
     ∀ k j, j + k = o.objs.length →
-      readWords σ (φ a + 16 + 8 * j) k = some ((o.objs.drop j).map (valWord φ)) := by
+      readWords σ (φ a + 8 + 8 * j) k = some ((o.objs.drop j).map (valWord φ)) := by
   intro k
   induction k with
   | zero =>
@@ -65,10 +65,10 @@ theorem readWords_objs {φ : AddrMap} {h : Heap} {σ : ByteMem} {a : Addr} {o : 
   | succ k ih =>
     intro j hj
     have hjl : j < o.objs.length := by omega
-    obtain ⟨p, hp, hr⟩ := (H.2.2.1 a o hl).2.2 j (o.objs[j]) (List.getElem?_eq_getElem hjl)
+    obtain ⟨p, hp, hr⟩ := heapMem_field H hl (List.getElem?_eq_getElem hjl)
     have hpe := (valBits_eq hp).1
     have hnext := ih (j + 1) (by omega)
-    rw [show φ a + 16 + 8 * (j + 1) = φ a + 16 + 8 * j + 8 by omega] at hnext
+    rw [show φ a + 8 + 8 * (j + 1) = φ a + 8 + 8 * j + 8 by omega] at hnext
     rw [List.drop_eq_getElem_cons hjl]
     simp only [readWords, hr, decode8_bytes8, hnext, List.map_cons, hpe]
 
@@ -76,7 +76,7 @@ theorem children_valid {φ : AddrMap} {h : Heap} {σ : ByteMem} {a : Addr} {o : 
     (H : HeapMem φ h σ) (hl : h.lookup? a = some o) : ∀ v ∈ o.objs, ValBits φ v (valWord φ v) := by
   intro v hv
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hv
-  obtain ⟨p, hp, -⟩ := (H.2.2.1 a o hl).2.2 i _ (List.getElem?_eq_getElem hi)
+  obtain ⟨p, hp, -⟩ := heapMem_field H hl (List.getElem?_eq_getElem hi)
   exact (valBits_eq hp).2
 
 /-- Every live cell of `h'` is live in `h` with the same number of fields, so its region is unchanged. -/
@@ -164,12 +164,12 @@ theorem auxSim_of {φ : AddrMap} {f g : Nat} (hfg : f ≤ g)
       simp only [hl, Option.bind_some] at hd
       have hr1 := lookup_rc hl
       have hrb := hb a o hl
-      obtain ⟨ht, he⟩ := toNat_ptr H hl
-      obtain ⟨R1, R2, -⟩ := H.2.2.1 a o hl
-      have hrt : (BitVec.ofNat 64 o.rc).toNat = o.rc := by
-        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hrb
-      have hdec : decode8 (σ.readBytesAt (BitVec.ofNat 64 (φ a)).toNat 8) = some (BitVec.ofNat 64 o.rc) := by
-        rw [ht, R1, decode8_bytes8]
+      obtain ⟨ht, he, hlen, htag⟩ := toNat_ptr_bounds H hl
+      obtain ⟨w, hwr, hrcw, how, htw⟩ := heapMem_hdr H hl
+      have hrtw : hdrRc w = o.rc := by
+        rw [hrcw]; exact Nat.mod_eq_of_lt hrb
+      have hdec : decode8 (σ.readBytesAt (BitVec.ofNat 64 (φ a)).toNat 8) = some w := by
+        rw [ht, hwr, decode8_bytes8]
       by_cases h1 : 1 < o.rc
       · simp only [show ¬ o.rc < 1 by omega, h1, ite_false, ite_true] at hd
         cases hd
@@ -178,15 +178,18 @@ theorem auxSim_of {φ : AddrMap} {f g : Nat} (hfg : f ≤ g)
           rcases (lookup_writeCell_iff h a b _ ob (by show 1 ≤ o.rc - 1; omega)).1 hb' with ⟨rfl, rfl⟩ | ⟨_, hb'⟩
           · exact ⟨o, hl, rfl⟩
           · exact ⟨ob, hb', rfl⟩
-        refine ⟨σ.writeBytesAt (φ a) (bytes8 (BitVec.ofNat 64 (o.rc - 1))), ?_,
-          heapMem_setRc _ H hl (by omega), rcBound_setRc _ hb (by omega) (by omega), hs,
+        have how' : hdrOther w = o.objs.length := by
+          rw [how, Nat.mod_eq_of_lt hlen]
+        have htw' : hdrTag w = o.tag := by
+          rw [htw, Nat.mod_eq_of_lt htag]
+        have hword_eq : hdrWord (hdrRc w - 1) (hdrOther w) (hdrTag w) (hdrMid w) =
+            hdrWord (o.rc - 1) o.objs.length o.tag (hdrMid w) := by
+          rw [hrtw, how', htw']
+        refine ⟨σ.writeBytesAt (φ a) (bytes8 (hdrWord (o.rc - 1) o.objs.length o.tag (hdrMid w))), ?_,
+          heapMem_setRc _ _ H hl (by omega), rcBound_setRc _ hb (by omega) (by omega), hs,
           fun x n ho => read_write_rc_outside hl ho _⟩
-        have hsub : BitVec.ofNat 64 o.rc - 1 = BitVec.ofNat 64 (o.rc - 1) := by
-          apply BitVec.eq_of_toNat_eq
-          simp [BitVec.toNat_sub, hrt]
-          omega
         simp only [valWord]
-        rw [memDecAux_shared _ _ _ _ (by rw [ht]; exact he) hdec (by rw [hrt]; exact h1), ht, hsub]
+        rw [memDecAux_shared g σ _ w (by rw [ht]; exact he) hdec (by rw [hrtw]; exact h1), ht, hword_eq]
       · have he1 : o.rc = 1 := by omega
         simp only [show ¬ o.rc < 1 by omega, h1, ite_false] at hd
         cases f with
@@ -196,10 +199,13 @@ theorem auxSim_of {φ : AddrMap} {f g : Nat} (hfg : f ≤ g)
           simp only at hd
           have hb1 := (H.1 a o hl).2.2
           unfold objSize at hb1
-          have hlen : (BitVec.ofNat 64 o.objs.length).toNat = o.objs.length := by
-            rw [BitVec.toNat_ofNat]; apply Nat.mod_eq_of_lt; omega
           have hws := readWords_objs H hl o.objs.length 0 (by omega)
           simp only [Nat.mul_zero, Nat.add_zero, List.drop_zero] at hws
+          have how' : hdrOther w = o.objs.length := by
+            rw [how, Nat.mod_eq_of_lt hlen]
+          have hws' : readWords σ ((BitVec.ofNat 64 (φ a)).toNat + 8) (hdrOther w) =
+              some (o.objs.map (valWord φ)) := by
+            rw [ht, how']; exact hws
           obtain ⟨σ', h1', H', hb', hs', hf'⟩ := hL f' rfl o.objs (h.eraseCell a) σ h' (heapMem_erase a H)
             (rcBound_erase a hb) (children_valid H hl) hd
           have hs : RegSub h' h := by
@@ -209,9 +215,8 @@ theorem auxSim_of {φ : AddrMap} {f g : Nat} (hfg : f ≤ g)
           refine ⟨σ', ?_, H', hb', hs,
             fun x n ho => hf' x n (fun b ob hb'' => ho b ob (lookup_erase_some hb'').1)⟩
           simp only [valWord]
-          rw [memDecAux_free g' σ _ _ (BitVec.ofNat 64 o.objs.length) (o.objs.map (valWord φ))
-            (by rw [ht]; exact he) hdec (by rw [hrt]; exact he1) (by rw [ht, R2, decode8_bytes8])
-            (by rw [ht, hlen]; exact hws)]
+          rw [memDecAux_free g' σ _ w (o.objs.map (valWord φ)) (by rw [ht]; exact he) hdec
+            (by rw [hrtw]; exact he1) hws']
           exact h1'
 
 /-- **Lockstep simulation**: `memDecAux` / `memDecList` with at least the heap fuel implement
@@ -271,9 +276,9 @@ theorem rtOracle_inc_frame : ∀ φ h σ v lv h' r, HeapMem φ h σ → ValRel �
   | ptr a =>
     subst hp
     obtain ⟨o, hl, -⟩ := heapRcInc_ptr_one hi
-    obtain ⟨ht, he⟩ := toNat_ptr H hl
-    have hrd := (H.2.2.1 _ _ hl).1
-    simp only [rtOracle, ht, he, hrd, decode8_bytes8] at hr
+    obtain ⟨ht, he, hlen, htag⟩ := toNat_ptr_bounds H hl
+    obtain ⟨w, hwr, -⟩ := heapMem_hdr H hl
+    simp only [rtOracle, ht, he, hwr, decode8_bytes8] at hr
     simp at hr; subst hr
     exact read_write_rc_outside hl ho _
 
@@ -284,12 +289,11 @@ theorem rtOracle_alloc_frame : ∀ (φ : AddrMap) h σ (tag k sz : BitVec 32) r,
   intro φ h σ tag k sz r _ hr x n hx
   have hab : σ.nextAlloc < allocBase σ := by unfold allocBase; omega
   simp [rtOracle] at hr; subst hr
-  simp only [allocMem]
+  show ((({ σ with nextAlloc := allocBase σ + 8 + 8 * k.toNat } : ByteMem).writeBytesAt
+      (allocBase σ) (bytes8 (freshHeader σ k.toNat tag.toNat))).readBytesAt x n) = σ.readBytesAt x n
   rw [ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
-        rw [bytes8_length]; unfold rangesDisjoint; simp; omega),
-      ByteMem.readBytesAt_writeBytesAt_disjoint _ _ _ _ _ (by
         rw [bytes8_length]; unfold rangesDisjoint; simp; omega)]
-  exact readBytesAt_cells σ { σ with nextAlloc := allocBase σ + 16 + 8 * k.toNat } rfl x n
+  exact readBytesAt_cells σ { σ with nextAlloc := allocBase σ + 8 + 8 * k.toNat } rfl x n
 
 /-- **`ShimOwn` is non-vacuous**: the concrete oracle `rtOracle` satisfies every clause. -/
 theorem rtOracle_shimOwn : ShimOwn rtOracle :=

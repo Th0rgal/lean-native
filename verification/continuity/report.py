@@ -8,7 +8,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = 'fbaf0e1bfd7b84af12dba6e1cbbe0b807f5af9b9'
+BASE = 'b0d32bc8754f4982c6f6bda44d9a2096a4869e87'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
 INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
@@ -84,7 +84,7 @@ def program():
     return data
 
 
-TREE = 'dc8a48964b0131abad5a2abbb0ae3d66b9075b0d4083e80cbff773e0a7df7c43'
+TREE = '1216989584144fa2e913d40602f160c42be45b54c563fb063c6503411ffbd87b'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -166,7 +166,7 @@ CONTRACTS = {
 
 # Concrete discharged instance theorems & elaboration checks for the SipRound vertical slice.
 # Front and LCNF remain L0 (explicit frontend TCB); ingest is L1 (syntactic translation validation);
-# heap is L2 (OmniEval boxed wrapper ownership/aliasing); opt..print form the L3 LNIR0->.lnir.ll chain.
+# heap stays L2 pending linked runtime verification; opt..print form the L3 LNIR0->.lnir.ll chain.
 SLICE_INSTANCES = {
     'ingest': (
         'L1',
@@ -209,11 +209,13 @@ SLICE_INSTANCES = {
     ),
     'heap': (
         'L2',
-        [(CONT + 'ObjInterproc', 'sipRoundV1Boxed_pipeline_bytemem_correct'),
+        [(CONT + 'ParsedObjRuntime', 'parsed_obj_shims'),
+         (CONT + 'ParsedObjRuntime', 'sipRoundBoxed_parsed_runtime'),
+         (CONT + 'ObjInterproc', 'sipRoundV1Boxed_pipeline_bytemem_correct'),
          (CONT + 'ObjInterproc', 'sipRoundV1Boxed_emitted_llvm_bytemem_correct'),
          (CONT + 'SipRoundSlice', 'sipRoundV1Boxed_omni_distinct'),
          (CONT + 'SipRoundSlice', 'sipRoundV1Boxed_aliased_rc1_rejected')],
-        ['distinct rc=1 boxed UInt64 cells unboxed, freed, and freshly boxed across internal scalar DAG calls in ByteMem (abstract 16-byte HeapMemS ObjShims oracle)',
+        ['distinct rc=1 boxed UInt64 cells unboxed, freed, and freshly boxed across internal scalar DAG calls in ByteMem (8-byte HeapMemS, parsed module-backed ObjShims interpreter)',
          'parsed literal Clang -O2 -DNDEBUG <lean/lean.h> 8-byte header box/unbox (32/64-bit), is_exclusive (scalar + heap m_rc), and ctor_set/get_uint64 shims verified in pure kernel',
          'aliased a0=a1=0 at rc=1 rejected both by pipeOwnAdm and OmniEval'],
     ),
@@ -264,10 +266,10 @@ EDGES = [
      'Pure-kernel lower_sim_callJ_closed + pipeline_lower_sim_fnJ + superset_execFn_eq', 'kernel', 'high',
      'Extend lowering simulation to recursive functions, closures, and mixed scalar/object calls.'),
     ('heap', ['cone'], 'Backend/RuntimeAbi', 'lookupRuntimeShim?', 'LNIR0 heap', 'ByteMem / execBlockBy',
-     'Boxed wrapper ByteMem HeapMemS (16B ObjShims oracle) across internal scalar DAG calls + parsed <lean/lean.h> (8B header) shim IR',
-     'Pure-kernel sipRoundV1Boxed_pipeline_bytemem_correct + sipRoundV1Boxed_emitted_llvm_bytemem_correct + RuntimeShimLLVMProofs + aliased rc=1 refutation',
+     'Boxed wrapper ByteMem HeapMemS across internal scalar DAG calls with modeled 8-byte allocation and RC IR',
+     'Pure-kernel sipRoundBoxed_parsed_runtime + parsed_obj_shims + aliased rc=1 refutation',
      'runtime', 'high',
-     'Discharge abstract ObjShims (16-byte model header) against <lean/lean.h> 8-byte header and C alloc_ctor/inc/dec runtime implementations.'),
+     'Relate the restricted ByteMem shim interpreter to general LLVM execution and the linked C allocator and cold release path.'),
     ('attrs', ['lower'], ATTRS, 'annotateExtAttrs', 'LLVM AST / execFn', 'annotated LLVM AST',
      'x86-64 narrow return/parameter and call conventions; unknown host rejected',
      'Pure-kernel emitExtAttr_continuity + callSiteExtAttrSafe_annotateExtAttrs', 'abi', 'high',
@@ -324,8 +326,8 @@ PROOF_GAP_LEDGER = [
         'current_level': 'L2',
         'target_level': 'L3',
         'blocking_tcb': 'runtime',
-        'summary': 'Interprocedural boxed->scalar ObjShims ByteMem simulation (ObjInterproc: pipeline_lower_sim_fn_obj_calls_mem, sipRoundV1Boxed_pipeline_bytemem_correct, sipRoundV1Boxed_emitted_llvm_bytemem_correct) and parsed literal <lean/lean.h> core box/unbox/is_exclusive_obj/ctor_set_get shims (RuntimeShimLLVMProofs) are proved in the pure Lean kernel, but ObjShims uses a 16-byte model header (p + 16 + off) while <lean/lean.h> uses an 8-byte { i32, i32 } header (p + 8 + off) and alloc_ctor/inc/dec remain in the C runtime TCB.',
-        'closure_criteria': 'Unify HeapMemS with <lean/lean.h> 8-byte lean_object header layout and discharge ObjShims against parsed LLVM IR for alloc_ctor, inc, dec, and field accessors to promote heap from L2 to L3.',
+        'summary': '8-byte HeapMemS and ParsedObjRuntime cover modeled lean_set_st_header, lean_alloc_ctor and the single-threaded lean_dec_ref fast path under a fresh-block contract. C forwarders delegate to libleanshared at link time.',
+        'closure_criteria': 'Connect the restricted interpreter to LLVM execution and the linked libleanshared allocator and RC implementations, including recursive multi-field lean_del_object.',
     },
     {
         'id': 'gap-general-clang-x86-translation-validation',

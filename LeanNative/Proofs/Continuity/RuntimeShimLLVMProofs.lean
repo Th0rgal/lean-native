@@ -6,7 +6,8 @@ import LeanNative.Proofs.Continuity.EmitContinuity
 /-!
 # Pure-kernel proofs for the compiled `<lean/lean.h>` runtime shims (`RuntimeShimLLVMProofs`)
 
-`coreRuntimeShimsLL` is the Clang `-O2 -DNDEBUG` x86-64 LLVM IR of the pure core runtime shims of
+`coreRuntimeShimsLL` combines modeled allocation and RC paths (see `ParsedObjRuntime`)
+with Clang `-O2 -DNDEBUG` x86-64 LLVM IR of the pure core runtime shims of
 `runtime/lean_native_rt.c` (box/unbox `UInt32` and scalars, unmasked object test, exclusivity
 test, and constructor field get/set), normalized to the `LLVMAst` printer/parser grammar
 (`dso_local`, `noundef`, `nocapture`, `tbaa`, `or disjoint`, `local_unnamed_addr` and attribute
@@ -75,7 +76,9 @@ def unmaskedExclusiveMutantFn : LLVMFn := unmaskedExclusiveMutantMod.fns.head!
 /-- Normalized Clang `-O2 -DNDEBUG` LLVM IR for the core `<lean/lean.h>` runtime shims,
 printed in the `LLVMAst` grammar. -/
 def coreRuntimeShimsMod : LLVMModule :=
-  { dataLayout := "", triple := "x86_64-pc-linux-gnu", globals := [], externs := [],
+  { dataLayout := "", triple := "x86_64-pc-linux-gnu", globals := [],
+    externs := [⟨"lean_alloc_object", .ptr 0, [.int .i64], none, []⟩,
+      ⟨"lean_dec_ref_cold", .void, [.ptr 0], none, []⟩],
     fns := [
       { name := "lean_native_rt_box", retTy := .ptr 0,
         params := [{ name := "0", ty := .int .i64, attrs := [] }], cc := .ccc, retExtAttr := none,
@@ -167,50 +170,122 @@ def coreRuntimeShimsMod : LLVMModule :=
               .getelementptr "5" true (.int .i8) (.reg "3") [(.i64, .reg "4")] 0,
               .store false (.int .i64) (.reg "2") (.reg "5") 8 0],
             term := .ret none }
-        ] }
+        ] },
+      { name := "lean_native_rt_alloc_ctor", retTy := .ptr 0,
+        params := [{ name := "0", ty := .int .i32, attrs := [] },
+          { name := "1", ty := .int .i32, attrs := [] },
+          { name := "2", ty := .int .i32, attrs := [] }], cc := .ccc, retExtAttr := none,
+        blocks := [
+          { label := "entry", phis := [],
+            body := [.zext "count" .i32 (.reg "1") .i64, .zext "scalar" .i32 (.reg "2") .i64,
+              .mul "fields" .none .i64 (.reg "count") (.constInt .i64 8#64),
+              .add "base" .none .i64 (.reg "fields") (.constInt .i64 8#64),
+              .add "size" .none .i64 (.reg "base") (.reg "scalar"),
+              .call (some "p") (.ptr 0) "lean_alloc_object" [(.int .i64, .reg "size")],
+              .store false (.int .i32) (.constInt .i32 1#32) (.reg "p") 4,
+              .trunc "other" .i32 (.reg "1") .i8, .trunc "tag" .i32 (.reg "0") .i8,
+              .getelementptr "p6" true (.int .i8) (.reg "p") [(.i64, .constInt .i64 6#64)],
+              .getelementptr "p7" true (.int .i8) (.reg "p") [(.i64, .constInt .i64 7#64)],
+              .store false (.int .i8) (.reg "other") (.reg "p6") 1,
+              .store false (.int .i8) (.reg "tag") (.reg "p7") 1],
+            term := .ret (some (.ptr 0, .reg "p")) }
+        ] },
+      { name := "lean_native_rt_inc", retTy := .void,
+        params := [{ name := "0", ty := .ptr 0, attrs := [] }], cc := .ccc, retExtAttr := none,
+        blocks := [
+          { label := "entry", phis := [],
+            body := [.ptrtoint "addr" 0 (.reg "0") .i64, .trunc "odd" .i64 (.reg "addr") .i1],
+            term := .condBr (.reg "odd") "done" "heap" },
+          { label := "heap", body := [.load "rc" false (.int .i32) (.reg "0") 4,
+              .add "next" .none .i32 (.reg "rc") (.constInt .i32 1#32),
+              .store false (.int .i32) (.reg "next") (.reg "0") 4], term := .br "done" },
+          { label := "done", term := .ret none }
+        ] },
+      { name := "lean_native_rt_dec", retTy := .void,
+        params := [{ name := "0", ty := .ptr 0, attrs := [] }], cc := .ccc, retExtAttr := none,
+        blocks := [
+          { label := "entry", phis := [],
+            body := [.ptrtoint "addr" 0 (.reg "0") .i64, .trunc "odd" .i64 (.reg "addr") .i1],
+            term := .condBr (.reg "odd") "done" "heap" },
+          { label := "heap", body := [.load "rc" false (.int .i32) (.reg "0") 4,
+              .icmp "last" .eq (.int .i32) (.reg "rc") (.constInt .i32 1#32)],
+            term := .condBr (.reg "last") "release" "shared" },
+          { label := "shared", body := [.sub "next" .none .i32 (.reg "rc") (.constInt .i32 1#32),
+              .store false (.int .i32) (.reg "next") (.reg "0") 4], term := .br "done" },
+          { label := "release", body := [.call none .void "lean_dec_ref_cold" [(.ptr 0, .reg "0")]],
+            term := .br "done" },
+          { label := "done", term := .ret none }
+        ] },
+      { name := "lean_native_rt_ctor_get", retTy := .ptr 0,
+        params := [{ name := "0", ty := .ptr 0, attrs := [.readonly] },
+          { name := "1", ty := .int .i32, attrs := [] }], cc := .ccc, retExtAttr := none,
+        blocks := [
+          { label := "entry", phis := [],
+            body := [.getelementptr "2" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+                [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0,
+              .zext "3" .i32 (.reg "1") .i64,
+              .getelementptr "4" true (.ptr 0) (.reg "2") [(.i64, .reg "3")] 0,
+              .load "5" false (.ptr 0) (.reg "4") 8 0],
+            term := .ret (some (.ptr 0, .reg "5")) }
+        ] },
+      { name := "lean_native_rt_ctor_set", retTy := .void,
+        params := [{ name := "0", ty := .ptr 0, attrs := [.writeonly] },
+          { name := "1", ty := .int .i32, attrs := [] },
+          { name := "2", ty := .ptr 0, attrs := [] }], cc := .ccc, retExtAttr := none,
+        blocks := [
+          { label := "entry", phis := [],
+            body := [.getelementptr "3" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+                [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0,
+              .zext "4" .i32 (.reg "1") .i64,
+              .getelementptr "5" true (.ptr 0) (.reg "3") [(.i64, .reg "4")] 0,
+              .store false (.ptr 0) (.reg "2") (.reg "5") 8 0],
+            term := .ret none }
+        ] },
     ] }
 
 /-- Literal LLVM IR text of the core `<lean/lean.h>` runtime shims (normalized Clang `-O2 -DNDEBUG`
 output in the `LLVMAst` grammar), parsed directly by `parseModule` in the Lean kernel. -/
-def coreRuntimeShimsLL : String :=
-"target datalayout = \"\"
-target triple = \"x86_64-pc-linux-gnu\"
-define ccc ptr @lean_native_rt_box(i64 %0) {
+def coreRuntimeShimsLL : String := String.intercalate "\n" [
+"target datalayout = \"\"",
+"target triple = \"x86_64-pc-linux-gnu\"",
+"declare ptr @lean_alloc_object(i64)",
+"declare void @lean_dec_ref_cold(ptr)",
+"define ccc ptr @lean_native_rt_box(i64 %0) {
 entry:
   %2 = shl i64 %0, 1
   %3 = or i64 %2, 1
   %4 = inttoptr i64 %3 to ptr
   ret ptr %4
-}
-define ccc i64 @lean_native_rt_unbox(ptr %0) {
+}",
+"define ccc i64 @lean_native_rt_unbox(ptr %0) {
 entry:
   %2 = ptrtoint ptr %0 to i64
   %3 = lshr i64 %2, 1
   ret i64 %3
-}
-define ccc zeroext i8 @lean_native_rt_is_scalar(ptr %0) {
+}",
+"define ccc zeroext i8 @lean_native_rt_is_scalar(ptr %0) {
 entry:
   %2 = ptrtoint ptr %0 to i64
   %3 = trunc i64 %2 to i8
   %4 = and i8 %3, 1
   ret i8 %4
-}
-define ccc ptr @lean_native_rt_box_uint32(i32 %0) {
+}",
+"define ccc ptr @lean_native_rt_box_uint32(i32 %0) {
 entry:
   %2 = zext i32 %0 to i64
   %3 = shl nsw nuw i64 %2, 1
   %4 = or i64 %3, 1
   %5 = inttoptr i64 %4 to ptr
   ret ptr %5
-}
-define ccc i32 @lean_native_rt_unbox_uint32(ptr %0) {
+}",
+"define ccc i32 @lean_native_rt_unbox_uint32(ptr %0) {
 entry:
   %2 = ptrtoint ptr %0 to i64
   %3 = lshr i64 %2, 1
   %4 = trunc i64 %3 to i32
   ret i32 %4
-}
-define ccc zeroext i8 @lean_native_rt_is_exclusive_obj(ptr %0) {
+}",
+"define ccc zeroext i8 @lean_native_rt_is_exclusive_obj(ptr %0) {
 entry:
   %2 = ptrtoint ptr %0 to i64
   %3 = and i64 %2, 1
@@ -224,33 +299,101 @@ entry:
 9:
   %10 = phi i8 [ 0, %entry ], [ %8, %5 ]
   ret i8 %10
-}
-define ccc i64 @lean_native_rt_ctor_get_uint64(ptr readonly %0, i32 %1) {
+}",
+"define ccc i64 @lean_native_rt_ctor_get_uint64(ptr readonly %0, i32 %1) {
 entry:
   %2 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
   %3 = zext i32 %1 to i64
   %4 = getelementptr inbounds i8, ptr %2, i64 %3
   %5 = load i64, ptr %4, align 8
   ret i64 %5
-}
-define ccc void @lean_native_rt_ctor_set_uint64(ptr writeonly %0, i32 %1, i64 %2) {
+}",
+"define ccc void @lean_native_rt_ctor_set_uint64(ptr writeonly %0, i32 %1, i64 %2) {
 entry:
   %3 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
   %4 = zext i32 %1 to i64
   %5 = getelementptr inbounds i8, ptr %3, i64 %4
   store i64 %2, ptr %5, align 8
   ret void
-}"
+}",
+"define ccc ptr @lean_native_rt_alloc_ctor(i32 %0, i32 %1, i32 %2) {
+entry:
+  %count = zext i32 %1 to i64
+  %scalar = zext i32 %2 to i64
+  %fields = mul i64 %count, 8
+  %base = add i64 %fields, 8
+  %size = add i64 %base, %scalar
+  %p = call ptr @lean_alloc_object(i64 %size)
+  store i32 1, ptr %p, align 4
+  %other = trunc i32 %1 to i8
+  %tag = trunc i32 %0 to i8
+  %p6 = getelementptr inbounds i8, ptr %p, i64 6
+  %p7 = getelementptr inbounds i8, ptr %p, i64 7
+  store i8 %other, ptr %p6, align 1
+  store i8 %tag, ptr %p7, align 1
+  ret ptr %p
+}",
+"define ccc void @lean_native_rt_inc(ptr %0) {
+entry:
+  %addr = ptrtoint ptr %0 to i64
+  %odd = trunc i64 %addr to i1
+  br i1 %odd, label %done, label %heap
+heap:
+  %rc = load i32, ptr %0, align 4
+  %next = add i32 %rc, 1
+  store i32 %next, ptr %0, align 4
+  br label %done
+done:
+  ret void
+}",
+"define ccc void @lean_native_rt_dec(ptr %0) {
+entry:
+  %addr = ptrtoint ptr %0 to i64
+  %odd = trunc i64 %addr to i1
+  br i1 %odd, label %done, label %heap
+heap:
+  %rc = load i32, ptr %0, align 4
+  %last = icmp eq i32 %rc, 1
+  br i1 %last, label %release, label %shared
+shared:
+  %next = sub i32 %rc, 1
+  store i32 %next, ptr %0, align 4
+  br label %done
+release:
+  call void @lean_dec_ref_cold(ptr %0)
+  br label %done
+done:
+  ret void
+}",
+"define ccc ptr @lean_native_rt_ctor_get(ptr readonly %0, i32 %1) {
+entry:
+  %2 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
+  %3 = zext i32 %1 to i64
+  %4 = getelementptr inbounds ptr, ptr %2, i64 %3
+  %5 = load ptr, ptr %4, align 8
+  ret ptr %5
+}",
+"define ccc void @lean_native_rt_ctor_set(ptr writeonly %0, i32 %1, ptr %2) {
+entry:
+  %3 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
+  %4 = zext i32 %1 to i64
+  %5 = getelementptr inbounds ptr, ptr %3, i64 %4
+  store ptr %2, ptr %5, align 8
+  ret void
+}"]
 
-private theorem shims_mod_parse : parseModule coreRuntimeShimsLL = some coreRuntimeShimsMod := by
-  have htext : coreRuntimeShimsLL = PP.ppModule coreRuntimeShimsMod :=
-    str_eq_of_bytes (by decide +kernel)
-  rw [htext]
-  exact ppModule_roundtrip coreRuntimeShimsMod (wellFormed_of_check (by decide +kernel))
+private theorem shims_text : coreRuntimeShimsLL = PP.ppModule coreRuntimeShimsMod := by
+  unfold coreRuntimeShimsLL PP.ppModule
+  apply congrArg (String.intercalate "\n")
+  simp only [coreRuntimeShimsMod, List.map_cons, List.map_nil, List.append_nil, List.cons_append,
+    List.nil_append, List.cons.injEq]
+  repeat' first | apply And.intro | exact str_eq_of_bytes (by decide +kernel) | exact True.intro | rfl
+
+private theorem shims_wf : checkWellFormed coreRuntimeShimsMod = true := by cbv
 
 theorem coreRuntimeShimsLL_parses :
     parseModule coreRuntimeShimsLL = some coreRuntimeShimsMod :=
-  shims_mod_parse
+  (congrArg parseModule shims_text).trans (ppModule_roundtrip _ (wellFormed_of_check shims_wf))
 
 
 section Helpers
@@ -2221,7 +2364,7 @@ theorem rt_llvm_box_unbox_uint32_roundtrip :
           execFn m fnUnbox [.ptr tagged] 4 = .returned (some (.bits .i32 w)) ∧
           execFn m fnIsScalar [.ptr tagged] 4 = .returned (some (.bits .i8 1#8)) := by
   intro m hm
-  rw [shims_mod_parse] at hm
+  rw [coreRuntimeShimsLL_parses] at hm
   injection hm with hm'
   subst hm'
   exact ⟨fnBox32, fnUnbox32, fnIsScalar, find_fnBox32, find_fnUnbox32, find_fnIsScalar,
@@ -2239,7 +2382,7 @@ theorem rt_llvm_box_unbox_uint64_roundtrip :
           execFn m fnUnbox [.ptr tagged] 4 = .returned (some (.bits .i64 w)) ∧
           execFn m fnIsScalar [.ptr tagged] 4 = .returned (some (.bits .i8 1#8)) := by
   intro m hm
-  rw [shims_mod_parse] at hm
+  rw [coreRuntimeShimsLL_parses] at hm
   injection hm with hm'
   subst hm'
   exact ⟨fnBox64, fnUnbox64, fnIsScalar, find_fnBox64, find_fnUnbox64, find_fnIsScalar,
@@ -2259,7 +2402,7 @@ theorem rt_llvm_is_exclusive_obj_tagged_scalar_safe :
               .returned (some (.bits .i8 0#8)) mem' ∧
             mem' = mem := by
   intro m hm
-  rw [shims_mod_parse] at hm
+  rw [coreRuntimeShimsLL_parses] at hm
   injection hm with hm'
   subst hm'
   refine ⟨fnExcl, find_fnExcl, fun p mem globals hp => ?_⟩
@@ -2283,7 +2426,7 @@ theorem rt_llvm_is_exclusive_obj_heap_rc :
               .returned (some (.bits .i8 (if m_rc == 1#32 then 1#8 else 0#8))) mem' ∧
             mem' = mem := by
   intro m hm
-  rw [shims_mod_parse] at hm
+  rw [coreRuntimeShimsLL_parses] at hm
   injection hm with hm'
   subst hm'
   refine ⟨fnExcl, find_fnExcl, fun p m_rc mem globals heven hne hal haccIn hload => ?_⟩
@@ -2321,7 +2464,7 @@ theorem rt_llvm_ctor_set_get_uint64_offset_roundtrip :
             execBlockBy (runCallWith m 4) fnGet 4 σGet entryGet =
               .returned (some (.bits .i64 val)) mem2 := by
   intro m hm
-  rw [shims_mod_parse] at hm
+  rw [coreRuntimeShimsLL_parses] at hm
   injection hm with hm'
   subst hm'
   refine ⟨fnCtorSet, fnCtorGet, fnCtorSet.blocks.head!, fnCtorGet.blocks.head!,
@@ -2351,7 +2494,7 @@ theorem rt_llvm_ctor_set_get_uint64_roundtrip :
             execBlockBy (runCallWith m 4) fnGet 4 σGet entryGet =
               .returned (some (.bits .i64 val)) mem2 := by
   intro m hm
-  rw [shims_mod_parse] at hm
+  rw [coreRuntimeShimsLL_parses] at hm
   injection hm with hm'
   subst hm'
   have hne : ({} : ByteMem).allocAligned 16 8 true ≠ none := by decide

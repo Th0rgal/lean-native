@@ -5,7 +5,7 @@ import LeanNative.Proofs.Lowering.ObjDec
 
 `LLVMLower` lowers `projObj idx` to `lean_native_rt_ctor_get(x, idx)` when `idx < 2^31`. The heap step is
 `(h.lookup? a).bind (·.objs[idx]?)`: it reads the field and changes neither rc nor memory. `ShimProj`
-states this up to `HeapMem` / `ValRel`. `rtOracle` reads the word at `φ a + 16 + 8·idx` and satisfies it
+states this up to `HeapMem` / `ValRel`. `rtOracle` reads the word at `φ a + 8 + 8·idx` and satisfies it
 (`rtOracle_shimProj`).
 
 `ShimProj` is kept separate from `ShimOwn`, so every existing `ShimOwn` statement is unchanged.
@@ -31,7 +31,7 @@ def ShimProj (oracle : Oracle) : Prop :=
 
 theorem rtOracle_ctor_get_eq (σ : ByteMem) (p : BitVec 64) (i : BitVec 32) :
     rtOracle "lean_native_rt_ctor_get" [.ptr p, .bits .i32 i] σ =
-      (decode8 (σ.readBytesAt (p.toNat + 16 + 8 * i.toNat) 8)).map
+      (decode8 (σ.readBytesAt (p.toNat + 8 + 8 * i.toNat) 8)).map
         fun w => { dst := some (.ptr w), mem := σ } := by
   simp [rtOracle]; rfl
 
@@ -42,7 +42,7 @@ theorem rtOracle_shimProj : ShimProj rtOracle := by
   obtain ⟨ht, -⟩ := toNat_ptr H hl
   have hit : (BitVec.ofNat 32 i).toNat = i := by
     rw [BitVec.toNat_ofNat]; apply Nat.mod_eq_of_lt; omega
-  obtain ⟨q, hq, hr⟩ := (H.2.2.1 a o hl).2.2 i v hi
+  obtain ⟨q, hq, hr⟩ := heapMem_field H hl hi
   refine ⟨.ptr q, ?_, q, hq, rfl⟩
   rw [rtOracle_ctor_get_eq, ht, hit, hr, decode8_bytes8]
   rfl

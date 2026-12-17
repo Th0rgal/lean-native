@@ -64,7 +64,7 @@ def swzEnv : VarEnv := VarEnv.bind [] 0 (.ptr 0)
 def swzφ : AddrMap := fun _ => 4096
 /-- The cell laid out at 4096: `rc = 1`, no object fields, then the 8-byte scalar. -/
 def swzMem : ByteMem :=
-  { (ByteMem.empty.writeBytesAt 4096 (bytes8 1#64 ++ bytes8 0#64 ++ encodeLE 8 swzW.toNat)) with nextAlloc := 4120 }
+  { (ByteMem.empty.writeBytesAt 4096 (bytes8 1#64 ++ encodeLE 8 swzW.toNat)) with nextAlloc := 4112 }
 /-- The heap after the wrapper: the input cell is freed and the result cell is fresh. -/
 def swzHeapOut : Heap := { cells := [(1, { rc := 1, tag := 0, objs := [], scalars := [(.i64, swzR)] })], nextAddr := 2 }
 /-- The observable result: a fresh boxed `swzR`. -/
@@ -135,7 +135,7 @@ theorem swz_heapMemS : HeapMemS swzφ swzHeap swzMem := by
     | (obtain ⟨rfl, rfl⟩ := swz_lookup ha; obtain ⟨rfl, rfl⟩ := swz_lookup hb; exact absurd rfl hab)
     | obtain ⟨rfl, rfl⟩ := swz_lookup ho
   · decide
-  · refine ⟨by decide, by decide, fun i v hv => by simp [swzCell] at hv⟩
+  · refine ⟨1#64, by decide, by decide, by decide, by decide, fun i v hv => by simp [swzCell] at hv⟩
   · decide
   · exact ⟨by decide, by decide, by decide, trivial⟩
 
