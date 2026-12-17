@@ -850,7 +850,7 @@ def stepInstrBy
   | .call dst? retTy callee args cc _ _ =>
     let argVals := args.map fun pair => evalTypedOperand st pair.fst pair.snd
     runCall st dst? cc retTy callee argVals
-  | .atomicrmw dst op ptrOp ty valOp _ord align _as =>
+  | .atomicrmw dst op ptrOp ty valOp _ord align _ =>
     match ty with
     | .int w =>
       let effAlign := if align == 0 then w.byteSize else align
@@ -1140,5 +1140,259 @@ inductive ExecFnRel (mod_ : LLVMModule) (fn : LLVMFn) (args : List LLVMVal) : Na
       (hbind : bindArgs { mem := mem0, globals := globals } fn.params args = some st)
       (hrun : execBlock mod_ fn fuel st entry = out) :
       ExecFnRel mod_ fn args fuel out
+
+/-- Workgroup geometry for one `amdgpu_kernel` launch (one workgroup of `workgroupSize` lanes). -/
+structure WgConfig where
+  workgroupSize : Nat
+  workgroupId : Nat
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Workgroup outcome: final global memory, final LDS memory, per-lane completion flags. -/
+inductive WgOutcome where
+  | done : ByteMem → ByteMem → List Bool → WgOutcome
+  | ub : String → WgOutcome
+  | outOfFuel : WgOutcome
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Phase-local lane state: evaluator state `st`, the lane's observed LDS memory, program
+    counter `(block, instruction index)`, previous block (for phis), and whether it has finished. -/
+structure WgLane where
+  st : ExecState
+  lds : ByteMem
+  scratch : ByteMem := {}
+  pc : Option (BlockLabel × Nat)
+  prev : Option BlockLabel
+  done : Bool
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Step outcome of one lane for one instruction. `barrier = true` means the instruction was
+    `llvm.amdgcn.s.barrier`, which the workgroup scheduler handles (it is not a fault). -/
+inductive WgStep where
+  | ok : WgLane → Bool → WgStep
+  | ub : String → WgStep
+  deriving Repr, DecidableEq, Inhabited
+
+def WgLane.finish (l : WgLane) : WgLane := { l with pc := none, done := true }
+
+/-- Byte address of an `addrspace(3)` (LDS) offset: the allocation base of the workgroup's
+    LDS image plus the lane's 0-based LDS offset. -/
+def ldsAddr (lds : ByteMem) (off : BitVec 64) : BitVec 64 :=
+  BitVec.ofNat 64 ((lds.allocs.headD { base := 0, size := 0, align := 1, writable := false }).base + off.toNat)
+
+/-- LDS (addrspace 3) memory check: the translated address must be aligned and inside the
+    workgroup's LDS allocation. -/
+def ldsAccess (lds : ByteMem) (off : BitVec 64) (n align : Nat) (needWrite : Bool) :
+    Option String :=
+  let addr := ldsAddr lds off
+  if !isPow2 align then some "invalid alignment"
+  else if !isAligned addr align then some "misaligned access"
+  else if !lds.accessInAlloc addr.toNat n needWrite then some "out of bounds access"
+  else none
+
+def wgRunCall (cfg : WgConfig) (laneId : Nat) (st : ExecState) (dst? : Option RegName)
+    (_callCc : CallingConv) (_retTy : LLVMType) (callee : GlobalSym) (argVals : List LLVMVal) :
+    ExecOutcome ⊕ ExecState :=
+  match callee with
+  | "llvm.amdgcn.workitem.id.x" =>
+    match dst? with
+    | none => .inr st
+    | some d => .inr (bindReg st d (.bits .i32 (BitVec.ofNat 32 laneId)))
+  | "llvm.amdgcn.workgroup.id.x" =>
+    match dst? with
+    | none => .inr st
+    | some d => .inr (bindReg st d (.bits .i32 (BitVec.ofNat 32 cfg.workgroupId)))
+  | "llvm.amdgcn.s.barrier" => .inl (.ub "barrier is scheduled by the workgroup")
+  | _ =>
+    match intrinsicResult callee argVals with
+    | some v =>
+      match dst? with
+      | none => .inr st
+      | some d => .inr (bindReg st d v)
+    | none => .inl (.ub "unmodeled workgroup call")
+
+/-- One instruction of one lane. Only flat and global atomics use the shared memory model. -/
+def wgStepInstr (cfg : WgConfig) (laneId : Nat) (l : WgLane) : LLVMInstr → WgStep
+  | .store _ _ _ _ _ 4 => .ub "store to constant memory"
+  | ins@(.load _ _ _ _ _ 5) | ins@(.store _ _ _ _ _ 5) | ins@(.alloca ..) =>
+    match stepInstrBy (wgRunCall cfg laneId) { l.st with mem := l.scratch } ins with
+    | .inr st => .ok { l with scratch := st.mem, st := { st with mem := l.st.mem } } false
+    | .inl _ => .ub "private memory access failed"
+  | .load dst _volatile ty ptrOp align 3 =>
+    let effAlign := effectiveAlign ty align
+    match evalOperand l.st ptrOp with
+    | .poison => .ub "load from poison pointer"
+    | .ptr addr =>
+      match ldsAccess l.lds addr ty.byteSize effAlign false with
+      | some "invalid alignment" => .ub "invalid alignment"
+      | some "misaligned access" => .ub "misaligned load"
+      | some _ => .ub "load out of bounds"
+      | none => .ok { l with st := bindReg l.st dst (loadVal l.lds (ldsAddr l.lds addr) ty) } false
+    | _ => .ub "load from non-pointer"
+  | .store _volatile ty valOp ptrOp align 3 =>
+    let effAlign := effectiveAlign ty align
+    let val := evalTypedOperand l.st ty valOp
+    match evalOperand l.st ptrOp with
+    | .poison => .ub "store to poison pointer"
+    | .ptr addr =>
+      match ldsAccess l.lds addr ty.byteSize effAlign true with
+      | some "invalid alignment" => .ub "invalid alignment"
+      | some "misaligned access" => .ub "misaligned store"
+      | some _ => .ub "store out of bounds"
+      | none => .ok { l with lds := storeTypedVal l.lds (ldsAddr l.lds addr) ty val } false
+    | _ => .ub "store to non-pointer"
+  | .call _ _ "llvm.amdgcn.s.barrier" _ _ _ _ => .ok l true
+  | ins@(.atomicrmw _ _ _ _ _ _ _ as_) =>
+    if as_ != 0 && as_ != 1 then .ub "unsupported atomicrmw address space" else delegate ins
+  | ins => delegate ins
+where
+  delegate (ins : LLVMInstr) : WgStep :=
+    match stepInstrBy (fun st => wgRunCall cfg laneId st) l.st ins with
+    | .inl (.ub msg) => .ub msg
+    | .inl .outOfFuel => .ub "out of fuel"
+    | .inl (.returned _) => .ub "unexpected return"
+    | .inr st' => .ok { l with st := st' } false
+
+/-- Look up the instruction at a lane's program counter (and the block it is in). -/
+def wgInstrAt (fn : LLVMFn) (pc : Option (BlockLabel × Nat)) :
+    Option (LLVMBlock × Option LLVMInstr) :=
+  match pc with
+  | none => none
+  | some (lbl, i) =>
+    match findBlock fn lbl with
+    | none => none
+    | some blk => some (blk, blk.body[i]?)
+
+/-- Advance one lane by one instruction of the current phase (including block terminators). -/
+def wgStepLane (cfg : WgConfig) (fn : LLVMFn) (laneId : Nat) (l : WgLane) : WgStep :=
+  if l.done then .ok l false
+  else
+    match wgInstrAt fn l.pc with
+    | none => .ok l.finish false
+    | some (blk, none) =>
+      match blk.term with
+      | .br lbl =>
+        match findBlock fn lbl with
+        | none => .ub "branch to missing block"
+        | some next => .ok { l with pc := some (next.label, 0), prev := some blk.label } false
+      | .condBr condOp tLbl eLbl =>
+        match evalOperand l.st condOp with
+        | .poison => .ub "conditional branch on poison"
+        | .bits .i1 c =>
+          let lbl := if c == 1#1 then tLbl else eLbl
+          match findBlock fn lbl with
+          | none => .ub "branch to missing block"
+          | some next => .ok { l with pc := some (next.label, 0), prev := some blk.label } false
+        | _ => .ub "conditional branch on non-i1"
+      | .switch w scrutOp defLbl cases =>
+        match evalOperand l.st scrutOp with
+        | .poison => .ub "switch on poison"
+        | .bits ws sv =>
+          if h : ws = w then
+            let key : BitVec w.bits := h ▸ sv
+            let lbl := (cases.find? (fun pair => pair.fst == key)).map (·.snd) |>.getD defLbl
+            match findBlock fn lbl with
+            | none => .ub "switch to missing block"
+            | some next => .ok { l with pc := some (next.label, 0), prev := some blk.label } false
+          else .ub "switch width mismatch"
+        | _ => .ub "switch on non-integer"
+      | .ret _ => .ok l.finish false
+      | .unreachable => .ub "unreachable"
+    | some (_, some ins) =>
+      match wgStepInstr cfg laneId l ins with
+      | .ok l' b => .ok { l' with pc := l'.pc.map fun (lbl, i) => (lbl, i + 1) } b
+      | .ub msg => .ub msg
+
+/-- The cells a lane prepended to the shared image `base` during one round: `writeAt`/`storeInt`
+    prepend, so the delta is the prefix of `image.cells` longer than `base.cells`. -/
+def wgMemDelta (base : ByteMem) (image : ByteMem) : List (Nat × MemByte) :=
+  image.cells.take (image.cells.length - base.cells.length)
+
+/-- Merge the per-lane deltas of one round into the shared memory `base`: later lanes' cells
+    shadow earlier lanes' cells for the same address (`readAt` keeps the first match), while
+    distinct addresses written by different lanes are all preserved. Stale copies of `base`
+    carried in each lane's image are never re-prepended, so an earlier lane's write is not
+    lost when a later lane images memory it did not write. -/
+def wgMergeMem (base : ByteMem) (images : List ByteMem) : ByteMem :=
+  { base with cells := images.foldl (fun acc img => wgMemDelta base img ++ acc) base.cells }
+
+/-- Merge the per-lane LDS deltas of one round into the shared LDS image `base`, with the same
+    lane-order shadowing and delta merge as `wgMergeMem`. -/
+def wgMergeLds (base : ByteMem) (images : List ByteMem) : ByteMem :=
+  { base with cells := images.foldl (fun acc img => wgMemDelta base img ++ acc) base.cells }
+
+/-- One scheduler phase: step every unfinished lane once per round until each lane has raised a
+    barrier or finished. Each round merges the lanes' global-memory deltas into `mem` and their
+    LDS deltas into `ldsBase`, and hands the merged images to every lane for the next round.
+    The boolean is `true` when a barrier ended the phase, `false` when every lane finished. -/
+def wgPhaseRec (cfg : WgConfig) (fn : LLVMFn) :
+    Nat → List WgLane → ByteMem → ByteMem → Option (List WgLane × ByteMem × ByteMem × Bool)
+  | 0, _, _, _ => none
+  | fuel + 1, lanes, mem, ldsBase =>
+    match lanes.zipIdx.mapM (fun (l, laneId) => match wgStepLane cfg fn laneId l with
+      | .ok l' b => some (l', b)
+      | .ub _ => none) with
+    | none => none
+    | some stepped =>
+      let lanes' := stepped.map (·.1)
+      let mem' := wgMergeMem mem (lanes'.map (·.st.mem))
+      let lds' := wgMergeLds ldsBase (lanes'.map (·.lds))
+      let lanes' := lanes'.map (fun l => { l with st := { l.st with mem := mem' }, lds := lds' })
+      if stepped.any (·.2) then
+        if stepped.all (·.2) then some (lanes', mem', lds', true) else none
+      else if lanes'.all (fun l => l.done) then
+        some (lanes', mem', lds', false)
+      else
+        wgPhaseRec cfg fn fuel lanes' mem' lds'
+
+/-- Run one phase, starting from the lanes' common LDS image (the first lane's, or an empty
+    image if there are no lanes). -/
+def wgPhase (cfg : WgConfig) (fn : LLVMFn) (fuel : Nat) (lanes : List WgLane) (mem : ByteMem) :
+    Option (List WgLane × ByteMem × ByteMem × Bool) :=
+  let ldsBase := match lanes with
+    | l :: _ => l.lds
+    | [] => {}
+  wgPhaseRec cfg fn fuel lanes mem ldsBase
+
+/-- One workgroup lane: argument binding, shared initial global memory, and the lane's own
+    private copy of the workgroup LDS (initially allocated with `ldsSize` bytes, aligned to
+    `ldsAlign`; written through `addrspace(3)` operands). -/
+def wgInitLane (entry : BlockLabel) (mem0 : ByteMem) (globals : List (GlobalSym × BitVec 64))
+    (fn : LLVMFn) (ldsSize ldsAlign : Nat) (args : List LLVMVal) :
+    Option WgLane := do
+  let st ← bindArgs { mem := mem0, globals := globals } fn.params args
+  let ldsMem ← ({} : ByteMem).allocAligned ldsSize ldsAlign true
+  some { st := st, lds := ldsMem.2, pc := some (entry, 0), prev := none, done := false }
+
+/-- Run one workgroup of an `amdgpu_kernel` function. Lane `i` starts at the entry block with the
+    shared initial global memory, `ldsSize` bytes of LDS aligned to `ldsAlign`, and arguments
+    `argsFn i`. LDS accesses use relative offsets; `_ldsBase` is ignored. Barriers split
+    execution into phases; at each round every lane's global-memory and LDS writes are merged
+    into the shared images in lane order. `fuel` counts phases including the final return.
+    Each phase allows the longest block body length plus four rounds. -/
+def execWorkgroupFn (mod_ : LLVMModule) (fn : LLVMFn) (cfg : WgConfig)
+    (_ldsBase ldsSize ldsAlign : Nat) (argsFn : Nat → List LLVMVal) (fuel : Nat) : WgOutcome :=
+  match initGlobals mod_ with
+  | none => .ub "global allocation failed"
+  | some (mem0, globals) =>
+    match fn.blocks with
+    | [] => .ub "function has no entry block"
+    | entry :: _ =>
+      match (List.range cfg.workgroupSize).mapM
+          (fun laneId => wgInitLane entry.label mem0 globals fn ldsSize ldsAlign (argsFn laneId)) with
+      | none => .ub "argument arity mismatch"
+      | some lanes0 =>
+        let maxSteps : Nat := fn.blocks.foldl (fun acc b => Nat.max acc b.body.length) 0 + 4
+        let rec go (k : Nat) (lanes : List WgLane) (mem : ByteMem) : WgOutcome :=
+          match k with
+          | 0 => .outOfFuel
+          | k + 1 =>
+            match wgPhase cfg fn maxSteps lanes mem with
+            | none => .ub "workgroup fault"
+            | some (lanes', mem', lds', false) =>
+              if lanes'.all (fun l => l.done) then
+                .done mem' lds' (lanes'.map (·.done))
+              else .ub "workgroup fault"
+            | some (lanes', mem', _, true) => go k lanes' mem'
+        go fuel lanes0 mem0
 
 end LeanNative.Backend.LLVMAst

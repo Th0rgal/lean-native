@@ -38,6 +38,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
       optin_cuda: ${{ steps.classify.outputs.optin_cuda }}
+      optin_amdgpu: ${{ steps.classify.outputs.optin_amdgpu }}
       optin_metal: ${{ steps.classify.outputs.optin_metal }}
       optin_tpu: ${{ steps.classify.outputs.optin_tpu }}
       optin_embedded: ${{ steps.classify.outputs.optin_embedded }}
@@ -183,6 +184,7 @@ jobs:
           export LEAN_NUM_THREADS=2
           targets=()
           [ "${{ needs.changes.outputs.optin_cuda }}" = "true" ] && targets+=(LeanNativeCUDA)
+          [ "${{ needs.changes.outputs.optin_amdgpu }}" = "true" ] && targets+=(LeanNativeAMDGPU)
           [ "${{ needs.changes.outputs.optin_metal }}" = "true" ] && targets+=(LeanNativeMetal)
           [ "${{ needs.changes.outputs.optin_tpu }}" = "true" ] && targets+=(LeanNativeTPU)
           [ "${{ needs.changes.outputs.optin_embedded }}" = "true" ] && targets+=(LeanNativeEmbedded)
@@ -254,9 +256,15 @@ jobs:
             exit 1
           fi
           BUDGET_MB=$(( ENV_MB * 80 / 100 ))
-          THREADS=2; [ "$COMMIT_MB" -gt 0 ] && [ "$COMMIT_MB" -lt 3000 ] && THREADS=1
-          echo "turbo-lean memory governor: ENV_MB=${ENV_MB} BUDGET_MB=${BUDGET_MB} LEAN_NUM_THREADS=${THREADS}"
-          LEAN_NUM_THREADS="$THREADS" "$CAS_CLIENT" --no-daemon --no-telemetry --json \
+          THREADS=2; EXTRA_ENV=()
+          if [ "$COMMIT_MB" -gt 0 ] && [ "$COMMIT_MB" -lt 3000 ]; then
+            BUDGET_MB=$(( ENV_MB * 65 / 100 ))
+            THREADS=1
+            EXTRA_ENV=(TURBO_LEAN_JOBS=1 TURBO_LEAN_LOW_MEMORY=1 TURBO_LEAN_MAX_ZYGOTE_PROCESSES=0 LEAN_STACK_SIZE_KB=16384 MIMALLOC_ARENA_RESERVE=16MiB RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1)
+          fi
+          echo "turbo-lean memory governor: ENV_MB=${ENV_MB} BUDGET_MB=${BUDGET_MB} LEAN_NUM_THREADS=${THREADS} EXTRA_ENV=${EXTRA_ENV[*]:-none}"
+          env "${EXTRA_ENV[@]}" LEAN_NUM_THREADS="$THREADS" \
+            "$CAS_CLIENT" --no-daemon --no-telemetry --json \
             build --max-memory-mb "$BUDGET_MB" LeanNative lean-native LeanNativeProofs LeanNativeTests "${targets[@]}" --project-dir . \
             --trust-domain "${TL_TRUST_DOMAIN:-untrusted}" > "$RUNNER_TEMP/turbo-lean-build.json"
           ccache -s || true
@@ -458,7 +466,7 @@ jobs:
       - name: Build untouched opt-in targets
         run: |
           set -euo pipefail
-          targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded LeanNativeSPIRV LeanNativeGPU)
+          targets=(LeanNativeCUDA LeanNativeMetal LeanNativeTPU LeanNativeEmbedded LeanNativeSPIRV LeanNativeGPU LeanNativeAMDGPU)
           echo "Tier-1 opt-in targets: ${targets[*]}"
           # LEAN_NUM_THREADS is inherited by every child `lean` process: N concurrent
           # proof jobs (each ~1.6 GiB, plus bv_decide/CaDiCaL forks) on an 8 GiB
@@ -497,6 +505,8 @@ jobs:
           set -euo pipefail
           python3 scripts/check_lean_mlir_bridge_sync.py --self-test
           python3 scripts/check_lean_mlir_bridge_sync.py
+          python3 scripts/check_amdgpu_isa_sync.py --self-test
+          python3 scripts/check_amdgpu_isa_sync.py
           python3 scripts/check_lnsym_bridge_sync.py --self-test
           python3 scripts/check_lnsym_bridge_sync.py
           python3 scripts/check_sail_riscv_bridge_sync.py --self-test

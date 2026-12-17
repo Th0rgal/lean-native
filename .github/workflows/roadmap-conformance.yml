@@ -14,6 +14,7 @@ on:
       - verification/**
       - observatory/**
       - LeanNative/CUDA/**
+      - LeanNative/AMDGPU/**
       - LeanNative/Backend/RuntimeAbi.lean
       - LeanNative/Backend/TargetIR.lean
       - LeanNative/Backend/LLVMAst.lean
@@ -37,7 +38,7 @@ env:
 
 jobs:
   formal-bridge-sync:
-    name: Formal Bridge AST/Model Sync & Pin Gates (lean-mlir, LNSym, sail-riscv, RuntimeAbi)
+    name: Formal Bridge AST/Model Sync & Pin Gates (lean-mlir, LNSym, sail-riscv, RuntimeAbi, AMDGPU)
     runs-on: ${{ vars.LEAN_NATIVE_LEAN_RUNNERS == 'true' && github.repository == 'lfglabs-dev/lean-native' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == 'lfglabs-dev/lean-native') && 'lean-auto-max4c-max8g-ubuntu-2604' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
@@ -54,6 +55,8 @@ jobs:
           python3 scripts/check_runtime_abi_sync.py
           python3 scripts/check_lean_mlir_bridge_sync.py --self-test
           python3 scripts/check_lean_mlir_bridge_sync.py
+          python3 scripts/check_amdgpu_isa_sync.py --self-test
+          python3 scripts/check_amdgpu_isa_sync.py
           python3 scripts/check_lnsym_bridge_sync.py --self-test
           python3 scripts/check_lnsym_bridge_sync.py
           python3 scripts/check_sail_riscv_bridge_sync.py --self-test

@@ -35,7 +35,7 @@ def ppRMW : AtomicRMWOp → String
   | .nand => "nand" | .max => "max" | .min => "min" | .umax => "umax" | .umin => "umin" | .xchg => "xchg"
 
 def ppCC : CallingConv → String
-  | .ccc => "ccc" | .fastcc => "fastcc" | .coldcc => "coldcc"
+  | .ccc => "ccc" | .fastcc => "fastcc" | .coldcc => "coldcc" | .amdgpu_kernel => "amdgpu_kernel"
 
 def ppAttr : ParamAttr → String
   | .zeroext => "zeroext" | .signext => "signext" | .noalias => "noalias" | .noundef => "noundef"

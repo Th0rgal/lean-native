@@ -70,6 +70,7 @@ import LeanNative.Proofs.Equivalence.CutpointSim
 import LeanNative.Proofs.Equivalence.DisposableSpec
 import LeanNative.Proofs.Passes.PassProofsAndMutants
 import LeanNative.Proofs.VeIRValidatorProofs
+import LeanNative.AMDGPU.HsacoTV
 import LeanNative.Semantics.Wave1Specs
 import LeanNative.Proofs.Wave1ClosureLoweringProofs
 import LeanNative.Proofs.Wave1MutationLoweringProofs
@@ -218,7 +219,21 @@ open Lean Elab Command
 
 /-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]`. -/
 def pureKernelTheorems : List Name :=
-  [ ``LeanNative.RV32Leaf.alu_return
+  [ ``LeanNative.AMDGPU.HsacoTV.parsed_source
+  , ``LeanNative.AMDGPU.HsacoTV.llvm_vec_add_i32
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx1036
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_gfx942
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_vec_add_matches_llvm
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_lds_barrier_gfx1036
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_lds_barrier_gfx942
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_bad_emachine_refuted
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_mutated_opcode_refuted
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_corrupted_offset_refuted
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_dropped_barrier_refuted
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_sgpr_operand_mutant_refuted
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_cdna3_acc_mutant_refuted
+  , ``LeanNative.AMDGPU.HsacoTV.hsaco_corrupted_ds_offset_refuted
+  , ``LeanNative.RV32Leaf.alu_return
   , ``LeanNative.RV32Block.validate
   , ``LeanNative.RV32Scalar.compile_correct
   , ``LeanNative.RV32Scalar.infer_correct

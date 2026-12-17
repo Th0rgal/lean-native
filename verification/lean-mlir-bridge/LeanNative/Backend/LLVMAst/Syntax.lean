@@ -25,7 +25,7 @@ inductive AtomicOrdering where
   deriving Repr, DecidableEq, Inhabited
 
 inductive CallingConv where
-  | ccc | fastcc | coldcc
+  | ccc | fastcc | coldcc | amdgpu_kernel
   deriving Repr, DecidableEq, Inhabited
 
 inductive ParamAttr where

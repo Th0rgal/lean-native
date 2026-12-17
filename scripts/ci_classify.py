@@ -19,6 +19,7 @@ from pathlib import Path
 IMPORT_RE = re.compile(r"^(?:(?:public|private|meta)\s+)*import(?:\s+all)?\s+([A-Za-z0-9_'.]+)", re.MULTILINE)
 
 OPTIN_ROOTS = {
+    "amdgpu": "LeanNativeAMDGPU",
     "cuda": "LeanNativeCUDA",
     "metal": "LeanNativeMetal",
     "tpu": "LeanNativeTPU",
@@ -28,6 +29,7 @@ OPTIN_ROOTS = {
 }
 
 OPTIN_PREFIXES = {
+    "amdgpu": "LeanNative/AMDGPU/",
     "cuda": "LeanNative/CUDA/",
     "metal": "LeanNative/Metal/",
     "tpu": "LeanNative/TPU/",
@@ -46,6 +48,7 @@ GLOBAL_OPTIN = {
 
 BRIDGE_EXACT = {
     "LeanNative/Semantics/ExprDenote.lean",
+    "scripts/check_amdgpu_isa_sync.py",
     "LeanNative/Backend/TargetIR.lean",
     "LeanNative/Backend/LLVMAst.lean",
     "LeanNative/IR/Types.lean",
@@ -122,7 +125,7 @@ def is_bridge_path(path: str) -> bool:
         return True
     if path in BRIDGE_EXACT:
         return True
-    if path.startswith("LeanNative/Backend/LLVMAst/"):
+    if path.startswith(("LeanNative/Backend/LLVMAst/", "LeanNative/AMDGPU/")):
         return True
     return False
 
@@ -170,6 +173,7 @@ def classify(files: list[str], event_name: str, graph: dict[str, list[str]]) -> 
     return {
         "docs_only": docs_only,
         "optin_cuda": optin["cuda"],
+        "optin_amdgpu": optin["amdgpu"],
         "optin_metal": optin["metal"],
         "optin_tpu": optin["tpu"],
         "optin_embedded": optin["embedded"],
@@ -233,6 +237,8 @@ def self_test(root: Path) -> None:
         ),
         (["LeanNative/Spec.lean"], {"bridges": True}),
         (["LeanNative/Semantics/ExprDenote.lean"], {"bridges": True, "tier1": True}),
+        (["LeanNative/AMDGPU/AMDGCNMachine.lean"], {"optin_amdgpu": True, "bridges": True}),
+        (["scripts/check_amdgpu_isa_sync.py"], {"bridges": True}),
     ]
     for files, expect in cases:
         got = classify(files, "pull_request", graph)

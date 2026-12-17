@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BASE = 'b0d32bc8754f4982c6f6bda44d9a2096a4869e87'
 SIP = 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean'
 PROGRAM = '06158393b527f70bbbd00bc8e4f2a92d0294a541332b0c9795b89f76e4814891'
-INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
+INPUTS = ['LeanNative', 'LeanNative.lean', 'LeanNativeAMDGPU.lean', 'LeanNativeCUDA.lean', 'LeanNativeEmbedded.lean',
           'LeanNativeMetal.lean', 'LeanNativeProofs.lean', 'LeanNativeTPU.lean', 'LeanNativeTests.lean',
           'runtime', 'TRUSTED.md', 'lean-toolchain',
           'lake-manifest.json', 'lakefile.lean', SIP]
@@ -84,7 +84,7 @@ def program():
     return data
 
 
-TREE = 'af9311a9b18295b9f9331e5444002a7941b3a03c5cb9c798b2470fe986431ead'
+TREE = 'e264c6bc76afe264a870ab8da97cc149a6f67c7c51a78c235908a57a867bdc0f'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
