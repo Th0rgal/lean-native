@@ -28,15 +28,15 @@ open LeanNative.Backend.LLVMAst
 
 /-- Module text for the unmasked exclusivity mutant. -/
 def unmaskedExclusiveMutantLL : String :=
-"target datalayout = \"\"\ntarget triple = \"x86_64-pc-linux-gnu\"
-define zeroext i8 @lean_native_rt_is_exclusive_obj(ptr %0) {
+"target datalayout = \"\"
+target triple = \"x86_64-pc-linux-gnu\"
+define ccc zeroext i8 @lean_native_rt_is_exclusive_obj(ptr %0) {
 entry:
   %2 = load i32, ptr %0, align 4
   %3 = icmp eq i32 %2, 1
   %4 = zext i1 %3 to i8
   ret i8 %4
-}
-"
+}"
 
 /-- Module holding only the unmasked exclusivity mutant. -/
 def unmaskedExclusiveMutantMod : LLVMModule :=
@@ -53,6 +53,10 @@ def unmaskedExclusiveMutantMod : LLVMModule :=
             term := .ret (some (.int .i8, .reg "4")) }
         ] }
     ] }
+
+theorem unmaskedExclusiveMutantLL_parses :
+    parseModule unmaskedExclusiveMutantLL = some unmaskedExclusiveMutantMod := by
+  decide +kernel
 
 /-- Negative control: `is_exclusive_obj` with the tag-bit test removed. -/
 def unmaskedExclusiveMutantFn : LLVMFn := unmaskedExclusiveMutantMod.fns.head!
@@ -155,16 +159,182 @@ def coreRuntimeShimsMod : LLVMModule :=
         ] }
     ] }
 
-def coreRuntimeShimsLL : String := PP.ppModule coreRuntimeShimsMod
+/-- Literal LLVM IR text of the core `<lean/lean.h>` runtime shims (normalized Clang `-O2 -DNDEBUG`
+output in the `LLVMAst` grammar), parsed directly by `parseModule` in the Lean kernel. -/
+def coreRuntimeShimsLL : String :=
+"target datalayout = \"\"
+target triple = \"x86_64-pc-linux-gnu\"
+define ccc ptr @lean_native_rt_box(i64 %0) {
+entry:
+  %2 = shl i64 %0, 1
+  %3 = or i64 %2, 1
+  %4 = inttoptr i64 %3 to ptr
+  ret ptr %4
+}
+define ccc i64 @lean_native_rt_unbox(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = lshr i64 %2, 1
+  ret i64 %3
+}
+define ccc zeroext i8 @lean_native_rt_is_scalar(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = trunc i64 %2 to i8
+  %4 = and i8 %3, 1
+  ret i8 %4
+}
+define ccc ptr @lean_native_rt_box_uint32(i32 %0) {
+entry:
+  %2 = zext i32 %0 to i64
+  %3 = shl nsw nuw i64 %2, 1
+  %4 = or i64 %3, 1
+  %5 = inttoptr i64 %4 to ptr
+  ret ptr %5
+}
+define ccc i32 @lean_native_rt_unbox_uint32(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = lshr i64 %2, 1
+  %4 = trunc i64 %3 to i32
+  ret i32 %4
+}
+define ccc zeroext i8 @lean_native_rt_is_exclusive_obj(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = and i64 %2, 1
+  %4 = icmp eq i64 %3, 0
+  br i1 %4, label %5, label %9
+5:
+  %6 = load i32, ptr %0, align 4
+  %7 = icmp eq i32 %6, 1
+  %8 = zext i1 %7 to i8
+  br label %9
+9:
+  %10 = phi i8 [ 0, %entry ], [ %8, %5 ]
+  ret i8 %10
+}
+define ccc i64 @lean_native_rt_ctor_get_uint64(ptr readonly %0, i32 %1) {
+entry:
+  %2 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
+  %3 = zext i32 %1 to i64
+  %4 = getelementptr inbounds i8, ptr %2, i64 %3
+  %5 = load i64, ptr %4, align 8
+  ret i64 %5
+}
+define ccc void @lean_native_rt_ctor_set_uint64(ptr writeonly %0, i32 %1, i64 %2) {
+entry:
+  %3 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
+  %4 = zext i32 %1 to i64
+  %5 = getelementptr inbounds i8, ptr %3, i64 %4
+  store i64 %2, ptr %5, align 8
+  ret void
+}"
+
+private theorem pp_fn_0 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨0, by decide⟩) =
+"define ccc ptr @lean_native_rt_box(i64 %0) {
+entry:
+  %2 = shl i64 %0, 1
+  %3 = or i64 %2, 1
+  %4 = inttoptr i64 %3 to ptr
+  ret ptr %4
+}" := by decide +kernel
+
+private theorem pp_fn_1 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨1, by decide⟩) =
+"define ccc i64 @lean_native_rt_unbox(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = lshr i64 %2, 1
+  ret i64 %3
+}" := by decide +kernel
+
+private theorem pp_fn_2 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨2, by decide⟩) =
+"define ccc zeroext i8 @lean_native_rt_is_scalar(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = trunc i64 %2 to i8
+  %4 = and i8 %3, 1
+  ret i8 %4
+}" := by decide +kernel
+
+private theorem pp_fn_3 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨3, by decide⟩) =
+"define ccc ptr @lean_native_rt_box_uint32(i32 %0) {
+entry:
+  %2 = zext i32 %0 to i64
+  %3 = shl nsw nuw i64 %2, 1
+  %4 = or i64 %3, 1
+  %5 = inttoptr i64 %4 to ptr
+  ret ptr %5
+}" := by decide +kernel
+
+private theorem pp_fn_4 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨4, by decide⟩) =
+"define ccc i32 @lean_native_rt_unbox_uint32(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = lshr i64 %2, 1
+  %4 = trunc i64 %3 to i32
+  ret i32 %4
+}" := by decide +kernel
+
+private theorem pp_fn_5 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨5, by decide⟩) =
+"define ccc zeroext i8 @lean_native_rt_is_exclusive_obj(ptr %0) {
+entry:
+  %2 = ptrtoint ptr %0 to i64
+  %3 = and i64 %2, 1
+  %4 = icmp eq i64 %3, 0
+  br i1 %4, label %5, label %9
+5:
+  %6 = load i32, ptr %0, align 4
+  %7 = icmp eq i32 %6, 1
+  %8 = zext i1 %7 to i8
+  br label %9
+9:
+  %10 = phi i8 [ 0, %entry ], [ %8, %5 ]
+  ret i8 %10
+}" := by decide +kernel
+
+private theorem pp_fn_6 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨6, by decide⟩) =
+"define ccc i64 @lean_native_rt_ctor_get_uint64(ptr readonly %0, i32 %1) {
+entry:
+  %2 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
+  %3 = zext i32 %1 to i64
+  %4 = getelementptr inbounds i8, ptr %2, i64 %3
+  %5 = load i64, ptr %4, align 8
+  ret i64 %5
+}" := by decide +kernel
+
+private theorem pp_fn_7 : PP.ppFn (coreRuntimeShimsMod.fns.get ⟨7, by decide⟩) =
+"define ccc void @lean_native_rt_ctor_set_uint64(ptr writeonly %0, i32 %1, i64 %2) {
+entry:
+  %3 = getelementptr inbounds { { i32, i32 }, [0 x ptr] }, ptr %0, i64 0, i32 1
+  %4 = zext i32 %1 to i64
+  %5 = getelementptr inbounds i8, ptr %3, i64 %4
+  store i64 %2, ptr %5, align 8
+  ret void
+}" := by decide +kernel
 
 private theorem shims_mod_parse : parseModule coreRuntimeShimsLL = some coreRuntimeShimsMod := by
-  unfold coreRuntimeShimsLL
-  exact ppModule_roundtrip coreRuntimeShimsMod
-    (wellFormed_of_check (by decide +kernel))
+  have htext : coreRuntimeShimsLL = PP.ppModule coreRuntimeShimsMod := by
+    have hf0 := pp_fn_0; have hf1 := pp_fn_1; have hf2 := pp_fn_2; have hf3 := pp_fn_3
+    have hf4 := pp_fn_4; have hf5 := pp_fn_5; have hf6 := pp_fn_6; have hf7 := pp_fn_7
+    change _ = String.intercalate "\n"
+      ["target datalayout = \"\"", "target triple = \"x86_64-pc-linux-gnu\"",
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨0, by decide⟩),
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨1, by decide⟩),
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨2, by decide⟩),
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨3, by decide⟩),
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨4, by decide⟩),
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨5, by decide⟩),
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨6, by decide⟩),
+       PP.ppFn (coreRuntimeShimsMod.fns.get ⟨7, by decide⟩)]
+    rw [hf0, hf1, hf2, hf3, hf4, hf5, hf6, hf7]
+    decide +kernel
+  rw [htext]
+  exact ppModule_roundtrip coreRuntimeShimsMod (wellFormed_of_check (by decide +kernel))
 
 theorem coreRuntimeShimsLL_parses :
-    ∃ m : LLVMModule, parseModule coreRuntimeShimsLL = some m := by
-  exact ⟨_, shims_mod_parse⟩
+    parseModule coreRuntimeShimsLL = some coreRuntimeShimsMod :=
+  shims_mod_parse
 
 
 section Helpers
@@ -405,6 +575,25 @@ private theorem execInstrsBy_cons {R : RunCall} {st st' : ExecState} {i : LLVMIn
 
 private theorem initGlobals_core : initGlobals coreRuntimeShimsMod = some ({}, []) := by decide
 
+private def fnBox64 : LLVMFn :=
+  { name := "lean_native_rt_box", retTy := .ptr 0,
+    params := [{ name := "0", ty := .int .i64, attrs := [] }], cc := .ccc, retExtAttr := none,
+    blocks := [
+      { label := "entry", phis := [],
+        body := [.shl "2" .none .i64 (.reg "0") (.constInt .i64 1#64),
+          .or_ "3" .i64 (.reg "2") (.constInt .i64 1#64),
+          .inttoptr "4" .i64 (.reg "3") 0],
+        term := .ret (some (.ptr 0, .reg "4")) }] }
+
+private def fnUnbox64 : LLVMFn :=
+  { name := "lean_native_rt_unbox", retTy := .int .i64,
+    params := [{ name := "0", ty := .ptr 0, attrs := [] }], cc := .ccc, retExtAttr := none,
+    blocks := [
+      { label := "entry", phis := [],
+        body := [.ptrtoint "2" 0 (.reg "0") .i64,
+          .lshr "3" false .i64 (.reg "2") (.constInt .i64 1#64)],
+        term := .ret (some (.int .i64, .reg "3")) }] }
+
 private def fnBox32 : LLVMFn :=
   { name := "lean_native_rt_box_uint32", retTy := .ptr 0,
     params := [{ name := "0", ty := .int .i32, attrs := [] }], cc := .ccc, retExtAttr := none,
@@ -485,6 +674,14 @@ private def fnCtorSet : LLVMFn :=
           .getelementptr "5" true (.int .i8) (.reg "3") [(.i64, .reg "4")] 0,
           .store false (.int .i64) (.reg "2") (.reg "5") 8 0],
         term := .ret none }] }
+
+private theorem find_fnBox64 :
+    coreRuntimeShimsMod.fns.find? (fun f => f.name == "lean_native_rt_box") = some fnBox64 := by
+  decide
+
+private theorem find_fnUnbox64 :
+    coreRuntimeShimsMod.fns.find? (fun f => f.name == "lean_native_rt_unbox") = some fnUnbox64 := by
+  decide
 
 private theorem find_fnBox32 :
     coreRuntimeShimsMod.fns.find? (fun f => f.name == "lean_native_rt_box_uint32") = some fnBox32 := by
@@ -1454,6 +1651,646 @@ private theorem ctorGet_exec (val : BitVec 64) (base : BitVec 64) (mem1 mem2 : B
       show (List.lookup "5" s4.regs).getD LLVMVal.poison = .bits .i64 val
       rfl)
 
+private theorem shift_or_odd_64 (w : BitVec 64) (hhi : w >>> 63 = 0#64) :
+    ((w <<< 1) ||| 1#64) >>> (1#64 : BitVec 64) = w := by
+  have hlt : w.toNat < 2 ^ 63 := by
+    have hdiv : w.toNat / 2 ^ 63 = 0 := by
+      have h1 := congrArg BitVec.toNat hhi
+      simpa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] using h1
+    have h2 : w.toNat < 2 ^ 64 := w.isLt
+    have hp : (2 : Nat) ^ 64 = 2 * 2 ^ 63 := by decide
+    omega
+  apply BitVec.eq_of_toNat_eq
+  change ((w <<< 1) ||| 1#64).toNat >>> 1 = w.toNat
+  rw [BitVec.toNat_or, toNat_shiftLeft_bv, show (1#64 : BitVec 64).toNat = 1 from rfl]
+  have hm : (w.toNat <<< 1) % 2 ^ 64 = w.toNat * 2 := by
+    rw [Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega : w.toNat * 2 ^ 1 < 2 ^ 64)]
+  rw [hm, or_one_nat]
+  have hev : w.toNat * 2 % 2 = 0 := by omega
+  simp [hev]
+  omega
+
+private theorem step_shl_none_64 (x : BitVec 64) (st : ExecState) (src dst : RegName)
+    (h : lookupReg st src = some (.bits .i64 x)) :
+    stepInstrBy (runCallWith coreRuntimeShimsMod 4) st
+      (.shl dst .none .i64 (.reg src) (.constInt .i64 1#64)) =
+    .inr (bindReg st dst (.bits .i64 (x <<< 1#64))) := by
+  have hlt : ¬ (IntWidth.i64.bits ≤ (1#64 : BitVec 64).toNat) := by decide
+  simp [stepInstrBy, shiftResult, evalOperand, h, hlt, flagsOverflow]
+  intro hle'
+  exact absurd hle' hlt
+
+private theorem step_or_one_gen (x : BitVec 64) (st : ExecState) (src dst : RegName)
+    (h : lookupReg st src = some (.bits .i64 x)) :
+    stepInstrBy (runCallWith coreRuntimeShimsMod 4) st
+      (.or_ dst .i64 (.reg src) (.constInt .i64 1#64)) =
+    .inr (bindReg st dst (.bits .i64 (x ||| 1#64))) := by
+  simp [stepInstrBy, binResult, evalOperand, h, flagsOverflow]
+  rfl
+
+private theorem step_inttoptr_gen (x : BitVec 64) (st : ExecState) (src dst : RegName)
+    (h : lookupReg st src = some (.bits .i64 x)) :
+    stepInstrBy (runCallWith coreRuntimeShimsMod 4) st
+      (.inttoptr dst .i64 (.reg src) 0) =
+    .inr (bindReg st dst (.ptr x)) := by
+  simp [stepInstrBy, evalOperand, h]
+  rfl
+
+private theorem box64_exec (w : BitVec 64) :
+    execFn coreRuntimeShimsMod fnBox64 [.bits .i64 w] 4 =
+      .returned (some (.ptr ((w <<< 1) ||| 1#64))) := by
+  unfold execFn
+  rw [initGlobals_core]
+  rw [show fnBox64.blocks = [fnBox64.blocks.head!] from rfl]
+  dsimp only
+  have hb : bindArgs { mem := {}, globals := [] } fnBox64.params [.bits .i64 w] =
+      some (bindReg { mem := {}, globals := [] } "0" (.bits .i64 w)) := rfl
+  rw [hb]
+  let s0 : ExecState := bindReg { mem := {}, globals := [] } "0" (.bits .i64 w)
+  let s1 : ExecState := bindReg s0 "2" (.bits .i64 (w <<< 1#64))
+  let s2 : ExecState := bindReg s1 "3" (.bits .i64 ((w <<< 1#64) ||| 1#64))
+  let s3 : ExecState := bindReg s2 "4" (.ptr ((w <<< 1#64) ||| 1#64))
+  have hinstr : execInstrsBy (fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle)
+      s0
+      [LLVMInstr.shl "2" .none .i64 (.reg "0") (.constInt .i64 1#64),
+       LLVMInstr.or_ "3" .i64 (.reg "2") (.constInt .i64 1#64),
+       LLVMInstr.inttoptr "4" .i64 (.reg "3") 0] = .inr s3 := by
+    change execInstrsBy (runCallWith coreRuntimeShimsMod 4) s0
+      (LLVMInstr.shl "2" .none .i64 (.reg "0") (.constInt .i64 1#64) ::
+       LLVMInstr.or_ "3" .i64 (.reg "2") (.constInt .i64 1#64) ::
+       LLVMInstr.inttoptr "4" .i64 (.reg "3") 0 :: []) = .inr s3
+    refine (execInstrsBy_cons (step_shl_none_64 w s0 "0" "2" rfl)).trans ?_
+    refine (execInstrsBy_cons (step_or_one_gen _ s1 "2" "3" rfl)).trans ?_
+    refine (execInstrsBy_cons (step_inttoptr_gen _ s2 "3" "4" rfl)).trans ?_
+    rfl
+  change calleeResToOutcome
+    (execBlockBy (fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle) fnBox64 4
+      s0
+      { label := "entry", phis := [],
+        body := [LLVMInstr.shl "2" .none .i64 (.reg "0") (.constInt .i64 1#64),
+          LLVMInstr.or_ "3" .i64 (.reg "2") (.constInt .i64 1#64),
+          LLVMInstr.inttoptr "4" .i64 (.reg "3") 0],
+        term := .ret (some (.ptr 0, .reg "4")) }) =
+    ExecOutcome.returned (some (.ptr ((w <<< 1) ||| 1#64)))
+  rw [execBlockBy_ret_gen (R := fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle)
+      (fn := fnBox64) (fuel := 3) (st := s0) (label := "entry")
+      (body := [LLVMInstr.shl "2" .none .i64 (.reg "0") (.constInt .i64 1#64),
+        LLVMInstr.or_ "3" .i64 (.reg "2") (.constInt .i64 1#64),
+        LLVMInstr.inttoptr "4" .i64 (.reg "3") 0])
+      (ty := .ptr 0) (op := .reg "4") (rv := .ptr ((w <<< 1) ||| 1#64)) (st' := s3)
+      hinstr (by simp [s3, evalTypedOperand, evalOperand, lookupReg, bindReg])]
+  rfl
+
+private theorem unbox64_exec (w : BitVec 64) (hhi : w >>> 63 = 0#64) :
+    execFn coreRuntimeShimsMod fnUnbox64 [.ptr ((w <<< 1) ||| 1#64)] 4 =
+      .returned (some (.bits .i64 w)) := by
+  unfold execFn
+  rw [initGlobals_core]
+  rw [show fnUnbox64.blocks = [fnUnbox64.blocks.head!] from rfl]
+  dsimp only
+  let tagged : BitVec 64 := (w <<< 1) ||| 1#64
+  have hb : bindArgs { mem := {}, globals := [] } fnUnbox64.params [.ptr tagged] =
+      some (bindReg { mem := {}, globals := [] } "0" (.ptr tagged)) := rfl
+  rw [hb]
+  let s0 : ExecState := bindReg { mem := {}, globals := [] } "0" (.ptr tagged)
+  let s1 : ExecState := bindReg s0 "2" (.bits .i64 tagged)
+  let s2 : ExecState := bindReg s1 "3" (.bits .i64 (tagged >>> 1#64))
+  have hinstr : execInstrsBy (fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle)
+      s0
+      [LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64,
+       LLVMInstr.lshr "3" false .i64 (.reg "2") (.constInt .i64 1#64)] = .inr s2 := by
+    change execInstrsBy (runCallWith coreRuntimeShimsMod 4) s0
+      (LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64 ::
+       LLVMInstr.lshr "3" false .i64 (.reg "2") (.constInt .i64 1#64) :: []) = .inr s2
+    refine (execInstrsBy_cons (step_ptrtoint tagged s0 "2" 0 rfl)).trans ?_
+    refine (execInstrsBy_cons (step_lshr_one tagged s1 "2" "3" rfl)).trans ?_
+    rfl
+  change calleeResToOutcome
+    (execBlockBy (fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle) fnUnbox64 4
+      s0
+      { label := "entry", phis := [],
+        body := [LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64,
+          LLVMInstr.lshr "3" false .i64 (.reg "2") (.constInt .i64 1#64)],
+        term := .ret (some (.int .i64, .reg "3")) }) =
+    ExecOutcome.returned (some (.bits .i64 w))
+  have hretc : evalTypedOperand s2 (.int .i64) (.reg "3") = .bits .i64 w := by
+    have hrt : tagged >>> 1#64 = w := shift_or_odd_64 w hhi
+    dsimp only [s2, s1, s0]
+    rw [hrt]
+    simp [evalTypedOperand, evalOperand, lookupReg, bindReg]
+  rw [execBlockBy_ret_gen (R := fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle)
+      (fn := fnUnbox64) (fuel := 3) (st := s0) (label := "entry")
+      (body := [LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64,
+        LLVMInstr.lshr "3" false .i64 (.reg "2") (.constInt .i64 1#64)])
+      (ty := .int .i64) (op := .reg "3") (rv := .bits .i64 w) (st' := s2)
+      hinstr hretc]
+  rfl
+
+private theorem isScalar_exec_tagged (tagged : BitVec 64) (hodd : tagged &&& 1#64 = 1#64) :
+    execFn coreRuntimeShimsMod fnIsScalar [.ptr tagged] 4 =
+      .returned (some (.bits .i8 1#8)) := by
+  unfold execFn
+  rw [initGlobals_core]
+  rw [show fnIsScalar.blocks = [fnIsScalar.blocks.head!] from rfl]
+  dsimp only
+  have hb : bindArgs { mem := {}, globals := [] } fnIsScalar.params [.ptr tagged] =
+      some (bindReg { mem := {}, globals := [] } "0" (.ptr tagged)) := rfl
+  rw [hb]
+  let s0 : ExecState := bindReg { mem := {}, globals := [] } "0" (.ptr tagged)
+  let s1 : ExecState := bindReg s0 "2" (.bits .i64 tagged)
+  let s2 : ExecState := bindReg s1 "3" (.bits .i8 (tagged.truncate 8))
+  let s3 : ExecState := bindReg s2 "4" (.bits .i8 ((tagged.truncate 8) &&& 1#8))
+  have hinstr : execInstrsBy (fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle)
+      s0
+      [LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64,
+       LLVMInstr.trunc "3" .i64 (.reg "2") .i8,
+       LLVMInstr.and_ "4" .i8 (.reg "3") (.constInt .i8 1#8)] = .inr s3 := by
+    change execInstrsBy (runCallWith coreRuntimeShimsMod 4) s0
+      (LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64 ::
+       LLVMInstr.trunc "3" .i64 (.reg "2") .i8 ::
+       LLVMInstr.and_ "4" .i8 (.reg "3") (.constInt .i8 1#8) :: []) = .inr s3
+    refine (execInstrsBy_cons (step_ptrtoint tagged _ "2" 0 rfl)).trans ?_
+    refine (execInstrsBy_cons (step_trunc8 tagged _ "2" "3" rfl)).trans ?_
+    refine (execInstrsBy_cons (step_and_const8 _ _ "3" "4" rfl)).trans ?_
+    rfl
+  change calleeResToOutcome
+    (execBlockBy (fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle) fnIsScalar 4
+      s0
+      { label := "entry", phis := [],
+        body := [LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64,
+          LLVMInstr.trunc "3" .i64 (.reg "2") .i8,
+          LLVMInstr.and_ "4" .i8 (.reg "3") (.constInt .i8 1#8)],
+        term := .ret (some (.int .i8, .reg "4")) }) =
+    ExecOutcome.returned (some (.bits .i8 1#8))
+  have hretc : evalTypedOperand s3 (.int .i8) (.reg "4") = .bits .i8 1#8 := by
+    have hlow : (tagged.truncate 8) &&& 1#8 = 1#8 := by
+      have := trunc_and_low_bit tagged
+      rw [beq_iff_eq.mpr hodd] at this
+      simpa using this
+    dsimp only [s3, s2, s1, s0]
+    rw [hlow]
+    simp [evalTypedOperand, evalOperand, lookupReg, bindReg]
+  rw [execBlockBy_ret_gen (R := fun s d c r g a => runCallWith coreRuntimeShimsMod 4 s d c r g a extOracle)
+      (fn := fnIsScalar) (fuel := 3) (st := s0) (label := "entry")
+      (body := [LLVMInstr.ptrtoint "2" 0 (.reg "0") .i64,
+        LLVMInstr.trunc "3" .i64 (.reg "2") .i8,
+        LLVMInstr.and_ "4" .i8 (.reg "3") (.constInt .i8 1#8)])
+      (ty := .int .i8) (op := .reg "4") (rv := .bits .i8 1#8) (st' := s3)
+      hinstr hretc]
+  rfl
+
+private def exclHeapBlock : LLVMBlock := fnExcl.blocks.get ⟨1, by decide⟩
+private theorem findBlock_excl5 : findBlock fnExcl "5" = some exclHeapBlock := by decide
+
+private theorem step_icmp_eq_zero_true {R : RunCall} (x : BitVec 64) (st : ExecState) (a dst : RegName)
+    (h : lookupReg st a = some (.bits .i64 x))
+    (hx : @BEq.beq (BitVec IntWidth.i64.bits) _ x (0#64 : BitVec IntWidth.i64.bits) = true) :
+    stepInstrBy R st (.icmp dst .eq (.int .i64) (.reg a) (.constInt .i64 0#64)) =
+    .inr (bindReg st dst (.bits .i1 1#1)) := by
+  simp [stepInstrBy, evalOperand, h, icmpEval, hx]
+
+private theorem step_load_i32 {R : RunCall} (st : ExecState) (val : BitVec 32) (addr : BitVec 64)
+    (hptr : lookupReg st "0" = some (.ptr addr))
+    (hacc : accessCheck st.mem addr 4 4 false = none)
+    (hload : loadVal st.mem addr (.int .i32) = .bits .i32 val) :
+    stepInstrBy R st (.load "6" false (.int .i32) (.reg "0") 4 0) =
+    .inr (bindReg st "6" (.bits .i32 val)) := by
+  have heff : effectiveAlign (.int .i32) 4 = 4 := rfl
+  have hbs : (LLVMType.int IntWidth.i32).byteSize = 4 := rfl
+  have hev0 : evalOperand st (.reg "0") = .ptr addr := by
+    show (List.lookup "0" st.regs).getD _ = _
+    unfold lookupReg at hptr; rw [hptr]; rfl
+  have heff2 : (if (4 == 0) = true then (LLVMType.int IntWidth.i32).abiAlign else 4) = 4 := by decide
+  simp only [stepInstrBy, hev0, heff, hbs, heff2, hacc, hload]
+
+private theorem step_icmp_eq_one_i32 {R : RunCall} (rc : BitVec 32) (st : ExecState)
+    (h : lookupReg st "6" = some (.bits .i32 rc)) :
+    stepInstrBy R st (.icmp "7" .eq (.int .i32) (.reg "6") (.constInt .i32 1#32)) =
+    .inr (bindReg st "7" (.bits .i1 (if rc == 1#32 then 1#1 else 0#1))) := by
+  simp only [stepInstrBy, evalOperand, h, Option.getD_some, icmpEval]
+  rfl
+
+private theorem step_zext_i1_i8 {R : RunCall} (b : BitVec 1) (st : ExecState)
+    (h : lookupReg st "7" = some (.bits .i1 b)) :
+    stepInstrBy R st (.zext "8" .i1 (.reg "7") .i8) =
+    .inr (bindReg st "8" (.bits .i8 (b.zeroExtend 8))) := by
+  have hle : IntWidth.i1.bits ≤ IntWidth.i8.bits := by decide
+  simp [stepInstrBy, evalOperand, h, hle]
+  rfl
+
+private theorem excl_exec_heap_block (p : BitVec 64) (m_rc : BitVec 32) (mem : ByteMem)
+    (globals : List (GlobalSym × BitVec 64))
+    (heven : p &&& 1#64 = 0#64)
+    (hacc : accessCheck mem p 4 4 false = none)
+    (hload : loadVal mem p (.int .i32) = .bits .i32 m_rc) :
+    execBlockBy (runCallWith coreRuntimeShimsMod 8) fnExcl 8
+      (bindReg { mem := mem, globals := globals } "0" (.ptr p)) fnExcl.blocks.head! =
+      .returned (some (.bits .i8 (if m_rc == 1#32 then 1#8 else 0#8))) mem := by
+  let R := runCallWith coreRuntimeShimsMod 8
+  have hentry : fnExcl.blocks.head! =
+      { label := "entry", phis := [],
+        body := [.ptrtoint "2" 0 (.reg "0") .i64, .and_ "3" .i64 (.reg "2") (.constInt .i64 1#64),
+          .icmp "4" .eq (.int .i64) (.reg "3") (.constInt .i64 0#64)],
+        term := .condBr (.reg "4") "5" "9" } := rfl
+  rw [hentry]
+  let s0 : ExecState := bindReg { mem := mem, globals := globals } "0" (.ptr p)
+  let s1 : ExecState := bindReg s0 "2" (.bits .i64 p)
+  let s2 : ExecState := bindReg s1 "3" (.bits .i64 (p &&& 1#64))
+  let s3 : ExecState := bindReg s2 "4" (.bits .i1 1#1)
+  have hbeq0 : @BEq.beq (BitVec IntWidth.i64.bits) _ (p &&& 1#64) (0#64 : BitVec IntWidth.i64.bits) = true := by
+    rw [show (p &&& 1#64) = 0#64 from heven]; decide
+  have hinstr0 : execInstrsBy R s0
+      [.ptrtoint "2" 0 (.reg "0") .i64, .and_ "3" .i64 (.reg "2") (.constInt .i64 1#64),
+       .icmp "4" .eq (.int .i64) (.reg "3") (.constInt .i64 0#64)] = .inr s3 := by
+    refine (execInstrsBy_cons (step_ptrtoint p s0 "2" 0 rfl)).trans ?_
+    refine (execInstrsBy_cons (step_and_const64 p s1 "2" "3" rfl)).trans ?_
+    refine (execInstrsBy_cons (step_icmp_eq_zero_true _ s2 "3" "4" rfl hbeq0)).trans ?_
+    rfl
+  change execBlockBy R fnExcl (7 + 1) s0
+      { label := "entry", phis := [],
+        body := [.ptrtoint "2" 0 (.reg "0") .i64, .and_ "3" .i64 (.reg "2") (.constInt .i64 1#64),
+          .icmp "4" .eq (.int .i64) (.reg "3") (.constInt .i64 0#64)],
+        term := .condBr (.reg "4") "5" "9" } = _
+  rw [execBlockBy]
+  dsimp only
+  rw [evalPhis_nil, commitPhis_nil, hinstr0]
+  dsimp only
+  have hl4 : evalOperand s3 (.reg "4") = .bits .i1 1#1 := rfl
+  rw [hl4]
+  have hcond : (if ((1#1 : BitVec IntWidth.i1.bits) == 1#1) = true then "5" else "9") = "5" := by decide
+  change (match findBlock fnExcl (if ((1#1 : BitVec IntWidth.i1.bits) == 1#1) = true then "5" else "9") with
+    | none => CalleeRes.ub "branch to missing block"
+    | some next => execBlockBy R fnExcl 7 { s3 with prevBlock := some "entry" } next) = _
+  rw [hcond, findBlock_excl5]
+  dsimp only
+  have hblk5 : exclHeapBlock =
+      { label := "5", phis := [],
+        body := [.load "6" false (.int .i32) (.reg "0") 4 0,
+          .icmp "7" .eq (.int .i32) (.reg "6") (.constInt .i32 1#32),
+          .zext "8" .i1 (.reg "7") .i8],
+        term := .br "9" } := rfl
+  rw [hblk5]
+  let b0 : ExecState := { s3 with prevBlock := some "entry" }
+  let b1 : ExecState := bindReg b0 "6" (.bits .i32 m_rc)
+  let b2 : ExecState := bindReg b1 "7" (.bits .i1 (if m_rc == 1#32 then 1#1 else 0#1))
+  let b3 : ExecState := bindReg b2 "8" (.bits .i8 ((if m_rc == 1#32 then 1#1 else 0#1).zeroExtend 8))
+  have hinstr5 : execInstrsBy R b0
+      [.load "6" false (.int .i32) (.reg "0") 4 0,
+       .icmp "7" .eq (.int .i32) (.reg "6") (.constInt .i32 1#32),
+       .zext "8" .i1 (.reg "7") .i8] = .inr b3 := by
+    refine (execInstrsBy_cons (step_load_i32 b0 m_rc p rfl hacc hload)).trans ?_
+    refine (execInstrsBy_cons (step_icmp_eq_one_i32 m_rc b1 rfl)).trans ?_
+    refine (execInstrsBy_cons (step_zext_i1_i8 _ b2 rfl)).trans ?_
+    rfl
+  change execBlockBy R fnExcl (6 + 1) b0 _ = _
+  rw [execBlockBy]
+  dsimp only
+  rw [evalPhis_nil, commitPhis_nil, hinstr5]
+  dsimp only
+  rw [findBlock_excl9]
+  dsimp only
+  have hblk9 : exclPhiBlock =
+      { label := "9", phis := [{ dst := "10", ty := .int .i8, incomings :=
+          [(.constInt .i8 0#8, "entry"), (.reg "8", "5")] }], body := [],
+        term := .ret (some (.int .i8, .reg "10")) } := rfl
+  rw [hblk9]
+  change execBlockBy R fnExcl (5 + 1) { b3 with prevBlock := some "5" } _ = _
+  rw [execBlockBy]
+  dsimp only
+  have hz : ((if m_rc == 1#32 then (1#1 : BitVec 1) else 0#1).zeroExtend 8) =
+      if m_rc == 1#32 then 1#8 else 0#8 := by
+    cases (m_rc == 1#32) <;> decide
+  have heval : evalPhis { b3 with prevBlock := some "5" } (some "5")
+      [{ dst := "10", ty := .int .i8, incomings := [(.constInt .i8 0#8, "entry"), (.reg "8", "5")] }] =
+      [("10", LLVMVal.bits .i8 (if m_rc == 1#32 then 1#8 else 0#8))] := by
+    simp only [evalPhis, List.map_cons, List.map_nil, resolvePhi]
+    have hf : List.find? (fun pair : Operand × BlockLabel => pair.snd == ("5" : BlockLabel))
+        [(Operand.constInt .i8 0#8, "entry"), (Operand.reg "8", "5")] = some (Operand.reg "8", "5") := by
+      decide
+    rw [hf]
+    dsimp only [evalTypedOperand, evalOperand, lookupReg, b3, bindReg]
+    rw [hz]
+    rfl
+  rw [heval]
+  rfl
+
+private theorem gepIndexSigned_zext32 (off : BitVec 32) :
+    gepIndexSigned IntWidth.i64 (off.zeroExtend 64) = Int.ofNat off.toNat :=
+  bvSigned_i64_zext32 off
+
+private theorem accessCheck_ctor_gen (mem0 mem1 : ByteMem) (sz : Nat) (base : BitVec 64)
+    (off : BitVec 32) (needWrite : Bool)
+    (halloc : mem0.allocAligned sz 8 true = some (base, mem1))
+    (haligned : off.toNat % 8 = 0)
+    (hfit : 8 + off.toNat + 8 ≤ sz) :
+    accessCheck mem1 (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)) 8 8 needWrite = none := by
+  obtain ⟨hallocs, hlt, _⟩ := allocAligned_inbounds mem0 sz 8 true base mem1 halloc
+  have hge := alloc_base_ge mem0 sz 8 true base mem1 halloc
+  have hspan : Nat.max sz 1 = sz := Nat.max_eq_left (by omega)
+  rw [hspan] at hallocs hlt
+  have haddr : (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)).toNat = base.toNat + 8 + off.toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : base.toNat + 8 + off.toNat < 2 ^ 64)]
+  have hne : BitVec.ofNat 64 (base.toNat + 8 + off.toNat) ≠ 0#64 := by
+    intro hz
+    have : (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)).toNat = 0 := by rw [hz]; rfl
+    rw [haddr] at this; omega
+  have halign : isAligned (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)) 8 = true := by
+    have hal := ByteMem.allocAligned_isAligned mem0 sz 8 true base mem1 (by decide) halloc
+    unfold isAligned at hal ⊢
+    rw [haddr]
+    have hmod : base.toNat % 8 = 0 := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hal).2
+    simp only [isPow2, decide_true, Bool.true_and]
+    apply beq_iff_eq.mpr
+    omega
+  have haccIn : mem1.accessInAlloc (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)).toNat 8 needWrite = true := by
+    rw [haddr]
+    unfold ByteMem.accessInAlloc ByteMem.findAlloc
+    rw [hallocs]
+    dsimp only [List.find?]
+    have hfind : (decide (base.toNat ≤ base.toNat + 8 + off.toNat) &&
+        decide (base.toNat + 8 + off.toNat < base.toNat + sz)) = true := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨by omega, by omega⟩
+    rw [hfind]
+    dsimp only
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨⟨by omega, by omega⟩, by cases needWrite <;> rfl⟩
+  have hbeq : ((BitVec.ofNat 64 (base.toNat + 8 + off.toNat)) == 0#64) = false := beq_false_of_ne hne
+  have hpow : (!isPow2 8) = false := by decide
+  have halign' : (!isAligned (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)) 8) = false := by
+    rw [halign]; rfl
+  have hacc' : (!mem1.accessInAlloc (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)).toNat 8 needWrite) = false := by
+    rw [haccIn]; rfl
+  unfold accessCheck
+  rw [if_neg (by rw [hbeq]; simp)]
+  rw [if_neg (by rw [hpow]; simp)]
+  rw [if_neg (by rw [halign']; simp)]
+  rw [if_neg (by rw [hacc']; simp)]
+
+private theorem inbounds_ctor_off (mem0 mem1 : ByteMem) (sz : Nat) (base : BitVec 64) (off : BitVec 32)
+    (halloc : mem0.allocAligned sz 8 true = some (base, mem1))
+    (hfit : 8 + off.toNat + 8 ≤ sz) :
+    mem1.inboundsInAlloc (base.toNat + 8) (Int.ofNat (base.toNat + 8) + Int.ofNat off.toNat) = true := by
+  obtain ⟨hallocs, _, _⟩ := allocAligned_inbounds mem0 sz 8 true base mem1 halloc
+  have hspan : Nat.max sz 1 = sz := Nat.max_eq_left (by omega)
+  rw [hspan] at hallocs
+  unfold ByteMem.inboundsInAlloc
+  have hpos : ¬ (Int.ofNat (base.toNat + 8) + Int.ofNat off.toNat < 0) := by
+    rw [Int.ofNat_eq_coe, Int.ofNat_eq_coe]; omega
+  rw [if_neg hpos]
+  dsimp only
+  rw [hallocs]
+  dsimp only [List.find?]
+  have h1 : (decide (base.toNat ≤ base.toNat + 8) &&
+      decide (base.toNat + 8 ≤ base.toNat + sz)) = true := by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨by omega, by omega⟩
+  rw [h1]
+  dsimp only
+  have hto : (Int.ofNat (base.toNat + 8) + Int.ofNat off.toNat).toNat = base.toNat + 8 + off.toNat := by
+    rw [Int.ofNat_eq_coe, Int.ofNat_eq_coe]; omega
+  rw [hto]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨by omega, by omega⟩
+
+private theorem step_gep_i8_off (st : ExecState) (dst src idx : RegName) (b : BitVec 64) (off : BitVec 32)
+    (hsrc : lookupReg st src = some (.ptr b))
+    (hidx : lookupReg st idx = some (.bits .i64 (off.zeroExtend 64)))
+    (hinb : st.mem.inboundsInAlloc b.toNat (Int.ofNat b.toNat + Int.ofNat off.toNat) = true) :
+    stepInstrBy (runCallWith coreRuntimeShimsMod 4) st
+      (.getelementptr dst true (.int .i8) (.reg src) [(.i64, .reg idx)] 0) =
+    .inr (bindReg st dst (.ptr (BitVec.ofNat 64 (b.toNat + off.toNat)))) := by
+  have hev : evalOperand st (.reg idx) = .bits .i64 (off.zeroExtend 64) := by
+    show (List.lookup idx st.regs).getD LLVMVal.poison = _
+    unfold lookupReg at hidx; rw [hidx]; rfl
+  have hgep : gepResult st dst true (.int .i8) b [(.i64, .reg idx)] =
+      .inr (bindReg st dst (.ptr (BitVec.ofNat 64 (b.toNat + off.toNat)))) := by
+    unfold gepResult
+    have hnone : ([(IntWidth.i64, Operand.reg idx)] : List (IntWidth × Operand)).any
+        (fun pair => isPoison (evalOperand st pair.snd)) = false := by
+      simp [hev, isPoison]
+    rw [show (([(IntWidth.i64, Operand.reg idx)] : List (IntWidth × Operand)).any
+        (fun pair => isPoison (evalOperand st pair.snd))) = false from hnone]
+    refine Eq.trans ?_ (by rfl)
+    have hgi : gepIndexSigned IntWidth.i64 (off.zeroExtend 64) = Int.ofNat off.toNat :=
+      gepIndexSigned_zext32 off
+    have hmap : List.mapM (fun x : IntWidth × Operand => match evalOperand st x.snd with
+          | .poison => none
+          | .bits w' v => if h : w' = x.fst then some (gepIndexSigned x.fst (h ▸ v), x.fst) else none
+          | _ => none) [(IntWidth.i64, Operand.reg idx)] =
+        some [(Int.ofNat off.toNat, .i64)] := by
+      rw [List.mapM_cons, hev]
+      simp only [↓reduceDIte, reduceCtorEq, bind, pure, hgi, List.mapM_nil]
+      rfl
+    have hgoal : (if false = true then Sum.inr (bindReg st dst LLVMVal.poison)
+        else match List.mapM (fun x => match evalOperand st x.snd with
+          | .poison => none
+          | .bits w' v => if h : w' = x.fst then some (gepIndexSigned x.fst (h ▸ v), x.fst) else none
+          | _ => none) [(IntWidth.i64, Operand.reg idx)] with
+        | none => Sum.inl (ExecOutcome.ub "getelementptr index type mismatch")
+        | some ixs =>
+          match gepOffset (.int .i8) ixs with
+          | none => Sum.inl (ExecOutcome.ub "getelementptr ill-typed index")
+          | some o =>
+            if (true && !st.mem.inboundsInAlloc b.toNat (Int.ofNat b.toNat + o)) = true then
+              Sum.inr (bindReg st dst LLVMVal.poison)
+            else if Int.ofNat b.toNat + o < 0 then Sum.inl (ExecOutcome.ub "getelementptr negative address")
+            else Sum.inr (bindReg st dst (LLVMVal.ptr (BitVec.ofNat 64 (Int.ofNat b.toNat + o).toNat)))) =
+        Sum.inr (bindReg st dst (.ptr (BitVec.ofNat 64 (b.toNat + off.toNat)))) := by
+      rw [hmap]
+      dsimp only
+      have hoff : gepOffset (.int .i8) [(Int.ofNat off.toNat, .i64)] = some (Int.ofNat off.toNat) := by
+        unfold gepOffset; dsimp only
+        have h1 : (LLVMType.int IntWidth.i8).byteSize = 1 := rfl
+        rw [h1]
+        simp
+      rw [hoff]
+      dsimp only
+      have hnb : (true && !st.mem.inboundsInAlloc b.toNat (Int.ofNat b.toNat + Int.ofNat off.toNat)) = false := by
+        show (!st.mem.inboundsInAlloc b.toNat _) = false
+        rw [hinb]; rfl
+      rw [hnb]
+      have hpos : ¬ (Int.ofNat b.toNat + Int.ofNat off.toNat < 0) := by
+        rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast]; omega
+      rw [ite_eq_right.mpr (by decide), ite_eq_right.mpr (by decide), ite_eq_right.mpr (fun h => absurd h hpos)]
+      have hto : (Int.ofNat b.toNat + Int.ofNat off.toNat).toNat = b.toNat + off.toNat := by
+        rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast]; omega
+      rw [hto]
+    exact hgoal
+  have hevSrc : evalOperand st (.reg src) = .ptr b := by
+    show (List.lookup src st.regs).getD _ = _
+    unfold lookupReg at hsrc; rw [hsrc]; rfl
+  show stepInstrBy (runCallWith coreRuntimeShimsMod 4) st _ = _
+  simp only [stepInstrBy, hevSrc]
+  exact hgep
+
+private theorem ctorSet_exec_gen (mem0 mem1 : ByteMem) (sz : Nat) (base : BitVec 64)
+    (off : BitVec 32) (val : BitVec 64) (globals : List (GlobalSym × BitVec 64))
+    (halloc : mem0.allocAligned sz 8 true = some (base, mem1))
+    (haligned : off.toNat % 8 = 0)
+    (hfit : 8 + off.toNat + 8 ≤ sz) :
+    ∃ mem2,
+      execBlockBy (runCallWith coreRuntimeShimsMod 4) fnCtorSet 4
+        (bindReg (bindReg (bindReg { mem := mem1, globals := globals } "0" (.ptr base))
+          "1" (.bits .i32 off)) "2" (.bits .i64 val)) fnCtorSet.blocks.head! =
+        .returned none mem2 ∧
+      loadVal mem2 (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)) (.int .i64) = .bits .i64 val ∧
+      mem2.allocs = mem1.allocs := by
+  let addr0 : BitVec 64 := BitVec.ofNat 64 (base.toNat + 8)
+  let addr : BitVec 64 := BitVec.ofNat 64 (base.toNat + 8 + off.toNat)
+  let mem2 : ByteMem := storeTypedVal mem1 addr (.int .i64) (.bits .i64 val)
+  obtain ⟨_, hlt, _⟩ := allocAligned_inbounds mem0 sz 8 true base mem1 halloc
+  have hspan : Nat.max sz 1 = sz := Nat.max_eq_left (by omega)
+  rw [hspan] at hlt
+  have haddr0Nat : addr0.toNat = base.toNat + 8 := by
+    show (BitVec.ofNat 64 (base.toNat + 8)).toNat = _
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : base.toNat + 8 < 2 ^ 64)]
+  have hinb1 : mem1.inboundsInAlloc base.toNat (Int.ofNat base.toNat + 8) = true :=
+    inbounds_of_alloc mem0 sz 8 true base mem1 halloc 8 (by omega)
+  have hinb2 : mem1.inboundsInAlloc (base.toNat + 8) (Int.ofNat (base.toNat + 8) + Int.ofNat off.toNat) = true :=
+    inbounds_ctor_off mem0 mem1 sz base off halloc hfit
+  have hacc1 : accessCheck mem1 addr 8 8 true = none :=
+    accessCheck_ctor_gen mem0 mem1 sz base off true halloc haligned hfit
+  refine ⟨mem2, ?_, loadVal_storeTypedVal_i64 mem1 addr val, ?_⟩
+  · have hentry : fnCtorSet.blocks.head! =
+        { label := "entry", phis := [],
+          body := [.getelementptr "3" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+              [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0,
+            .zext "4" .i32 (.reg "1") .i64,
+            .getelementptr "5" true (.int .i8) (.reg "3") [(.i64, .reg "4")] 0,
+            .store false (.int .i64) (.reg "2") (.reg "5") 8 0],
+          term := .ret none } := rfl
+    rw [hentry]
+    let s0 : ExecState := bindReg (bindReg (bindReg { mem := mem1, globals := globals } "0" (.ptr base))
+      "1" (.bits .i32 off)) "2" (.bits .i64 val)
+    let s1 : ExecState := bindReg s0 "3" (.ptr addr0)
+    let s2 : ExecState := bindReg s1 "4" (.bits .i64 (off.zeroExtend 64))
+    let s3 : ExecState := bindReg s2 "5" (.ptr addr)
+    have hgep1 : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s0
+        (.getelementptr "3" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+          [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0) = .inr s1 := by
+      have h := step_gep_base s0 "3" base rfl hinb1
+      have hto : (Int.ofNat base.toNat + 8).toNat = base.toNat + 8 := by rw [Int.ofNat_eq_coe]; omega
+      rw [hto] at h; exact h
+    have hzext : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s1
+        (.zext "4" .i32 (.reg "1") .i64) = .inr s2 :=
+      step_zext_i32_i64 off s1 "1" "4" rfl
+    have hgep2 : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s2
+        (.getelementptr "5" true (.int .i8) (.reg "3") [(.i64, .reg "4")] 0) = .inr s3 := by
+      have hinb2' : s2.mem.inboundsInAlloc addr0.toNat
+          (Int.ofNat addr0.toNat + Int.ofNat off.toNat) = true := by
+        change mem1.inboundsInAlloc addr0.toNat _ = true
+        rw [haddr0Nat]; exact hinb2
+      have h := step_gep_i8_off s2 "5" "3" "4" addr0 off rfl rfl hinb2'
+      rw [haddr0Nat] at h; exact h
+    have hstore : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s3
+        (.store false (.int .i64) (.reg "2") (.reg "5") 8 0) =
+        .inr { s3 with mem := mem2 } :=
+      step_store_i64 s3 val addr rfl rfl hacc1
+    have hinstr : execInstrsBy (runCallWith coreRuntimeShimsMod 4) s0
+        [.getelementptr "3" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+            [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0,
+          .zext "4" .i32 (.reg "1") .i64,
+          .getelementptr "5" true (.int .i8) (.reg "3") [(.i64, .reg "4")] 0,
+          .store false (.int .i64) (.reg "2") (.reg "5") 8 0] =
+        .inr { s3 with mem := mem2 } := by
+      refine (execInstrsBy_cons hgep1).trans ?_
+      refine (execInstrsBy_cons hzext).trans ?_
+      refine (execInstrsBy_cons hgep2).trans ?_
+      refine (execInstrsBy_cons hstore).trans ?_
+      rfl
+    change execBlockBy (runCallWith coreRuntimeShimsMod 4) fnCtorSet (3 + 1) s0 _ = _
+    rw [execBlockBy]; dsimp only
+    rw [evalPhis_nil, commitPhis_nil, hinstr]
+  · unfold mem2 storeTypedVal
+    exact writeBytesAt_allocs mem1 _ _
+
+private theorem ctorGet_exec_gen (mem0 mem1 mem2 : ByteMem) (sz : Nat) (base : BitVec 64)
+    (off : BitVec 32) (val : BitVec 64) (globals : List (GlobalSym × BitVec 64))
+    (halloc : mem0.allocAligned sz 8 true = some (base, mem1))
+    (haligned : off.toNat % 8 = 0)
+    (hfit : 8 + off.toNat + 8 ≤ sz)
+    (hallocs2 : mem2.allocs = mem1.allocs)
+    (hload : loadVal mem2 (BitVec.ofNat 64 (base.toNat + 8 + off.toNat)) (.int .i64) = .bits .i64 val) :
+    execBlockBy (runCallWith coreRuntimeShimsMod 4) fnCtorGet 4
+      (bindReg (bindReg { mem := mem2, globals := globals } "0" (.ptr base))
+        "1" (.bits .i32 off)) fnCtorGet.blocks.head! =
+      .returned (some (.bits .i64 val)) mem2 := by
+  let addr0 : BitVec 64 := BitVec.ofNat 64 (base.toNat + 8)
+  let addr : BitVec 64 := BitVec.ofNat 64 (base.toNat + 8 + off.toNat)
+  obtain ⟨_, hlt, _⟩ := allocAligned_inbounds mem0 sz 8 true base mem1 halloc
+  have hspan : Nat.max sz 1 = sz := Nat.max_eq_left (by omega)
+  rw [hspan] at hlt
+  have haddr0Nat : addr0.toNat = base.toNat + 8 := by
+    show (BitVec.ofNat 64 (base.toNat + 8)).toNat = _
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : base.toNat + 8 < 2 ^ 64)]
+  have hinb1 : mem2.inboundsInAlloc base.toNat (Int.ofNat base.toNat + 8) = true := by
+    have h := inbounds_of_alloc mem0 sz 8 true base mem1 halloc 8 (by omega)
+    unfold ByteMem.inboundsInAlloc at h ⊢; rw [hallocs2]; exact h
+  have hinb2 : mem2.inboundsInAlloc (base.toNat + 8) (Int.ofNat (base.toNat + 8) + Int.ofNat off.toNat) = true := by
+    have h := inbounds_ctor_off mem0 mem1 sz base off halloc hfit
+    unfold ByteMem.inboundsInAlloc at h ⊢; rw [hallocs2]; exact h
+  have hacc : accessCheck mem2 addr 8 8 false = none := by
+    have h := accessCheck_ctor_gen mem0 mem1 sz base off false halloc haligned hfit
+    unfold accessCheck at h ⊢
+    have hallocEq : mem2.accessInAlloc addr.toNat 8 false = mem1.accessInAlloc addr.toNat 8 false := by
+      unfold ByteMem.accessInAlloc ByteMem.findAlloc; rw [hallocs2]
+    rw [hallocEq]; exact h
+  have hentry : fnCtorGet.blocks.head! =
+      { label := "entry", phis := [],
+        body := [.getelementptr "2" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+            [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0,
+          .zext "3" .i32 (.reg "1") .i64,
+          .getelementptr "4" true (.int .i8) (.reg "2") [(.i64, .reg "3")] 0,
+          .load "5" false (.int .i64) (.reg "4") 8 0],
+        term := .ret (some (.int .i64, .reg "5")) } := rfl
+  rw [hentry]
+  let s0 : ExecState := bindReg (bindReg { mem := mem2, globals := globals } "0" (.ptr base)) "1" (.bits .i32 off)
+  let s1 : ExecState := bindReg s0 "2" (.ptr addr0)
+  let s2 : ExecState := bindReg s1 "3" (.bits .i64 (off.zeroExtend 64))
+  let s3 : ExecState := bindReg s2 "4" (.ptr addr)
+  let s4 : ExecState := bindReg s3 "5" (.bits .i64 val)
+  have hgep1 : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s0
+      (.getelementptr "2" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+        [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0) = .inr s1 := by
+    have h := step_gep_base s0 "2" base rfl hinb1
+    have hto : (Int.ofNat base.toNat + 8).toNat = base.toNat + 8 := by rw [Int.ofNat_eq_coe]; omega
+    rw [hto] at h; exact h
+  have hzext : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s1
+      (.zext "3" .i32 (.reg "1") .i64) = .inr s2 :=
+    step_zext_i32_i64 off s1 "1" "3" rfl
+  have hgep2 : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s2
+      (.getelementptr "4" true (.int .i8) (.reg "2") [(.i64, .reg "3")] 0) = .inr s3 := by
+    have hinb2' : s2.mem.inboundsInAlloc addr0.toNat
+        (Int.ofNat addr0.toNat + Int.ofNat off.toNat) = true := by
+      change mem2.inboundsInAlloc addr0.toNat _ = true
+      rw [haddr0Nat]; exact hinb2
+    have h := step_gep_i8_off s2 "4" "2" "3" addr0 off rfl rfl hinb2'
+    rw [haddr0Nat] at h; exact h
+  have hloadStep : stepInstrBy (runCallWith coreRuntimeShimsMod 4) s3
+      (.load "5" false (.int .i64) (.reg "4") 8 0) = .inr s4 :=
+    step_load_i64 s3 val addr rfl hacc hload
+  have hinstr : execInstrsBy (runCallWith coreRuntimeShimsMod 4) s0
+      [.getelementptr "2" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+          [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0,
+        .zext "3" .i32 (.reg "1") .i64,
+        .getelementptr "4" true (.int .i8) (.reg "2") [(.i64, .reg "3")] 0,
+        .load "5" false (.int .i64) (.reg "4") 8 0] = .inr s4 := by
+    refine (execInstrsBy_cons hgep1).trans ?_
+    refine (execInstrsBy_cons hzext).trans ?_
+    refine (execInstrsBy_cons hgep2).trans ?_
+    refine (execInstrsBy_cons hloadStep).trans ?_
+    rfl
+  exact execBlockBy_ret_gen (R := runCallWith coreRuntimeShimsMod 4) (fn := fnCtorGet) (fuel := 3)
+    (st := s0) (label := "entry")
+    (body := [.getelementptr "2" true (.struct [.struct [.int .i32, .int .i32], .array 0 (.ptr 0)]) (.reg "0")
+        [(.i64, .constInt .i64 0#64), (.i32, .constInt .i32 1#32)] 0,
+      .zext "3" .i32 (.reg "1") .i64,
+      .getelementptr "4" true (.int .i8) (.reg "2") [(.i64, .reg "3")] 0,
+      .load "5" false (.int .i64) (.reg "4") 8 0])
+    (ty := .int .i64) (op := .reg "5") (rv := .bits .i64 val) (st' := s4)
+    hinstr (by show (List.lookup "5" s4.regs).getD LLVMVal.poison = .bits .i64 val; rfl)
+
 end Helpers
 
 theorem rt_llvm_box_unbox_uint32_roundtrip :
@@ -1474,6 +2311,25 @@ theorem rt_llvm_box_unbox_uint32_roundtrip :
   exact ⟨fnBox32, fnUnbox32, fnIsScalar, find_fnBox32, find_fnUnbox32, find_fnIsScalar,
     fun w => ⟨box32_exec w, unbox32_exec w, isScalar_exec w⟩⟩
 
+theorem rt_llvm_box_unbox_uint64_roundtrip :
+    ∀ (m : LLVMModule), parseModule coreRuntimeShimsLL = some m →
+      ∃ fnBox fnUnbox fnIsScalar,
+        m.fns.find? (·.name == "lean_native_rt_box") = some fnBox ∧
+        m.fns.find? (·.name == "lean_native_rt_unbox") = some fnUnbox ∧
+        m.fns.find? (·.name == "lean_native_rt_is_scalar") = some fnIsScalar ∧
+        ∀ (w : BitVec 64), w >>> 63 = 0#64 →
+          let tagged := (w <<< 1) ||| 1#64
+          execFn m fnBox [.bits .i64 w] 4 = .returned (some (.ptr tagged)) ∧
+          execFn m fnUnbox [.ptr tagged] 4 = .returned (some (.bits .i64 w)) ∧
+          execFn m fnIsScalar [.ptr tagged] 4 = .returned (some (.bits .i8 1#8)) := by
+  intro m hm
+  rw [shims_mod_parse] at hm
+  injection hm with hm'
+  subst hm'
+  exact ⟨fnBox64, fnUnbox64, fnIsScalar, find_fnBox64, find_fnUnbox64, find_fnIsScalar,
+    fun w hhi => ⟨box64_exec w, unbox64_exec w hhi,
+      isScalar_exec_tagged ((w <<< 1) ||| 1#64) (or_one_and_one (w <<< 1))⟩⟩
+
 theorem rt_llvm_is_exclusive_obj_tagged_scalar_safe :
     ∀ (m : LLVMModule), parseModule coreRuntimeShimsLL = some m →
       ∃ fnExcl,
@@ -1493,6 +2349,73 @@ theorem rt_llvm_is_exclusive_obj_tagged_scalar_safe :
   refine ⟨fnExcl, find_fnExcl, fun p mem globals hp => ?_⟩
   refine ⟨fnExcl.blocks.head!, bindReg { mem := mem, globals := globals } "0" (.ptr p), mem,
     rfl, rfl, excl_exec_block p mem globals hp, rfl⟩
+
+theorem rt_llvm_is_exclusive_obj_heap_rc :
+    ∀ (m : LLVMModule), parseModule coreRuntimeShimsLL = some m →
+      ∃ fnExcl,
+        m.fns.find? (·.name == "lean_native_rt_is_exclusive_obj") = some fnExcl ∧
+        ∀ (p : BitVec 64) (m_rc : BitVec 32) (mem : ByteMem) (globals : List (GlobalSym × BitVec 64)),
+          p &&& 1#64 = 0#64 →
+          p ≠ 0#64 →
+          isAligned p 4 = true →
+          mem.accessInAlloc p.toNat 4 false = true →
+          loadVal mem p (.int .i32) = .bits .i32 m_rc →
+          ∃ entry σ mem',
+            fnExcl.blocks.head? = some entry ∧
+            bindArgs { mem := mem, globals := globals } fnExcl.params [.ptr p] = some σ ∧
+            execBlockBy (runCallWith m 8) fnExcl 8 σ entry =
+              .returned (some (.bits .i8 (if m_rc == 1#32 then 1#8 else 0#8))) mem' ∧
+            mem' = mem := by
+  intro m hm
+  rw [shims_mod_parse] at hm
+  injection hm with hm'
+  subst hm'
+  refine ⟨fnExcl, find_fnExcl, fun p m_rc mem globals heven hne hal haccIn hload => ?_⟩
+  have hacc : accessCheck mem p 4 4 false = none := by
+    have hbeq : (p == 0#64) = false := beq_false_of_ne hne
+    have hpow : (!isPow2 4) = false := by decide
+    have hal' : (!isAligned p 4) = false := by rw [hal]; rfl
+    have hin' : (!mem.accessInAlloc p.toNat 4 false) = false := by rw [haccIn]; rfl
+    unfold accessCheck
+    rw [if_neg (by rw [hbeq]; simp)]
+    rw [if_neg (by rw [hpow]; simp)]
+    rw [if_neg (by rw [hal']; simp)]
+    rw [if_neg (by rw [hin']; simp)]
+  refine ⟨fnExcl.blocks.head!, bindReg { mem := mem, globals := globals } "0" (.ptr p), mem,
+    rfl, rfl, excl_exec_heap_block p m_rc mem globals heven hacc hload, rfl⟩
+
+theorem rt_llvm_ctor_set_get_uint64_offset_roundtrip :
+    ∀ (m : LLVMModule), parseModule coreRuntimeShimsLL = some m →
+      ∃ fnSet fnGet entrySet entryGet,
+        m.fns.find? (·.name == "lean_native_rt_ctor_set_uint64") = some fnSet ∧
+        m.fns.find? (·.name == "lean_native_rt_ctor_get_uint64") = some fnGet ∧
+        fnSet.blocks.head? = some entrySet ∧
+        fnGet.blocks.head? = some entryGet ∧
+        ∀ (mem0 mem1 : ByteMem) (sz : Nat) (base : BitVec 64) (off : BitVec 32)
+          (globals : List (GlobalSym × BitVec 64)) (val : BitVec 64),
+          mem0.allocAligned sz 8 true = some (base, mem1) →
+          off.toNat % 8 = 0 →
+          8 + off.toNat + 8 ≤ sz →
+          ∃ σSet σGet mem2,
+            bindArgs { mem := mem1, globals := globals } fnSet.params
+              [.ptr base, .bits .i32 off, .bits .i64 val] = some σSet ∧
+            execBlockBy (runCallWith m 4) fnSet 4 σSet entrySet = .returned none mem2 ∧
+            bindArgs { mem := mem2, globals := globals } fnGet.params
+              [.ptr base, .bits .i32 off] = some σGet ∧
+            execBlockBy (runCallWith m 4) fnGet 4 σGet entryGet =
+              .returned (some (.bits .i64 val)) mem2 := by
+  intro m hm
+  rw [shims_mod_parse] at hm
+  injection hm with hm'
+  subst hm'
+  refine ⟨fnCtorSet, fnCtorGet, fnCtorSet.blocks.head!, fnCtorGet.blocks.head!,
+    find_fnCtorSet, find_fnCtorGet, rfl, rfl, fun mem0 mem1 sz base off globals val halloc hal hfit => ?_⟩
+  obtain ⟨mem2, hset, hload, hallocs2⟩ := ctorSet_exec_gen mem0 mem1 sz base off val globals halloc hal hfit
+  exact ⟨bindReg (bindReg (bindReg { mem := mem1, globals := globals } "0" (.ptr base))
+      "1" (.bits .i32 off)) "2" (.bits .i64 val),
+    bindReg (bindReg { mem := mem2, globals := globals } "0" (.ptr base)) "1" (.bits .i32 off),
+    mem2, rfl, hset, rfl,
+    ctorGet_exec_gen mem0 mem1 mem2 sz base off val globals halloc hal hfit hallocs2 hload⟩
 
 theorem rt_llvm_ctor_set_get_uint64_roundtrip :
     ∀ (m : LLVMModule), parseModule coreRuntimeShimsLL = some m →

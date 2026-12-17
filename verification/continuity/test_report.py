@@ -107,7 +107,11 @@ class ContinuityTests(unittest.TestCase):
         data = report.report()
         nodes = data['boundaries']
         self.assertEqual(nodes['ingest']['slice_level'], 'L1')
-        for k in ('opt', 'cone', 'lower', 'heap', 'attrs', 'print'):
+        self.assertEqual(nodes['heap']['slice_level'], 'L2')
+        self.assertTrue(nodes['heap']['slice_proofs'])
+        for thm in nodes['heap']['slice_proofs'] + nodes['heap']['related_contracts']:
+            self.assertIn('axiom_audit', thm)
+        for k in ('opt', 'cone', 'lower', 'attrs', 'print'):
             self.assertEqual(nodes[k]['slice_level'], 'L3')
             self.assertTrue(nodes[k]['slice_proofs'])
             for thm in nodes[k]['slice_proofs'] + nodes[k]['related_contracts']:
@@ -130,7 +134,7 @@ class ContinuityTests(unittest.TestCase):
             self.assertEqual(nodes[k]['slice_level'], 'L0')
             self.assertFalse(nodes[k]['observed'])
         self.assertEqual(nodes['ingest']['slice_level'], 'L1')
-        self.assertEqual(nodes['heap']['slice_level'], 'L3')
+        self.assertEqual(nodes['heap']['slice_level'], 'L2')
         for k in ('stock', 'object', 'link', 'run'):
             self.assertEqual(nodes[k]['slice_level'], 'L4')
             self.assertTrue(nodes[k]['observed'])
@@ -222,7 +226,8 @@ class ContinuityTests(unittest.TestCase):
         for plan in plans[:2]:
             self.assertEqual(plan['route'], 'stock-only')
             self.assertIn('object', plan['skipped'])
-        self.assertGreaterEqual(len(out['proof_gap_ledger']), 4)
+        self.assertGreaterEqual(len(out['proof_gap_ledger']), 5)
+        self.assertIn('gap-boxed-shim-interproc-bytemem', {g['id'] for g in out['proof_gap_ledger']})
         for gap in out['proof_gap_ledger']:
             self.assertIn(gap['severity'], ('critical', 'high'))
             self.assertTrue(gap['closure_criteria'])

@@ -1989,11 +1989,16 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj_mem
   , ``LeanNative.Proofs.Continuity.pipeline_lower_sim_fn_obj_calls_mem
+  , ``LeanNative.Proofs.Continuity.sipRoundV1Boxed_pipeline_bytemem_correct
   , ``LeanNative.Proofs.Continuity.sipRoundV1Boxed_emitted_llvm_bytemem_correct
   , ``LeanNative.Proofs.Continuity.coreRuntimeShimsLL_parses
+  , ``LeanNative.Proofs.Continuity.unmaskedExclusiveMutantLL_parses
   , ``LeanNative.Proofs.Continuity.rt_llvm_box_unbox_uint32_roundtrip
+  , ``LeanNative.Proofs.Continuity.rt_llvm_box_unbox_uint64_roundtrip
   , ``LeanNative.Proofs.Continuity.rt_llvm_is_exclusive_obj_tagged_scalar_safe
+  , ``LeanNative.Proofs.Continuity.rt_llvm_is_exclusive_obj_heap_rc
   , ``LeanNative.Proofs.Continuity.rt_llvm_ctor_set_get_uint64_roundtrip
+  , ``LeanNative.Proofs.Continuity.rt_llvm_ctor_set_get_uint64_offset_roundtrip
   , ``LeanNative.Proofs.Continuity.rt_llvm_is_exclusive_unmasked_mutant_refuted
   , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp
   , ``LeanNative.Proofs.Continuity.lnir_zero_emitc_dispatch_closed
