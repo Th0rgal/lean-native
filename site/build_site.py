@@ -383,7 +383,7 @@ def short_sha(sha, n: int = 16) -> str:
 def allow_tmp_slug(slug: str) -> bool:
     """A `/tmp/<slug>` scratch directory is portable only when the slug is a plain lowercase
     identifier (no dots, no user names, no host paths)."""
-    return bool(PORTABLE_TMP_SLUG_RE.match(slug))
+    return bool(PORTABLE_TMP_SLUG_RE.fullmatch(slug))
 
 
 def ev_link(evidence: str) -> str:
@@ -2420,6 +2420,9 @@ class _HtmlPathScanner(_HTMLParser):
         t = tag.lower()
         for idx in range(len(self.stack) - 1, -1, -1):
             if self.stack[idx] == t:
+                unclosed_code = [inner for inner in self.stack[idx + 1 :] if inner in ("pre", "code")]
+                if unclosed_code:
+                    self.problems.append(f"{self.name}: unclosed <{unclosed_code[-1]}> before </{t}>")
                 del self.stack[idx:]
                 break
 
@@ -2431,6 +2434,26 @@ class _HtmlPathScanner(_HTMLParser):
         else:
             where = "script/style" if in_script_or_style else "prose"
             self._scan_disallowed(data, where)
+
+    def handle_comment(self, data: str) -> None:
+        self._scan_disallowed(data, "comment")
+
+    def handle_decl(self, decl: str) -> None:
+        self._scan_disallowed(decl, "decl")
+
+    def unknown_decl(self, data: str) -> None:
+        self._scan_disallowed(data, "unknown_decl")
+
+    def handle_pi(self, data: str) -> None:
+        self._scan_disallowed(data, "pi")
+
+    def close(self) -> None:
+        if getattr(self, "rawdata", ""):
+            self._scan_disallowed(self.rawdata, "unclosed_markup")
+        super().close()
+        open_code = [t for t in self.stack if t in ("pre", "code")]
+        if open_code:
+            self.problems.append(f"{self.name}: unclosed <{open_code[-1]}> at EOF")
 
 
 def check_tmp_paths(name: str, text: str) -> list[str]:
@@ -2732,6 +2755,9 @@ def run_self_test(repo_root: Path, site_root: Path) -> tuple[int, list[str]]:
     ok("nested scratch '<pre class=\"cmd\">cd /tmp/build/alice/worktree</pre>' is rejected", bool(validate_artifact(INDEX_PATH, html.replace("</body>", '<pre class="cmd">cd /tmp/build/alice/worktree</pre></body>', 1))))
     ok("HTML attribute '/tmp/build' on <p>, <code>, and nested <pre><code title=...> is rejected", bool(validate_artifact(INDEX_PATH, html.replace("</body>", '<p title="/tmp/build">source</p></body>', 1))) and bool(validate_artifact(INDEX_PATH, html.replace("</body>", '<code title="/tmp/build">source</code></body>', 1))) and bool(validate_artifact(INDEX_PATH, html.replace("</body>", '<pre><code title="/tmp/build">source</code></pre></body>', 1))))
     ok("<script> '/tmp/build' and first-segment '+/@' paths ('/work+tree/alice') are rejected", bool(validate_artifact(INDEX_PATH, html.replace("</body>", '<script>const dir = "/tmp/build"</script></body>', 1))) and bool(validate_artifact(INDEX_PATH, html.replace("</body>", '<pre>cd /work+tree/alice</pre></body>', 1))))
+    ok("HTML comments ('<!-- /workspace/alice/x -->', '<!-- /tmp/build -->', '<!-- /usr/local/bin -->') are rejected", bool(validate_artifact(INDEX_PATH, html.replace("</body>", "<!-- /workspace/alice/x --></body>", 1))) and bool(validate_artifact(INDEX_PATH, html.replace("</body>", "<!-- /tmp/build --></body>", 1))) and bool(validate_artifact(INDEX_PATH, html.replace("</body>", "<!-- /usr/local/bin --></body>", 1))))
+    ok("HTML declarations/CDATA/PI ('<!DOCTYPE /workspace/alice/x>', '<![CDATA[ /tmp/build ]]>', '<?pi /tmp/build?>') are rejected", bool(validate_artifact(INDEX_PATH, html.replace("</body>", "<!DOCTYPE /workspace/alice/x></body>", 1))) and bool(validate_artifact(INDEX_PATH, html.replace("</body>", "<![CDATA[ /tmp/build ]]></body>", 1))) and bool(validate_artifact(INDEX_PATH, html.replace("</body>", "<?pi /tmp/build?></body>", 1))))
+    ok("unclosed <code>/<pre> ('<code>x</body>', '<code>/tmp/build' at EOF) and unclosed '<!-- /tmp/build' are rejected", bool(validate_artifact(INDEX_PATH, html.replace("</body>", "<code>x<p>/tmp/build</p></body>", 1))) and bool(validate_artifact(INDEX_PATH, html + "<code>/tmp/build")) and bool(validate_artifact(INDEX_PATH, html + "<!-- /tmp/build")))
     ok("documented portable /tmp/<slug> inside <code>/<pre> is allowed", not validate_artifact(INDEX_PATH, html.replace("</body>", "<pre class=\"cmd\">tool --scratch /tmp/wave3-dogfood</pre></body>", 1)))
     ok("/tmp/<slug> outside <code>/<pre> is rejected", any("outside <pre>/<code>" in p for p in validate_artifact(INDEX_PATH, html.replace("</body>", "<p>/tmp/scratch is here</p></body>", 1))))
     rendered_leaks = validate_outputs(out)
