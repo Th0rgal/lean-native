@@ -1,8 +1,8 @@
 {
   "schema": "lean-native.verification_coverage.v1",
   "id": "COV-G10-SCHEDULE",
-  "scope": "Trust boundary and initial Vertical Slice 1 (#288, `4ceb837`) coverage for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution). Vertical Slice 1 landed `LeanNative.Dataflow` + `checkedSound` (15 pure-kernel theorems, `L2`) and standalone `runtime/lean_native_par_rt.c` (`L1` differential scaling receipt `LN-G10-01_sumsq_scaling.json` over `W in {1, 2, 4, 8, 16}` up to `n = 100000000`), while `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool wiring (`TASK-G10-003`), SIMD lowering (`TASK-G10-004`), and GPU lowering (`TASK-G10-005`) remain open. In `continuity_contract`, `reviewed_base` records `verification/continuity/report.py` `BASE` (`b0d32bc8`) while `trusted_contract`, `source_inventory_sha256`, and `axiom_audit_pure_theorem_count` (`2300`) match `main` at `4ceb837`.",
-  "evidence_kind": "pure-kernel schedule legality theorems (ScheduleSoundness.lean, 15 theorems) + standalone pthread differential scaling receipt (LN-G10-01_sumsq_scaling.json); extraction correspondence and compiler-driver wiring still open",
+  "scope": "Trust boundary and Vertical Slices 1 and 2 coverage for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution). Vertical Slices 1 and 2 landed `LeanNative.Dataflow`, `checkedSound` across `parChunked`, `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, `UserMonoid` non-commutative `AffineU64` proofs, `matmulTiled_eq_ref`, and `lowerGPUSound` (29 pure-kernel Dataflow theorems, `L2`), plus standalone multicore scaling receipts (`LN-G10-01_sumsq_scaling.json` and `LN-G10-02_progressive_scaling.json`), while `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool wiring (`TASK-G10-003`), and SIMD schedule lowering (`TASK-G10-004`) remain open. In `continuity_contract`, `reviewed_base` records `verification/continuity/report.py` `BASE` (`b0d32bc8`) while `trusted_contract`, `source_inventory_sha256`, and `axiom_audit_pure_theorem_count` (`2314`) match the Slice 2 tree.",
+  "evidence_kind": "pure-kernel schedule legality, UserMonoid, prefixScan, tiled matmul, and GPU lowering theorems (29 theorems) + standalone multicore differential scaling receipts (LN-G10-01_sumsq_scaling.json, LN-G10-02_progressive_scaling.json); extraction correspondence and compiler-driver wiring still open",
   "planned_only": false,
   "supports": [
     "model",
@@ -11,9 +11,9 @@
   "continuity_contract": {
     "schema": "continuity.v3",
     "reviewed_base": "b0d32bc8754f4982c6f6bda44d9a2096a4869e87",
-    "trusted_contract": "54961784edd038ee29da82d2daef7f13a289d8d5",
-    "source_inventory_sha256": "19e9160cc8e84158e3cbf72e2f2acbd839e604c1e1b2fb2ecf71078c6eff7de9",
-    "axiom_audit_pure_theorem_count": 2300
+    "trusted_contract": "2a35a7331e7d00299984aee9b4cc4b8a2017f162",
+    "source_inventory_sha256": "2e59abe9f5409c73b86bd4fc1c2bf2ba14df0b272d8cd782e84850ffed0be9db",
+    "axiom_audit_pure_theorem_count": 2314
   },
   "proof_layers": [
     {
@@ -26,7 +26,7 @@
     {
       "name": "dataflow-schedule",
       "level": "L2",
-      "mechanism": "Vertical Slice 1 (#288, `4ceb837`): untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:36`) + `chunkedSound` + `chunkCoverage` + `foldSeed` + `chunkFold` + `indexSafe` under `MonoidLaw` (`IsAssociative` + `HasIdentity`, zero commutativity assumption; `u64Sub` rejected via `subNonAssoc`) wired through `CertifiedGate.withFallback`; progressive `UserMonoid`, `prefixScan`, `treeReduce`, `taskPair`, tiling, and GPU schedules tracked in `TASK-G10-002`..`005`",
+      "mechanism": "Vertical Slices 1 and 2: untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:66`) across `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, plus `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64` with `affineReversedMutant_refuted`), `matmulTiled_eq_ref` (`droppedKTile_refuted`), and `lowerGPUSound` over `VectorPlan` (separate from `checkScheduleLegal`, which still rejects `.gpuGrid`: all-input agreement proved for `Metal` via `evalMetalBackend_*_eq_ref` and per-input translation validation via `validateArtifacts` for `CUDA`, `SPIR-V`, and `AMDGPU`) wired through `CertifiedGate.withFallback`",
       "observed": true,
       "contract_ceiling": "L2"
     },
@@ -70,12 +70,12 @@
     },
     {
       "id": "gap-g10-schedule-extensions",
-      "severity": "medium",
-      "current_level": "L0",
+      "severity": "low",
+      "current_level": "L2",
       "target_level": "L2",
       "blocking_tcb": "kernel",
-      "summary": "Exact `checkScheduleLegal` and `checkedSound` (`L2`, 15 pure-kernel theorems) landed in #288 (`4ceb837`) for `parChunked` reductions over built-in `UInt64` monoids, but schedule legality for `UserMonoid` custom execution, `treeReduce`, two-phase `prefixScan`, `taskPair` DAGs, 2D tiling, `@[gpu_kernel]` dispatch, and deferred `checkApproxScheduleLegal` (`ApproxContract`) remains open.",
-      "closure_criteria": "Extend `TASK-G10-002` and `TASK-G10-005`: prove `checkedSound` across custom associative (including non-commutative) monoids, `treeReduce`, two-phase `prefixScan`, recursive `taskPair` DAGs, tiled reductions, and legality-gated GPU schedules with concrete mutant refutations."
+      "summary": "Exact `checkedSound` (`L2`) now covers `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, recursive `parTasks` DAGs, `UserMonoid` (including non-commutative `AffineU64`), 2D tiled `matmulTiled_eq_ref`, and `lowerGPUSound`, while irregular divide-and-conquer recurrences, stencil halos, and deferred `checkApproxScheduleLegal` (`ApproxContract`) remain open.",
+      "closure_criteria": "Extend `LeanNative.Dataflow` when stencil halo dependencies, irregular divide-and-conquer recursion, or explicit opt-in `ApproxContract` (`ErrorRel`) floating-point reductions are introduced."
     },
     {
       "id": "gap-g10-compiler-integrated-pool",
