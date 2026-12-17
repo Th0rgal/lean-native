@@ -2082,7 +2082,7 @@ def check_comparison(doc: dict, disk_text: str, revision: str) -> tuple[bool, li
         if not is_ancestor(pinned, revision):
             problems.append(f"on-disk git_revision {pinned} is not an ancestor of HEAD {revision}")
         else:
-            changed = git("diff", "--name-only", pinned, revision, "--", ".", ":(exclude)observatory")
+            changed = git("diff", "--name-only", pinned, revision, "--", ".", ":(exclude)observatory", ":(exclude)site")
             if changed:
                 problems.append(
                     "evidence changed since the on-disk revision pin; regenerate with --write:\n"

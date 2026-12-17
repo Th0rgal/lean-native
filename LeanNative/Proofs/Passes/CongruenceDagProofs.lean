@@ -232,6 +232,66 @@ theorem shift_bits {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) 
   | poison => simp
   | bits w b => intro ⟨hw, hb⟩ _ hl; subst hw; exact ⟨b, rfl, hb, hl _ _ rfl⟩
 
+theorem mul_one_clamp (w : IntWidth) (b : BitVec 64) (hb : clampWidth w b = b) :
+    clampWidth w (b * clampWidth w 1) = b := by
+  cases w <;> simp [clampWidth, maskWidth] at hb ⊢ <;> exact hb
+
+theorem shl_zero_bits (w : IntWidth) (b : BitVec 64) (hb : clampWidth w b = b) :
+    evalShl w (.bits w b) (.bits w (clampWidth w 0#64)) = .bits w b := by
+  have hcl0 : clampWidth w (0#64 : BitVec 64) = 0#64 := by simp [clampWidth, maskWidth]
+  simp only [evalShl, hcl0]
+  have hlt : (0#64 : BitVec 64).ult (widthBound64 w) = true := by cases w <;> decide
+  simp only [hlt, ite_true]
+  have h1 : clampWidth w (b <<< 0#64) = clampWidth w b := by simp
+  rw [h1]; exact congrArg (VeIRWord.bits w) hb
+
+theorem lshr_zero_bits (w : IntWidth) (b : BitVec 64) (hb : clampWidth w b = b) :
+    evalLshr w (.bits w b) (.bits w (clampWidth w 0#64)) = .bits w b := by
+  have hcl0 : clampWidth w (0#64 : BitVec 64) = 0#64 := by simp [clampWidth, maskWidth]
+  simp only [evalLshr, hcl0]
+  have hlt : (0#64 : BitVec 64).ult (widthBound64 w) = true := by cases w <;> decide
+  simp only [hlt, ite_true]
+  have h1 : clampWidth w (clampWidth w b >>> 0#64) = clampWidth w b := by
+    simp [clampWidth, BitVec.and_assoc, BitVec.and_self]
+  rw [h1]; exact congrArg (VeIRWord.bits w) hb
+
+theorem clampWidth_toNat_mask (w : IntWidth) (x : BitVec 64) :
+    (clampWidth w x).toNat = x.toNat % ((maskWidth w).toNat + 1) := by
+  cases w <;> simp [clampWidth, maskWidth, BitVec.toNat_and] <;>
+    (first | (rw [show (255 : Nat) = 2 ^ 8 - 1 by decide, show (256 : Nat) = 2 ^ 8 by decide]; exact Nat.and_two_pow_sub_one_eq_mod _ _)
+           | (rw [show (65535 : Nat) = 2 ^ 16 - 1 by decide, show (65536 : Nat) = 2 ^ 16 by decide]; exact Nat.and_two_pow_sub_one_eq_mod _ _)
+           | (rw [show (4294967295 : Nat) = 2 ^ 32 - 1 by decide, show (4294967296 : Nat) = 2 ^ 32 by decide]; exact Nat.and_two_pow_sub_one_eq_mod _ _)
+           | (rw [show (18446744073709551615 : Nat) = 2 ^ 64 - 1 by decide, show (18446744073709551616 : Nat) = 2 ^ 64 by decide]; exact Nat.and_two_pow_sub_one_eq_mod _ _))
+
+theorem maskWidth_toNat_add_one_dvd (w : IntWidth) : (maskWidth w).toNat + 1 ∣ 2 ^ 64 := by
+  cases w <;> decide
+
+theorem mod_pow64_add_congr (M a b c : Nat) (hM : M ∣ 2 ^ 64) (ha : a < M) (hb : b < M) (hc : c < M) :
+    ((a + b) % 2 ^ 64 % M + c) % 2 ^ 64 % M = (a + (b + c) % 2 ^ 64 % M) % 2 ^ 64 % M := by
+  have h1 : ∀ x : Nat, x % 2 ^ 64 % M = x % M := fun x => Nat.mod_mod_of_dvd x hM
+  simp only [h1]
+  have hMpos : 0 < M := by
+    obtain ⟨k, hk⟩ := hM
+    rcases Nat.eq_zero_or_pos M with h0 | hpos
+    · subst h0; have := Nat.pow_pos (by decide : 0 < 2) (n := 64); omega
+    · exact hpos
+  rw [Nat.mod_add_mod (a + b), show a + b + c = a + (b + c) by omega, Nat.add_mod_mod a (b + c)]
+
+theorem add_assoc_clamp (w : IntWidth) (b c1 c0 : BitVec 64) (hb : clampWidth w b = b) :
+    clampWidth w (clampWidth w (b + clampWidth w c1) + clampWidth w c0) =
+      clampWidth w (b + clampWidth w (clampWidth w c1 + clampWidth w c0)) := by
+  have hpos : 0 < (maskWidth w).toNat + 1 :=
+    Nat.pos_of_dvd_of_pos (maskWidth_toNat_add_one_dvd w) (Nat.pow_pos (by decide))
+  have hb' : b.toNat < (maskWidth w).toNat + 1 := by
+    have h := congrArg BitVec.toNat hb
+    rw [clampWidth_toNat_mask] at h
+    have := Nat.mod_lt b.toNat hpos
+    omega
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_add, clampWidth_toNat_mask]
+  exact mod_pow64_add_congr _ _ _ _ (maskWidth_toNat_add_one_dvd w) hb'
+    (Nat.mod_lt _ hpos) (Nat.mod_lt _ hpos)
+
 theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagStep} {f : Fact}
     (hctx : ∀ c ∈ ctx, c.Holds env dag) (hfacts : ∀ g ∈ facts, FactHolds env dag g)
     (h : checkDagStep dag ctx facts s = some f) : FactHolds env dag f := by
@@ -337,6 +397,85 @@ theorem checkDagStep_sound {ctx : List CtxFact} {facts : Array Fact} {s : DagSte
     · obtain ⟨b, hb, -⟩ := nb hp; rw [hb]
       cases evalDag env dag x <;> cases p <;>
         simp_all [polarityRel, wordRefines, evalOp, evalBin, WordWf]
+
+  · -- sub_self
+    rename_i p a1 b1 xOpt x y ha hcond
+    obtain ⟨rfl, hz, hp⟩ := hcond
+    rw [evalDag_node ha, evalDag_const hz]
+    have hwx := wf x; revert hwx
+    rcases hp with rfl | hp
+    · intro hwx
+      cases evalDag env dag x <;> simp [polarityRel, wordRefines, evalOp, evalBin, clampWidth]
+    · obtain ⟨b', hx, -⟩ := nb hp
+      intro _
+      cases p <;> rw [hx] <;> simp [polarityRel, wordRefines, evalOp, evalBin, clampWidth]
+  · -- sub_zero
+    rename_i a1 xOpt x z ha hz
+    rw [evalDag_node ha, evalDag_const hz]
+    have hwx := wf x; revert hwx
+    cases evalDag env dag x <;> simp_all [polarityRel, evalOp, evalBin, WordWf, clampWidth]
+  · -- or_zero
+    rename_i a1 xOpt x z ha hz
+    rw [evalDag_node ha, evalDag_const hz]
+    have hwx := wf x; revert hwx
+    cases evalDag env dag x <;> simp_all [polarityRel, evalOp, evalBin, WordWf, clampWidth]
+  · -- or_idem
+    rename_i a1 xOpt x y ha hy; subst hy; rw [evalDag_node ha]
+    have hwx := wf x; revert hwx
+    cases evalDag env dag x <;> simp_all [polarityRel, evalOp, evalBin, WordWf]
+  · -- mul_one
+    rename_i a1 xOpt x o ha ho
+    rw [evalDag_node ha, evalDag_const ho]
+    have hwx := wf x; revert hwx
+    cases evalDag env dag x with
+    | poison => simp [polarityRel, evalOp, evalBin]
+    | bits w' b' =>
+      intro hwx; obtain ⟨rfl, hb⟩ := hwx
+      simp only [polarityRel, evalOp, evalBin]
+      rw [mul_one_clamp _ _ hb]
+  · -- shl_zero
+    rename_i a1 xOpt x m ha hm
+    rw [evalDag_node ha, evalDag_const hm]
+    have hwx := wf x; revert hwx
+    cases evalDag env dag x with
+    | poison => simp [polarityRel, evalOp, evalShl]
+    | bits w' b' =>
+      intro hwx; obtain ⟨rfl, hb⟩ := hwx
+      simp only [polarityRel, evalOp]
+      exact shl_zero_bits _ _ hb
+  · -- lshr_zero
+    rename_i a1 xOpt x z ha hz
+    rw [evalDag_node ha, evalDag_const hz]
+    have hwx := wf x; revert hwx
+    cases evalDag env dag x with
+    | poison => simp [polarityRel, evalOp, evalLshr]
+    | bits w' b' =>
+      intro hwx; obtain ⟨rfl, hb⟩ := hwx
+      simp only [polarityRel, evalOp]
+      exact lshr_zero_bits _ _ hb
+  · -- add_assoc_const
+    rename_i a1 b1 x7o x6 z2 ha x5o x4 z1 hs x3o c1 hk1 x2o c0 hk0 x1o x0 zb hb hcond
+    obtain ⟨rfl, hk⟩ := hcond
+    rw [evalDag_node hb, evalDag_node ha, evalDag_node hs, evalDag_const hk1, evalDag_const hk0,
+      evalDag_const hk]
+    have hwx := wf x0; revert hwx
+    cases evalDag env dag x0 with
+    | poison => simp [polarityRel, evalOp, evalBin]
+    | bits w' b' =>
+      simp only [polarityRel, evalOp, evalBin]
+      intro hwx
+      have hb' : clampWidth dag.width b' = b' := hwx.2
+      exact congrArg (VeIRWord.bits dag.width) (add_assoc_clamp dag.width _ _ _ hb')
+  · -- band_zero_lhs
+    rename_i a1 b1 xo x1 y1 ha hcond
+    rw [evalDag_node ha, evalDag_const hcond.1, evalDag_const hcond.2.1]
+    have hnp := ctxHolds_sound hctx hcond.2.2
+    simp only [CtxFact.Holds] at hnp
+    cases hyv : evalDag env dag y1 with
+    | poison => exact absurd hyv hnp
+    | bits w' b' =>
+      simp only [polarityRel, evalOp, evalBin]
+      simp [clampWidth]
 
 theorem runTrace_sound {ctx : List CtxFact} (hctx : ∀ c ∈ ctx, c.Holds env dag) :
     ∀ (steps : List DagStep) (facts out : Array Fact), (∀ g ∈ facts, FactHolds env dag g) →
