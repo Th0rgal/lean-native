@@ -10,6 +10,7 @@ on:
       - scripts/check_*_sync.py
       - runtime/**
       - verification/**
+      - LeanNative/CUDA/**
       - LeanNative/Backend/RuntimeAbi.lean
       - LeanNative/Backend/TargetIR.lean
       - LeanNative/Backend/LLVMAst.lean
@@ -52,5 +53,7 @@ jobs:
           python3 scripts/check_lnsym_bridge_sync.py
           python3 scripts/check_sail_riscv_bridge_sync.py --self-test
           python3 scripts/check_sail_riscv_bridge_sync.py
+          python3 scripts/check_lachesis_bridge_sync.py --self-test
+          python3 scripts/check_lachesis_bridge_sync.py
           python3 -B verification/continuity/test_report.py
           python3 -B verification/continuity/report.py --require-l3 >/dev/null

@@ -75,6 +75,7 @@ import LeanNative.Proofs.Wave1ClosureLoweringProofs
 import LeanNative.Proofs.Wave1MutationLoweringProofs
 import LeanNative.Proofs.Wave1SliceWorldLoweringProofs
 import LeanNative.Semantics.Wave2Specs
+import LeanNative.CUDA.LachesisBridge
 import LeanNative.Proofs.Passes.CongruenceDagProofs
 import LeanNative.Proofs.Passes.FirewallProofs
 import LeanNative.Proofs.Passes.AiPccProofs
@@ -2187,6 +2188,10 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Passes.multiPassPipeline_refines
   , ``LeanNative.Proofs.Passes.optimizeModule_fourPass_exec_refines
   , ``LeanNative.Proofs.veir_xorDirect_refines_xorViaArith
+  , ``LeanNative.CUDA.drf_cta_serial_equivalence
+  , ``LeanNative.CUDA.barExchangeKernel_eval
+  , ``LeanNative.CUDA.dropBarExchangeKernel_race
+  , ``LeanNative.CUDA.mapDoubleKernel_eval
   ]
 
 elab "#verify_lean_native_axioms" : command => do

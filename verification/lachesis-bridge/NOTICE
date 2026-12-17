@@ -1,0 +1,123 @@
+Lachesis
+Copyright 2026 the Lachesis authors
+
+Lachesis is licensed under the Apache License, Version 2.0 (LICENSE). The hardware test records in hardware/ are released under the same license.
+
+This repository also contains material from other projects, each under its own license, listed below with the files that derive from it. kernels/fa4-1cta.ptx and kernels/fa4-clc-causal.ptx were compiled from FlashAttention-4's code and edited so the model can read them; kernels/index.json records each edit. kernels/te-fused-adam.ptx, kernels/fi-routing-dsv3.ptx and kernels/sealkv-reduce.ptx were compiled from TransformerEngine's, FlashInfer's and SealKV's code; kernels/index.json records how each was compiled and each edit. The other kernels in kernels/, k1-guarded-store, k2-loop-exit, k4-row-scan and t04-bar-tree-reduce with their broken copies, were written for this project. hardware/tests/minitwins holds the sources of hardware tests built from other projects' kernels.
+
+- NVIDIA CUTLASS (BSD-3-Clause): hardware/tests/minitwins (an archive of CUTLASS headers, example 77's sources, test sources built from CUTLASS kernels, and edited PTX of those kernels). FlashInfer's router includes CuTe headers from CUTLASS, so kernels/fi-routing-dsv3 contains code compiled from them.
+- FlashAttention (BSD-3-Clause): kernels/fa4-1cta, kernels/fa4-clc-causal; hardware/tests/minitwins/edited/fa4-clc-causal.
+- quack (Apache-2.0, https://github.com/Dao-AILab/quack): FlashAttention-4's code draws on it, so the FlashAttention-4 kernels above contain code compiled from it.
+- NVIDIA TransformerEngine (Apache-2.0, https://github.com/NVIDIA/TransformerEngine, commit 0e5243c54c5b0380165edfc07a3a520a52cd695f; Copyright (c) 2022-2026, NVIDIA CORPORATION & AFFILIATES): kernels/te-fused-adam, compiled from transformer_engine/common/multi_tensor/adam.cu and multi_tensor_apply.cuh.
+- FlashInfer (Apache-2.0, https://github.com/flashinfer-ai/flashinfer, v0.7.6.post1, commit f0f9df2bc4f0f8115cc128a6ea15891b2cd152bd; Copyright (c) 2022-2026, NVIDIA CORPORATION; its NOTICE: "FlashInfer, Copyright 2025-2026 NVIDIA, Copyright 2023-2026 FlashInfer community (https://flashinfer.ai/)"): kernels/fi-routing-dsv3, compiled from csrc/fused_moe/trtllm_backend/trtllm_fused_moe_routing_deepseek.cu and the headers it includes.
+- SealKV (Apache-2.0, https://github.com/Dao-AILab/sealkv-kv-quant-inference, commit c8b0bc8c25bb1d1437c45940be33590dfc3b5d1f; Copyright 2026 The SealKV Authors): kernels/sealkv-reduce, compiled from sealkv/csrc/k4v4_decode.cu.
+- Triton (MIT): hardware/tests/minitwins/py (Triton tutorial sources) and hardware/tests/minitwins/edited/gluon-blocked-matmul, gluon-pipelined, triton-descriptor-sm100, d06-triton-ln-bwd-lock.
+
+The Apache-2.0 text, which quack, TransformerEngine, FlashInfer and SealKV use, is in LICENSE. The BSD-3-Clause and MIT license texts follow, as each project publishes them.
+
+================================================================================
+NVIDIA CUTLASS
+================================================================================
+
+Copyright (c) 2017 - 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: BSD-3-Clause
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Certain files within this repository are subject to separate licensing terms:
+
+- The files located in the `python/CuTeDSL` directory are licensed under the
+  NVIDIA End User License Agreement (EULA). Please refer to
+  https://docs.nvidia.com/cutlass/latest/media/docs/pythonDSL/license.html
+  for the full terms.
+- The files located in the `skills/cute-dsl-deprecation-migration` directory
+  are dual-licensed under CC-BY-4.0 AND Apache-2.0. Please refer to
+  `skills/cute-dsl-deprecation-migration/LICENSE` for the full terms. This dual
+  license applies to that directory only; the rest of the repository remains
+  licensed under BSD-3-Clause, except as noted above.
+
+================================================================================
+FlashAttention
+================================================================================
+
+BSD 3-Clause License
+
+Copyright (c) 2022, the respective contributors, as shown by the AUTHORS file.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+Triton
+================================================================================
+
+/*
+* Copyright 2018-2020 Philippe Tillet
+* Copyright 2020-2022 OpenAI
+*
+* Permission is hereby granted, free of charge, to any person obtaining
+* a copy of this software and associated documentation files
+* (the "Software"), to deal in the Software without restriction,
+* including without limitation the rights to use, copy, modify, merge,
+* publish, distribute, sublicense, and/or sell copies of the Software,
+* and to permit persons to whom the Software is furnished to do so,
+* subject to the following conditions:
+*
+* The above copyright notice and this permission notice shall be
+* included in all copies or substantial portions of the Software.
+*
+* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+*/
+
