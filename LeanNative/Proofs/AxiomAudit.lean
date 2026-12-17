@@ -1891,6 +1891,14 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.sipRoundV1_kernel_expr_to_x86_bytes_end_to_end
   , ``LeanNative.Proofs.Continuity.expr_swapped_bvar_mutant_refuted
   , ``LeanNative.Proofs.Continuity.expr_wrong_const_mutant_refuted
+  , ``LeanNative.Proofs.Continuity.expr_overapplied_hadd_refuted
+  , ``LeanNative.Proofs.Continuity.expr_wrong_instance_hadd_refuted
+  , ``LeanNative.Proofs.Continuity.expr_bare_prop_eq_refuted
+  , ``LeanNative.Proofs.Continuity.expr_mismatched_binder_type_refuted
+  , ``LeanNative.Proofs.Continuity.expr_dec_eq_bool_on_u64_refuted
+  , ``LeanNative.Proofs.Continuity.expr_overapplied_beq_refuted
+  , ``LeanNative.Proofs.Continuity.expr_wrong_instance_beq_refuted
+  , ``LeanNative.Proofs.Continuity.expr_wrong_instance_ofnat_refuted
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj
   , ``LeanNative.Proofs.Lowering.ObjRel.pipeline_lower_sim_fn_obj_mem
   , ``LeanNative.Proofs.verifyModuleRoundtrip_parse_pp

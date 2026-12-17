@@ -5,14 +5,16 @@ import Lean
 
 Fuel-bounded, structurally recursive, single-threaded operational evaluator for first-order
 pure Lean 4 kernel `Lean.Expr` terms in the fragment emitted by `UInt64`/`UInt32`/`Bool`
-elaboration (`lam`, `letE`, de Bruijn `bvar`, `mdata`, typeclass `HAdd`/`HSub`/`HXor`/
-`HAnd`/`HOr`/`HShiftLeft`/`HShiftRight`/`BEq`, `OfNat.ofNat`, `ite` + `decidableEq` +
-`instDecidableEqBool`, and first-order `env`-bound definition calls).
+elaboration (`lam`, `letE`, de Bruijn `bvar`, `mdata`, canonical typeclass `HAdd`/`HSub`/`HXor`/
+`HAnd`/`HOr`/`HShiftLeft`/`HShiftRight`/`BEq`, `OfNat.ofNat`, `ite` with canonical `Decidable`
+equality spines, and first-order `env`-bound definition calls).
 
-All compile-time constants (`UInt64`, `UInt32`, `Bool`, `HAdd.hAdd`, …) are matched by
-`Lean.Name` literal `match` directly on pure `Lean.Expr.app` spines (`unfoldApps`),
-rather than `Expr.getAppFn`/`getAppArgs` (`Array` primitives), so symbolic reduction in the
-Lean kernel proceeds by definitional unfolding (`simp`/`dsimp`).
+All compile-time constants (`UInt64`, `UInt32`, `Bool`, `HAdd.hAdd`, …) and canonical
+typeclass instances are matched with exact application arities directly on pure `Lean.Expr.app`
+spines (`unfoldApps`), rather than `Expr.getAppFn`/`getAppArgs` (`Array` primitives), so
+symbolic reduction in the Lean kernel proceeds by definitional unfolding (`simp`/`dsimp`) while
+over-applied terms, wrong/custom typeclass instances, mismatched binder types, and raw `Prop`
+expressions fail closed to `none`.
 -/
 
 namespace LeanNative.Semantics.ExprDenote
@@ -39,22 +41,219 @@ def unfoldApps : Lean.Expr → List Lean.Expr → Lean.Expr × List Lean.Expr
   | .app f a, acc => unfoldApps f (a :: acc)
   | h, acc => (h, acc)
 
-/-- Binary `UInt64` operator helper (reduces definitionally for concrete `some` operands). -/
-def binU64 (f : UInt64 → UInt64 → UInt64) : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (f x y))
+/-- Checks whether a value matches a supported first-order binder domain type expression. -/
+def valMatchesTypeExpr : Lean.Expr → ExprVal → Bool
+  | .const `UInt64 .nil, .u64 _ => true
+  | .const `UInt32 .nil, .u32 _ => true
+  | .const `Bool .nil, .bool _ => true
+  | _, _ => false
+
+/-- Checks whether `ty` is a supported first-order value type (`UInt64`, `UInt32`, `Bool`). -/
+def isSupportedValueType : Lean.Expr → Bool
+  | .const `UInt64 .nil => true
+  | .const `UInt32 .nil => true
+  | .const `Bool .nil => true
+  | _ => false
+
+/-- Checks canonical homogeneous `BEq` instances for `UInt64`, `UInt32`, and `Bool`. -/
+def isCanonicalBeqInst : Lean.Expr → Lean.Expr → Bool
+  | .const `UInt64 .nil,
+    .app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt64 .nil))
+      (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt64 .nil))
+        (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt64 .nil))
+          (.const `instLinearOrderPackageUInt64 .nil))) => true
+  | .const `UInt64 .nil,
+    .app (.app (.const `instBEqOfDecidableEq [.zero]) (.const `UInt64 .nil))
+      (.const `instDecidableEqUInt64 .nil) => true
+  | .const `UInt64 .nil, .const `instBEqUInt64 .nil => true
+  | .const `UInt32 .nil,
+    .app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt32 .nil))
+      (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt32 .nil))
+        (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt32 .nil))
+          (.const `instLinearOrderPackageUInt32 .nil))) => true
+  | .const `UInt32 .nil,
+    .app (.app (.const `instBEqOfDecidableEq [.zero]) (.const `UInt32 .nil))
+      (.const `instDecidableEqUInt32 .nil) => true
+  | .const `UInt32 .nil, .const `instBEqUInt32 .nil => true
+  | .const `Bool .nil,
+    .app (.app (.const `instBEqOfDecidableEq [.zero]) (.const `Bool .nil))
+      (.const `instDecidableEqBool .nil) => true
+  | .const `Bool .nil, .const `instBEqBool .nil => true
+  | _, _ => false
+
+/-- Checks canonical `OfNat.ofNat` arguments (`[ty, natLit, ty.instOfNat natLit]`). -/
+def matchCanonicalOfNat : List Lean.Level → List Lean.Expr → Option ExprVal
+  | [.zero], [.const `UInt64 .nil, .lit (.natVal n), .app (.const `UInt64.instOfNat .nil) (.lit (.natVal m))] =>
+    if n = m then some (.u64 (UInt64.ofNat n)) else none
+  | [.zero], [.const `UInt32 .nil, .lit (.natVal n), .app (.const `UInt32.instOfNat .nil) (.lit (.natVal m))] =>
+    if n = m then some (.u32 (UInt32.ofNat n)) else none
   | _, _ => none
 
-/-- Binary `UInt32` operator helper. -/
-def binU32 (f : UInt32 → UInt32 → UInt32) : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u32 x), some (.u32 y) => some (.u32 (f x y))
+/-- Supported canonical homogeneous binary operator kinds. -/
+inductive HBinKind where
+  | u64Add | u64Sub | u64And | u64Or | u64Xor | u64Shl | u64Shr
+  | u32Add | u32Sub | u32And | u32Or | u32Xor | u32Shl | u32Shr
+  deriving DecidableEq, Repr
+
+/-- Recognizes an exact 6-argument canonical homogeneous `HAdd`/`HSub`/`HAnd`/`HOr`/`HXor`/
+    `HShiftLeft`/`HShiftRight` application and returns `(kind, lhs, rhs)`.
+    Rejects over-applied spines, mismatched types, and custom/non-canonical instances. -/
+def matchCanonicalHBin : Lean.Name → List Lean.Level → List Lean.Expr →
+    Option (HBinKind × Lean.Expr × Lean.Expr)
+  | ``HAdd.hAdd, [.zero, .zero, .zero],
+    [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+     .app (.app (.const `instHAdd [.zero]) (.const `UInt64 .nil)) (.const `instAddUInt64 .nil), a, b] =>
+    some (.u64Add, a, b)
+  | ``HAdd.hAdd, [.zero, .zero, .zero],
+    [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+     .app (.app (.const `instHAdd [.zero]) (.const `UInt32 .nil)) (.const `instAddUInt32 .nil), a, b] =>
+    some (.u32Add, a, b)
+  | ``HSub.hSub, [.zero, .zero, .zero],
+    [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+     .app (.app (.const `instHSub [.zero]) (.const `UInt64 .nil)) (.const `instSubUInt64 .nil), a, b] =>
+    some (.u64Sub, a, b)
+  | ``HSub.hSub, [.zero, .zero, .zero],
+    [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+     .app (.app (.const `instHSub [.zero]) (.const `UInt32 .nil)) (.const `instSubUInt32 .nil), a, b] =>
+    some (.u32Sub, a, b)
+  | ``HAnd.hAnd, [.zero, .zero, .zero],
+    [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+     .app (.app (.const `instHAndOfAndOp [.zero]) (.const `UInt64 .nil)) (.const `instAndOpUInt64 .nil), a, b] =>
+    some (.u64And, a, b)
+  | ``HAnd.hAnd, [.zero, .zero, .zero],
+    [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+     .app (.app (.const `instHAndOfAndOp [.zero]) (.const `UInt32 .nil)) (.const `instAndOpUInt32 .nil), a, b] =>
+    some (.u32And, a, b)
+  | ``HOr.hOr, [.zero, .zero, .zero],
+    [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+     .app (.app (.const `instHOrOfOrOp [.zero]) (.const `UInt64 .nil)) (.const `instOrOpUInt64 .nil), a, b] =>
+    some (.u64Or, a, b)
+  | ``HOr.hOr, [.zero, .zero, .zero],
+    [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+     .app (.app (.const `instHOrOfOrOp [.zero]) (.const `UInt32 .nil)) (.const `instOrOpUInt32 .nil), a, b] =>
+    some (.u32Or, a, b)
+  | ``HXor.hXor, [.zero, .zero, .zero],
+    [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+     .app (.app (.const `instHXorOfXorOp [.zero]) (.const `UInt64 .nil)) (.const `instXorOpUInt64 .nil), a, b] =>
+    some (.u64Xor, a, b)
+  | ``HXor.hXor, [.zero, .zero, .zero],
+    [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+     .app (.app (.const `instHXorOfXorOp [.zero]) (.const `UInt32 .nil)) (.const `instXorOpUInt32 .nil), a, b] =>
+    some (.u32Xor, a, b)
+  | ``HShiftLeft.hShiftLeft, [.zero, .zero, .zero],
+    [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+     .app (.app (.const `instHShiftLeftOfShiftLeft [.zero]) (.const `UInt64 .nil)) (.const `instShiftLeftUInt64 .nil), a, b] =>
+    some (.u64Shl, a, b)
+  | ``HShiftLeft.hShiftLeft, [.zero, .zero, .zero],
+    [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+     .app (.app (.const `instHShiftLeftOfShiftLeft [.zero]) (.const `UInt32 .nil)) (.const `instShiftLeftUInt32 .nil), a, b] =>
+    some (.u32Shl, a, b)
+  | ``HShiftRight.hShiftRight, [.zero, .zero, .zero],
+    [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+     .app (.app (.const `instHShiftRightOfShiftRight [.zero]) (.const `UInt64 .nil)) (.const `instShiftRightUInt64 .nil), a, b] =>
+    some (.u64Shr, a, b)
+  | ``HShiftRight.hShiftRight, [.zero, .zero, .zero],
+    [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+     .app (.app (.const `instHShiftRightOfShiftRight [.zero]) (.const `UInt32 .nil)) (.const `instShiftRightUInt32 .nil), a, b] =>
+    some (.u32Shr, a, b)
+  | _, _, _ => none
+
+/-- Structural level equality without relying on opaque `BEq` instances. -/
+def levelEq : Lean.Level → Lean.Level → Bool
+  | .zero, .zero => true
+  | .succ a, .succ b => levelEq a b
+  | .max a1 b1, .max a2 b2 => levelEq a1 a2 && levelEq b1 b2
+  | .imax a1 b1, .imax a2 b2 => levelEq a1 a2 && levelEq b1 b2
+  | .param n1, .param n2 => decide (n1 = n2)
+  | .mvar n1, .mvar n2 => decide (n1.name = n2.name)
+  | _, _ => false
+
+/-- Structural level-list equality. -/
+def levelsEq : List Lean.Level → List Lean.Level → Bool
+  | [], [] => true
+  | a :: as, b :: bs => levelEq a b && levelsEq as bs
+  | _, _ => false
+
+/-- Structural literal equality. -/
+def litEq : Lean.Literal → Lean.Literal → Bool
+  | .natVal n1, .natVal n2 => decide (n1 = n2)
+  | .strVal s1, .strVal s2 => decide (s1 = s2)
+  | _, _ => false
+
+/-- Structural `Expr` equality on the first-order fragment (unfolds cleanly in the kernel). -/
+def exprEq : Lean.Expr → Lean.Expr → Bool
+  | .bvar i, .bvar j => decide (i = j)
+  | .const n1 u1, .const n2 u2 => decide (n1 = n2) && levelsEq u1 u2
+  | .lit l1, .lit l2 => litEq l1 l2
+  | .app f1 a1, .app f2 a2 => exprEq f1 f2 && exprEq a1 a2
+  | .mdata _ e1, .mdata _ e2 => exprEq e1 e2
+  | _, _ => false
+
+/-- Supported canonical equality decision kinds for `ite`. -/
+inductive DecEqKind where
+  | bool | u64 | u32
+  deriving DecidableEq, Repr
+
+/-- Recognizes a canonical `(propExpr, decExpr)` pair for `ite` without evaluating bare `Prop`
+    terms directly. Accepts:
+    - `@Eq Bool a b` with `instDecidableEqBool a b`
+    - `@Eq UInt64 a b` with `instDecidableEqUInt64 a b` or `UInt64.decEq a b`
+    - `@Eq UInt32 a b` with `instDecidableEqUInt32 a b` or `UInt32.decEq a b` -/
+def matchIteDecidable : Lean.Expr → Lean.Expr → Option (DecEqKind × Lean.Expr × Lean.Expr)
+  | .app (.app (.app (.const `Eq [.succ .zero]) (.const `Bool .nil)) pa) pb,
+    .app (.app (.const `instDecidableEqBool .nil) da) db =>
+    if exprEq pa da && exprEq pb db then some (.bool, da, db) else none
+  | .app (.app (.app (.const `Eq [.succ .zero]) (.const `UInt64 .nil)) pa) pb,
+    .app (.app (.const `instDecidableEqUInt64 .nil) da) db =>
+    if exprEq pa da && exprEq pb db then some (.u64, da, db) else none
+  | .app (.app (.app (.const `Eq [.succ .zero]) (.const `UInt64 .nil)) pa) pb,
+    .app (.app (.const `UInt64.decEq .nil) da) db =>
+    if exprEq pa da && exprEq pb db then some (.u64, da, db) else none
+  | .app (.app (.app (.const `Eq [.succ .zero]) (.const `UInt32 .nil)) pa) pb,
+    .app (.app (.const `instDecidableEqUInt32 .nil) da) db =>
+    if exprEq pa da && exprEq pb db then some (.u32, da, db) else none
+  | .app (.app (.app (.const `Eq [.succ .zero]) (.const `UInt32 .nil)) pa) pb,
+    .app (.app (.const `UInt32.decEq .nil) da) db =>
+    if exprEq pa da && exprEq pb db then some (.u32, da, db) else none
   | _, _ => none
 
-/-- Binary `BEq` helper on `UInt64`/`UInt32`/`Bool`. -/
-def binBeq : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.bool (x == y))
-  | some (.u32 x), some (.u32 y) => some (.bool (x == y))
-  | some (.bool x), some (.bool y) => some (.bool (x == y))
+/-- Evaluates a canonical homogeneous binary operation. -/
+def evalHBin (k : HBinKind) : Option ExprVal → Option ExprVal → Option ExprVal
+  | some (.u64 x), some (.u64 y) =>
+    match k with
+    | .u64Add => some (.u64 (x + y))
+    | .u64Sub => some (.u64 (x - y))
+    | .u64And => some (.u64 (x &&& y))
+    | .u64Or => some (.u64 (x ||| y))
+    | .u64Xor => some (.u64 (x ^^^ y))
+    | .u64Shl => some (.u64 (x <<< y))
+    | .u64Shr => some (.u64 (x >>> y))
+    | _ => none
+  | some (.u32 x), some (.u32 y) =>
+    match k with
+    | .u32Add => some (.u32 (x + y))
+    | .u32Sub => some (.u32 (x - y))
+    | .u32And => some (.u32 (x &&& y))
+    | .u32Or => some (.u32 (x ||| y))
+    | .u32Xor => some (.u32 (x ^^^ y))
+    | .u32Shl => some (.u32 (x <<< y))
+    | .u32Shr => some (.u32 (x >>> y))
+    | _ => none
   | _, _ => none
+
+/-- Evaluates a type-restricted equality comparison (`DecEqKind`). -/
+def evalDecEq (k : DecEqKind) : Option ExprVal → Option ExprVal → Option Bool
+  | some (.bool x), some (.bool y) => if k == .bool then some (x == y) else none
+  | some (.u64 x), some (.u64 y) => if k == .u64 then some (x == y) else none
+  | some (.u32 x), some (.u32 y) => if k == .u32 then some (x == y) else none
+  | _, _ => none
+
+/-- Evaluates a type-restricted `BEq` comparison. -/
+def evalBeqByType : Lean.Expr → Option ExprVal → Option ExprVal → Option ExprVal
+  | .const `UInt64 .nil, some (.u64 x), some (.u64 y) => some (.bool (x == y))
+  | .const `UInt32 .nil, some (.u32 x), some (.u32 y) => some (.bool (x == y))
+  | .const `Bool .nil, some (.bool x), some (.bool y) => some (.bool (x == y))
+  | _, _, _ => none
 
 /-- Binary `UInt64` `add` helper. -/
 def binU64Add : Option ExprVal → Option ExprVal → Option ExprVal
@@ -76,75 +275,276 @@ def binU32Sub : Option ExprVal → Option ExprVal → Option ExprVal
   | some (.u32 x), some (.u32 y) => some (.u32 (x - y))
   | _, _ => none
 
-/-- `ite` helper: evaluates the decision then the selected branch. -/
-def evalIte (dec t f : Option ExprVal) : Option ExprVal :=
-  match dec with
-  | some (.bool true) => t
-  | some (.bool false) => f
-  | _ => none
-
-/-- `OfNat` literal helper for `UInt64`/`UInt32`. -/
-def binAdd : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (x + y))
-  | some (.u32 x), some (.u32 y) => some (.u32 (x + y))
+/-- Binary `Bool` `instDecidableEqBool` helper (strictly `.bool` operands). -/
+def binBoolDecEq : Option ExprVal → Option ExprVal → Option ExprVal
+  | some (.bool x), some (.bool y) => some (.bool (x == y))
   | _, _ => none
 
-/-- Binary `UInt64`/`UInt32` `sub` helper chosen by head name. -/
-def binSub : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (x - y))
-  | some (.u32 x), some (.u32 y) => some (.u32 (x - y))
-  | _, _ => none
+/-- `ite` helper checking the branch value matches `resTy`. -/
+def checkResultType (resTy : Lean.Expr) : Option ExprVal → Option ExprVal
+  | some v => if valMatchesTypeExpr resTy v then some v else none
+  | none => none
 
-/-- Binary `UInt64`/`UInt32` `xor` helper. -/
-def binXor : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (x ^^^ y))
-  | some (.u32 x), some (.u32 y) => some (.u32 (x ^^^ y))
-  | _, _ => none
+/-- Direct simp lemmas for canonical recognizers (avoiding kernel reduction blowup on `Expr`). -/
+@[simp] theorem valMatchesTypeExpr_u64 (x : UInt64) :
+    valMatchesTypeExpr (.const `UInt64 .nil) (.u64 x) = true := rfl
 
-/-- Binary `UInt64`/`UInt32` `and` helper. -/
-def binAnd : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (x &&& y))
-  | some (.u32 x), some (.u32 y) => some (.u32 (x &&& y))
-  | _, _ => none
+@[simp] theorem valMatchesTypeExpr_u32 (x : UInt32) :
+    valMatchesTypeExpr (.const `UInt32 .nil) (.u32 x) = true := rfl
 
-/-- Binary `UInt64`/`UInt32` `or` helper. -/
-def binOr : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (x ||| y))
-  | some (.u32 x), some (.u32 y) => some (.u32 (x ||| y))
-  | _, _ => none
+@[simp] theorem valMatchesTypeExpr_bool (b : Bool) :
+    valMatchesTypeExpr (.const `Bool .nil) (.bool b) = true := rfl
 
-/-- Binary `UInt64`/`UInt32` shift-left helper. -/
-def binShl : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (x <<< y))
-  | some (.u32 x), some (.u32 y) => some (.u32 (x <<< y))
-  | _, _ => none
+@[simp] theorem isSupportedValueType_u64 : isSupportedValueType (.const `UInt64 .nil) = true := rfl
+@[simp] theorem isSupportedValueType_u32 : isSupportedValueType (.const `UInt32 .nil) = true := rfl
+@[simp] theorem isSupportedValueType_bool : isSupportedValueType (.const `Bool .nil) = true := rfl
 
-/-- Binary `UInt64`/`UInt32` shift-right helper. -/
-def binShr : Option ExprVal → Option ExprVal → Option ExprVal
-  | some (.u64 x), some (.u64 y) => some (.u64 (x >>> y))
-  | some (.u32 x), some (.u32 y) => some (.u32 (x >>> y))
-  | _, _ => none
+@[simp] theorem matchCanonicalOfNat_u64 (n : Nat) :
+    matchCanonicalOfNat [.zero]
+      [.const `UInt64 .nil, .lit (.natVal n), .app (.const `UInt64.instOfNat .nil) (.lit (.natVal n))] =
+      some (.u64 (UInt64.ofNat n)) := by
+  simp [matchCanonicalOfNat]
 
-/-- `OfNat` literal helper for `UInt64`/`UInt32`. -/
-def ofNatVal (ty : Lean.Name) (n : Nat) : Option ExprVal :=
-  if ty = ``UInt64 then some (.u64 (UInt64.ofNat n))
-  else if ty = ``UInt32 then some (.u32 (UInt32.ofNat n))
-  else none
+@[simp] theorem matchCanonicalOfNat_u32 (n : Nat) :
+    matchCanonicalOfNat [.zero]
+      [.const `UInt32 .nil, .lit (.natVal n), .app (.const `UInt32.instOfNat .nil) (.lit (.natVal n))] =
+      some (.u32 (UInt32.ofNat n)) := by
+  simp [matchCanonicalOfNat]
 
-@[simp] theorem binU64_some (f : UInt64 → UInt64 → UInt64) (x y : UInt64) :
-    binU64 f (some (.u64 x)) (some (.u64 y)) = some (.u64 (f x y)) := rfl
+@[simp] theorem matchCanonicalHBin_u64Add (a b : Lean.Expr) :
+    matchCanonicalHBin ``HAdd.hAdd [.zero, .zero, .zero]
+      [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+       .app (.app (.const `instHAdd [.zero]) (.const `UInt64 .nil)) (.const `instAddUInt64 .nil), a, b] =
+      some (.u64Add, a, b) := rfl
 
-@[simp] theorem binU32_some (f : UInt32 → UInt32 → UInt32) (x y : UInt32) :
-    binU32 f (some (.u32 x)) (some (.u32 y)) = some (.u32 (f x y)) := rfl
+@[simp] theorem matchCanonicalHBin_u64Sub (a b : Lean.Expr) :
+    matchCanonicalHBin ``HSub.hSub [.zero, .zero, .zero]
+      [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+       .app (.app (.const `instHSub [.zero]) (.const `UInt64 .nil)) (.const `instSubUInt64 .nil), a, b] =
+      some (.u64Sub, a, b) := rfl
 
-@[simp] theorem binBeq_someU64 (x y : UInt64) :
-    binBeq (some (.u64 x)) (some (.u64 y)) = some (.bool (x == y)) := rfl
+@[simp] theorem matchCanonicalHBin_u64And (a b : Lean.Expr) :
+    matchCanonicalHBin ``HAnd.hAnd [.zero, .zero, .zero]
+      [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+       .app (.app (.const `instHAndOfAndOp [.zero]) (.const `UInt64 .nil)) (.const `instAndOpUInt64 .nil), a, b] =
+      some (.u64And, a, b) := rfl
 
-@[simp] theorem binBeq_someU32 (x y : UInt32) :
-    binBeq (some (.u32 x)) (some (.u32 y)) = some (.bool (x == y)) := rfl
+@[simp] theorem matchCanonicalHBin_u64Or (a b : Lean.Expr) :
+    matchCanonicalHBin ``HOr.hOr [.zero, .zero, .zero]
+      [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+       .app (.app (.const `instHOrOfOrOp [.zero]) (.const `UInt64 .nil)) (.const `instOrOpUInt64 .nil), a, b] =
+      some (.u64Or, a, b) := rfl
 
-@[simp] theorem binBeq_someBool (x y : Bool) :
-    binBeq (some (.bool x)) (some (.bool y)) = some (.bool (x == y)) := rfl
+@[simp] theorem matchCanonicalHBin_u64Xor (a b : Lean.Expr) :
+    matchCanonicalHBin ``HXor.hXor [.zero, .zero, .zero]
+      [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+       .app (.app (.const `instHXorOfXorOp [.zero]) (.const `UInt64 .nil)) (.const `instXorOpUInt64 .nil), a, b] =
+      some (.u64Xor, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u64Shl (a b : Lean.Expr) :
+    matchCanonicalHBin ``HShiftLeft.hShiftLeft [.zero, .zero, .zero]
+      [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+       .app (.app (.const `instHShiftLeftOfShiftLeft [.zero]) (.const `UInt64 .nil)) (.const `instShiftLeftUInt64 .nil), a, b] =
+      some (.u64Shl, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u64Shr (a b : Lean.Expr) :
+    matchCanonicalHBin ``HShiftRight.hShiftRight [.zero, .zero, .zero]
+      [.const `UInt64 .nil, .const `UInt64 .nil, .const `UInt64 .nil,
+       .app (.app (.const `instHShiftRightOfShiftRight [.zero]) (.const `UInt64 .nil)) (.const `instShiftRightUInt64 .nil), a, b] =
+      some (.u64Shr, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u32Add (a b : Lean.Expr) :
+    matchCanonicalHBin ``HAdd.hAdd [.zero, .zero, .zero]
+      [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+       .app (.app (.const `instHAdd [.zero]) (.const `UInt32 .nil)) (.const `instAddUInt32 .nil), a, b] =
+      some (.u32Add, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u32Sub (a b : Lean.Expr) :
+    matchCanonicalHBin ``HSub.hSub [.zero, .zero, .zero]
+      [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+       .app (.app (.const `instHSub [.zero]) (.const `UInt32 .nil)) (.const `instSubUInt32 .nil), a, b] =
+      some (.u32Sub, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u32And (a b : Lean.Expr) :
+    matchCanonicalHBin ``HAnd.hAnd [.zero, .zero, .zero]
+      [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+       .app (.app (.const `instHAndOfAndOp [.zero]) (.const `UInt32 .nil)) (.const `instAndOpUInt32 .nil), a, b] =
+      some (.u32And, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u32Or (a b : Lean.Expr) :
+    matchCanonicalHBin ``HOr.hOr [.zero, .zero, .zero]
+      [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+       .app (.app (.const `instHOrOfOrOp [.zero]) (.const `UInt32 .nil)) (.const `instOrOpUInt32 .nil), a, b] =
+      some (.u32Or, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u32Xor (a b : Lean.Expr) :
+    matchCanonicalHBin ``HXor.hXor [.zero, .zero, .zero]
+      [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+       .app (.app (.const `instHXorOfXorOp [.zero]) (.const `UInt32 .nil)) (.const `instXorOpUInt32 .nil), a, b] =
+      some (.u32Xor, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u32Shl (a b : Lean.Expr) :
+    matchCanonicalHBin ``HShiftLeft.hShiftLeft [.zero, .zero, .zero]
+      [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+       .app (.app (.const `instHShiftLeftOfShiftLeft [.zero]) (.const `UInt32 .nil)) (.const `instShiftLeftUInt32 .nil), a, b] =
+      some (.u32Shl, a, b) := rfl
+
+@[simp] theorem matchCanonicalHBin_u32Shr (a b : Lean.Expr) :
+    matchCanonicalHBin ``HShiftRight.hShiftRight [.zero, .zero, .zero]
+      [.const `UInt32 .nil, .const `UInt32 .nil, .const `UInt32 .nil,
+       .app (.app (.const `instHShiftRightOfShiftRight [.zero]) (.const `UInt32 .nil)) (.const `instShiftRightUInt32 .nil), a, b] =
+      some (.u32Shr, a, b) := rfl
+
+@[simp] theorem isCanonicalBeqInst_u64_lin :
+    isCanonicalBeqInst (.const `UInt64 .nil)
+      (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt64 .nil))
+        (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt64 .nil))
+          (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt64 .nil))
+            (.const `instLinearOrderPackageUInt64 .nil)))) = true := rfl
+
+@[simp] theorem isCanonicalBeqInst_u32_lin :
+    isCanonicalBeqInst (.const `UInt32 .nil)
+      (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt32 .nil))
+        (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt32 .nil))
+          (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt32 .nil))
+            (.const `instLinearOrderPackageUInt32 .nil)))) = true := rfl
+
+@[simp] theorem exprEq_bvar (i : Nat) : exprEq (.bvar i) (.bvar i) = true := by simp [exprEq]
+@[simp] theorem exprEq_const_nil (n : Lean.Name) : exprEq (.const n []) (.const n []) = true := by
+  simp [exprEq, levelsEq]
+@[simp] theorem exprEq_const_zero (n : Lean.Name) : exprEq (.const n [.zero]) (.const n [.zero]) = true := by
+  simp [exprEq, levelsEq, levelEq]
+@[simp] theorem exprEq_lit_nat (k : Nat) : exprEq (.lit (.natVal k)) (.lit (.natVal k)) = true := by
+  simp [exprEq, litEq]
+@[simp] theorem exprEq_app (f a : Lean.Expr) (hf : exprEq f f = true) (ha : exprEq a a = true) :
+    exprEq (.app f a) (.app f a) = true := by
+  simp [exprEq, hf, ha]
+
+theorem matchIteDecidable_bool_same (a b : Lean.Expr) (ha : exprEq a a = true) (hb : exprEq b b = true) :
+    matchIteDecidable
+      (.app (.app (.app (.const `Eq [.succ .zero]) (.const `Bool .nil)) a) b)
+      (.app (.app (.const `instDecidableEqBool .nil) a) b) = some (.bool, a, b) := by
+  simp [matchIteDecidable, ha, hb]
+
+/-- Specialized `matchIteDecidable` lemma for `ite` on `BEq.beq UInt64/UInt32 ... == true`. -/
+@[simp] theorem matchIteDecidable_bool_beq_u64 (a b : Lean.Expr) :
+    matchIteDecidable
+      (.app (.app (.app (.const `Eq [.succ .zero]) (.const `Bool .nil))
+        (.app (.app (.app (.app (.const `BEq.beq [.zero]) (.const `UInt64 .nil))
+          (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt64 .nil))
+            (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt64 .nil))
+              (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt64 .nil))
+                (.const `instLinearOrderPackageUInt64 .nil)))))
+          a) b)) (.const `Bool.true .nil))
+      (.app (.app (.const `instDecidableEqBool .nil)
+        (.app (.app (.app (.app (.const `BEq.beq [.zero]) (.const `UInt64 .nil))
+          (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt64 .nil))
+            (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt64 .nil))
+              (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt64 .nil))
+                (.const `instLinearOrderPackageUInt64 .nil)))))
+          a) b)) (.const `Bool.true .nil)) =
+    if exprEq a a && exprEq b b then
+      some (.bool,
+        .app (.app (.app (.app (.const `BEq.beq [.zero]) (.const `UInt64 .nil))
+          (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt64 .nil))
+            (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt64 .nil))
+              (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt64 .nil))
+                (.const `instLinearOrderPackageUInt64 .nil)))))
+          a) b,
+        .const `Bool.true .nil)
+    else none := by
+  simp [matchIteDecidable, exprEq, levelsEq, levelEq]
+
+@[simp] theorem matchIteDecidable_bool_beq_u32 (a b : Lean.Expr) :
+    matchIteDecidable
+      (.app (.app (.app (.const `Eq [.succ .zero]) (.const `Bool .nil))
+        (.app (.app (.app (.app (.const `BEq.beq [.zero]) (.const `UInt32 .nil))
+          (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt32 .nil))
+            (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt32 .nil))
+              (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt32 .nil))
+                (.const `instLinearOrderPackageUInt32 .nil)))))
+          a) b)) (.const `Bool.true .nil))
+      (.app (.app (.const `instDecidableEqBool .nil)
+        (.app (.app (.app (.app (.const `BEq.beq [.zero]) (.const `UInt32 .nil))
+          (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt32 .nil))
+            (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt32 .nil))
+              (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt32 .nil))
+                (.const `instLinearOrderPackageUInt32 .nil)))))
+          a) b)) (.const `Bool.true .nil)) =
+    if exprEq a a && exprEq b b then
+      some (.bool,
+        .app (.app (.app (.app (.const `BEq.beq [.zero]) (.const `UInt32 .nil))
+          (.app (.app (.const `Std.PreorderPackage.toBEq [.zero]) (.const `UInt32 .nil))
+            (.app (.app (.const `Std.LinearPreorderPackage.toPreorderPackage [.zero]) (.const `UInt32 .nil))
+              (.app (.app (.const `Std.LinearOrderPackage.toLinearPreorderPackage [.zero]) (.const `UInt32 .nil))
+                (.const `instLinearOrderPackageUInt32 .nil)))))
+          a) b,
+        .const `Bool.true .nil)
+    else none := by
+  simp [matchIteDecidable, exprEq, levelsEq, levelEq]
+
+@[simp] theorem exprEq_app_refl (f a : Lean.Expr) :
+    exprEq (.app f a) (.app f a) = (exprEq f f && exprEq a a) := rfl
+
+@[simp] theorem evalHBin_u64Add (x y : UInt64) :
+    evalHBin .u64Add (some (.u64 x)) (some (.u64 y)) = some (.u64 (x + y)) := rfl
+
+@[simp] theorem evalHBin_u64Sub (x y : UInt64) :
+    evalHBin .u64Sub (some (.u64 x)) (some (.u64 y)) = some (.u64 (x - y)) := rfl
+
+@[simp] theorem evalHBin_u64And (x y : UInt64) :
+    evalHBin .u64And (some (.u64 x)) (some (.u64 y)) = some (.u64 (x &&& y)) := rfl
+
+@[simp] theorem evalHBin_u64Or (x y : UInt64) :
+    evalHBin .u64Or (some (.u64 x)) (some (.u64 y)) = some (.u64 (x ||| y)) := rfl
+
+@[simp] theorem evalHBin_u64Xor (x y : UInt64) :
+    evalHBin .u64Xor (some (.u64 x)) (some (.u64 y)) = some (.u64 (x ^^^ y)) := rfl
+
+@[simp] theorem evalHBin_u64Shl (x y : UInt64) :
+    evalHBin .u64Shl (some (.u64 x)) (some (.u64 y)) = some (.u64 (x <<< y)) := rfl
+
+@[simp] theorem evalHBin_u64Shr (x y : UInt64) :
+    evalHBin .u64Shr (some (.u64 x)) (some (.u64 y)) = some (.u64 (x >>> y)) := rfl
+
+@[simp] theorem evalHBin_u32Add (x y : UInt32) :
+    evalHBin .u32Add (some (.u32 x)) (some (.u32 y)) = some (.u32 (x + y)) := rfl
+
+@[simp] theorem evalHBin_u32Sub (x y : UInt32) :
+    evalHBin .u32Sub (some (.u32 x)) (some (.u32 y)) = some (.u32 (x - y)) := rfl
+
+@[simp] theorem evalHBin_u32And (x y : UInt32) :
+    evalHBin .u32And (some (.u32 x)) (some (.u32 y)) = some (.u32 (x &&& y)) := rfl
+
+@[simp] theorem evalHBin_u32Or (x y : UInt32) :
+    evalHBin .u32Or (some (.u32 x)) (some (.u32 y)) = some (.u32 (x ||| y)) := rfl
+
+@[simp] theorem evalHBin_u32Xor (x y : UInt32) :
+    evalHBin .u32Xor (some (.u32 x)) (some (.u32 y)) = some (.u32 (x ^^^ y)) := rfl
+
+@[simp] theorem evalHBin_u32Shl (x y : UInt32) :
+    evalHBin .u32Shl (some (.u32 x)) (some (.u32 y)) = some (.u32 (x <<< y)) := rfl
+
+@[simp] theorem evalHBin_u32Shr (x y : UInt32) :
+    evalHBin .u32Shr (some (.u32 x)) (some (.u32 y)) = some (.u32 (x >>> y)) := rfl
+
+@[simp] theorem evalDecEq_bool (x y : Bool) :
+    evalDecEq .bool (some (.bool x)) (some (.bool y)) = some (x == y) := rfl
+
+@[simp] theorem evalDecEq_u64 (x y : UInt64) :
+    evalDecEq .u64 (some (.u64 x)) (some (.u64 y)) = some (x == y) := rfl
+
+@[simp] theorem evalDecEq_u32 (x y : UInt32) :
+    evalDecEq .u32 (some (.u32 x)) (some (.u32 y)) = some (x == y) := rfl
+
+@[simp] theorem evalBeqByType_u64 (x y : UInt64) :
+    evalBeqByType (.const `UInt64 .nil) (some (.u64 x)) (some (.u64 y)) = some (.bool (x == y)) := rfl
+
+@[simp] theorem evalBeqByType_u32 (x y : UInt32) :
+    evalBeqByType (.const `UInt32 .nil) (some (.u32 x)) (some (.u32 y)) = some (.bool (x == y)) := rfl
+
+@[simp] theorem evalBeqByType_bool (x y : Bool) :
+    evalBeqByType (.const `Bool .nil) (some (.bool x)) (some (.bool y)) = some (.bool (x == y)) := rfl
 
 @[simp] theorem binU64Add_some (x y : UInt64) :
     binU64Add (some (.u64 x)) (some (.u64 y)) = some (.u64 (x + y)) := rfl
@@ -158,74 +558,22 @@ def ofNatVal (ty : Lean.Name) (n : Nat) : Option ExprVal :=
 @[simp] theorem binU32Sub_some (x y : UInt32) :
     binU32Sub (some (.u32 x)) (some (.u32 y)) = some (.u32 (x - y)) := rfl
 
-@[simp] theorem binAdd_someU64 (x y : UInt64) :
-    binAdd (some (.u64 x)) (some (.u64 y)) = some (.u64 (x + y)) := rfl
+@[simp] theorem binBoolDecEq_some (x y : Bool) :
+    binBoolDecEq (some (.bool x)) (some (.bool y)) = some (.bool (x == y)) := rfl
 
-@[simp] theorem binAdd_someU32 (x y : UInt32) :
-    binAdd (some (.u32 x)) (some (.u32 y)) = some (.u32 (x + y)) := rfl
+@[simp] theorem checkResultType_u64 (x : UInt64) :
+    checkResultType (.const `UInt64 .nil) (some (.u64 x)) = some (.u64 x) := rfl
 
-@[simp] theorem binSub_someU64 (x y : UInt64) :
-    binSub (some (.u64 x)) (some (.u64 y)) = some (.u64 (x - y)) := rfl
+@[simp] theorem checkResultType_u32 (x : UInt32) :
+    checkResultType (.const `UInt32 .nil) (some (.u32 x)) = some (.u32 x) := rfl
 
-@[simp] theorem binSub_someU32 (x y : UInt32) :
-    binSub (some (.u32 x)) (some (.u32 y)) = some (.u32 (x - y)) := rfl
+@[simp] theorem checkResultType_bool (b : Bool) :
+    checkResultType (.const `Bool .nil) (some (.bool b)) = some (.bool b) := rfl
 
-@[simp] theorem binXor_someU64 (x y : UInt64) :
-    binXor (some (.u64 x)) (some (.u64 y)) = some (.u64 (x ^^^ y)) := rfl
-
-@[simp] theorem binXor_someU32 (x y : UInt32) :
-    binXor (some (.u32 x)) (some (.u32 y)) = some (.u32 (x ^^^ y)) := rfl
-
-@[simp] theorem binAnd_someU64 (x y : UInt64) :
-    binAnd (some (.u64 x)) (some (.u64 y)) = some (.u64 (x &&& y)) := rfl
-
-@[simp] theorem binAnd_someU32 (x y : UInt32) :
-    binAnd (some (.u32 x)) (some (.u32 y)) = some (.u32 (x &&& y)) := rfl
-
-@[simp] theorem binOr_someU64 (x y : UInt64) :
-    binOr (some (.u64 x)) (some (.u64 y)) = some (.u64 (x ||| y)) := rfl
-
-@[simp] theorem binOr_someU32 (x y : UInt32) :
-    binOr (some (.u32 x)) (some (.u32 y)) = some (.u32 (x ||| y)) := rfl
-
-@[simp] theorem binShl_someU64 (x y : UInt64) :
-    binShl (some (.u64 x)) (some (.u64 y)) = some (.u64 (x <<< y)) := rfl
-
-@[simp] theorem binShl_someU32 (x y : UInt32) :
-    binShl (some (.u32 x)) (some (.u32 y)) = some (.u32 (x <<< y)) := rfl
-
-@[simp] theorem binShr_someU64 (x y : UInt64) :
-    binShr (some (.u64 x)) (some (.u64 y)) = some (.u64 (x >>> y)) := rfl
-
-@[simp] theorem binShr_someU32 (x y : UInt32) :
-    binShr (some (.u32 x)) (some (.u32 y)) = some (.u32 (x >>> y)) := rfl
-
-@[simp] theorem evalIte_true (t f : Option ExprVal) :
-    evalIte (some (.bool true)) t f = t := rfl
-
-@[simp] theorem evalIte_false (t f : Option ExprVal) :
-    evalIte (some (.bool false)) t f = f := rfl
-
-@[simp] theorem ofNatVal_u64 (n : Nat) :
-    ofNatVal ``UInt64 n = some (.u64 (UInt64.ofNat n)) := by
-  simp [ofNatVal]
-
-@[simp] theorem ofNatVal_u32 (n : Nat) :
-    ofNatVal ``UInt32 n = some (.u32 (UInt32.ofNat n)) := by
-  simp [ofNatVal]
-
-
-mutual
-/-- Two-argument first-order entry evaluator: peels `fun a0 => fun a1 => body` and binds
-    de Bruijn `0 ↦ a1`, `1 ↦ a0`. -/
-def evalPureExpr2 (env : List (Lean.Name × Lean.Expr)) (fuel : Nat) (fnExpr : Lean.Expr)
-    (a0 a1 : ExprVal) : Option ExprVal :=
-  match fnExpr with
-  | .lam _ _ (.lam _ _ body _) _ =>
-    evalKernelExpr env fuel [a1, a0] body
-  | _ => none
-
-/-- Evaluates a fuel-bounded first-order pure kernel `Lean.Expr`. -/
+/-- Evaluates a fuel-bounded first-order pure kernel `Lean.Expr`.
+    Every application arm enforces exact argument-list arity and canonical type/typeclass
+    instances; unknown instances, over-applications, mismatched binder types, and bare `Prop`
+    expressions (including `@Eq α a b`) fail closed to `none`. -/
 def evalKernelExpr (env : List (Lean.Name × Lean.Expr)) (fuel : Nat) (bvars : List ExprVal)
     (e : Lean.Expr) : Option ExprVal :=
   match fuel with
@@ -233,101 +581,201 @@ def evalKernelExpr (env : List (Lean.Name × Lean.Expr)) (fuel : Nat) (bvars : L
   | fuel + 1 =>
     match e with
     | .bvar idx => bvars[idx]?
-    | .letE _ _ val body _ => do
-      let v ← evalKernelExpr env fuel bvars val
-      evalKernelExpr env fuel (v :: bvars) body
+    | .letE _ ty val body _ =>
+      match evalKernelExpr env fuel bvars val with
+      | some v =>
+        if valMatchesTypeExpr ty v then
+          evalKernelExpr env fuel (v :: bvars) body
+        else
+          none
+      | none => none
     | .lam _ _ _ _ => none
     | .mdata _ inner => evalKernelExpr env fuel bvars inner
-    | .const nm _ =>
-      match nm with
-      | `Bool.true => some (.bool true)
-      | `Bool.false => some (.bool false)
-      | _ => none
+    | .const nm us =>
+      match nm, us with
+      | `Bool.true, .nil => some (.bool true)
+      | `Bool.false, .nil => some (.bool false)
+      | _, _ => none
     | .app _ _ =>
       let (head, args) := unfoldApps e []
       match head with
-      | .const nm _ =>
+      | .const nm us =>
         match nm with
-        | ``OfNat.ofNat =>
-          match args with
-          | .const ty .nil :: .lit (.natVal n) :: _ => ofNatVal ty n
-          | _ => none
-        | ``HAnd.hAnd =>
-          match args with
-          | _ :: _ :: _ :: _ :: a :: b :: _ => binAnd (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
-        | ``HAdd.hAdd =>
-          match args with
-          | _ :: _ :: _ :: _ :: a :: b :: _ => binAdd (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
-        | ``HSub.hSub =>
-          match args with
-          | _ :: _ :: _ :: _ :: a :: b :: _ => binSub (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
-        | ``HXor.hXor =>
-          match args with
-          | _ :: _ :: _ :: _ :: a :: b :: _ => binXor (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
-        | ``HOr.hOr =>
-          match args with
-          | _ :: _ :: _ :: _ :: a :: b :: _ => binOr (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
-        | ``HShiftLeft.hShiftLeft =>
-          match args with
-          | _ :: _ :: _ :: _ :: a :: b :: _ => binShl (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
-        | ``HShiftRight.hShiftRight =>
-          match args with
-          | _ :: _ :: _ :: _ :: a :: b :: _ => binShr (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+        | ``OfNat.ofNat => matchCanonicalOfNat us args
+        | ``HAdd.hAdd | ``HSub.hSub | ``HAnd.hAnd | ``HOr.hOr | ``HXor.hXor
+        | ``HShiftLeft.hShiftLeft | ``HShiftRight.hShiftRight =>
+          match matchCanonicalHBin nm us args with
+          | some (k, a, b) =>
+            evalHBin k (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | none => none
         | ``BEq.beq =>
-          match args with
-          | _ :: _ :: a :: b :: _ => binBeq (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+          match us, args with
+          | [.zero], [ty, inst, a, b] =>
+            if isCanonicalBeqInst ty inst then
+              evalBeqByType ty (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+            else none
+          | _, _ => none
         | ``ite =>
-          match args with
-          | _ :: _ :: d :: t :: f :: _ =>
-            match evalKernelExpr env fuel bvars d with
-            | some (.bool true) => evalKernelExpr env fuel bvars t
-            | some (.bool false) => evalKernelExpr env fuel bvars f
-            | _ => none
-          | _ => none
-        | ``Eq =>
-          match args with
-          | _ :: a :: b :: _ => binBeq (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+          match us, args with
+          | [.succ .zero], [resTy, p, d, t, f] =>
+            if isSupportedValueType resTy then
+              match matchIteDecidable p d with
+              | some (k, da, db) =>
+                match evalDecEq k (evalKernelExpr env fuel bvars da) (evalKernelExpr env fuel bvars db) with
+                | some true => checkResultType resTy (evalKernelExpr env fuel bvars t)
+                | some false => checkResultType resTy (evalKernelExpr env fuel bvars f)
+                | none => none
+              | none => none
+            else none
+          | _, _ => none
         | ``instDecidableEqBool =>
-          match args with
-          | a :: b :: _ => binBeq (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+          match us, args with
+          | .nil, [a, b] =>
+            binBoolDecEq (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
         | ``UInt64.add =>
-          match args with
-          | a :: b :: _ => binU64Add (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+          match us, args with
+          | .nil, [a, b] =>
+            binU64Add (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
         | ``UInt64.sub =>
-          match args with
-          | a :: b :: _ => binU64Sub (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+          match us, args with
+          | .nil, [a, b] =>
+            binU64Sub (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
         | ``UInt32.add =>
-          match args with
-          | a :: b :: _ => binU32Add (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+          match us, args with
+          | .nil, [a, b] =>
+            binU32Add (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
         | ``UInt32.sub =>
-          match args with
-          | a :: b :: _ => binU32Sub (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
-          | _ => none
+          match us, args with
+          | .nil, [a, b] =>
+            binU32Sub (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
         | nm =>
-          match lookup env nm with
-          | some callee =>
-            match args with
-            | a :: b :: _ =>
+          match us, args with
+          | .nil, [a, b] =>
+            match lookup env nm with
+            | some (.lam _ ty0 (.lam _ ty1 body _) _) =>
               match evalKernelExpr env fuel bvars a, evalKernelExpr env fuel bvars b with
-              | some va, some vb => evalPureExpr2 env fuel callee va vb
+              | some va, some vb =>
+                if valMatchesTypeExpr ty0 va && valMatchesTypeExpr ty1 vb then
+                  evalKernelExpr env fuel [vb, va] body
+                else
+                  none
               | _, _ => none
             | _ => none
-          | none => none
+          | _, _ => none
       | _ => none
     | _ => none
-end
+
+/-- Two-argument first-order entry evaluator: checks both lambda binder domain types against the
+    supplied `ExprVal` arguments (`UInt64`/`UInt32`/`Bool`), peels `fun a0 => fun a1 => body`,
+    and binds de Bruijn `0 ↦ a1`, `1 ↦ a0`. -/
+def evalPureExpr2 (env : List (Lean.Name × Lean.Expr)) (fuel : Nat) (fnExpr : Lean.Expr)
+    (a0 a1 : ExprVal) : Option ExprVal :=
+  match fnExpr with
+  | .lam _ ty0 (.lam _ ty1 body _) _ =>
+    if valMatchesTypeExpr ty0 a0 && valMatchesTypeExpr ty1 a1 then
+      evalKernelExpr env fuel [a1, a0] body
+    else
+      none
+  | _ => none
+
+/-- One-step unfolding lemmas for `evalKernelExpr` on concrete constructors (prevents `simp` loops). -/
+theorem evalKernelExpr_bvar (env : List (Lean.Name × Lean.Expr)) (fuel : Nat)
+    (bvars : List ExprVal) (idx : Nat) :
+    evalKernelExpr env (fuel + 1) bvars (.bvar idx) = bvars[idx]? := rfl
+
+theorem evalKernelExpr_letE (env : List (Lean.Name × Lean.Expr)) (fuel : Nat)
+    (bvars : List ExprVal) (n : Lean.Name) (ty val body : Lean.Expr) (nondep : Bool) :
+    evalKernelExpr env (fuel + 1) bvars (.letE n ty val body nondep) =
+      match evalKernelExpr env fuel bvars val with
+      | some v => if valMatchesTypeExpr ty v then evalKernelExpr env fuel (v :: bvars) body else none
+      | none => none := rfl
+
+theorem evalKernelExpr_true (env : List (Lean.Name × Lean.Expr)) (fuel : Nat)
+    (bvars : List ExprVal) :
+    evalKernelExpr env (fuel + 1) bvars (.const `Bool.true .nil) = some (.bool true) := rfl
+
+theorem evalKernelExpr_false (env : List (Lean.Name × Lean.Expr)) (fuel : Nat)
+    (bvars : List ExprVal) :
+    evalKernelExpr env (fuel + 1) bvars (.const `Bool.false .nil) = some (.bool false) := rfl
+
+theorem evalKernelExpr_app (env : List (Lean.Name × Lean.Expr)) (fuel : Nat)
+    (bvars : List ExprVal) (fn arg : Lean.Expr) :
+    evalKernelExpr env (fuel + 1) bvars (.app fn arg) =
+      let (head, args) := unfoldApps (.app fn arg) []
+      match head with
+      | .const nm us =>
+        match nm with
+        | ``OfNat.ofNat => matchCanonicalOfNat us args
+        | ``HAdd.hAdd | ``HSub.hSub | ``HAnd.hAnd | ``HOr.hOr | ``HXor.hXor
+        | ``HShiftLeft.hShiftLeft | ``HShiftRight.hShiftRight =>
+          match matchCanonicalHBin nm us args with
+          | some (k, a, b) =>
+            evalHBin k (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | none => none
+        | ``BEq.beq =>
+          match us, args with
+          | [.zero], [ty, inst, a, b] =>
+            if isCanonicalBeqInst ty inst then
+              evalBeqByType ty (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+            else none
+          | _, _ => none
+        | ``ite =>
+          match us, args with
+          | [.succ .zero], [resTy, p, d, t, f] =>
+            if isSupportedValueType resTy then
+              match matchIteDecidable p d with
+              | some (k, da, db) =>
+                match evalDecEq k (evalKernelExpr env fuel bvars da) (evalKernelExpr env fuel bvars db) with
+                | some true => checkResultType resTy (evalKernelExpr env fuel bvars t)
+                | some false => checkResultType resTy (evalKernelExpr env fuel bvars f)
+                | none => none
+              | none => none
+            else none
+          | _, _ => none
+        | ``instDecidableEqBool =>
+          match us, args with
+          | .nil, [a, b] =>
+            binBoolDecEq (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
+        | ``UInt64.add =>
+          match us, args with
+          | .nil, [a, b] =>
+            binU64Add (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
+        | ``UInt64.sub =>
+          match us, args with
+          | .nil, [a, b] =>
+            binU64Sub (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
+        | ``UInt32.add =>
+          match us, args with
+          | .nil, [a, b] =>
+            binU32Add (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
+        | ``UInt32.sub =>
+          match us, args with
+          | .nil, [a, b] =>
+            binU32Sub (evalKernelExpr env fuel bvars a) (evalKernelExpr env fuel bvars b)
+          | _, _ => none
+        | nm =>
+          match us, args with
+          | .nil, [a, b] =>
+            match lookup env nm with
+            | some (.lam _ ty0 (.lam _ ty1 body _) _) =>
+              match evalKernelExpr env fuel bvars a, evalKernelExpr env fuel bvars b with
+              | some va, some vb =>
+                if valMatchesTypeExpr ty0 va && valMatchesTypeExpr ty1 vb then
+                  evalKernelExpr env fuel [vb, va] body
+                else
+                  none
+              | _, _ => none
+            | _ => none
+          | _, _ => none
+      | _ => none := rfl
 
 end LeanNative.Semantics.ExprDenote

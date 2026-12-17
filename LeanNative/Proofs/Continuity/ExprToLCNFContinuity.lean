@@ -536,17 +536,33 @@ theorem lookup_sipRoundKernelExprEnv_rotl64Sip :
 
 /-- Shared simp set reducing literal-headed `evalKernelExpr` on the elaborated kernel `Expr` fragment. -/
 local macro "eval_simp" : tactic =>
-  `(tactic| simp only [evalPureExpr2, evalKernelExpr, unfoldApps,
+  `(tactic| simp only [evalPureExpr2,
+      evalKernelExpr_bvar, evalKernelExpr_letE, evalKernelExpr_true, evalKernelExpr_false, evalKernelExpr_app,
+      unfoldApps,
       lookup_sipRoundKernelExprEnv_rotl64Sip,
+      valMatchesTypeExpr_u64, valMatchesTypeExpr_u32, valMatchesTypeExpr_bool,
+      isSupportedValueType_u64, isSupportedValueType_u32, isSupportedValueType_bool,
+      matchCanonicalOfNat_u64, matchCanonicalOfNat_u32,
+      matchCanonicalHBin_u64Add, matchCanonicalHBin_u64Sub, matchCanonicalHBin_u64And,
+      matchCanonicalHBin_u64Or, matchCanonicalHBin_u64Xor, matchCanonicalHBin_u64Shl,
+      matchCanonicalHBin_u64Shr,
+      matchCanonicalHBin_u32Add, matchCanonicalHBin_u32Sub, matchCanonicalHBin_u32And,
+      matchCanonicalHBin_u32Or, matchCanonicalHBin_u32Xor, matchCanonicalHBin_u32Shl,
+      matchCanonicalHBin_u32Shr,
+      isCanonicalBeqInst_u64_lin, isCanonicalBeqInst_u32_lin,
+      matchIteDecidable_bool_beq_u64, matchIteDecidable_bool_beq_u32,
+      exprEq_bvar, exprEq_const_nil, exprEq_const_zero, exprEq_lit_nat, exprEq_app_refl,
+      evalHBin_u64Add, evalHBin_u64Sub, evalHBin_u64And, evalHBin_u64Or,
+      evalHBin_u64Xor, evalHBin_u64Shl, evalHBin_u64Shr,
+      evalHBin_u32Add, evalHBin_u32Sub, evalHBin_u32And, evalHBin_u32Or,
+      evalHBin_u32Xor, evalHBin_u32Shl, evalHBin_u32Shr,
+      evalDecEq_bool, evalDecEq_u64, evalDecEq_u32,
+      evalBeqByType_u64, evalBeqByType_u32, evalBeqByType_bool,
+      binU64Add_some, binU64Sub_some, binU32Add_some, binU32Sub_some,
+      binBoolDecEq_some, checkResultType_u64, checkResultType_u32, checkResultType_bool,
       beq_iff_eq,
       List.getElem?_cons_zero, List.getElem?_cons_succ,
-      binAnd_someU64, binAnd_someU32, binSub_someU64, binSub_someU32,
-      binAdd_someU64, binAdd_someU32, binXor_someU64, binXor_someU32,
-      binOr_someU64, binOr_someU32, binShl_someU64, binShl_someU32,
-      binShr_someU64, binShr_someU32, binBeq_someU64, binBeq_someU32, binBeq_someBool,
-      binU64Add_some, binU64Sub_some, binU32Add_some, binU32Sub_some,
-      evalIte_true, evalIte_false, ofNatVal_u64, ofNatVal_u32,
-      Option.bind_some, Option.some.injEq, Option.bind, Bind.bind,
+      Bool.and_true, Bool.true_and,
       decide_true, decide_false, ite_true, ite_false])
 
 /-- `evalPureExpr2` on the live kernel `rotl64SipSpec` `Expr` equals `rotl64SipSpec` for all inputs. -/
@@ -559,42 +575,24 @@ theorem rotl64Sip_kernel_expr_correct (x r : UInt64) :
   · simp [h]
   · simp [h, beq_eq_false_iff_ne.mpr h]
 
-theorem rotl64Sip_kernel_expr_correct_f28 (x r : UInt64) :
-    evalPureExpr2 sipRoundKernelExprEnv 28 rotl64SipKernelExpr (.u64 x) (.u64 r) =
-      some (.u64 (rotl64SipSpec x r)) := by
-  simp only [rotl64SipKernelExpr, rotl64SipSpec]
-  eval_simp
-  by_cases h : r &&& 63 = 0
-  · simp [h]
-  · simp [h, beq_eq_false_iff_ne.mpr h]
-
-theorem rotl64Sip_kernel_expr_correct_f27 (x r : UInt64) :
-    evalPureExpr2 sipRoundKernelExprEnv 27 rotl64SipKernelExpr (.u64 x) (.u64 r) =
-      some (.u64 (rotl64SipSpec x r)) := by
-  simp only [rotl64SipKernelExpr, rotl64SipSpec]
-  eval_simp
-  by_cases h : r &&& 63 = 0
-  · simp [h]
-  · simp [h, beq_eq_false_iff_ne.mpr h]
-
 /-- `evalPureExpr2` on the live kernel `sipRoundV0Spec` `Expr` equals `sipRoundV0Spec`. -/
 theorem sipRoundV0_kernel_expr_correct (v0 v1 : UInt64) :
     evalPureExpr2 sipRoundKernelExprEnv 32 sipRoundV0KernelExpr (.u64 v0) (.u64 v1) =
       some (.u64 (sipRoundV0Spec v0 v1)) := by
-  simp only [sipRoundV0KernelExpr, sipRoundV0Spec]
+  simp only [sipRoundV0KernelExpr, sipRoundV0Spec, rotl64SipSpec]
   eval_simp
-  simp only [rotl64Sip_kernel_expr_correct_f28]
+  simp only [rotl64SipKernelExpr]
+  eval_simp
   rfl
 
 /-- `evalPureExpr2` on the live kernel `sipRoundV1Spec` `Expr` equals `sipRoundV1Spec`. -/
 theorem sipRoundV1_kernel_expr_correct (v0 v1 : UInt64) :
     evalPureExpr2 sipRoundKernelExprEnv 32 sipRoundV1KernelExpr (.u64 v0) (.u64 v1) =
       some (.u64 (sipRoundV1Spec v0 v1)) := by
-  simp only [sipRoundV1KernelExpr, sipRoundV1Spec]
+  simp only [sipRoundV1KernelExpr, sipRoundV1Spec, rotl64SipSpec]
   eval_simp
-  simp only [rotl64Sip_kernel_expr_correct_f28]
+  simp only [rotl64SipKernelExpr]
   eval_simp
-  simp only [rotl64Sip_kernel_expr_correct_f27]
   rfl
 
 /-- `evalPureExpr2` on the live kernel `rotl32ChachaSpec` `Expr` equals `rotl32ChachaSpec`. -/
@@ -635,8 +633,8 @@ theorem sipRoundV1_kernel_expr_to_x86_bytes_end_to_end (v0 v1 : UInt64) :
     exact ⟨llText, llEmit, fnEmit, N, hEmit, hParse, hFind, hExec⟩
   · exact ⟨x86SipRoundV1Bytes_decoded_correct.1, x86SipRoundV1Bytes_decoded_correct.2 v0 v1⟩
 
-/-- Swapped de Bruijn indices in `.sub` are refuted: `(bvar 0) - (bvar 1)` computes `1 - 2`,
-    not the intended `x - y = 2 - 1`, and the mutant equality is false. -/
+/-- Swapped de Bruijn indices in `.sub` are refuted: `(bvar 0) - (bvar 1)` computes `2 - 1`,
+    not the intended `x - y = 1 - 2`, and the mutant equality is false. -/
 theorem expr_swapped_bvar_mutant_refuted :
     evalPureExpr2 [] 8
       (.lam `x (.const `UInt64 [])
@@ -645,8 +643,6 @@ theorem expr_swapped_bvar_mutant_refuted :
           .default)
         .default)
       (.u64 1) (.u64 2) ≠ some (.u64 ((1 : UInt64) - (2 : UInt64))) := by
-  simp only [evalPureExpr2.eq_def, evalKernelExpr.eq_def, unfoldApps,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, binU64Sub_some]
   decide
 
 /-- Unknown kernel constants evaluate to `none` (no fallback to a bogus specification). -/
@@ -658,8 +654,134 @@ theorem expr_wrong_const_mutant_refuted :
           .default)
         .default)
       (.u64 1) (.u64 2) = none := by
-  simp only [evalPureExpr2.eq_def, evalKernelExpr.eq_def, unfoldApps, lookup,
-    List.getElem?_cons_zero, List.getElem?_cons_succ]
-  rfl
+  decide
+
+/-- Over-applied `HAdd.hAdd` (extra trailing argument beyond arity 6) fails closed to `none`. -/
+theorem expr_overapplied_hadd_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt64 [])
+        (.lam `y (.const `UInt64 [])
+          (.app
+            (.app
+              (.app
+                (.app
+                  (.app
+                    (.app
+                      (.app (.const `HAdd.hAdd [.zero, .zero, .zero]) (.const `UInt64 []))
+                      (.const `UInt64 []))
+                    (.const `UInt64 []))
+                  (.app (.app (.const `instHAdd [.zero]) (.const `UInt64 [])) (.const `instAddUInt64 [])))
+                (.bvar 1))
+              (.bvar 0))
+            (.bvar 0))
+          .default)
+        .default)
+      (.u64 1) (.u64 2) = none := by
+  decide
+
+/-- Custom/non-canonical `HAdd.hAdd` instance (e.g., `customBadHAddInst`) fails closed to `none`. -/
+theorem expr_wrong_instance_hadd_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt64 [])
+        (.lam `y (.const `UInt64 [])
+          (.app
+            (.app
+              (.app
+                (.app
+                  (.app
+                    (.app (.const `HAdd.hAdd [.zero, .zero, .zero]) (.const `UInt64 []))
+                    (.const `UInt64 []))
+                  (.const `UInt64 []))
+                (.const `customBadHAddInst []))
+              (.bvar 1))
+            (.bvar 0))
+          .default)
+        .default)
+      (.u64 1) (.u64 2) = none := by
+  decide
+
+/-- Bare `@Eq UInt64 x y : Prop` cannot evaluate to an `ExprVal.bool`; fails closed to `none`. -/
+theorem expr_bare_prop_eq_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt64 [])
+        (.lam `y (.const `UInt64 [])
+          (.app (.app (.app (.const `Eq [.succ .zero]) (.const `UInt64 [])) (.bvar 1)) (.bvar 0))
+          .default)
+        .default)
+      (.u64 1) (.u64 1) = none := by
+  decide
+
+/-- Mismatched lambda binder domain type (`UInt32` binder applied to `.u64`) fails closed to `none`. -/
+theorem expr_mismatched_binder_type_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt32 [])
+        (.lam `y (.const `UInt64 [])
+          (.bvar 1)
+          .default)
+        .default)
+      (.u64 1) (.u64 2) = none := by
+  decide
+
+/-- `instDecidableEqBool` applied to non-`Bool` (`UInt64`) operands fails closed to `none`. -/
+theorem expr_dec_eq_bool_on_u64_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt64 [])
+        (.lam `y (.const `UInt64 [])
+          (.app (.app (.const `instDecidableEqBool []) (.bvar 1)) (.bvar 0))
+          .default)
+        .default)
+      (.u64 1) (.u64 1) = none := by
+  decide
+
+/-- Over-applied `BEq.beq` (extra trailing argument beyond arity 4) fails closed to `none`. -/
+theorem expr_overapplied_beq_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt64 [])
+        (.lam `y (.const `UInt64 [])
+          (.app
+            (.app
+              (.app
+                (.app
+                  (.app (.const `BEq.beq [.zero]) (.const `UInt64 []))
+                  (.const `instBEqUInt64 []))
+                (.bvar 1))
+              (.bvar 0))
+            (.bvar 0))
+          .default)
+        .default)
+      (.u64 1) (.u64 1) = none := by
+  decide
+
+/-- Custom/non-canonical `BEq.beq` instance fails closed to `none`. -/
+theorem expr_wrong_instance_beq_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt64 [])
+        (.lam `y (.const `UInt64 [])
+          (.app
+            (.app
+              (.app
+                (.app (.const `BEq.beq [.zero]) (.const `UInt64 []))
+                (.const `customBadBEqInst []))
+              (.bvar 1))
+            (.bvar 0))
+          .default)
+        .default)
+      (.u64 1) (.u64 1) = none := by
+  decide
+
+/-- Custom/non-canonical `OfNat.ofNat` instance fails closed to `none`. -/
+theorem expr_wrong_instance_ofnat_refuted :
+    evalPureExpr2 [] 8
+      (.lam `x (.const `UInt64 [])
+        (.lam `y (.const `UInt64 [])
+          (.app
+            (.app
+              (.app (.const `OfNat.ofNat [.zero]) (.const `UInt64 []))
+              (.lit (.natVal 7)))
+            (.const `customBadOfNatInst []))
+          .default)
+        .default)
+      (.u64 1) (.u64 2) = none := by
+  decide
 
 end LeanNative.Proofs.Continuity
