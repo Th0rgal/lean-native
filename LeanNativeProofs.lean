@@ -69,4 +69,6 @@ import LeanNative.Proofs.Ingest.IngestRelLCNF
 import LeanNative.Proofs.Ingest.IngestRelParams
 import LeanNative.Proofs.Ingest.IngestUnfoldSim
 import LeanNative.Proofs.Continuity.IngestEmitContinuity
+import LeanNative.Proofs.Continuity.ObjInterproc
+import LeanNative.Proofs.Continuity.RuntimeShimLLVMProofs
 import LeanNative.Proofs.AxiomAudit
