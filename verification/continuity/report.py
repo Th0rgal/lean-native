@@ -84,7 +84,7 @@ def program():
     return data
 
 
-TREE = 'aaebc158e1cdd20dfde17ba5740b004c774f93e157aa2d15fedd919919ab44a3'
+TREE = '5de767c6b4cb831445576ef5c550375fdc21c49a669f258b0c208b78ce3cfa1b'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -396,7 +396,10 @@ def verify_artifact_receipt(receipt: dict, expected_tree: str = TREE) -> None:
         raise ValueError('ELF l_rotl32Chacha .text bytes do not match kernel-certified 13-byte sequence')
     if elf.get('lean_main_call_rel32_resolved') is not True:
         raise ValueError('ELF <_lean_main> resolved e8 rel32 call to l_sipRoundV1 missing')
-    if elf.get('sipRoundV1_reloc_count') != 0 or elf.get('rotl64Sip_reloc_count') != 0:
+    if (elf.get('sipRoundV1_reloc_count') != 0
+            or elf.get('rotl64Sip_reloc_count') != 0
+            or elf.get('sipRoundV0_reloc_count') != 0
+            or elf.get('rotl32Chacha_reloc_count') != 0):
         raise ValueError('certified leaf/kernel functions must have 0 internal relocations')
     if elf.get('global_symbol_overlap') != [] or not elf.get('lean_main_to_sipRoundV1_relocs'):
         raise ValueError('ELF symbol partition or _lean_main -> l_sipRoundV1 relocation missing')

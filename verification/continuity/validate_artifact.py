@@ -338,28 +338,43 @@ def check_symbol_partition_and_relocations(
         raise ValueError('final ELF missing global T symbols for l_sipRoundV0 or l_rotl32Chacha')
 
     # Verify the resolved `call rel32` encoding inside `<_lean_main>` in the final ELF:
-    # for the parsed symbol VMA, find an `e8 <rel32>` whose target VMA equals `l_sipRoundV1`.
-    sm = re.search(r'^([0-9a-fA-F]+)\s+<_lean_main>:\s*$', elf_main_dis, re.M)
-    if not sm:
-        raise ValueError('final ELF disassembly lacks <_lean_main> header')
-    elf_main_vma = int(sm.group(1), 16)
-    elf_main_bytes: list[bytes] = []
+    # parse `<_lean_main>` strictly up to the next `<symbol>:` header (or section header),
+    # collecting disassembled `(insn_vma, insn_bytes)` tuples so we never drift into
+    # subsequent functions/padding or match stray `0xe8` bytes inside other instructions.
+    main_header_re = re.compile(r'^([0-9a-fA-F]+)\s+<_lean_main>:\s*$')
+    any_header_re = re.compile(r'^[0-9a-fA-F]+\s+<[^>]+>:\s*$')
+    ins_line_re = re.compile(r'^\s*([0-9a-fA-F]+):\t([0-9a-fA-F]{2}(?: [0-9a-fA-F]{2})*)\s*(?:\t(.*))?$')
+    in_main = False
+    found_main_header = False
+    main_insns: list[tuple[int, bytes]] = []
     for line in elf_main_dis.splitlines():
-        im = re.match(r'^\s*([0-9a-fA-F]+):\s+((?:[0-9a-fA-F]{2}\s)+)', line)
-        if im and int(im.group(1), 16) >= elf_main_vma:
-            elf_main_bytes.append(bytes(int(b, 16) for b in im.group(2).split()))
-    flat_main = b''.join(elf_main_bytes)
-    call_ok = False
-    pos = 0
-    while True:
-        idx = flat_main.find(b'\xe8', pos)
-        if idx < 0 or idx + 5 > len(flat_main):
-            break
-        rel = int.from_bytes(flat_main[idx + 1:idx + 5], 'little', signed=True)
-        if elf_main_vma + idx + 5 + rel == elf_sip_vma:
-            call_ok = True
-            break
-        pos = idx + 1
+        hm = main_header_re.match(line)
+        if hm:
+            in_main = True
+            found_main_header = True
+            continue
+        if in_main:
+            if any_header_re.match(line) or line.startswith('Disassembly of section'):
+                break
+            im = ins_line_re.match(line)
+            if im:
+                insn_vma = int(im.group(1), 16)
+                insn_bytes = bytes(int(b, 16) for b in im.group(2).split())
+                mnemonic = (im.group(3) or '').strip()
+                if not mnemonic and main_insns and insn_vma == main_insns[-1][0] + len(main_insns[-1][1]):
+                    # Continuation line of a >7-byte objdump instruction (no mnemonic column).
+                    prev_vma, prev_bytes = main_insns[-1]
+                    main_insns[-1] = (prev_vma, prev_bytes + insn_bytes)
+                else:
+                    main_insns.append((insn_vma, insn_bytes))
+    if not found_main_header or not main_insns:
+        raise ValueError('final ELF disassembly lacks <_lean_main> header or instructions')
+    call_ok = any(
+        len(insn_bytes) == 5
+        and insn_bytes[0] == 0xe8
+        and insn_vma + 5 + int.from_bytes(insn_bytes[1:5], 'little', signed=True) == elf_sip_vma
+        for insn_vma, insn_bytes in main_insns
+    )
     if not call_ok:
         raise ValueError('final ELF <_lean_main> lacks a resolved e8 rel32 call whose target VMA is <l_sipRoundV1>')
 

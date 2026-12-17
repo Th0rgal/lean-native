@@ -124,6 +124,34 @@ private theorem lock_flip_cmov_mutant :
       some (rotl32ChachaSpec 1 1).toBitVec :=
   @LeanNative.Proofs.Continuity.x86_flip_cmov_mutant_refuted
 
+private theorem lock_backward_call_and_branch_tv :
+    ∀ (v0 v1 : UInt64),
+      execX86TwoArg64 x86BackwardCallAndBranchBytes 32 35 v0.toBitVec v1.toBitVec =
+        some (if v0 == v1 then v0.toBitVec else (sipRoundV1Spec v0 v1).toBitVec) :=
+  @LeanNative.Proofs.Continuity.x86_backward_call_and_branch_tv_correct
+
+private theorem lock_underflow_target_pc_faults :
+    ∀ (v0 v1 : UInt64),
+      execX86TwoArg64 x86UnderflowCallBytes 16 0 v0.toBitVec v1.toBitVec = none ∧
+      execX86TwoArg64 x86UnderflowJneBytes 16 0 v0.toBitVec v1.toBitVec = none :=
+  @LeanNative.Proofs.Continuity.x86_underflow_target_pc_faults
+
+/-- Decoder strictness checks: reject non-register ModRM (`mod != 3`) on `0xc1`/`0xd3`/`0xf6`,
+    reject SIB `base == 5` and `index == 4` on `0x8d`, reject non-REX `0xf6` high-byte regs
+    (`AH..BH`), and verify `addRM`/`xorRM` update `zf`. -/
+private theorem lock_decoder_and_zf_strictness :
+    decodeX86At [0xc1, 0x00, 0x0d] 0 = none ∧
+    decodeX86At [0xd3, 0x00] 0 = none ∧
+    decodeX86At [0xf6, 0x01, 0x3f] 0 = none ∧
+    decodeX86At [0xf6, 0xc4, 0x3f] 0 = none ∧
+    decodeX86At [0x48, 0x8d, 0x04, 0x35] 0 = none ∧
+    decodeX86At [0x48, 0x8d, 0x04, 0x27] 0 = none ∧
+    (stepInstr (initState 0 5#64 5#64) (X86Instr.xorRM true .rdi .rsi)).zf = true ∧
+    (stepInstr (initState 0 0#64 0#64) (X86Instr.addRM true .rdi .rsi)).zf = true ∧
+    (stepInstr (initState 0 1#64 2#64) (X86Instr.addRM true .rdi .rsi)).zf = false := by
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+
 open Lean Elab Command in
 run_cmd do
   let req := [
@@ -134,7 +162,9 @@ run_cmd do
     ``LeanNative.Proofs.Continuity.x86_sipRoundV1_llvm_to_elf_bytes_correct,
     ``LeanNative.Proofs.Continuity.x86_linked_call_and_branch_tv_correct,
     ``LeanNative.Proofs.Continuity.x86_bad_reloc_mutant_refuted,
-    ``LeanNative.Proofs.Continuity.x86_flip_cmov_mutant_refuted
+    ``LeanNative.Proofs.Continuity.x86_flip_cmov_mutant_refuted,
+    ``LeanNative.Proofs.Continuity.x86_backward_call_and_branch_tv_correct,
+    ``LeanNative.Proofs.Continuity.x86_underflow_target_pc_faults
   ]
   for thm in req do
     unless LeanNative.Proofs.pureKernelTheorems.contains thm do

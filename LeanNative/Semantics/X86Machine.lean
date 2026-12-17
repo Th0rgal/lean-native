@@ -71,12 +71,11 @@ def regOf (v : UInt8) : Reg :=
 
 /-- Decode a little-endian signed 8-bit displacement. -/
 def s8Of (b : UInt8) : Int8 :=
-  if b < 128 then Int8.ofNat b.toNat else Int8.ofNat (b.toNat - 256)
+  b.toInt8
 
 /-- Decode a little-endian signed 32-bit displacement from four bytes. -/
 def s32Of (b0 b1 b2 b3 : UInt8) : Int32 :=
-  let u : Nat := b0.toNat + (b1.toNat <<< 8) + (b2.toNat <<< 16) + (b3.toNat <<< 24)
-  if u < 2147483648 then Int32.ofNat u else Int32.ofNat (u - 4294967296)
+  (b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) ||| (b3.toUInt32 <<< 24)).toInt32
 
 /-- Decode the opcode byte `op` and its ModRM/immediate operands after an optional REX prefix.
     `pcOp` is the byte offset just past `op`. -/
@@ -87,7 +86,8 @@ def decodeRex (is64 : Bool) (op : UInt8) (rest : List UInt8) (pcOp : Nat) :
     if (m >>> 6) != 3 then none
     else some (X86Instr.movRM is64 (regOf m) (regOf (m >>> 3)), pcOp + 1)
   | 0x8d, m :: sib :: _ =>
-    if (m >>> 6) != 0 || (m &&& 7) != 4 || (sib >>> 6) != 0 then none
+    if (m >>> 6) != 0 || (m &&& 7) != 4 || (sib >>> 6) != 0 ||
+        (sib &&& 7) == 5 || ((sib >>> 3) &&& 7) == 4 then none
     else some (X86Instr.leaSib is64 (regOf (m >>> 3)) (regOf sib) (regOf (sib >>> 3)), pcOp + 2)
   | 0x01, m :: _ =>
     if (m >>> 6) != 3 then none
@@ -99,13 +99,13 @@ def decodeRex (is64 : Bool) (op : UInt8) (rest : List UInt8) (pcOp : Nat) :
     if (m >>> 6) != 3 then none
     else some (X86Instr.cmpRM is64 (regOf m) (regOf (m >>> 3)), pcOp + 1)
   | 0xc1, m :: imm :: _ =>
-    if ((m >>> 3) &&& 7) != 0 then none
+    if (m >>> 6) != 3 || ((m >>> 3) &&& 7) != 0 then none
     else some (X86Instr.rolImm is64 (regOf m) imm, pcOp + 2)
   | 0xd3, m :: _ =>
-    if ((m >>> 3) &&& 7) != 0 then none
+    if (m >>> 6) != 3 || ((m >>> 3) &&& 7) != 0 then none
     else some (X86Instr.rolCl is64 (regOf m), pcOp + 1)
   | 0xf6, m :: imm :: _ =>
-    if ((m >>> 3) &&& 7) != 0 then none
+    if (m >>> 6) != 3 || ((m >>> 3) &&& 7) != 0 || (!is64 && (m &&& 7) >= 4) then none
     else some (X86Instr.testImm8 (regOf m) imm, pcOp + 2)
   | 0x0f, 0x44 :: m :: _ =>
     if (m >>> 6) != 3 then none
@@ -177,10 +177,18 @@ def stepInstr (s : X86State) (i : X86Instr) : X86State :=
       write64 s reg (read64 s base + read64 s idx)
   | X86Instr.leaSib false reg base idx =>
       write32 s reg ((read32 s base) + (read32 s idx))
-  | X86Instr.addRM true rm reg => write64 s rm (read64 s rm + read64 s reg)
-  | X86Instr.addRM false rm reg => write32 s rm (read32 s rm + read32 s reg)
-  | X86Instr.xorRM true rm reg => write64 s rm (read64 s rm ^^^ read64 s reg)
-  | X86Instr.xorRM false rm reg => write32 s rm (read32 s rm ^^^ read32 s reg)
+  | X86Instr.addRM true rm reg =>
+      let res := read64 s rm + read64 s reg
+      { write64 s rm res with zf := (res == 0#64) }
+  | X86Instr.addRM false rm reg =>
+      let res := read32 s rm + read32 s reg
+      { write32 s rm res with zf := (res == 0#32) }
+  | X86Instr.xorRM true rm reg =>
+      let res := read64 s rm ^^^ read64 s reg
+      { write64 s rm res with zf := (res == 0#64) }
+  | X86Instr.xorRM false rm reg =>
+      let res := read32 s rm ^^^ read32 s reg
+      { write32 s rm res with zf := (res == 0#32) }
   | X86Instr.cmpRM true rm reg => { s with zf := read64 s rm == read64 s reg }
   | X86Instr.cmpRM false rm reg => { s with zf := read32 s rm == read32 s reg }
   | X86Instr.rolImm true rm imm =>
@@ -208,17 +216,23 @@ def stepInstr (s : X86State) (i : X86Instr) : X86State :=
   | X86Instr.callRel32 _ => s
   | X86Instr.ret => s
 
-/-- Next-PC resolution for conditional and direct branches. -/
-def branchTarget (s : X86State) (i : X86Instr) (nextPc : Nat) : Nat :=
+/-- Resolve a signed RIP-relative displacement, returning `none` on negative target PC underflow. -/
+def resolveRelPc (nextPc : Nat) (disp : Int) : Option Nat :=
+  let target : Int := Int.ofNat nextPc + disp
+  if target < 0 then none else some target.toNat
+
+/-- Next-PC resolution for conditional and direct branches; returns `none` on negative target PC. -/
+def branchTarget (s : X86State) (i : X86Instr) (nextPc : Nat) : Option Nat :=
   match i with
   | X86Instr.jeRel8 disp =>
-      if s.zf then (Int.ofNat nextPc + disp.toInt).toNat else nextPc
+      if s.zf then resolveRelPc nextPc disp.toInt else some nextPc
   | X86Instr.jneRel8 disp =>
-      if !s.zf then (Int.ofNat nextPc + disp.toInt).toNat else nextPc
-  | _ => nextPc
+      if !s.zf then resolveRelPc nextPc disp.toInt else some nextPc
+  | _ => some nextPc
 
 /-- Fuel-bounded multi-step evaluator. Returns `some finalRax` when execution halts on `ret`
-    with an empty call stack, or `none` when fuel runs out or an opcode does not decode. -/
+    with an empty call stack, or `none` when fuel runs out, an opcode does not decode, or a
+    relative branch/call underflows below offset `0`. -/
 def runFuel (bytes : List UInt8) (fuel : Nat) (s : X86State) : Option (BitVec 64) :=
   match fuel with
   | 0 => none
@@ -233,12 +247,16 @@ def runFuel (bytes : List UInt8) (fuel : Nat) (s : X86State) : Option (BitVec 64
         | retPc :: rest =>
           runFuel bytes fuel { s with pc := retPc, callStack := rest }
       | X86Instr.callRel32 disp =>
-        let target := (Int.ofNat nextPc + disp.toInt).toNat
-        runFuel bytes fuel { s with pc := target, callStack := nextPc :: s.callStack }
+        match resolveRelPc nextPc disp.toInt with
+        | none => none
+        | some target =>
+          runFuel bytes fuel { s with pc := target, callStack := nextPc :: s.callStack }
       | _ =>
         let s' := stepInstr s i
-        let tgt := branchTarget s i nextPc
-        runFuel bytes fuel { s' with pc := tgt }
+        match branchTarget s i nextPc with
+        | none => none
+        | some tgt =>
+          runFuel bytes fuel { s' with pc := tgt }
 
 /-- Initial machine state with `rdi = a`, `rsi = b`, all other GPRs `0`, `zf = false`,
     `pc = entryPc`, empty call stack. -/

@@ -43,6 +43,32 @@ def x86LinkedCallerAndSipRoundV1Bytes : List UInt8 :=
     0x48, 0x89, 0xf8,
     0xc3] ++ x86SipRoundV1Bytes)
 
+/-- 44-byte two-function linked `.text` image with `<l_sipRoundV1>` placed BEFORE the caller,
+    exercising backward `jne rel8` (`-11` = `0xf5`) and negative `call rel32` (`-34` = `0xdeffffff`):
+    * `[0..29)`: `<l_sipRoundV1>` (29 bytes)
+    * `29`: `call rel32 -34` (`e8 de ff ff ff`, nextPc = 34, target = 0)
+    * `34`: `ret` (`c3`)
+    * `35` (entry): `cmp %rsi,%rdi` (`48 39 f7`, nextPc = 38)
+    * `38`: `jne rel8 -11` (`75 f5`, nextPc = 40, target = 29 when `v0 != v1`)
+    * `40`: `mov %rdi,%rax` (`48 89 f8`, nextPc = 43)
+    * `43`: `ret` (`c3`). -/
+def x86BackwardCallAndBranchBytes : List UInt8 :=
+  (x86SipRoundV1Bytes ++
+    [0xe8, 0xde, 0xff, 0xff, 0xff,
+     0xc3,
+     0x48, 0x39, 0xf7,
+     0x75, 0xf5,
+     0x48, 0x89, 0xf8,
+     0xc3])
+
+/-- 6-byte underflowing-PC image: `call rel32 -10` (`e8 f6 ff ff ff`) at `pc = 0` (`5 + (-10) = -5 < 0`). -/
+def x86UnderflowCallBytes : List UInt8 :=
+  [0xe8, 0xf6, 0xff, 0xff, 0xff, 0xc3]
+
+/-- 3-byte underflowing-PC image: `jne rel8 -5` (`75 fb`) at `pc = 0` (`2 + (-5) = -3 < 0`, `zf = false`). -/
+def x86UnderflowJneBytes : List UInt8 :=
+  [0x75, 0xfb, 0xc3]
+
 /-! ## Pure-kernel helper lemmas -/
 
 /-- Two's-complement `truncate 8` low-byte mask test for a 64-bit value. -/
@@ -487,12 +513,10 @@ theorem x86_linked_call_and_branch_tv_correct (v0 v1 : UInt64) :
     Bool.false_eq_true, ite_false, hEq]
   rw [runFuel]
   by_cases h : v0 == v1
-  · have hb : (if (v0 == v1) then (Int.ofNat 5 + (6 : Int8).toInt).toNat else 5) = 11 := by
-      simp [h]
-    have hb' : (Int.ofNat 5 + (6 : Int8).toInt).toNat = 11 := by decide
+  · have hb : resolveRelPc 5 (6 : Int8).toInt = some 11 := by decide
     simp only [dec_link_3, stepInstr, branchTarget, hb, h, ite_true, ite_false, ite_state_pc,
       ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg, read64,
-      Bool.false_eq_true, hb']
+      Bool.false_eq_true]
     rw [runFuel]
     simp only [dec_link_11, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
       ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
@@ -501,10 +525,8 @@ theorem x86_linked_call_and_branch_tv_correct (v0 v1 : UInt64) :
     simp only [dec_link_14, ite_state_pc, ite_state_callStack, ite_state_zf, ite_state_regs,
       ite_self, ite_apply_Reg, Bool.false_eq_true, ite_false, read64, h, ite_true]
   · have hn : (v0 == v1) = false := by simp [h]
-    have hc15 : (Int.ofNat 10 + (5 : Int32).toInt).toNat = 15 := by decide
-    have hb : (if (v0 == v1) then (Int.ofNat 5 + (6 : Int8).toInt).toNat else 5) = 5 := by
-      simp [hn]
-    simp only [dec_link_3, stepInstr, branchTarget, hb, h, ite_true, ite_false, ite_state_pc,
+    have hc15 : resolveRelPc 10 (5 : Int32).toInt = some 15 := by decide
+    simp only [dec_link_3, stepInstr, branchTarget, h, ite_true, ite_false, ite_state_pc,
       ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg, read64,
       Bool.false_eq_true, not_true_eq_false, hn]
     rw [runFuel]
@@ -570,5 +592,155 @@ theorem x86_flip_cmov_mutant_refuted :
       (1 : UInt32).toBitVec (1 : UInt32).toBitVec ≠
       some (rotl32ChachaSpec 1 1).toBitVec := by
   decide +kernel
+
+private theorem dec_back_0 :
+    decodeX86At x86BackwardCallAndBranchBytes 0 =
+      some (X86Instr.leaSib true .rcx .rdi .rsi, 4) := rfl
+private theorem dec_back_4 :
+    decodeX86At x86BackwardCallAndBranchBytes 4 =
+      some (X86Instr.movRM true .rax .rsi, 7) := rfl
+private theorem dec_back_7 :
+    decodeX86At x86BackwardCallAndBranchBytes 7 =
+      some (X86Instr.rolImm true .rax 0x0d, 11) := rfl
+private theorem dec_back_11 :
+    decodeX86At x86BackwardCallAndBranchBytes 11 =
+      some (X86Instr.xorRM true .rax .rcx, 14) := rfl
+private theorem dec_back_14 :
+    decodeX86At x86BackwardCallAndBranchBytes 14 =
+      some (X86Instr.rolImm true .rcx 0x20, 18) := rfl
+private theorem dec_back_18 :
+    decodeX86At x86BackwardCallAndBranchBytes 18 =
+      some (X86Instr.addRM true .rcx .rax, 21) := rfl
+private theorem dec_back_21 :
+    decodeX86At x86BackwardCallAndBranchBytes 21 =
+      some (X86Instr.rolImm true .rax 0x11, 25) := rfl
+private theorem dec_back_25 :
+    decodeX86At x86BackwardCallAndBranchBytes 25 =
+      some (X86Instr.xorRM true .rax .rcx, 28) := rfl
+private theorem dec_back_28 :
+    decodeX86At x86BackwardCallAndBranchBytes 28 =
+      some (X86Instr.ret, 29) := rfl
+private theorem dec_back_29 :
+    decodeX86At x86BackwardCallAndBranchBytes 29 =
+      some (X86Instr.callRel32 (-34), 34) := rfl
+private theorem dec_back_34 :
+    decodeX86At x86BackwardCallAndBranchBytes 34 =
+      some (X86Instr.ret, 35) := rfl
+private theorem dec_back_35 :
+    decodeX86At x86BackwardCallAndBranchBytes 35 =
+      some (X86Instr.cmpRM true .rdi .rsi, 38) := rfl
+private theorem dec_back_38 :
+    decodeX86At x86BackwardCallAndBranchBytes 38 =
+      some (X86Instr.jneRel8 (-11), 40) := rfl
+private theorem dec_back_40 :
+    decodeX86At x86BackwardCallAndBranchBytes 40 =
+      some (X86Instr.movRM true .rax .rdi, 43) := rfl
+private theorem dec_back_43 :
+    decodeX86At x86BackwardCallAndBranchBytes 43 =
+      some (X86Instr.ret, 44) := rfl
+
+/-- **Theorem 9:** a linked `.text` image whose caller precedes `<l_sipRoundV1>` in execution
+    order via a backward `jne rel8` (`-11`) and a negative `call rel32` (`-34`) executes
+    faithfully to completion for every `v0 v1 : UInt64`, returning `v0` when `v0 == v1` and
+    `sipRoundV1Spec v0 v1` otherwise. -/
+theorem x86_backward_call_and_branch_tv_correct (v0 v1 : UInt64) :
+    execX86TwoArg64 x86BackwardCallAndBranchBytes 32 35 v0.toBitVec v1.toBitVec =
+      some (if v0 == v1 then v0.toBitVec else (sipRoundV1Spec v0 v1).toBitVec) := by
+  have hEq : (v0.toBitVec == v1.toBitVec) = (v0 == v1) := rfl
+  have h13 : (rotl64SipSpec v1 13).toBitVec = x86Rol64 v1.toBitVec 0xd#64 := by
+    rw [← x86Rotl64Sip_correct v1 13]; rfl
+  have h32 : (rotl64SipSpec (v0 + v1) 32).toBitVec = x86Rol64 (v0.toBitVec + v1.toBitVec) 0x20#64 := by
+    rw [← x86Rotl64Sip_correct (v0 + v1) 32, UInt64.toBitVec_add]; rfl
+  have h17 : (rotl64SipSpec (rotl64SipSpec v1 13 ^^^ (v0 + v1)) 17).toBitVec =
+      x86Rol64 (x86Rol64 v1.toBitVec 0xd#64 ^^^ (v0.toBitVec + v1.toBitVec)) 0x11#64 := by
+    rw [← x86Rotl64Sip_correct _ 17, UInt64.toBitVec_xor, h13, UInt64.toBitVec_add]; rfl
+  unfold execX86TwoArg64
+  show runFuel x86BackwardCallAndBranchBytes 32 (initState 35 v0.toBitVec v1.toBitVec) = _
+  unfold runFuel
+  simp only [initState, dec_back_35, stepInstr, branchTarget, read64, decide_true, ite_true,
+    Bool.false_eq_true, ite_false, hEq]
+  rw [runFuel]
+  by_cases h : v0 == v1
+  · simp only [dec_back_38, stepInstr, branchTarget, h, Bool.not_true, ite_true, ite_false,
+      ite_state_pc, ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      read64, Bool.false_eq_true]
+    rw [runFuel]
+    simp only [dec_back_40, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false, h]
+    rw [runFuel]
+    simp only [dec_back_43, ite_state_pc, ite_state_callStack, ite_state_zf, ite_state_regs,
+      ite_self, ite_apply_Reg, Bool.false_eq_true, ite_false, read64, h, ite_true]
+  · have hn : (v0 == v1) = false := by simp [h]
+    have hb29 : resolveRelPc 40 (-11 : Int8).toInt = some 29 := by decide
+    have hc0 : resolveRelPc 34 (-34 : Int32).toInt = some 0 := by decide
+    simp only [dec_back_38, stepInstr, branchTarget, hn, Bool.not_false, hb29, h, ite_true,
+      ite_false, ite_state_pc, ite_state_callStack, ite_state_zf, ite_state_regs, ite_self,
+      ite_apply_Reg, read64, Bool.false_eq_true]
+    rw [runFuel]
+    simp only [dec_back_29, ite_state_pc, ite_state_callStack, ite_state_zf, ite_state_regs,
+      ite_self, ite_apply_Reg, Bool.false_eq_true, ite_false, hc0]
+    rw [runFuel]
+    simp only [dec_back_0, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_4, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_7, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_11, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_14, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_18, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_21, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_25, stepInstr, branchTarget, write64, read64, setReg, ite_state_pc,
+      ite_state_callStack, ite_state_zf, ite_state_regs, ite_self, ite_apply_Reg,
+      Bool.false_eq_true, ite_false]
+    rw [runFuel]
+    simp only [dec_back_28, ite_state_pc, ite_state_callStack, ite_state_zf, ite_state_regs,
+      ite_self, ite_apply_Reg, Bool.false_eq_true, ite_false, read64]
+    rw [runFuel]
+    simp only [dec_back_34, ite_state_pc, ite_state_callStack, ite_state_zf, ite_state_regs,
+      ite_self, ite_apply_Reg, Bool.false_eq_true, ite_false]
+    simp only [read64]
+    unfold sipRoundV1Spec
+    dsimp only
+    simp only [UInt64.toBitVec_xor, UInt64.toBitVec_add, h17, h32, h13, x86Rol64, rol64]
+    rfl
+
+/-- **Theorem 10:** an underflowing negative target PC (`Int.ofNat nextPc + disp.toInt < 0`)
+    on either `call rel32` or `jne rel8` faults (`none`) instead of clamping to `pc = 0`. -/
+theorem x86_underflow_target_pc_faults (v0 v1 : UInt64) :
+    execX86TwoArg64 x86UnderflowCallBytes 16 0 v0.toBitVec v1.toBitVec = none ∧
+    execX86TwoArg64 x86UnderflowJneBytes 16 0 v0.toBitVec v1.toBitVec = none := by
+  have dc : decodeX86At x86UnderflowCallBytes 0 = some (X86Instr.callRel32 (-10), 5) := rfl
+  have dj : decodeX86At x86UnderflowJneBytes 0 = some (X86Instr.jneRel8 (-5), 2) := rfl
+  have hrc : resolveRelPc 5 (-10 : Int32).toInt = none := by decide
+  have hrj : resolveRelPc 2 (-5 : Int8).toInt = none := by decide
+  constructor
+  · unfold execX86TwoArg64
+    show runFuel x86UnderflowCallBytes 16 (initState 0 v0.toBitVec v1.toBitVec) = none
+    unfold runFuel initState
+    simp only [dc, hrc]
+  · unfold execX86TwoArg64
+    show runFuel x86UnderflowJneBytes 16 (initState 0 v0.toBitVec v1.toBitVec) = none
+    unfold runFuel initState
+    simp only [dj, stepInstr, branchTarget, Bool.not_false, ite_true, hrj]
 
 end LeanNative.Proofs.Continuity
