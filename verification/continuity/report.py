@@ -82,7 +82,7 @@ def program():
     return data
 
 
-TREE = 'c755dfee841fd1f8f1a97612d4d93c857798617ccf3f5f416988d4560b755a72'
+TREE = 'aaebc158e1cdd20dfde17ba5740b004c774f93e157aa2d15fedd919919ab44a3'
 DRIVER = 'Driver/BuildExe'
 PIPE = 'Transform/Pipeline'
 INGEST = 'IR/LCNFIngest'
@@ -112,6 +112,7 @@ CONTRACTS = {
              (CONT + 'TwoWordAdmission', 'twoBoxedAliasedRc1_rejected')],
     'attrs': [(CONT + 'AttrContinuity', 'execution_eq'),
               (CONT + 'AttrContinuity', 'emitExtAttr_continuity'),
+              (CONT + 'AttrContinuity', 'callSiteExtAttrSafe_annotateExtAttrs'),
               (CONT + 'EmitContinuity', 'annotateExtAttrs_eq_of_wide')],
     'print': [(ROUND, 'verifyModuleRoundtrip_parse_pp'),
               ('Proofs/LLVMAst/ModuleRoundtripProofs', 'ppModule_roundtrip'),
@@ -215,8 +216,8 @@ EDGES = [
      'Compose ObjPipe ByteMem shim simulation across internal scalar helper calls.'),
     ('attrs', ['lower'], ATTRS, 'annotateExtAttrs', 'LLVM AST / execFn', 'annotated LLVM AST',
      'x86-64 narrow return/parameter and call conventions; unknown host rejected',
-     'Pure-kernel emitExtAttr_continuity + callSiteExtAttrSafe .x86_64 = true', 'abi', 'high',
-     'Emit and parse call-site zeroext/signext annotations for narrow-integer direct calls.'),
+     'Pure-kernel emitExtAttr_continuity + callSiteExtAttrSafe_annotateExtAttrs', 'abi', 'high',
+     'Validate call-site extension attributes against live target C ABI lowering across non-x86-64 targets (arm64/riscv64/macos).'),
     ('print', ['attrs'], ATTRS, 'emitModuleLLVMExtAttr?', 'annotated LLVM AST', 'LLVM text / parseModule',
      'ppModule_roundtrip + verifyModuleRoundtrip; project parser vs Clang LLVM IR parser',
      'Pure-kernel pipeline_emit_llvm_sim_fn + sipRoundV1_emitted_llvm_correct', 'kernel', 'high',

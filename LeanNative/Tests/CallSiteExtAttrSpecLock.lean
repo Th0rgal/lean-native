@@ -61,11 +61,36 @@ private theorem lock_two_sided_narrow_call :
     PP.ppInstr explicitAnnotatedCall = "%r = call zeroext i8 @byteid(i8 zeroext %v)" := by
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, rfl, by decide +kernel⟩
 
+/-- Explicit `signext` narrow call used to lock that `annotateCallInstr` preserves explicit
+    `some .signext` on both return and arguments rather than clobbering them with `zeroext`. -/
+private def explicitSignextCall : LLVMInstr :=
+  .call (some "r") (.int .i8) "sbyteid" [(.int .i8, .reg "v")] .ccc (some .signext) [some .signext]
+
+private theorem lock_preserves_signext :
+    ∀ (dst? : Option RegName) (retTy : LLVMType) (callee : GlobalSym)
+      (args : List (LLVMType × Operand)) (cc : CallingConv)
+      (argExtAttrs : List (Option ParamAttr)),
+      isIntrinsicCallee callee = false →
+      (PP.extAttrOfTy retTy).isSome = true →
+      args.all (fun p => (PP.extAttrOfTy p.1).isSome) = true →
+      argExtAttrs.length = args.length →
+      argExtAttrs.all (fun a => a == some .signext) = true →
+      annotateCallInstr (.call dst? retTy callee args cc (some .signext) argExtAttrs) =
+        .call dst? retTy callee args cc (some .signext) argExtAttrs :=
+  @LeanNative.Proofs.Continuity.annotateCallInstr_preserves_signext
+
+private theorem lock_signext_concrete :
+    annotateCallInstr explicitSignextCall = explicitSignextCall ∧
+    instrCallExtAttrSafe explicitSignextCall = true ∧
+    PP.ppInstr explicitSignextCall = "%r = call signext i8 @sbyteid(i8 signext %v)" := by
+  refine ⟨rfl, rfl, by decide +kernel⟩
+
 open Lean Elab Command in
 run_cmd do
   let req := [
     ``LeanNative.Proofs.Continuity.emitExtAttr_continuity,
-    ``LeanNative.Proofs.Continuity.callSiteExtAttrSafe_annotateExtAttrs
+    ``LeanNative.Proofs.Continuity.callSiteExtAttrSafe_annotateExtAttrs,
+    ``LeanNative.Proofs.Continuity.annotateCallInstr_preserves_signext
   ]
   for thm in req do
     unless LeanNative.Proofs.pureKernelTheorems.contains thm do

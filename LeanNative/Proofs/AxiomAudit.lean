@@ -1827,6 +1827,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Proofs.Continuity.emitExtAttr_continuity
   , ``LeanNative.Proofs.Continuity.attr_controls
   , ``LeanNative.Proofs.Continuity.callSiteExtAttrSafe_annotateExtAttrs
+  , ``LeanNative.Proofs.Continuity.annotateCallInstr_preserves_signext
   , ``LeanNative.Proofs.Continuity.execFn_congr_on
   , ``LeanNative.Proofs.Continuity.lowerDeclToFn_sigSwap
   , ``LeanNative.Proofs.Continuity.superset_execFn_eq

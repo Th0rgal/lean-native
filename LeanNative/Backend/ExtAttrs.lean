@@ -39,11 +39,22 @@ def extendsNarrowArgs : TargetArch → Bool
 def isIntrinsicCallee (callee : GlobalSym) : Bool :=
   ['l', 'l', 'v', 'm', '.'].isPrefixOf callee.toList
 
-/-- Per-argument call-site extension attribute: the attribute the argument type requires wins over
-    (and otherwise preserves) the attribute already present at the call site. -/
+/-- Keep only the extension attributes (`zeroext` / `signext`), dropping any non-extension
+    `ParamAttr` so call-site annotation preserves explicit `signext`/`zeroext` while never
+    retaining unprintable non-extension attributes. -/
+def keepExtAttr : Option ParamAttr → Option ParamAttr
+  | some .zeroext => some .zeroext
+  | some .signext => some .signext
+  | _ => none
+
+/-- Per-argument call-site extension attribute: preserve any pre-existing `zeroext`/`signext`
+    (dropping non-extension `ParamAttr`s), falling back to the attribute the argument type
+    requires; wide types never carry extension attributes. -/
 def mergeArgAttrs : List (LLVMType × Operand) → List (Option ParamAttr) → List (Option ParamAttr)
   | [], _ => []
-  | (ty, _) :: ps, a :: as => (PP.extAttrOfTy ty <|> a) :: mergeArgAttrs ps as
+  | (ty, _) :: ps, a :: as =>
+    (if (PP.extAttrOfTy ty).isSome then keepExtAttr a <|> PP.extAttrOfTy ty else none) ::
+      mergeArgAttrs ps as
   | (ty, _) :: ps, [] => PP.extAttrOfTy ty :: mergeArgAttrs ps []
 
 /-- Call-site argument extension attributes. An all-`none` list is normalized to `[]` so the
@@ -53,13 +64,15 @@ def callArgExtAttrs (args : List (LLVMType × Operand)) (argExtAttrs : List (Opt
   let pa := mergeArgAttrs args argExtAttrs
   if pa.all (fun a => a.isNone) then [] else pa
 
-/-- Call-site annotation: a non-intrinsic `call` gets the extension attribute its return type and
-    each argument type require, preserving any attribute already present. -/
+/-- Call-site annotation: a non-intrinsic `call` preserves any explicit `zeroext`/`signext`
+    on narrow types (dropping non-extension `ParamAttr`s and wide-type ext attrs) and fills in the
+    extension attribute required by narrow return and argument types. -/
 def annotateCallInstr (ins : LLVMInstr) : LLVMInstr :=
   match ins with
   | .call dst? retTy callee args cc retExtAttr argExtAttrs =>
     if isIntrinsicCallee callee then ins
-    else .call dst? retTy callee args cc (PP.extAttrOfTy retTy <|> retExtAttr)
+    else .call dst? retTy callee args cc
+           (if (PP.extAttrOfTy retTy).isSome then keepExtAttr retExtAttr <|> PP.extAttrOfTy retTy else none)
            (callArgExtAttrs args argExtAttrs)
   | _ => ins
 

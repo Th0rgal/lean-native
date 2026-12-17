@@ -219,7 +219,7 @@ class ContinuityTests(unittest.TestCase):
             'max_trusted_sections': 3,
             'max_trusted_subsections': 5,
             'max_trusted_file_entries': 6,
-            'max_open_gaps': 5,
+            'max_open_gaps': 4,
         })
         counts = report.trust_ratchet_counts()
         self.assertEqual(counts['bv_decide_theorems'], 0)

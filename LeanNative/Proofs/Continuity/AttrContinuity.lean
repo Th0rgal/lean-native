@@ -319,13 +319,16 @@ theorem emitExtAttr_continuity (src : LNIR0.Module) (arch : TargetArch) (text : 
 
 /-! ## Call-Site Narrow-Integer Extension ABI Guard (`callSiteExtAttrSafe`) -/
 
-/-- Whether an extension attribute matches the one the argument/return type requires. -/
+/-- Whether a call-site extension attribute is ABI-valid for `ty`: narrow integer types
+    (`(PP.extAttrOfTy ty).isSome`) require an explicit `zeroext` or `signext`, while wide types
+    must carry `none`. -/
 def extAttrOK (ty : LLVMType) (a : Option ParamAttr) : Bool :=
-  match PP.extAttrOfTy ty, a with
-  | none, _ => true
-  | some .zeroext, some .zeroext => true
-  | some .signext, some .signext => true
-  | _, _ => false
+  if (PP.extAttrOfTy ty).isSome then
+    match a with
+    | some .zeroext | some .signext => true
+    | _ => false
+  else
+    a.isNone
 
 /-- Whether every call argument already carries the extension attribute its type requires. -/
 def argAttrsSafe : List (LLVMType × Operand) → List (Option ParamAttr) → Bool
@@ -353,27 +356,36 @@ private theorem extAttrOfTy_eq (ty : LLVMType) :
 
 private theorem extAttrOK_self (ty : LLVMType) : extAttrOK ty (PP.extAttrOfTy ty) = true := by
   rcases extAttrOfTy_eq ty with h | h
-  · unfold extAttrOK; rw [h]
-  · unfold extAttrOK; rw [h]
-
-private theorem extAttrOK_annot (ty : LLVMType) (a : Option ParamAttr) :
-    extAttrOK ty (PP.extAttrOfTy ty <|> a) = true := by
-  rcases extAttrOfTy_eq ty with h | h
-  · unfold extAttrOK; rw [h]
+  · unfold extAttrOK; rw [h]; rfl
   · unfold extAttrOK; rw [h]; rfl
 
-private theorem extAttrOfTy_none_of_or_isNone {ty : LLVMType} {a : Option ParamAttr}
-    (h : (PP.extAttrOfTy ty <|> a).isNone = true) : PP.extAttrOfTy ty = none := by
-  cases hh : PP.extAttrOfTy ty with
-  | none => rfl
-  | some e =>
-    rw [hh] at h
-    cases h
+private theorem extAttrOK_annot (ty : LLVMType) (a : Option ParamAttr) :
+    extAttrOK ty (if (PP.extAttrOfTy ty).isSome then keepExtAttr a <|> PP.extAttrOfTy ty else none) = true := by
+  rcases extAttrOfTy_eq ty with h | h
+  · unfold extAttrOK
+    rw [h]
+    rfl
+  · unfold extAttrOK
+    rw [h]
+    cases a with
+    | none => rfl
+    | some pa => cases pa <;> rfl
+
+private theorem extAttrOfTy_none_of_merge_isNone {ty : LLVMType} {a : Option ParamAttr}
+    (h : (if (PP.extAttrOfTy ty).isSome then keepExtAttr a <|> PP.extAttrOfTy ty else none).isNone = true) :
+    PP.extAttrOfTy ty = none := by
+  rcases extAttrOfTy_eq ty with hty | hty
+  · exact hty
+  · rw [hty] at h
+    cases a with
+    | none => simp [keepExtAttr] at h
+    | some pa => cases pa <;> simp [keepExtAttr] at h
 
 private theorem extAttrOK_none_of_extAttrOfTy_none {ty : LLVMType}
     (h : PP.extAttrOfTy ty = none) : extAttrOK ty none = true := by
   unfold extAttrOK
   rw [h]
+  rfl
 
 private theorem argAttrsSafe_mergeArgAttrs :
     ∀ (args : List (LLVMType × Operand)) (attr : List (Option ParamAttr)),
@@ -394,7 +406,7 @@ private theorem argAttrsSafe_nil_of_merge_none :
   | (ty, _) :: ps, a :: as, h => by
     simp only [mergeArgAttrs, List.all_cons, Bool.and_eq_true] at h
     simp only [argAttrsSafe, Bool.and_eq_true]
-    exact ⟨extAttrOK_none_of_extAttrOfTy_none (extAttrOfTy_none_of_or_isNone h.1),
+    exact ⟨extAttrOK_none_of_extAttrOfTy_none (extAttrOfTy_none_of_merge_isNone h.1),
       argAttrsSafe_nil_of_merge_none ps as h.2⟩
   | (ty, _) :: ps, [], h => by
     simp only [mergeArgAttrs, List.all_cons, Bool.and_eq_true] at h
@@ -417,7 +429,8 @@ private theorem instrCallExtAttrSafe_call (dst? : Option RegName) (retTy : LLVMT
     (callee : GlobalSym) (args : List (LLVMType × Operand)) (cc : CallingConv)
     (retExtAttr : Option ParamAttr) (argExtAttrs : List (Option ParamAttr)) :
     instrCallExtAttrSafe
-      (.call dst? retTy callee args cc (PP.extAttrOfTy retTy <|> retExtAttr)
+      (.call dst? retTy callee args cc
+        (if (PP.extAttrOfTy retTy).isSome then keepExtAttr retExtAttr <|> PP.extAttrOfTy retTy else none)
         (callArgExtAttrs args argExtAttrs)) = true := by
   simp only [instrCallExtAttrSafe]
   split
@@ -467,6 +480,56 @@ theorem callSiteExtAttrSafe_annotateExtAttrs (arch : TargetArch) (m : LLVMModule
     exact instrCallExtAttrSafe_annotateCallInstr i
   · have h' : extendsNarrowArgs arch = false := Bool.eq_false_iff.2 h
     simp [h']
+
+/-- `annotateCallInstr` preserves explicit `some .signext` on narrow call-site return and
+    argument attributes rather than clobbering them with `zeroext`. -/
+theorem annotateCallInstr_preserves_signext
+    (dst? : Option RegName) (retTy : LLVMType) (callee : GlobalSym)
+    (args : List (LLVMType × Operand)) (cc : CallingConv)
+    (argExtAttrs : List (Option ParamAttr))
+    (hNonInt : isIntrinsicCallee callee = false)
+    (hRetNarrow : (PP.extAttrOfTy retTy).isSome = true)
+    (hAllNarrow : args.all (fun p => (PP.extAttrOfTy p.1).isSome) = true)
+    (hLen : argExtAttrs.length = args.length)
+    (hAllSignext : argExtAttrs.all (fun a => a == some .signext) = true) :
+    annotateCallInstr (.call dst? retTy callee args cc (some .signext) argExtAttrs) =
+      .call dst? retTy callee args cc (some .signext) argExtAttrs := by
+  have hMerge : ∀ (ps : List (LLVMType × Operand)) (as : List (Option ParamAttr)),
+      ps.all (fun p => (PP.extAttrOfTy p.1).isSome) = true →
+      as.length = ps.length →
+      as.all (fun a => a == some .signext) = true →
+      mergeArgAttrs ps as = as := by
+    intro ps
+    induction ps with
+    | nil =>
+      intro as _ hL _
+      cases as with
+      | nil => rfl
+      | cons _ _ => simp at hL
+    | cons p rest ih =>
+      intro as hN hL hS
+      cases as with
+      | nil => simp at hL
+      | cons a as' =>
+        simp only [List.all_cons, Bool.and_eq_true] at hN hS
+        have ha : a = some .signext := by simpa using hS.1
+        subst ha
+        simp only [mergeArgAttrs, hN.1, ↓reduceIte, keepExtAttr]
+        change some ParamAttr.signext :: mergeArgAttrs rest as' = some ParamAttr.signext :: as'
+        rw [ih as' hN.2 (by simpa using hL) hS.2]
+  have hCallArgs : callArgExtAttrs args argExtAttrs = argExtAttrs := by
+    unfold callArgExtAttrs
+    rw [hMerge args argExtAttrs hAllNarrow hLen hAllSignext]
+    cases argExtAttrs with
+    | nil => rfl
+    | cons a as' =>
+      simp only [List.all_cons, Bool.and_eq_true] at hAllSignext
+      have ha : a = some .signext := by simpa using hAllSignext.1
+      subst ha
+      rfl
+  simp only [annotateCallInstr, hNonInt, Bool.false_eq_true, ↓reduceIte, hRetNarrow, keepExtAttr,
+    hCallArgs]
+  rfl
 
 /-! ## Two-sided controls: narrow `i8` AST mutation & call-site ABI flag vs wide `i64` safety -/
 

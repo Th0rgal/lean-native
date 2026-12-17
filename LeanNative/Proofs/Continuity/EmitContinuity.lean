@@ -1328,11 +1328,11 @@ private theorem assembleModule_congr {m1 m2 : Module} (arch : TargetArch)
   rfl
 
 /-- True iff `annotateCallInstr` leaves `ins` unchanged: a non-intrinsic call whose return and every
-    argument type require no extension attribute and which carries no argument attribute. -/
+    argument type require no extension attribute and which carries no return or argument attribute. -/
 def wideCallInstr : LLVMInstr → Bool
-  | .call _ retTy callee args _ _ argExtAttrs =>
+  | .call _ retTy callee args _ retExtAttr argExtAttrs =>
     if isIntrinsicCallee callee then true
-    else (PP.extAttrOfTy retTy).isNone &&
+    else (PP.extAttrOfTy retTy).isNone && retExtAttr.isNone &&
       (args.all fun p => (PP.extAttrOfTy p.1).isNone) && argExtAttrs.isEmpty
   | _ => true
 
@@ -1375,10 +1375,11 @@ private theorem annotateCallInstr_eq_of_wide (ins : LLVMInstr) :
     · simp only [annotateCallInstr, hi, ↓reduceIte]
     · have hi' : isIntrinsicCallee callee = false := Bool.eq_false_iff.2 hi
       simp only [hi', Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at h
-      obtain ⟨⟨hRet, hArgs⟩, hAttrs⟩ := h
+      obtain ⟨⟨⟨hRet, hRetAttr⟩, hArgs⟩, hAttrs⟩ := h
       have hRetNone : PP.extAttrOfTy retTy = none := Option.isNone_iff_eq_none.1 hRet
+      have hRetAttrNone : retExtAttr = none := Option.isNone_iff_eq_none.1 hRetAttr
       have hAttrsNil : argExtAttrs = [] := List.isEmpty_iff.1 hAttrs
-      subst hAttrsNil
+      subst hRetAttrNone hAttrsNil
       simp only [annotateCallInstr, hi', Bool.false_eq_true, ↓reduceIte, hRetNone]
       have hAll : (mergeArgAttrs args []).all (fun a => a.isNone) = true :=
         mergeArgAttrs_nil_all_none args hArgs
