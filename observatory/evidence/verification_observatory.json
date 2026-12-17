@@ -23,10 +23,10 @@
       "CUDA.drf_cta_serial_equivalence": 1,
       "CUDA.dropBarExchangeKernel_race": 1,
       "CUDA.mapDoubleKernel_eval": 1,
-      "Proofs.Continuity": 154,
+      "Proofs.Continuity": 252,
       "Proofs.Equivalence": 6,
       "Proofs.Ingest": 167,
-      "Proofs.Lowering": 19,
+      "Proofs.Lowering": 33,
       "Proofs.Passes": 649,
       "Proofs.SimdLowering": 11,
       "Proofs.Wave1Closure": 29,
@@ -722,8 +722,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 1979,
-    "pure_kernel_theorem_unique": 1979,
+    "pure_kernel_theorem_entries": 2091,
+    "pure_kernel_theorem_unique": 2091,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -743,7 +743,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "1f185e7c81e2b302ab9947746425217dcb3fdcc9d3f79415678bbbd5dfbb12f4",
+  "continuity_tree_sha256": "dc8a48964b0131abad5a2abbb0ae3d66b9075b0d4083e80cbff773e0a7df7c43",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1723,6 +1723,22 @@
         ]
       },
       {
+        "category": "discovered_not_curated",
+        "curated": false,
+        "pinned_commits": [
+          "b4b25a3886a16daacaf6615c2eea7170a6e8f458",
+          "d0d21c1f65677ea6b6cbf302e3c5f4b5d55c1436"
+        ],
+        "pinned_toolchains": [
+          "leanprover/lean4:v4.36.0"
+        ],
+        "purpose": "Wave 4B: Exact Model Synchronization & Upstream Pin Gate for `verification/lean4lean-bridge/`. Verifies: 1. `verification/lean4lean-bridge/Lean4LeanBridge/MirroredModel.lean` contains a byte-identical slice of `LeanNative/Semantics/ExprDenote.lean` (`ExprVal`, `lookup`, `unfoldApps`, `valMatchesTypeExpr`, `isSupportedValueType`). 2. `verification/lean4lean-bridge/lean-toolchain` pins ...",
+        "script": "scripts/check_lean4lean_bridge_sync.py",
+        "upstream_urls": [
+          "digama0/lean4lean"
+        ]
+      },
+      {
         "category": "external_bridge",
         "curated": true,
         "pinned_commits": [
@@ -1816,6 +1832,11 @@
         "path": "verification/lean-mlir-bridge/"
       },
       {
+        "curated": false,
+        "kind": "discovered_package",
+        "path": "verification/lean4lean-bridge/"
+      },
+      {
         "curated": true,
         "kind": "external_bridge",
         "path": "verification/lnsym-bridge/"
@@ -1832,7 +1853,7 @@
       }
     ]
   },
-  "git_revision": "c78d8823c1522d7ab76e1fd137c634778879553a",
+  "git_revision": "cc9bdc56ebc44761eb5bb94b039ac6ce24553637",
   "hardware_targets": {
     "auto_bumped_cells": [],
     "discovered_target_dirs": {
@@ -2714,6 +2735,10 @@
       "purpose": "sync gate: Byte-identical mirror of CUDA Syntax/Eval/LachesisBridge slices with the builtin-pb/lachesis PTX weak-memory certification package, plus bridgedTheorems audit (>= 8 theorems, zero sorryAx/native_decide)."
     },
     {
+      "command": "python3 scripts/check_lean4lean_bridge_sync.py --self-test && python3 scripts/check_lean4lean_bridge_sync.py",
+      "purpose": "sync gate: discovered gate; run --self-test first"
+    },
+    {
       "command": "python3 scripts/check_lean_mlir_bridge_sync.py --self-test && python3 scripts/check_lean_mlir_bridge_sync.py",
       "purpose": "sync gate: Byte-identical synchronization of TargetIR and LLVMAst Syntax/Eval with the opencompl/lean-mlir InstCombine bisimulation package, plus upstream commit pins."
     },
@@ -2776,7 +2801,7 @@
         "path": "LeanNative/Driver/Main.lean"
       },
       {
-        "lines": 820,
+        "lines": 823,
         "path": "LeanNative/IR/LCNFIngest.lean"
       },
       {
