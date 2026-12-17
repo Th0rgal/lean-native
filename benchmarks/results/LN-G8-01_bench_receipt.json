@@ -305,7 +305,7 @@
     "code_size_recorded": true,
     "independent_consumer_verified": true
   },
-  "source_revision": "ac150c4210d75a00d1b76d8438a09a455e17d189",
+  "source_revision": "18d616509df5d5bc86bbbbf94749b6b46a89c412",
   "reproduction": {
     "harness_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11",
     "consumer_command": "./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt-consumer --runs 11",
@@ -368,5 +368,5 @@
     }
   },
   "receipt_sha256_scope": "self-contained receipt; generated_at_utc matches the harness run that produced /tmp/bench-out-v3",
-  "measured_lean_tree_note": "The four LN-G8-01 modules (LeanNative/Transform/CongruenceDag.lean, LeanNative/Transform/DagLand.lean, LeanNative/Proofs/Passes/CongruenceDagProofs.lean, LeanNative/Tests/Wave4DagOptTests.lean) and benchmarks/HotPolyBenchmark.lean at source_revision are byte-identical to 9cb01a19801a5c5529145716cd3ac8c3d5783481; other files under LeanNative/** reflect upstream PRs #280 and #283 from rebasing onto main efa609bd3c3f0e1905f06d5b802e4fcbb8efc5c3."
+  "measured_lean_tree_note": "The four LN-G8-01 modules (LeanNative/Transform/CongruenceDag.lean, LeanNative/Transform/DagLand.lean, LeanNative/Proofs/Passes/CongruenceDagProofs.lean, LeanNative/Tests/Wave4DagOptTests.lean) and benchmarks/HotPolyBenchmark.lean at source_revision are byte-identical to 9cb01a19801a5c5529145716cd3ac8c3d5783481; other files under LeanNative/** reflect upstream PRs #280, #283, and #278 from rebasing onto main 44d5b59087017f31e78d27b225d2d3b8a8fe0808."
 }
