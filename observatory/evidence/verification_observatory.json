@@ -23,10 +23,10 @@
       "CUDA.drf_cta_serial_equivalence": 1,
       "CUDA.dropBarExchangeKernel_race": 1,
       "CUDA.mapDoubleKernel_eval": 1,
-      "Proofs.Continuity": 252,
+      "Proofs.Continuity": 254,
       "Proofs.Equivalence": 6,
       "Proofs.Ingest": 167,
-      "Proofs.Lowering": 33,
+      "Proofs.Lowering": 58,
       "Proofs.Passes": 649,
       "Proofs.SimdLowering": 11,
       "Proofs.Wave1Closure": 29,
@@ -722,8 +722,8 @@
     },
     "not_a_correctness_measure": true,
     "note": "Theorem counts measure kernel hygiene (how much is registered in the pure-kernel axiom audit), NOT semantic correctness. Semantic coverage lives under coverage_dimensions with explicit denominators. Do not scale or combine these counts into any coverage estimate.",
-    "pure_kernel_theorem_entries": 2091,
-    "pure_kernel_theorem_unique": 2091,
+    "pure_kernel_theorem_entries": 2118,
+    "pure_kernel_theorem_unique": 2118,
     "role": "kernel_hygiene_inventory",
     "source": "LeanNative/Proofs/AxiomAudit.lean",
     "trust_ratchet": {
@@ -743,7 +743,7 @@
       }
     }
   },
-  "continuity_tree_sha256": "dc8a48964b0131abad5a2abbb0ae3d66b9075b0d4083e80cbff773e0a7df7c43",
+  "continuity_tree_sha256": "1216989584144fa2e913d40602f160c42be45b54c563fb063c6503411ffbd87b",
   "coverage_dimensions": {
     "composed_workloads": {
       "composition_rule": "Stage percentages and theorem counts are independent and conditional. They must NEVER be added or averaged to estimate end-to-end verification. End-to-end claims come only from composed_workloads with explicit denominators, and only from the stage that actually discharges them.",
@@ -1244,12 +1244,20 @@
           ],
           "denominator": "boxed UInt64 slice cells (abstract ObjShims oracle; parsed lean.h core shims)",
           "implementation": "LeanNative/Backend/RuntimeAbi.lean",
-          "mechanism": "Pure-kernel sipRoundV1Boxed_pipeline_bytemem_correct + sipRoundV1Boxed_emitted_llvm_bytemem_correct + RuntimeShimLLVMProofs + aliased rc=1 refutation",
+          "mechanism": "Pure-kernel sipRoundBoxed_parsed_runtime + parsed_obj_shims + aliased rc=1 refutation",
           "observed_offline": false,
-          "requires": "Boxed wrapper ByteMem HeapMemS (16B ObjShims oracle) across internal scalar DAG calls + parsed <lean/lean.h> (8B header) shim IR",
+          "requires": "Boxed wrapper ByteMem HeapMemS across internal scalar DAG calls with modeled 8-byte allocation and RC IR",
           "risk": "high",
-          "slice_instance_theorem_count": 4,
+          "slice_instance_theorem_count": 6,
           "slice_instance_theorems": [
+            {
+              "module": "LeanNative/Proofs/Continuity/ParsedObjRuntime.lean",
+              "theorem": "parsed_obj_shims"
+            },
+            {
+              "module": "LeanNative/Proofs/Continuity/ParsedObjRuntime.lean",
+              "theorem": "sipRoundBoxed_parsed_runtime"
+            },
             {
               "module": "LeanNative/Proofs/Continuity/ObjInterproc.lean",
               "theorem": "sipRoundV1Boxed_pipeline_bytemem_correct"
@@ -1273,7 +1281,7 @@
           "target": "ByteMem / execBlockBy",
           "tcb": "runtime",
           "unresolved_premises": [
-            "Discharge abstract ObjShims (16-byte model header) against <lean/lean.h> 8-byte header and C alloc_ctor/inc/dec runtime implementations."
+            "Relate the restricted ByteMem shim interpreter to general LLVM execution and the linked C allocator and cold release path."
           ],
           "upstream": [
             "cone"
@@ -1853,7 +1861,7 @@
       }
     ]
   },
-  "git_revision": "cc9bdc56ebc44761eb5bb94b039ac6ce24553637",
+  "git_revision": "53169640817ffab42ff2fe3bcc8e76508142ced8",
   "hardware_targets": {
     "auto_bumped_cells": [],
     "discovered_target_dirs": {
@@ -2515,11 +2523,11 @@
         "boundaries": [
           "heap"
         ],
-        "closure_criteria": "Unify HeapMemS with <lean/lean.h> 8-byte lean_object header layout and discharge ObjShims against parsed LLVM IR for alloc_ctor, inc, dec, and field accessors to promote heap from L2 to L3.",
+        "closure_criteria": "Connect the restricted interpreter to LLVM execution and the linked libleanshared allocator and RC implementations, including recursive multi-field lean_del_object.",
         "current_level": "L2",
         "id": "gap-boxed-shim-interproc-bytemem",
         "severity": "high",
-        "summary": "Interprocedural boxed->scalar ObjShims ByteMem simulation (ObjInterproc: pipeline_lower_sim_fn_obj_calls_mem, sipRoundV1Boxed_pipeline_bytemem_correct, sipRoundV1Boxed_emitted_llvm_bytemem_correct) and parsed literal <lean/lean.h> core box/unbox/is_exclusive_obj/ctor_set_get shims (RuntimeShimLLVMProofs) are proved in the pure Lean kernel, but ObjShims uses a 16-byte model header (p + 16 + off) while <lean/lean.h> uses an 8-byte { i32, i32 } header (p + 8 + off) and alloc_ctor/inc/dec remain in the C runtime TCB.",
+        "summary": "8-byte HeapMemS and ParsedObjRuntime cover modeled lean_set_st_header, lean_alloc_ctor and the single-threaded lean_dec_ref fast path under a fresh-block contract. C forwarders delegate to libleanshared at link time.",
         "target_level": "L3"
       },
       {

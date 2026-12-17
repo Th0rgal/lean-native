@@ -161,7 +161,9 @@ theorem memDec_nextAlloc : ∀ f : Nat,
               · cases H
               · split at H
                 · cases H
-                · exact ih.2 _ _ _ H
+                · rename_i heq _ _ _
+                  cases Nat.succ.inj heq
+                  exact ih.2 _ _ _ H
     exact ⟨hA, hL (f + 1) hA⟩
 
 /-- **`nextAlloc` monotonicity clause.** `inc` and `dec` never lower the allocation frontier. -/

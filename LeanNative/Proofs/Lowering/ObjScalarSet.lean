@@ -6,7 +6,7 @@ import LeanNative.Proofs.Lowering.ObjScalar
 `emitCtorInitSeq` initialises each scalar field with
 `call void @lean_native_rt_ctor_set_uintN(ptr dst, i32 byteCursor, iN val)`, where `byteCursor` starts at
 `nObjs * 8`. `ShimSSet` is the separate clause for these calls, in the same style as `ShimProj` and
-`ShimSGet`. It says the call writes the little-endian encoding of `val` at `p + 16 + off`, keeps
+`ShimSGet`. It says the call writes the little-endian encoding of `val` at `p + 8 + off`, keeps
 `nextAlloc`, and leaves every byte outside that range unchanged. `rtOracleSS` extends `rtOracleS` with
 the set branches and satisfies `ShimSSet`, `ShimSGet` and `ShimOwn`.
 
@@ -44,11 +44,11 @@ def scSet? : String → Option (IntWidth × Nat)
   | "lean_native_rt_ctor_set_uint64" => some (.i64, 8)
   | _ => none
 
-/-- Model of a scalar set: write `k` little-endian bytes of `v` at `p + 16 + off`. -/
+/-- Model of a scalar set: write `k` little-endian bytes of `v` at `p + 8 + off`. -/
 def setSc (k : Nat) (args : List LLVMVal) (σ : ByteMem) : Option ExtResult :=
   match args with
   | [.ptr p, .bits .i32 off, .bits _ v] =>
-    some { dst := none, mem := σ.writeBytesAt (p.toNat + 16 + off.toNat) (encodeLE k v.toNat) }
+    some { dst := none, mem := σ.writeBytesAt (p.toNat + 8 + off.toNat) (encodeLE k v.toNat) }
   | _ => none
 
 /-- `rtOracleS` plus the scalar set shims. -/
@@ -58,13 +58,13 @@ def rtOracleSS : Oracle := fun f args σ =>
   | none => rtOracleS f args σ
 
 /-- **`ShimSSet oracle`**: `lean_native_rt_ctor_set_uintN p off v` writes `encodeLE s.byteSize v` at
-`p + 16 + off`, keeps `nextAlloc`, and frames every disjoint byte range. -/
+`p + 8 + off`, keeps `nextAlloc`, and frames every disjoint byte range. -/
 def ShimSSet (oracle : Oracle) : Prop :=
   ∀ σ (p : BitVec 64) off s sym w (v : BitVec w.bits), ctorSetScalarShim? s = some (sym, w) → off < 2 ^ 31 →
     ∃ σ', oracle sym [.ptr p, .bits .i32 (BitVec.ofNat 32 off), .bits w v] σ = some { dst := none, mem := σ' } ∧
-      σ'.readBytesAt (p.toNat + 16 + off) s.byteSize = encodeLE s.byteSize v.toNat ∧
+      σ'.readBytesAt (p.toNat + 8 + off) s.byteSize = encodeLE s.byteSize v.toNat ∧
       σ'.nextAlloc = σ.nextAlloc ∧
-      ∀ x n, rangesDisjoint (p.toNat + 16 + off) s.byteSize x n = true → σ'.readBytesAt x n = σ.readBytesAt x n
+      ∀ x n, rangesDisjoint (p.toNat + 8 + off) s.byteSize x n = true → σ'.readBytesAt x n = σ.readBytesAt x n
 
 theorem set_info {s : ScalarTy} {sym : String} {w : IntWidth} (h : ctorSetScalarShim? s = some (sym, w)) :
     scSet? sym = some (w, s.byteSize) ∧ scGet? sym = none ∧ sym ≠ "llvm.trap" ∧
@@ -78,13 +78,13 @@ theorem rtOracleSS_shimSSet : ShimSSet rtOracleSS := by
   have hot : (BitVec.ofNat 32 off).toNat = off := by
     rw [BitVec.toNat_ofNat]; apply Nat.mod_eq_of_lt; omega
   have hlen := encodeLE_length s.byteSize v.toNat
-  refine ⟨σ.writeBytesAt (p.toNat + 16 + off) (encodeLE s.byteSize v.toNat), ?_, ?_, ?_, ?_⟩
+  refine ⟨σ.writeBytesAt (p.toNat + 8 + off) (encodeLE s.byteSize v.toNat), ?_, ?_, ?_, ?_⟩
   · show (match scSet? sym with
       | some (_, k) => setSc k _ σ
       | none => rtOracleS sym _ σ) = _
     have hot' : @BitVec.toNat IntWidth.i32.bits (BitVec.ofNat 32 off) = off := hot
     simp only [hss, setSc]; rw [hot']
-  · have := ByteMem.readBytesAt_writeBytesAt_same σ (p.toNat + 16 + off) (encodeLE s.byteSize v.toNat)
+  · have := ByteMem.readBytesAt_writeBytesAt_same σ (p.toNat + 8 + off) (encodeLE s.byteSize v.toNat)
     rwa [hlen] at this
   · exact writeBytesAt_nextAlloc _ _ _
   · intro x n hd
@@ -126,7 +126,7 @@ abbrev ssetCall (sym : String) (w : IntWidth) (dop : Operand) (off : Nat) (vop :
   .call none .void sym [(.ptr 0, dop), (.int .i32, .constInt .i32 (BitVec.ofNat 32 off)), (.int w, vop)] cc
 
 /-- **Scalar set step.** Under `ShimSSet oracle`, the set call only updates memory: the field bytes at
-`p + 16 + off` become `encodeLE s.byteSize v`, `nextAlloc` is kept, and disjoint bytes are framed. -/
+`p + 8 + off` become `encodeLE s.byteSize v`, `nextAlloc` is kept, and disjoint bytes are framed. -/
 theorem ssetCall_step {oracle : Oracle} (hS : ShimSSet oracle) (mod_ : LLVMModule) (k : Nat)
     {s : ScalarTy} {sym : String} {w : IntWidth} {p : BitVec 64} {v : BitVec w.bits} {off : Nat}
     (dop vop : Operand) (cc : CallingConv) (st : ExecState)
@@ -135,9 +135,9 @@ theorem ssetCall_step {oracle : Oracle} (hS : ShimSSet oracle) (mod_ : LLVMModul
     (hv : evalTypedOperand st (.int w) vop = .bits w v) :
     ∃ σ', stepInstrBy (fun s d c rt g a => runCallWith mod_ (k + 1) s d c rt g a oracle) st
         (ssetCall sym w dop off vop cc) = .inr { st with mem := σ' } ∧
-      σ'.readBytesAt (p.toNat + 16 + off) s.byteSize = encodeLE s.byteSize v.toNat ∧
+      σ'.readBytesAt (p.toNat + 8 + off) s.byteSize = encodeLE s.byteSize v.toNat ∧
       σ'.nextAlloc = st.mem.nextAlloc ∧
-      ∀ x n, rangesDisjoint (p.toNat + 16 + off) s.byteSize x n = true →
+      ∀ x n, rangesDisjoint (p.toNat + 8 + off) s.byteSize x n = true →
         σ'.readBytesAt x n = st.mem.readBytesAt x n := by
   obtain ⟨-, -, hsym, hint⟩ := set_info hsh
   obtain ⟨σ', horc, hrd, hna, hfr⟩ := hS st.mem p off s sym w v hsh hoff

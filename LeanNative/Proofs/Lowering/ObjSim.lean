@@ -244,7 +244,7 @@ def allocBudget : Code → Nat
   | .letOp _ _ _ _ k => allocBudget k
   | .rcDec _ _ k => allocBudget k
   | .call _ _ _ _ k => allocBudget k
-  | .alloc _ _ objs scs _ => 24 + 8 * objs.length + 8 * scs.length
+  | .alloc _ _ objs scs _ => 16 + 8 * objs.length + 8 * scs.length
   | _ => 0
 
 /-- **The straight-line object fragment.** Read-only object `letOp`s, `rcDec`, calls to admitted
