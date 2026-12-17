@@ -9,7 +9,7 @@
   ],
   "provenance": {
     "source_repository": "lfglabs-dev/lean-native",
-    "base_commit": "e6feb61443199e0270ec257e7d761e482050bf81",
+    "base_commit": "18d616509df5d5bc86bbbbf94749b6b46a89c412",
     "pr": "https://github.com/lfglabs-dev/lean-native/pull/284",
     "evidence": [
       "benchmarks/results/LN-G8-01_bench_receipt.json",
@@ -24,11 +24,11 @@
     "statement": "Nine pure-kernel i64 DagStep rules (band_zero_lhs, sub_self, sub_zero, or_zero, or_idem, mul_one, shl_zero, lshr_zero, add_assoc_const) checked by checkDagStep_sound and landed only through DagLand.landDagModule_refinesOn when benchmarkGate passes.",
     "proofs": [
       "LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn",
-      "LeanNative.Transform.CongruenceDag.checkDagStep_sound",
-      "LeanNative.Transform.CongruenceDag.add_assoc_clamp",
-      "LeanNative.Transform.CongruenceDag.mul_one_clamp",
-      "LeanNative.Transform.CongruenceDag.shl_zero_bits",
-      "LeanNative.Transform.CongruenceDag.lshr_zero_bits"
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.checkDagStep_sound",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.add_assoc_clamp",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.mul_one_clamp",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.shl_zero_bits",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.lshr_zero_bits"
     ],
     "replacement": "DagLand.produce output cone firing the extended 17-rule CongruenceDag producer on l_hotStep",
     "reference": "default four-pass LNIR0 hotCone without landed DAG rewrite"

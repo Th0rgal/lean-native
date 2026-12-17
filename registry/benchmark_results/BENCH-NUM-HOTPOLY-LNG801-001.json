@@ -15,11 +15,11 @@
     "command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11"
   },
   "environment": {
-    "lean": "4.36.0 (611c117bfaf7)",
-    "leanc": "clang 23.1.1",
+    "lean": "leanprover/lean4:v4.36.0 (lean-native v2.0.0)",
+    "leanc": "leanprover/lean4:v4.36.0 bundled leanc (exact clang version unrecorded in LN-G8-01_bench_receipt.json)",
     "cpu": "x86_64 Linux shared managed build VM",
     "kernel": "Linux x86_64",
-    "base_commit": "e6feb61443199e0270ec257e7d761e482050bf81"
+    "base_commit": "18d616509df5d5bc86bbbbf94749b6b46a89c412"
   },
   "metrics": {
     "aa_ref1_median_ns": 13329944,
@@ -48,8 +48,8 @@
   },
   "evidence": {
     "source": "benchmarks/results/LN-G8-01_bench_receipt.json",
-    "receipt": "BENCH-NUM-HOTPOLY-LNG801-001",
-    "base_commit": "e6feb61443199e0270ec257e7d761e482050bf81"
+    "receipt": "BENCH-NUM-HOTPOLY-LNG801-001 (measured source_revision 18d616509df5d5bc86bbbbf94749b6b46a89c412; squash-merged as e6feb61443199e0270ec257e7d761e482050bf81 in PR #284)",
+    "base_commit": "18d616509df5d5bc86bbbbf94749b6b46a89c412"
   },
   "owner_paths": {
     "allowed": [

@@ -9,7 +9,7 @@
   ],
   "provenance": {
     "source_repository": "lfglabs-dev/lean-native",
-    "base_commit": "8cf845a427aa9d15c68dede0b07644a40b7a67e6",
+    "base_commit": "af72b5dfdbe60779861ac4750a5e81787a48b552",
     "pr": "https://github.com/lfglabs-dev/lean-native/pull/286",
     "evidence": [
       "benchmarks/results/LN-G8-02_bench_receipt.json",

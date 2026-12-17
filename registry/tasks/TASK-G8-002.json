@@ -3,7 +3,7 @@
   "id": "TASK-G8-002",
   "title": "LLVMAst.PP.ppModule O(N) accumulator fusion with round-trip preservation",
   "status": "done",
-  "goal": "Completed in PR #286 (`8cf845a4`) and released `LeanNative/Backend/LLVMAst/**` from `ACTIVE_RESERVED_GLOBS`. Fuse per-instruction string building inside `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:430`) into an O(N) accumulator pass via proved `@[csimp] ppModule_eq_fast` (`ppModuleFast`) without leaving unproved `Twins`, preserving `ppModule_roundtrip` and `ppModuleFast_roundtrip` (`parseModule (PP.ppModule m) = some m` for `WellFormed m`), the `LeanMLIRBridge` mirror, and the fail-closed `LLVMLower` self-check at `LLVMLower.lean:985`.",
+  "goal": "Completed in PR #286 (`8cf845a4`) and released `LeanNative/Backend/LLVMAst/**` from `ACTIVE_RESERVED_GLOBS`. Fuse per-instruction string building inside `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:430`) into an O(N) accumulator pass via proved `@[csimp] ppModule_eq_fast` (`ppModuleFast`) without leaving unproved `Twins`, preserving `ppModule_roundtrip` and `ppModuleFast_roundtrip` (`parseModule (PP.ppModule m) = some m` for `WellFormed m`), the `LeanMLIRBridge` mirror, and the fail-closed `LLVMLower` self-check (`verifyModuleRoundtrip` at `LLVMLower.lean:987`).",
   "contract": {
     "statement": "For every `WellFormed m`, `parseModule (PP.ppModule m) = some m` holds on the accumulator-fused printer, producing identical printed text to the reference definition on all fixtures with zero `Twins` lint findings; the `LLVMLower` fail-closed check rejects any parse mismatch.",
     "frozen_revision": "e6feb61443199e0270ec257e7d761e482050bf81",

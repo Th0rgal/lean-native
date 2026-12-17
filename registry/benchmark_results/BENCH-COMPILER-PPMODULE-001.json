@@ -16,10 +16,10 @@
   },
   "environment": {
     "lean": "4.36.0 (611c117bfaf7)",
-    "leanc": "clang 23.1.1",
+    "leanc": "clang 23.1.1 (6dfe1677ab8d)",
     "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor (x86_64)",
     "kernel": "Linux 7.0.0-38-generic",
-    "base_commit": "8cf845a427aa9d15c68dede0b07644a40b7a67e6"
+    "base_commit": "c6191cc854e38aa95feb37271344ffaf2c941330"
   },
   "metrics": {
     "aa_ref1_median_ns": 751649678,
@@ -48,8 +48,8 @@
   },
   "evidence": {
     "source": "benchmarks/results/LN-G8-02_bench_receipt.json",
-    "receipt": "BENCH-COMPILER-PPMODULE-001",
-    "base_commit": "8cf845a427aa9d15c68dede0b07644a40b7a67e6"
+    "receipt": "BENCH-COMPILER-PPMODULE-001 (measured git_head af72b5dfdbe60779861ac4750a5e81787a48b552 on git_base c6191cc854e38aa95feb37271344ffaf2c941330; squash-merged as 8cf845a427aa9d15c68dede0b07644a40b7a67e6 in PR #286)",
+    "base_commit": "c6191cc854e38aa95feb37271344ffaf2c941330"
   },
   "owner_paths": {
     "allowed": [

@@ -4,7 +4,7 @@
   "name": "LLVMAst.PP.ppModule O(N) accumulator fusion via proved @[csimp] equation",
   "category": "transform_pass",
   "status": "landed",
-  "summary": "Fuses per-instruction and per-block string building in `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:430`) into an single-pass left-folding `String` accumulator (`ppModuleFast`, `LLVMAst/PP.lean:466`), registered via the pure-kernel `@[csimp]` equation `ppModule_eq_fast : PP.ppModule = ppModuleFast` (`LLVMAst/PP.lean:541`) without leaving unproved `Twins`, and preserving `ppModuleFast_roundtrip : parseModule (ppModuleFast m) = some m` (`ModuleRoundtripProofs.lean:3741`) plus the `LeanMLIRBridge` byte-identical mirror.",
+  "summary": "Fuses per-instruction and per-block string building in `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:430`) into a single-pass left-folding `String` accumulator (`ppModuleFast`, `LLVMAst/PP.lean:466`), registered via the pure-kernel `@[csimp]` equation `ppModule_eq_fast : PP.ppModule = ppModuleFast` (`LLVMAst/PP.lean:541`) without leaving unproved `Twins`, and preserving `ppModuleFast_roundtrip : parseModule (ppModuleFast m) = some m` (`ModuleRoundtripProofs.lean:3741`) plus the `LeanMLIRBridge` byte-identical mirror.",
   "source": {
     "files": [
       "LeanNative/Backend/LLVMAst/PP.lean"
