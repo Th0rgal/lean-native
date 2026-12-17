@@ -1,0 +1,59 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G10-001",
+  "title": "Extract a pure Semantic Dataflow IR from unannotated Lean kernels",
+  "status": "open",
+  "goal": "Create `LeanNative.Dataflow` with a pure, parser-free Semantic Dataflow IR extracted from unannotated pure Lean `Expr` / `MonoCode` / `LNIR0` `jp`-loops before sequentialization, prove `LeanNative.Dataflow.extract_refines : extract code = some df -> OmniEval code a = OmniEval (reify df) a`, and keep `LNIR0.Code` fixed at 13 constructors. No schedule or parallelism is in scope for this task; `reify df` is the unchanged sequential `LNIR0`.",
+  "contract": {
+    "statement": "For every admitted pure kernel `code`, `extract code = some df` implies `OmniEval code a = OmniEval (reify df) a` for all environments `a`, with `reify` producing 13-constructor `LNIR0`; the extraction is total or returns `none` (fail-closed) and never changes evaluation order.",
+    "frozen_revision": "44d5b59087017f31e78d27b225d2d3b8a8fe0808",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [],
+  "workloads": [],
+  "priority_model": {
+    "measured_potential_1_5": 5,
+    "workload_frequency_1_5": 3,
+    "verification_tractability_1_5": 4,
+    "implementation_simplicity_1_5": 4,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.65,
+    "priority_score": 2.6
+  },
+  "allowed_paths": [
+    "LeanNative/Dataflow/**",
+    "LeanNative/Proofs/Dataflow/**",
+    "LeanNative/Tests/DataflowExtract*"
+  ],
+  "prohibited_paths": [
+    "LeanNative/IR/LNIR0.lean",
+    "LeanNative/Transform/CertifiedGate.lean",
+    "runtime/**",
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**"
+  ],
+  "rejection_tests": [
+    "a mutant extractor that drops a dependency edge is rejected by the `extract_refines` counterexample test",
+    "an impure or effectful body returns `none` and is never extracted",
+    "a mutant `reify` that changes `jp`-loop evaluation order fails the `OmniEval` equivalence test",
+    "an extractor that adds a 14th `LNIR0.Code` constructor fails the `LNIR0.Code` constructor-count gate"
+  ],
+  "fallback": "`extract` returns `none` for any kernel outside the purely functional fragment and the existing sequential `LNIR0` is compiled unchanged; the default path is untouched while the task is open.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Dataflow",
+      "lake env lean LeanNative/Proofs/Dataflow/ScheduleProofs.lean"
+    ]
+  },
+  "independent_consumer_check": "a consumer compiles SipMain through `lean-native build-exe --backend=lnir` and confirms the emitted executable is byte-identical to the pre-change path and `verification/continuity/report.py --require-l3` passes",
+  "acceptance": {
+    "criteria": [
+      "`extract_refines` has `0 sorry`, `0 bv_decide`, and only `propext`, `Classical.choice`, `Quot.sound`",
+      "`LNIR0.Code` still has exactly 13 constructors",
+      "positive and negative extraction tests exist and run"
+    ],
+    "benchmark_protocol": "compile-time regression check on `WL-NUM-HOTPOLY` (`N >= 11` interleaved A/B pairs, `error_count = 0`, matching work_units/digest, `ab_gain_permille > 0` and `>= 2 * aa_spread_permille`) across all modes; generated runtime, compile time, and memory recorded separately"
+  }
+}

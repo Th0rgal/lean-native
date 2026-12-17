@@ -1,0 +1,115 @@
+{
+  "schema": "lean-native.verification_coverage.v1",
+  "id": "COV-G10-SCHEDULE",
+  "scope": "Proposed trust boundary for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution) at the authoring revision; no G10 proof or receipt exists yet.",
+  "evidence_kind": "planned-only contract; no landing, no pure-kernel theorem, no benchmark receipt",
+  "planned_only": true,
+  "supports": [
+    "model"
+  ],
+  "continuity_contract": {
+    "schema": "continuity.v3",
+    "reviewed_base": "fbaf0e1bfd7b84af12dba6e1cbbe0b807f5af9b9",
+    "trusted_contract": "01b1902d8f8d1ea680d11945d3c11e37bfffd6e4",
+    "source_inventory_sha256": "1f185e7c81e2b302ab9947746425217dcb3fdcc9d3f79415678bbbd5dfbb12f4",
+    "axiom_audit_pure_theorem_count": 1974
+  },
+  "proof_layers": [
+    {
+      "name": "dataflow-extract",
+      "level": "L0",
+      "mechanism": "planned: pure extraction of a Semantic Dataflow IR from unannotated Lean/MonoCode/LNIR0 loops with theorem `extract_refines`; no implementation exists yet",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "dataflow-schedule",
+      "level": "L0",
+      "mechanism": "planned: untrusted `Schedule` plus `HardwareProfile` checked by kernel-proved `checkScheduleLegal` under explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts, wired through `CertifiedGate.withFallback`; no implementation exists yet",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "dataflow-runtime",
+      "level": "L0",
+      "mechanism": "planned: runtime-owned chunk partitioning and a bounded POSIX pthread worker pool in `runtime/lean_native_rt.c`; the pthread memory model and shared-heap exclusion remain runtime TCB assumptions outside the pure-kernel proof",
+      "observed": false,
+      "contract_ceiling": "L1"
+    }
+  ],
+  "hardware_targets": [
+    {
+      "target": "x86_64-linux-multicore",
+      "arch": "x86_64",
+      "status": "planned",
+      "proof_mechanism": "none yet; planned kernel-checked schedule legality over dataflow with sequential LNIR0 fallback",
+      "checked_artifact": false,
+      "simd_capability": "planned reuse of `F2Simd`/`SimdChoose` lane selection from the same schedule; not implemented for dataflow",
+      "lowering_supported": false,
+      "verification_level": "L0",
+      "evidence": [
+        "docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md",
+        "runtime/lean_native_rt.c"
+      ],
+      "notes": "Proposed only. The default path and 13-constructor `LNIR0.Code` are unchanged."
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap-g10-dataflow-extract",
+      "severity": "high",
+      "current_level": "L0",
+      "target_level": "L2",
+      "blocking_tcb": "frontend",
+      "summary": "No Semantic Dataflow IR extraction or `extract_refines` theorem exists; every LNIR0 loop is still a sequential `jp`-loop.",
+      "closure_criteria": "Land `TASK-G10-001`: pure `LeanNative.Dataflow` extraction from unannotated pure kernels with `extract_refines` proved under the kernel axiom basis and positive/negative extraction tests."
+    },
+    {
+      "id": "gap-g10-schedule-legality",
+      "severity": "high",
+      "current_level": "L0",
+      "target_level": "L2",
+      "blocking_tcb": "kernel",
+      "summary": "No `checkScheduleLegal` checker or `eval_schedule` theorem exists; non-associative operations such as `UInt64.sub` and `Float.add` are not yet gated by `MonoidLaw`/`AssocLaw`/`ApproxContract`.",
+      "closure_criteria": "Land `TASK-G10-002`: kernel-proved legality checker with mutant refutations for non-associative operators and invalid chunk partitions, wrapped in `CertifiedGate.withFallback`."
+    },
+    {
+      "id": "gap-g10-runtime-pool",
+      "severity": "high",
+      "current_level": "L0",
+      "target_level": "L1",
+      "blocking_tcb": "runtime",
+      "summary": "runtime/lean_native_rt.c has no pthread worker pool; chunk partitioning, nested-oversubscription prevention, and the release/acquire memory model are unimplemented and would sit in the runtime TCB.",
+      "closure_criteria": "Land `TASK-G10-003`: bounded pthread pool with compiler-owned chunk bounds, nested-pool serialization, and `docs/VERIFICATION.md` trust-boundary entry; prove no shared mutable Lean heap object crosses chunk boundaries."
+    },
+    {
+      "id": "gap-g10-multi-target-lowering",
+      "severity": "medium",
+      "current_level": "L0",
+      "target_level": "L2",
+      "blocking_tcb": "abi",
+      "summary": "No lowering from one verified dataflow/schedule to sequential LNIR0, SIMD (`F2Simd`/`SimdChoose`), multicore CPU, and `@[gpu_kernel]` targets exists.",
+      "closure_criteria": "Land `TASK-G10-004` and `TASK-G10-005`: heterogeneous lowering preserving `LNIR0.Code` at 13 constructors and GPU lowering gated by the same legality certificate."
+    },
+    {
+      "id": "gap-g10-measured-scaling",
+      "severity": "medium",
+      "current_level": "L0",
+      "target_level": "L2",
+      "blocking_tcb": "measurement",
+      "summary": "No `W = 1..16` worker scaling or input-size protocol receipt exists for `WL-PAR-SUMSQ`.",
+      "closure_criteria": "Land `TASK-G10-002`/`TASK-G10-003` benchmark receipts with `N >= 11` interleaved pairs per worker count, matching work_units/digest, and an automatic sequential fallback receipt."
+    }
+  ],
+  "regeneration": {
+    "commands": [
+      "python3 registry/validate_registry.py --check-index",
+      "python3 -B verification/continuity/report.py --require-l3"
+    ],
+    "inputs": [
+      "registry/coverage/COV-G10-SCHEDULE.json",
+      "docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md",
+      "docs/VERIFICATION.md"
+    ]
+  }
+}

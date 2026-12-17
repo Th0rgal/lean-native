@@ -1,0 +1,62 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G10-003",
+  "title": "Compiler-owned chunk execution and bounded pthread worker pool",
+  "status": "blocked",
+  "goal": "Execute legal chunked schedules through compiler-owned chunk partitioning and a bounded POSIX pthread worker pool in `runtime/lean_native_rt.c` that prevents nested oversubscription (a worker never spawns a nested pool; nested regions serialize on the current worker) and keeps shared mutable Lean heap objects from crossing chunk boundaries. Document the pthread memory model as a runtime TCB assumption in `docs/VERIFICATION.md`. Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
+  "contract": {
+    "statement": "For a legal schedule, chunk bounds are emitted by the compiler rather than the planner, independent chunks run on the bounded pool with release/acquire publication of results, nested parallel regions serialize on the current worker, and the computed work_units/digest equal the sequential `LNIR0` result. The pool and memory model remain outside the pure-kernel theorem.",
+    "frozen_revision": "44d5b59087017f31e78d27b225d2d3b8a8fe0808",
+    "contract_ceiling": "L1"
+  },
+  "target_optimizations": [
+    "OPT-DATAFLOW-PAR-REDUCE"
+  ],
+  "workloads": [
+    "WL-PAR-SUMSQ"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 5,
+    "workload_frequency_1_5": 3,
+    "verification_tractability_1_5": 4,
+    "implementation_simplicity_1_5": 3,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.6,
+    "priority_score": 2.28
+  },
+  "allowed_paths": [
+    "runtime/lean_native_rt.c",
+    "LeanNative/Driver/Parallel*.lean",
+    "LeanNative/Tests/ParallelPool*",
+    "docs/VERIFICATION.md"
+  ],
+  "prohibited_paths": [
+    "LeanNative/IR/LNIR0.lean",
+    "LeanNative/Dataflow/**",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**"
+  ],
+  "rejection_tests": [
+    "a nested parallel region on the same worker does not spawn a second pool and produces the sequential result",
+    "a mutant chunk bound that overlaps a neighbour fails the disjointness check before dispatch",
+    "a program with `W = 0` or `W > hardware_concurrency` falls back to sequential execution",
+    "a test with a shared mutable Lean heap object across chunks is rejected before launch"
+  ],
+  "fallback": "when the pool cannot start or the schedule is rejected, execution runs the sequential `LNIR0` chunk-0 path on the calling thread with the same output digest.",
+  "reproduction": {
+    "commands": [
+      "python3 -B benchmarks/lab/run_bench.py --help",
+      "python3 registry/validate_registry.py --check-index"
+    ]
+  },
+  "independent_consumer_check": "a consumer builds `WL-PAR-SUMSQ` through `lean-native build-exe` and observes identical work_units/digest across `W = 1, 2, 4, 8, 16` and on the sequential fallback",
+  "acceptance": {
+    "criteria": [
+      "pool is bounded and never spawns nested pools",
+      "chunk bounds are emitted by the compiler and disjointness is checked",
+      "docs/VERIFICATION.md records the pthread/OS memory-model and shared-heap trust boundary"
+    ],
+    "benchmark_protocol": "on `WL-PAR-SUMSQ`, `N >= 11` interleaved A/A and A/B pairs for each `W = 1..16` and each input size, `error_count = 0`, matching work_units/digest, `ab_gain_permille > 0` and `>= 2 * aa_spread_permille` versus the best smaller `W` where claimed; report runtime, compile time, memory, and `W` separately"
+  }
+}

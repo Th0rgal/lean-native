@@ -36,13 +36,14 @@ Every theorem counted toward `lean-native` verification must satisfy:
 ### Important Scope Boundaries (Never Implicit)
 - **Partial-correctness direction**: `OmniEval`-to-`execFn` theorems guarantee that *terminating, non-stuck* source runs satisfy the target postcondition given sufficient fuel; they do **not** claim divergence equivalence on infinite loops.
 - **Single-threaded RC domain**: `OmniEval` and `HeapMemS` model single-threaded positive reference counts (`m_rc >= 1`), not concurrent negative `m_rc < 0` atomic transitions.
+- **Parallel schedule trust boundary (`G10`, proposed)**: [`ADR-0004`](DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md) keeps every pure-kernel theorem single-threaded. A legal schedule is checked in the kernel (`checkScheduleLegal` under `MonoidLaw`/`AssocLaw`/`HomomorphismLaw`), but execution through the runtime-owned chunk partitioning and bounded POSIX `pthread` worker pool in `runtime/lean_native_rt.c`, its release/acquire memory model, and the exclusion of shared mutable Lean heap objects from chunk boundaries are runtime TCB assumptions. They are documented here and in [`TRUSTED.md`](../TRUSTED.md) when `TASK-G10-003` lands; they are never counted as pure-kernel proofs.
 - **Premise transparency**: Conditional theorems (`pipeEmitFnOK`, `HInv`, `HeapMemS`, `ObjShims`, `ExtOwnSig`, `DRF`) are always reported with their explicit hypotheses; only concrete workload instantiations that discharge every premise count toward **composed workload coverage**.
 
 ---
 
 ## 3. Target Hardware Assurance Matrix (`G3`)
 
-For every target backend, `observatory/collect_observatory.py` *(active `M1` Observatory track in `ROADMAP.md` Section 1)* and `registry/coverage/` track **eight distinct assurance dimensions** — simulator pass or instruction-subset membership is never conflated with verified hardware execution:
+For every target backend, `observatory/collect_observatory.py` *(active `M1` Observatory track in `ROADMAP.md` Section 1)* and `registry/coverage/` track **eight distinct assurance dimensions**: simulator pass or instruction-subset membership is never conflated with verified hardware execution:
 
 1. **Implemented lowering**: AST/code emission exists in `LeanNative*`.
 2. **Successful compilation**: External assembler/compiler (`clang`, `ptxas`, `metal`, etc.) accepts emitted output.
@@ -69,6 +70,16 @@ For every target backend, `observatory/collect_observatory.py` *(active `M1` Obs
    End-to-end workloads (such as scalar `sipRoundV1` and `inc64`) where a single kernel-checked theorem chain connects the source representation all the way to parsed emitted LLVM IR or decoded ISA bytes with **all intermediate premises discharged** on the concrete program (whereas conditional theorems such as `sipRoundV1Boxed_emitted_llvm_bytemem_correct`, which retains an `ObjShims oracle` hypothesis until Wave Next-3 lands, are classified explicitly as conditional `L2` rather than unconditional end-to-end closure).
 
 > **Strict Anti-Inflation Rule**: Never add or average percentages across compiler stages to estimate end-to-end verification, and never use file count, theorem count, or proof LOC as the primary metric of semantic coverage.
+
+---
+
+## Explicitly Open Verification Obligations
+
+The following obligations are recorded as open and are not claimed as verified on `main`:
+
+- **Divergence equivalence and stuck/failing runs**: `OmniEval`-to-`execFn` and pass-soundness theorems assume a terminating, non-stuck source evaluation; preservation on diverging, stuck, or failing runs remains open.
+- **Parallel execution (`G10`, proposed)**: the `pthread` worker pool and its OS memory-model assumptions, compiler-owned chunk partitioning, and multi-target schedule lowering from `LeanNative.Dataflow` have no proof yet; the full ledger lives in [`registry/coverage/COV-G10-SCHEDULE.json`](../registry/coverage/COV-G10-SCHEDULE.json).
+- **Stage gaps**: `front` and `lcnf` remain `L0` for general Lean source, and stock `EmitC` / `clang -O3` outside ELF-validated cones remain trusted per [`TRUSTED.md`](../TRUSTED.md).
 
 ---
 

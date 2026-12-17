@@ -1,0 +1,64 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G10-004",
+  "title": "Heterogeneous lowering from one verified dataflow to LNIR0 and SIMD",
+  "status": "blocked",
+  "goal": "Lower a legal schedule from `LeanNative.Dataflow` to sequential `LNIR0` (fallback), to a multicore CPU dispatch, and to portable SIMD by delegating lane shape to `LeanNative.Backend.SimdChoose`/`SimdLower` and `F2Simd` certificates, without adding constructors to `LNIR0.Code` (still 13). Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
+  "contract": {
+    "statement": "Every emitted target from one `checkScheduleLegal`-accepted schedule preserves `Dataflow.eval` under the declared laws; the SIMD lane shape chosen by `SimdChoose.chooseLanes` must agree with `SimdChoose.expectedPayoff` and the schedule's `HardwareProfile` witness, and rejection at any lowering step returns the sequential `LNIR0`.",
+    "frozen_revision": "44d5b59087017f31e78d27b225d2d3b8a8fe0808",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [
+    "OPT-DATAFLOW-PAR-REDUCE"
+  ],
+  "workloads": [
+    "WL-PAR-SUMSQ"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 5,
+    "workload_frequency_1_5": 3,
+    "verification_tractability_1_5": 3,
+    "implementation_simplicity_1_5": 3,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.55,
+    "priority_score": 1.98
+  },
+  "allowed_paths": [
+    "LeanNative/Dataflow/Lower*.lean",
+    "LeanNative/Proofs/Dataflow/LowerProofs.lean",
+    "LeanNative/Tests/DataflowLower*"
+  ],
+  "prohibited_paths": [
+    "LeanNative/IR/LNIR0.lean",
+    "LeanNative/Backend/SimdChoose.lean",
+    "LeanNative/Backend/SimdLower.lean",
+    "runtime/**",
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**"
+  ],
+  "rejection_tests": [
+    "a mutant lane choice that disagrees with `SimdChoose.expectedPayoff` is rejected before lowering",
+    "lowering a schedule with a scalar-only `HardwareProfile` must not emit vector code",
+    "an illegal schedule never reaches lowering and returns sequential `LNIR0`",
+    "a lowering that adds a 14th `LNIR0.Code` constructor fails the constructor-count gate"
+  ],
+  "fallback": "any lowering rejection returns the unchanged verified sequential `LNIR0` that `reify df` produces.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Dataflow.Lower",
+      "lake env lean LeanNative/Proofs/Dataflow/LowerProofs.lean"
+    ]
+  },
+  "independent_consumer_check": "a consumer compiles the `WL-PAR-SUMSQ` source on an x86-64 host and checks the sequential, multicore, and SIMD outputs share work_units/digest and that the scalar-only profile emits no vector ops",
+  "acceptance": {
+    "criteria": [
+      "lowering preserves `Dataflow.eval` under declared laws with `0 sorry`, `0 bv_decide`, only `propext`, `Classical.choice`, `Quot.sound`",
+      "lane selection delegates to `SimdChoose.chooseLanes` and `SimdChoose.expectedPayoff`",
+      "`LNIR0.Code` still has exactly 13 constructors"
+    ],
+    "benchmark_protocol": "on `WL-PAR-SUMSQ`, `N >= 11` interleaved A/A and A/B pairs comparing SIMD, multicore, and sequential targets per input size, `error_count = 0`, matching work_units/digest, `ab_gain_permille > 0` and `>= 2 * aa_spread_permille`; report compile time, runtime, memory, and target separately"
+  }
+}

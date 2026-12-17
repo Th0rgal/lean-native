@@ -3,7 +3,7 @@
 
 _Formally Verified Optimizing Compiler & Autonomous Optimization Research Platform_
 
-> Program architecture & strategic workstreams (`G1`–`G9`, `M0`–`M5`): [`docs/ROADMAP_V4.md`](docs/ROADMAP_V4.md) · Historical v3 wave record: [`docs/ROADMAP_V3.md`](docs/ROADMAP_V3.md) · Compiler architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · Verification boundaries: [`docs/VERIFICATION.md`](docs/VERIFICATION.md) · Benchmark methodology: [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) · Agent & contributor guide: [`docs/AGENT_CONTRIBUTING.md`](docs/AGENT_CONTRIBUTING.md) · Governance: [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md).
+> Program architecture & strategic workstreams (`G1`–`G10`, `M0`–`M5`): [`docs/ROADMAP_V4.md`](docs/ROADMAP_V4.md) · Historical v3 wave record: [`docs/ROADMAP_V3.md`](docs/ROADMAP_V3.md) · Compiler architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · Verification boundaries: [`docs/VERIFICATION.md`](docs/VERIFICATION.md) · Benchmark methodology: [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) · Agent & contributor guide: [`docs/AGENT_CONTRIBUTING.md`](docs/AGENT_CONTRIBUTING.md) · Governance: [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md).
 
 This root `ROADMAP.md` is the **live dispatch & collision-avoidance board** read automatically by [`.github/workflows/triage.yml`](.github/workflows/triage.yml). It separates **what is actively in flight** (so contributors and autonomous agents do not collide with ongoing core/target waves) from **disjoint, self-contained targets that are ready to claim right now** (see [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/AGENT_CONTRIBUTING.md`](docs/AGENT_CONTRIBUTING.md)).
 
@@ -13,7 +13,7 @@ This root `ROADMAP.md` is the **live dispatch & collision-avoidance board** read
 
 PRs touching the `active-globs` declared on line 1 (`LeanNative/IR/**`, `LeanNative/Backend/**`) are automatically labeled `warn:active-overlap` by `.github/workflows/triage.yml` and held from fast-track auto-merge. Additional active reservations below are enforced across `registry/tasks/` by `python3 registry/validate_registry.py` (`ACTIVE_RESERVED_GLOBS`) and by pre-merge governance review.
 
-Baseline on `main`: `b0d32bc8` (following Waves T0–T6 [#265](https://github.com/lfglabs-dev/lean-native/pull/265)–[#273](https://github.com/lfglabs-dev/lean-native/pull/273), Wave 0 [#274](https://github.com/lfglabs-dev/lean-native/pull/274), Wave Next-1 `Lachesis` PTX weak-memory bridge [#275](https://github.com/lfglabs-dev/lean-native/pull/275), and `v4` program roadmap [#276](https://github.com/lfglabs-dev/lean-native/pull/276)).
+Baseline on `main`: `44d5b590` (following Waves T0–T6 [#265](https://github.com/lfglabs-dev/lean-native/pull/265)–[#273](https://github.com/lfglabs-dev/lean-native/pull/273), Wave 0 [#274](https://github.com/lfglabs-dev/lean-native/pull/274), Wave Next-1 `Lachesis` PTX weak-memory bridge [#275](https://github.com/lfglabs-dev/lean-native/pull/275), and `v4` program roadmap [#276](https://github.com/lfglabs-dev/lean-native/pull/276)).
 
 | Active Track | Workstream | Reserved Path Globs | Current Scope & Closure Gate |
 | :--- | :---: | :--- | :--- |
@@ -22,9 +22,16 @@ Baseline on `main`: `b0d32bc8` (following Waves T0–T6 [#265](https://github.co
 | **Wave Next-4: Closures (`pap`/`lean_apply`), `lean4lean` & Multi-ISA CFG TV** | `G1`, `G3` | `LeanNative/Semantics/{Wave4ClosureSpecs,MultiIsaReloc}.lean`, `LeanNative/Proofs/Continuity/{ClosureApplyProofs,MultiIsaCFGTV}.lean`, `verification/lean4lean-bridge/**` | First-class partial applications, `lean4lean` kernel/erasure bridge, symbolic relocation + multi-block conditional CFG ELF TV across `X86Machine`, `Arm64`, and `RV32`. |
 | **Wave Next-5: Binary `SPIR-V`, Tensor Tiles & `@[gpu_kernel]` DSL** | `G3` | `LeanNative/SPIRV/**`, `LeanNative/GPU/**`, `verification/spirv-grammar/**`, `scripts/check_spirv_grammar_sync.py` | Khronos `SPIR-V` binary `.spv` codec & SIMT evaluator, exact-int Hopper/CDNA3 tile contracts, lowered-artifact cross-backend `@[gpu_kernel]` execution proofs. |
 | **M1 Foundation: Observatory & Benchmark Lab** | `G4`, `G5` | `observatory/**`, `benchmarks/lab/**` | Reproducible verification observatory (`observatory/collect_observatory.py`) and `N >= 11` interleaved A/A + A/B benchmark laboratory (`benchmarks/lab/run_bench.py`) consuming `registry/schemas/*.schema.json`. |
+| **`G10` Verified Semantic Dataflow & Schedule Synthesis (proposed)** | `G10` | `LeanNative/Dataflow/**`, `LeanNative/Proofs/Dataflow/**`, `LeanNative/Tests/Dataflow*` | Pure Semantic Dataflow IR extraction from unannotated pure kernels, untrusted `Schedule` + `HardwareProfile` checked by kernel-proved `checkScheduleLegal` under `MonoidLaw`/`AssocLaw`/`HomomorphismLaw`, fail-closed sequential `LNIR0` fallback, compiler-owned chunk partitioning, bounded `pthread` pool in `runtime/lean_native_rt.c`, multi-target lowering (`LNIR0`, SIMD, multicore, `@[gpu_kernel]`); `LNIR0.Code` fixed at 13 constructors. See [`ADR-0004`](docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md) and `TASK-G10-001`..`TASK-G10-005`. |
 
 ### Recently Integrated Milestones (`main` @ `b0d32bc8`)
 
+- **Merged after `b0d32bc8` (Waves Next-2..5 + M1)**:
+  - **AMDGPU + `.hsaco` ELF64 TV ([#278](https://github.com/lfglabs-dev/lean-native/pull/278), `44d5b590`)**: `gfx1036` RDNA2 and `gfx942` CDNA3 GPUOpen ISA semantics and pure-kernel `.hsaco` ELF64 translation validation (`TASK-G10-005` reuses this anchor).
+  - **Perceus `.mono <-> .impure` + 8-Byte `<lean/lean.h>` Shims ([#280](https://github.com/lfglabs-dev/lean-native/pull/280), `bcaa0087`)**: `MonoEval` + `PerceusCert` ownership/reuse validator, 8-byte `lean_object` header reconciliation, `SLICE_INSTANCES['heap'] = 'L3'`.
+  - **Closures, `lean4lean` & Multi-ISA CFG TV ([#279](https://github.com/lfglabs-dev/lean-native/pull/279), `dac8937e`)**: `pap`/`lean_apply` proofs, `lean4lean` bridge, symbolic relocation + conditional CFG ELF TV across `X86Machine`/`Arm64`/`RV32`.
+  - **Binary `SPIR-V`, Tensor Tiles & `@[gpu_kernel]` DSL ([#283](https://github.com/lfglabs-dev/lean-native/pull/283), `efa609bd`)**: Khronos `.spv` codec/SIMT evaluator, exact-int tile contracts, lowered-artifact cross-backend `@[gpu_kernel]` execution proofs.
+  - **Observatory ([#281](https://github.com/lfglabs-dev/lean-native/pull/281), `8a2c03d0`), Benchmark Lab ([#282](https://github.com/lfglabs-dev/lean-native/pull/282), `ef79c7bf`), Static Dashboard ([#285](https://github.com/lfglabs-dev/lean-native/pull/285), `dd402024`)**: `observatory/collect_observatory.py`, `benchmarks/lab/run_bench.py`, and `site/build_site.py` merged and passing `--self-test` on `main`.
 - **Zero `bv_decide` & TCB Ratchet ([#265](https://github.com/lfglabs-dev/lean-native/pull/265), `2c4c713a`)**: Eliminated all 16 `bv_decide` axioms (`0 bv_decide` across the repository) and locked monotonic `TRUST_RATCHET` enforcement.
 - **Call-Site ABI Extension Attributes ([#266](https://github.com/lfglabs-dev/lean-native/pull/266), `483cd319`)**: Preserves explicit `zeroext`/`signext` across `LLVMAst` pretty-printing, parsing, roundtrip, and lowering continuity.
 - **Zero-`EmitC` Native Driver ([#267](https://github.com/lfglabs-dev/lean-native/pull/267), `d61b4f76`)**: Standalone `--backend=lnir` executable compilation without `EmitC` C codegen on covered cones.
@@ -43,7 +50,7 @@ Each target below owns a **non-overlapping file footprint** outside in-flight wa
 
 Machine-readable task definitions, semantic contracts, and prioritization metadata live in `registry/tasks/` (see [`docs/OPTIMIZATION_RESEARCH.md`](docs/OPTIMIZATION_RESEARCH.md)).
 
-### Track A — Disjoint Optimizations, Checkers, Benchmarks & Dashboard (Outside `[verify] protected_paths`)
+### Track A: Disjoint Optimizations, Checkers, Benchmarks & Dashboard (Outside `[verify] protected_paths`)
 
 These targets sit outside all 16 `[verify] protected_paths` in [`turbo-lean.toml`](turbo-lean.toml) (note: PRs that add or change Lean `def`/`theorem` signatures still receive a `needs:spec-brief` check from `triage.yml`, so include a concise `### Spec Brief` whenever adding declarations, verify `#print axioms` locally on every new theorem, and register new theorems in `AxiomAudit.lean` via a minimal Track B follow-up or coordinated integration commit):
 
@@ -54,6 +61,7 @@ These targets sit outside all 16 `[verify] protected_paths` in [`turbo-lean.toml
 | **`LN-G3-06`** | `G2`, `G3` | `LeanNative/Certs/F2Simd.lean`, `LeanNative/Proofs/{Passes/F2SimdProofs,SimdLoweringProofs}.lean`, `LeanNative/Tests/{F2SimdKernelTests,Wave2CoreSimdTests}.lean` | Certify concrete 128/256-bit `F2Simd` byte-shuffle / carryless-multiply (`clmul`) kernels against scalar `evalPrimOp` reference (`0 bv_decide`) with permuted-lane mutant refutation. |
 | **`LN-G4-07`** | `G4` | `benchmarks/workloads/AllocRcBench.lean`, `LeanNative/Tests/AllocRcBenchTests.lean` | Add allocation-heavy & Perceus reference-counting stress workloads (tree rebuild vs. in-place reset/reuse, shared-alias fanout, closure map/fold) with deterministic `<work_units> <error_count> <digest_u64>` stdout and `N >= 11` interleaved stock-vs-`lean-native` receipts. |
 | **`LN-G5-08`** | `G5` | `verification/continuity/{hot_cone_coverage,test_hot_cone_coverage}.py` | Report execution-weighted hot-cone verification coverage per workload (`TASK-G5-008`), separating passed executable checks, kernel-checked theorems with discharged premises, external assumptions, and open obligations without summing stage percentages. |
+| **`LN-G10-01`** (`TASK-G10-001`) | `G10` | `LeanNative/Dataflow/**`, `LeanNative/Proofs/Dataflow/**`, `LeanNative/Tests/DataflowExtract*` | Extract a pure **Semantic Dataflow IR** (`LeanNative.Dataflow`) from unannotated pure Lean `Expr` / `MonoCode` / `LNIR0` `jp`-loops before sequentialization and prove `LeanNative.Dataflow.extract_refines : extract code = some df -> OmniEval code a = OmniEval (reify df) a` (`0 sorry`, `0 bv_decide`, `LNIR0.Code` fixed at 13 constructors). Fail-closed `none` on impure or effectful bodies; no schedule is in scope. See [`ADR-0004`](docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md). |
 | **`LN-G6-09`** | `G6` | `site/**` | Static, zero-database HTML/SVG dashboard generator (`python3 site/build_site.py --self-test`, `TASK-G6-009`) consuming `observatory/evidence/verification_observatory.json` *(once M1 `observatory/` merges)*, `benchmarks/lab/results/*.json` *(once M1 `benchmarks/lab/` merges)*, and `registry/**` with explicit revision/environment provenance and visible unverified/unmeasured states. |
 
 #### Queued Behind Active Wave Next-2 (`warn:active-overlap` on `LeanNative/Backend/**`)
@@ -62,7 +70,16 @@ These targets sit outside all 16 `[verify] protected_paths` in [`turbo-lean.toml
 | :--- | :---: | :--- | :--- |
 | **`LN-G8-02`** *(queued: `status = blocked` until Wave Next-2 merges)* | `G2`, `G8` | `LeanNative/Backend/LLVMAst/PP.lean`, `LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean`, `LeanNative/Tests/{PPFusionTests,LLVMAstRoundtrip*}.lean` | Fuse per-instruction string building in `LLVMAst.PP.ppModule` (`PP.lean:430`) into an O(N) accumulator pass in place (or via a proved `@[csimp]` equation with zero `Twins` findings), preserving `ppModule_roundtrip` and identical output text, plus `N >= 11` multi-function module-printing throughput receipt (`>= 2x A/A`). Opens for claim immediately after Wave Next-2 releases `LeanNative/Backend/LLVMAst/**`. |
 
-### Track B — TCB, Composition & Audit Boundary Hardening (`tier:spec-or-tcb-delta`, requires `### Spec Brief`)
+#### Queued Behind `G10` Dataflow Reservation (`LeanNative/Dataflow/**` until `LN-G10-01` lands)
+
+| Target ID | Workstream | Allowed Disjoint Footprint | Deliverable, Dependency & Acceptance Gate |
+| :--- | :---: | :--- | :--- |
+| **`LN-G10-02`** (`TASK-G10-002`, `status = blocked`) | `G10` | `LeanNative/Dataflow/Schedule*.lean`, `LeanNative/Proofs/Dataflow/ScheduleProofs.lean`, `LeanNative/Tests/DataflowSchedule*` | Untrusted `Schedule` + `HardwareProfile` witness checked by kernel-proved `checkScheduleLegal` through `CertifiedGate.withFallback`, with `eval_schedule` and explicit `MonoidLaw`/`AssocLaw`/`HomomorphismLaw` facts; non-associative `UInt64.sub` and `Float.add` (without `ApproxContract`) rejected by mutant-refuted witnesses. |
+| **`LN-G10-03`** (`TASK-G10-003`, `status = blocked`) | `G10` | `runtime/lean_native_rt.c`, `LeanNative/Driver/Parallel*.lean`, `LeanNative/Tests/ParallelPool*`, `docs/VERIFICATION.md` | Compiler-owned chunk partitioning, bounded POSIX `pthread` worker pool that never spawns nested pools, release/acquire result publication, shared-heap exclusion at chunk boundaries, and the documented runtime TCB entry. |
+| **`LN-G10-04`** (`TASK-G10-004`, `status = blocked`) | `G10` | `LeanNative/Dataflow/Lower*.lean`, `LeanNative/Proofs/Dataflow/LowerProofs.lean`, `LeanNative/Tests/DataflowLower*` | Lower one legal schedule to sequential `LNIR0`, multicore CPU dispatch, and portable SIMD via `SimdChoose.chooseLanes`/`SimdChoose.expectedPayoff` and `F2Simd`; `LNIR0.Code` stays at 13 constructors. |
+| **`LN-G10-05`** (`TASK-G10-005`, `status = blocked`) | `G10` | `LeanNative/Dataflow/Gpu*.lean`, `LeanNative/Proofs/Dataflow/GpuProofs.lean`, `LeanNative/Tests/DataflowGpu*` | Select a GPU `@[gpu_kernel]` target only after `checkScheduleLegal` accepts the schedule; reuse merged CUDA/AMDGPU/SPIR-V anchors, require no hand-written `@[gpu_kernel]` map for admitted pure kernels, and emit no GPU artifact on rejection or unprofitability. |
+
+### Track B: TCB, Composition & Audit Boundary Hardening (`tier:spec-or-tcb-delta`, requires `### Spec Brief`)
 
 These targets touch `[verify] protected_paths` in [`turbo-lean.toml`](turbo-lean.toml) intentionally and require a concise `### Spec Brief` (`spec:bug-gap` | `spec:simplify` | `spec:relax-constraint`) plus three-model governance review ([`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)):
 
@@ -85,4 +102,4 @@ These targets touch `[verify] protected_paths` in [`turbo-lean.toml`](turbo-lean
 
 | Target ID | Claimant | Claimed (UTC) | Expires (UTC, +7d) | PR / Branch |
 | :--- | :--- | :--- | :--- | :--- |
-| *(none active)* | — | — | — | Open a PR to claim a disjoint target in Section 2 |
+| *(none active)* | n/a | n/a | n/a | Open a PR to claim a disjoint target in Section 2 |

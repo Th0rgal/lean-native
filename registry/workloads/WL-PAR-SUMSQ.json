@@ -1,0 +1,57 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-PAR-SUMSQ",
+  "name": "Associative integer sum-of-squares parallel reduction",
+  "domain": "numeric",
+  "status": "proposed",
+  "description": "Proposed deterministic reduction workload: a pure Lean `@[noinline]` loop computes the sum of squares of the integers `0 .. n-1` under wrapping `UInt64` arithmetic, exposing a `MonoidLaw UInt64.add` fact so that chunked schedules are legal. Used to measure `W = 1..16` worker scaling, tile-size sensitivity, and the sequential fallback on non-associative or small inputs.",
+  "inputs": {
+    "source": "benchmarks/lab/workloads.json",
+    "generator": "deterministic: n in {1024, 65536, 4194304}, accumulator initially 0, wrapping UInt64",
+    "pinned": false
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 900
+  },
+  "correctness": {
+    "work_units": 4194304,
+    "digest": 0,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "sequential LNIR0 sum-of-squares reference; work_units and digest are recorded when the benchmark source lands"
+  },
+  "hardware_targets": [
+    "x86_64"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest",
+    "compile_time_ms",
+    "peak_rss_bytes"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 3,
+    "rationale": "Proposed canonical fixture for the G10 parallel-reduction schedule space; synthetic and not drawn from downstream code."
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/**",
+      "LeanNative/**",
+      "runtime/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "python3 registry/validate_registry.py --self-test",
+      "python3 -B benchmarks/lab/run_bench.py --help"
+    ]
+  }
+}

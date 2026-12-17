@@ -223,13 +223,13 @@ multithreaded negative-`m_rc` reference counting fall outside these guarantees.
 ## Program Documentation & Specification Cards
 
 - [`ROADMAP.md`](ROADMAP.md) — Live dispatch board, active path reservations, and open contribution targets.
-- [`docs/ROADMAP_V4.md`](docs/ROADMAP_V4.md) — v4 program architecture, workstreams (`G1`–`G9`), transition matrix, and milestones (`M0`–`M5`).
+- [`docs/ROADMAP_V4.md`](docs/ROADMAP_V4.md) — v4 program architecture, workstreams (`G1`–`G10`), transition matrix, and milestones (`M0`–`M5`).
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — IR pipeline, Lake target isolation, extension points, and shared JSON schemas.
 - [`docs/VERIFICATION.md`](docs/VERIFICATION.md) — Semantic contracts, 8-dimension hardware assurance matrix, and coverage denominators.
 - [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) — Reproducible `N >= 11` interleaved A/A + A/B benchmark laboratory methodology.
 - [`docs/OPTIMIZATION_RESEARCH.md`](docs/OPTIMIZATION_RESEARCH.md) — Untrusted optimization discovery, candidate evaluation, and research registry lifecycle.
 - [`docs/AGENT_CONTRIBUTING.md`](docs/AGENT_CONTRIBUTING.md) — Playbook for external contributors and autonomous AI agents.
-- [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md) & [`docs/DECISIONS/`](docs/DECISIONS/) — Three-model independent review policy and Architecture Decision Records.
+- [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md) & [`docs/DECISIONS/`](docs/DECISIONS/) — Three-model independent review policy and Architecture Decision Records. `ADR-0004` records the proposed `G10` verified semantic dataflow, schedule legality gate, and mixed sequential/parallel execution model.
 - [`TRUSTED.md`](TRUSTED.md) & [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Line-locked TCB manifest (`0 bv_decide`, checked by `lean-native lint`) and external bridge walkthrough.
 - [`SPEC_CARDS/README.md`](SPEC_CARDS/README.md) — Human Specification Cards indexing epistemic boundaries (`Proved`, `Mutant-refuted`, `Unchecked / TCB`, `Outside scope`).
 
