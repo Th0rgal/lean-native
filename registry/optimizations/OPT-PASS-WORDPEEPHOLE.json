@@ -1,0 +1,98 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-PASS-WORDPEEPHOLE",
+  "name": "WordPeephole pass (word-fact algebraic rewrites + power-of-2 strength reduction)",
+  "category": "transform_pass",
+  "status": "landed",
+  "summary": "Tracks `WordFact` facts (`constWord`, `xorPair`, `bitNot`, `arithNeg`) and rewrites scalar word operations: `x + 0 -> copy x`, `(x ^^^ y) ^^^ y -> copy x`, cancellation and power-of-2 strength reduction, sequentially per block.",
+  "source": {
+    "files": [
+      "LeanNative/Transform/WordPeephole.lean",
+      "LeanNative/Transform/Pipeline.lean"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "WordPeephole.runModule",
+        "file": "LeanNative/Transform/WordPeephole.lean",
+        "line": 326
+      },
+      {
+        "symbol": "rewriteOp",
+        "file": "LeanNative/Transform/WordPeephole.lean",
+        "line": 91
+      },
+      {
+        "symbol": "defaultPasses",
+        "file": "LeanNative/Transform/Pipeline.lean",
+        "line": 50
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "LeanNative/Proofs/Passes/WordPeepholePass.lean",
+      "LeanNative/Proofs/Passes/WordPeepholeSim.lean",
+      "LeanNative/Proofs/Passes/WordPeepholePow2.lean",
+      "LeanNative/Proofs/Passes/WordPeepholeRules.lean",
+      "LeanNative/Proofs/Passes/WordPeepholeRules2.lean",
+      "LeanNative/Proofs/Passes/WordPeepholeShift.lean",
+      "LeanNative/Proofs/Passes/WordPeepholeFacts.lean",
+      "LeanNative/Proofs/Passes/WordPeepholeSimJP.lean",
+      "LeanNative/Proofs/Passes/WordPeepholeSimEnv.lean"
+    ],
+    "main_theorem": "LeanNative.Proofs.Passes.WordPeepholePass.wordPeephole_passSound",
+    "theorem_file": "LeanNative/Proofs/Passes/WordPeepholePass.lean",
+    "theorem_line": 38,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "Pass 4 of defaultPasses. `wordPeephole_passSound_witness` witnesses satisfiability; `wordPeephole_not_passSound_unnormalized` proves soundness fails without the oracle normalization hypothesis `ExtNorm`. Fuel monotonicity `peepholeOpt_mono` bounds rewrite steps."
+  },
+  "verification_level": {
+    "pass_soundness": "pass_sound",
+    "continuity_level": "not_applicable",
+    "scope": "Whole-module simulation against the normalized-oracle `ExtOracle`; rules about `x ^^^ y ^^^ y`, add-zero and power-of-two strength reduction are simulated with per-step invariants over join points."
+  },
+  "trusted_base_delta": {
+    "kind": "zero",
+    "description": "Pure LNIR0-to-LNIR0 transform; the oracle-normalization hypothesis is the same assumption used by the other default passes."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Cancelling xor/zero chains and replacing constant power-of-two multiply/divide with shifts removes scalar instructions in numeric and hashing loops.",
+    "confidence_0_1": 0.5,
+    "basis": "Rules are canonical peephole identities; no isolated measurement for this pass in the repository."
+  },
+  "measured_results": {
+    "measured": false,
+    "records": [],
+    "note": "Not measured in isolation; Wave 3 receipts measure source-level `@[csimp]` replacements."
+  },
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-HASH-XXH64",
+    "WL-UI-SDF",
+    "WL-CRYPTO-SIPROUND"
+  ],
+  "related_tasks": [
+    "TASK-G2-003"
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/Transform/WordPeephole.lean",
+      "LeanNative/Proofs/Passes/WordPeephole*.lean",
+      "LeanNative/Proofs/Passes/WordClamp.lean"
+    ]
+  },
+  "fallback": "`rewriteOp` returns the original operation when no fact applies; the pass is a total function and has no fallback branch.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Transform.WordPeephole",
+      "lake env lean LeanNative/Proofs/Passes/WordPeepholePass.lean"
+    ]
+  }
+}

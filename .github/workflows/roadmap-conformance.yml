@@ -7,6 +7,8 @@ on:
     branches: [ main ]
     paths:
       - .github/workflows/roadmap-conformance.yml
+      - ROADMAP.md
+      - registry/**
       - scripts/check_*_sync.py
       - runtime/**
       - verification/**
@@ -40,6 +42,7 @@ jobs:
       - name: Checkout lean-native
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Verify RuntimeAbi, lean-mlir, LNSym, and sail-riscv bridge synchronization & pins
@@ -55,5 +58,7 @@ jobs:
           python3 scripts/check_sail_riscv_bridge_sync.py
           python3 scripts/check_lachesis_bridge_sync.py --self-test
           python3 scripts/check_lachesis_bridge_sync.py
+          python3 registry/validate_registry.py --self-test
+          python3 registry/validate_registry.py --check-index
           python3 -B verification/continuity/test_report.py
           python3 -B verification/continuity/report.py --require-l3 >/dev/null

@@ -1,0 +1,66 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G8-001",
+  "title": "DagLand producer: algebraic and bitwise rules on i64 cones",
+  "status": "open",
+  "goal": "Extend the built-in untrusted DAG producer beyond the current eight rules (`cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`, `shift_mask_elim`, `band_lowmask`) with new algebraic/bitwise i64 rewrite rules, each landed only through `DagLand.landDagModule_refinesOn` with a `CtxFact` discharge and a refusing mutant.",
+  "contract": {
+    "statement": "For every landed sub-cone C -> C', `landDagModule_refinesOn` holds under the RefinesOn precondition and the CtxFact context, and uncovered/oversized candidates are returned unchanged (`landDagModule_none`, `landDagModule_not_admitted` stays true: sub-cone landing is RefinesOn only, not whole-module admission).",
+    "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [
+    "OPT-DAG-LAND"
+  ],
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-UI-SDF"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 4,
+    "workload_frequency_1_5": 4,
+    "verification_tractability_1_5": 4,
+    "implementation_simplicity_1_5": 3,
+    "maintenance_low_burden_1_5": 3,
+    "confidence_0_1": 0.6,
+    "priority_score": 2.16
+  },
+  "allowed_paths": [
+    "LeanNative/Transform/CongruenceDag.lean",
+    "LeanNative/Transform/DagLand.lean",
+    "LeanNative/Transform/DagEmbed.lean",
+    "LeanNative/Proofs/Passes/CongruenceDagProofs.lean",
+    "LeanNative/Proofs/Passes/DagLandProofs.lean",
+    "LeanNative/Tests/Wave4DagOptTests.lean",
+    "LeanNative/Tests/DagLand*.lean"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**",
+    "LeanNative/Semantics/**",
+    "LeanNative/Backend/LLVMAst/Parse.lean"
+  ],
+  "rejection_tests": [
+    "a candidate that does not satisfy the new rule's side condition is refused (mutant unsound rewrite)",
+    "a cone whose rewrite leaves i64 width assumptions is rejected by CtxFact discharge",
+    "a witness above maxWitnessSize is rejected by evalGate"
+  ],
+  "fallback": "unoptimized LNIR0 cone (landDagModule returns none / unchanged)",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Transform.DagLand LeanNative.Proofs.Passes.DagLandProofs",
+      "python3 registry/validate_registry.py --self-test"
+    ]
+  },
+  "independent_consumer_check": "a second consumer runs `optimize` on WL-NUM-HOTPOLY with the new producer and confirms the landed cone output equals the reference cone output (digest match) and the pipeline compiles unchanged LNIR0 for a non-matching module",
+  "acceptance": {
+    "criteria": [
+      "theorems live in DagLandProofs and depend only on [propext, Classical.choice, Quot.sound] with 0 sorry/native_decide",
+      "a refusing mutant test exists for each new rule",
+      "No AxiomAudit or TRUSTED.md delta"
+    ],
+    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+  }
+}

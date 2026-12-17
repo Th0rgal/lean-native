@@ -16,7 +16,7 @@ flowchart LR
 
     subgraph Core["lean-native Core (LeanNative)"]
         Ingest["LCNFIngest + IngestCert"]
-        LNIR["LNIR0 (12-Constructor ANF IR)"]
+        LNIR["LNIR0 (13-Constructor ANF IR)"]
         Passes["Verified Passes & Gates\nInlineCases · UnboxScalarTuple\nPerceusReuse · WordPeephole\nAiPcc · CongruenceDag / DagLand"]
         Ingest --> LNIR --> Passes
     end
@@ -49,22 +49,22 @@ flowchart LR
 
 | Lake Target | Default | Namespace Roots | Architectural Role |
 | :--- | :---: | :--- | :--- |
-| `LeanNative` & `lean-native` | **Yes** | `LeanNative.{IR,Transform,Analysis,Certs,Backend,Lint,Driver,Spec}` | Production CPU compiler core, pass pipeline, `<1 ms` `FastCheck`, `CertifiedGate`, `--backend=lnir\|hybrid\|lake-llvm` driver, offline `optimize` driver, and TCB linter. |
-| `LeanNativeProofs` | Opt-in | `LeanNative.{Semantics,Proofs}` | Big-step `OmniEval`, `LCNFEval`, `ValTree` `RefinesOn`, `lnir_wp`, `CutpointSim`, pass/lowering/ABI/ELF proofs, two-sided mutant refutations, and `#verify_lean_native_axioms`. |
+| `LeanNative` & `lean-native` | **Yes** | `LeanNative.{IR,Transform,Backend,Lint,Driver,Spec}` | Production CPU compiler core (`lakefile.lean:16-27`), pass pipeline, `<1 ms` `FastCheck`, `CertifiedGate`, `--backend=lnir\|hybrid\|lake-llvm` driver, offline `optimize` driver, and TCB linter. *(Pure-Lean checker modules under `LeanNative.{Analysis,Certs}` live in the repo tree outside the default `LeanNative` library globs until wired into `Transform`/`Driver`, and are built/audited via `LeanNativeProofs` and `LeanNativeTests`.)* |
+| `LeanNativeProofs` | Opt-in | `LeanNative.{Semantics,Proofs}` (+ `Analysis`, `Certs`) | Big-step `OmniEval`, `LCNFEval`, `ValTree` `RefinesOn`, `lnir_wp`, `CutpointSim`, `AiPcc`/`F2Simd` soundness, pass/lowering/ABI/ELF proofs, two-sided mutant refutations, and `#verify_lean_native_axioms`. |
 | `LeanNativeTests` | Opt-in | `LeanNative.Tests` | Compile-time `SpecLock` checks, differential vectors, CLI policy tests, fail-closed guard mutation fixtures, and `AxiomCone` probes. |
-| `LeanNativeCUDA` | Opt-in | `LeanNative.CUDA` | NVIDIA PTX 8.0 syntax, CTA/SIMT evaluator, map lowering, and `Lachesis` weak-memory safety bridge. |
-| `LeanNativeAMDGPU` | Opt-in | `LeanNative.AMDGPU` | AMD `GPUOpen` RDNA2/CDNA3 ISA semantics and `.hsaco` ELF64 translation validator *(Wave Next-2)*. |
+| `LeanNativeCUDA` | Opt-in | `LeanNative.CUDA` | NVIDIA PTX 8.0 syntax, CTA/SIMT evaluator, map lowering, and `Lachesis` 2-lane CTA barrier-safety bridge (`verification/lachesis-bridge/`). |
 | `LeanNativeMetal` | Opt-in | `LeanNative.Metal` | Apple Metal 3.0 AST, SIMT evaluator, and kernel lowering proofs. |
-| `LeanNativeSPIRV` / `LeanNativeGPU` | Opt-in | `LeanNative.{SPIRV,GPU}` | Khronos binary `.spv` encoder/decoder/evaluator and unified `@[gpu_kernel]` multi-vendor lowering *(Wave Next-5)*. |
 | `LeanNativeTPU` | Opt-in | `LeanNative.TPU` | OpenXLA StableHLO tensor IR, reference evaluator, and algebraic rewrite proofs. |
 | `LeanNativeEmbedded` | Opt-in | `LeanNative.Embedded` | Freestanding 32-bit MCU profiles (`thumbv6m`, `thumbv8m.main`, `riscv32imac`). |
+| `LeanNativeAMDGPU` *(in flight: Wave Next-2)* | Planned opt-in | `LeanNative.AMDGPU` | AMD `GPUOpen` RDNA2/CDNA3 ISA semantics and `.hsaco` ELF64 translation validator. |
+| `LeanNativeSPIRV` / `LeanNativeGPU` *(in flight: Wave Next-5)* | Planned opt-in | `LeanNative.{SPIRV,GPU}` | Khronos binary `.spv` encoder/decoder/evaluator and unified `@[gpu_kernel]` multi-vendor lowering. |
 
 ---
 
 ## 3. Intermediate Representations & Key Invariants
 
 ### 3.1 `LNIR0` (`LeanNative/IR/LNIR0.lean`)
-`LNIR0` is kept deliberately fixed at **12 constructors** (`ret`, `letLit`, `letOp`, `proj`, `alloc`, `reuse`, `rcInc`, `rcDec`, `call`, `cases`, `jp`/`jmp`, `guard`):
+`LNIR0.Code` is kept deliberately fixed at **13 constructors** (`letLit`, `letOp`, `alloc`, `reuse`, `rcInc`, `rcDec`, `call`, `cases`, `jp`, `jmp`, `guard`, `ret`, `unreachable`; object and scalar projections `projObj`/`projScalar` are `PrimOp` operations inside `letOp`):
 - **A-Normal Form (ANF)**: Every sub-expression is explicitly `let`-bound to an SSA-like `VarId`; operands are variables, never nested trees.
 - **Explicit Perceus Reference Counting**: Heap objects (`HeapObj`) carry explicit single-threaded positive reference counts (`rc >= 1`) in `OmniEval`, enabling verified in-place `reset`/`reuse` and borrow cancellation without C/Rust pointer-provenance complexity.
 - **Zero-Rollback `guard cond fast fallback`**: Speculative fast paths execute `fast` when `cond` holds and fall back cleanly to `fallback` otherwise, enabling `AiPcc` and `DagLand` specializations via `RefinesOn.guard_intro`.
@@ -99,11 +99,11 @@ To prevent parallel contributors and tools from inventing incompatible JSON form
 
 | Schema ID | File | Producer | Primary Consumers |
 | :--- | :--- | :--- | :--- |
-| `lean-native.optimization.v1` | `registry/schemas/optimization.schema.json` | Pass/cert authors (`registry/optimizations/`) | `validate_registry.py`, `observatory/`, `site/` |
-| `lean-native.workload.v1` | `registry/schemas/workload.schema.json` | Benchmark maintainers (`registry/workloads/`) | `benchmarks/lab/run_bench.py`, `site/` |
-| `lean-native.benchmark_result.v1` | `registry/schemas/benchmark_result.schema.json` | `benchmarks/lab/run_bench.py` | Governance review, `registry/candidates/`, `site/` |
-| `lean-native.verification_coverage.v1` | `registry/schemas/verification_coverage.schema.json` | `observatory/collect_observatory.py` | `observatory/REPORT.md`, `site/`, CI regression checks |
-| `lean-native.research_task.v1` | `registry/schemas/research_task.schema.json` | Maintainers & discovery scouts (`registry/tasks/`) | Independent contributors & autonomous agents (`G7`/`G8`) |
-| `lean-native.candidate_record.v1` | `registry/schemas/candidate_record.schema.json` | Evaluation & governance pipeline (`registry/candidates/`) | Promotion audit trail, `site/` |
+| `lean-native.optimization.v1` | `registry/schemas/optimization.schema.json` | Pass/cert authors (`registry/optimizations/`) | `validate_registry.py`, `observatory/` *(M1)*, `site/` *(M3)* |
+| `lean-native.workload.v1` | `registry/schemas/workload.schema.json` | Benchmark maintainers (`registry/workloads/`) | `validate_registry.py`, `benchmarks/lab/run_bench.py` *(M1)*, `site/` *(M3)* |
+| `lean-native.benchmark_result.v1` | `registry/schemas/benchmark_result.schema.json` | `Wave3Dogfood` receipts & `benchmarks/lab/run_bench.py` *(M1)* | `validate_registry.py`, governance review, `registry/candidates/`, `site/` *(M3)* |
+| `lean-native.verification_coverage.v1` | `registry/schemas/verification_coverage.schema.json` | `verification/continuity/report.py` & `observatory/collect_observatory.py` *(M1)* | `validate_registry.py`, `observatory/REPORT.md` *(M1)*, `site/` *(M3)* |
+| `lean-native.research_task.v1` | `registry/schemas/research_task.schema.json` | Maintainers & discovery scouts (`registry/tasks/`) | `validate_registry.py`, independent contributors & autonomous agents (`G7`/`G8`) |
+| `lean-native.candidate_record.v1` | `registry/schemas/candidate_record.schema.json` | Evaluation & governance pipeline (`registry/candidates/`) | `validate_registry.py`, promotion audit trail, `site/` *(M3)* |
 
-Coordinated schema changes must bump `schema_version` or preserve backward compatibility across at least one real producer and one real consumer, and pass `python3 registry/validate_registry.py --self-test`.
+Coordinated schema changes must bump the version suffix in the top-level `"schema"` field (for example `"lean-native.research_task.v2"`) or preserve backward compatibility across at least one real producer and one real consumer (each record keyed by top-level `"id"`), and pass `python3 registry/validate_registry.py --self-test`.

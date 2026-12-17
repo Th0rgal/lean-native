@@ -1,0 +1,56 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-CRYPTO-SIPROUND",
+  "name": "SipHash SipRound slice (C2CryptoSipHash)",
+  "domain": "crypto",
+  "status": "proposed",
+  "description": "Pinned SipRound/SipHash fixtures from `verification/c2-lake-packages/C2CryptoSipHash` (`sipRoundV0`, `sipRoundV1`, `sipCompressWord`, `c2_siphash24_word`, `c2_chacha_quarter_mix` with fixed SIP/chacha IV constants). Scalar `sipRoundV1` has unconditional end-to-end `Lean.Expr -> LNIR0 -> LLVMAst -> x86-64` ELF byte continuity (universal 2^128 pairs and fixed vectors (1,2) -> 15032795139, (2^64-1,1) -> 1073750016), whereas boxed `l_sipRoundV1___boxed` (`sipRoundV1Boxed_emitted_llvm_bytemem_correct`) is currently conditional on `ObjShims oracle` (`SLICE_INSTANCES['heap'] = 'L2'` until Wave Next-3 lands). This workload proposes an alternating A/B timing harness over the SipRound loops; digest semantics follow the continuity slice vectors.",
+  "inputs": {
+    "source": "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean",
+    "generator": "deterministic inputs with SIP IV 0x0706050403020100 / 0x0F0E0D0C0B0A0908 and chacha IVs 0x61707865 / 0x3320646E; fixed-vector digest suite from verification/continuity/README.md",
+    "pinned": true,
+    "pinned_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d"
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 900
+  },
+  "correctness": {
+    "work_units": 1,
+    "digest": 0,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "sipRoundV1 / sipCompressWord scalar Lean definitions"
+  },
+  "hardware_targets": [
+    "x86_64",
+    "mcu_riscv32"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest",
+    "compile_time_ms"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 3,
+    "rationale": "SipHash is a common non-cryptographic hash in runtimes; frequency is moderate and the workload harness is not yet written."
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "verification/c2-lake-packages/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lake env lean verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean"
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G5-008",
+  "title": "Execution-weighted hot-cone coverage reporting",
+  "status": "open",
+  "goal": "Compute and report coverage as an execution-weighted hot-cone metric rather than a static theorem count: for each workload, list declaration identities, the denominator of hot cones, whether each passed an executable check, a kernel-checked theorem with discharged premises, an external assumption, or is an open obligation, with whole-module closure and hot-path weights reported separately.",
+  "contract": {
+    "statement": "For every listed workload a report pins source revision, workload and declaration identities; never adds stage percentages to estimate composition; distinguishes passed executable check, kernel-checked theorem, external assumption and open obligation per hot cone.",
+    "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "contract_ceiling": "L1"
+  },
+  "target_optimizations": [
+    "OPT-AIPCC-GUARD",
+    "OPT-DAG-LAND"
+  ],
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-HASH-XXH64",
+    "WL-CODEC-JSONTAPE",
+    "WL-UI-SDF",
+    "WL-CRYPTO-SIPROUND"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 3,
+    "workload_frequency_1_5": 5,
+    "verification_tractability_1_5": 3,
+    "implementation_simplicity_1_5": 4,
+    "maintenance_low_burden_1_5": 3,
+    "confidence_0_1": 0.5,
+    "priority_score": 1.8
+  },
+  "allowed_paths": [
+    "verification/continuity/hot_cone_coverage.py",
+    "verification/continuity/test_hot_cone_coverage.py"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "benchmarks/**",
+    "observatory/**",
+    "scripts/**",
+    ".github/**",
+    "LeanNative/Semantics/**",
+    "LeanNative/Backend/LLVMAst/Parse.lean"
+  ],
+  "rejection_tests": [
+    "a report that sums stage percentages into a composition percentage is rejected",
+    "a hot cone with no evidence class is rejected",
+    "stale source revision or workload identity is rejected"
+  ],
+  "fallback": "reports only whole-module closure and the existing continuity proof_gap_ledger levels without hot-path weights",
+  "reproduction": {
+    "commands": [
+      "python3 -B verification/continuity/report.py --require-l3",
+      "python3 registry/validate_registry.py"
+    ]
+  },
+  "independent_consumer_check": "a consumer cross-checks the report's theorem identities against AxiomAudit and the continuity report's proof_gap_ledger, and verifies hot-cone weights sum to 1 per workload",
+  "acceptance": {
+    "criteria": [
+      "report schema committed with revision/UUID-free identities",
+      "every hot cone classified into one of the four evidence classes",
+      "no stage-percentage composition estimates"
+    ],
+    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+  }
+}

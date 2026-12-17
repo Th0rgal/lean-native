@@ -50,17 +50,17 @@ flowchart LR
 
 ## 3. Transparent Task Prioritization Model (`G9`)
 
-Every task in `registry/tasks/*.json` (`lean-native.research_task.v1`) separates **unverified hypotheses** (`hypothesis_expected_impact`) from **measured results** (`measured_results`) and computes a deterministic priority score:
+Every optimization (`registry/optimizations/*.json`, `lean-native.optimization.v1`) and candidate (`registry/candidates/*.json`, `lean-native.candidate_record.v1`) separates **unverified hypotheses** (`expected_impact_hypothesis` / `hypothesis_expected_impact`) from **measured results** (`measured_results` referencing `BENCH-*` receipts), while every research task (`registry/tasks/*.json`, `lean-native.research_task.v1`) records only pre-implementation `priority_model` factors (never embedding unverified speedup claims as measurements) and computes a deterministic priority score pinned by `registry/validate_registry.py`:
 
-$$\text{priority\_score} = \text{round}\!\left(\text{confidence} \times \left(3 \cdot P + 2 \cdot F + 2 \cdot V + 1.5 \cdot S + 1.5 \cdot M\right),\, 2\right)$$
+$$\text{priority\_score} = \text{confidence\_0\_1} \times \frac{P + F + V + S + M}{5}$$
 
-where each factor is scored on an explicit `1..5` scale:
+where each factor is scored on an explicit integer `1..5` scale:
 - $P$ (`measured_potential_1_5`): bottleneck share or upper-bound speedup from profiling / IR inspection.
 - $F$ (`workload_frequency_1_5`): how broadly the pattern recurs across real Lean workloads.
 - $V$ (`verification_tractability_1_5`): availability of an existing pure-kernel proof or certificate mechanism (`5` = plugs directly into `CongruenceDag` / `@eq` / `WordPeephole`).
 - $S$ (`implementation_simplicity_1_5`): inverse LOC / architectural surface (`5` = `< 150` LOC in 1–2 disjoint files).
 - $M$ (`maintenance_low_burden_1_5`): long-term maintenance cost (`5` = zero new IR constructors, zero TCB delta).
-- $\text{confidence} \in [0.0, 1.0]$: empirical grounding of the bottleneck (`>= 0.8` when backed by a measured baseline profile; `<= 0.5` for unprofiled hypotheses).
+- $\text{confidence\_0\_1} \in (0.0, 1.0]$: empirical grounding of the bottleneck (`>= 0.8` when backed by a measured baseline profile; `<= 0.5` for unprofiled hypotheses; `0` is rejected so every task records explicit rationale).
 
 ---
 

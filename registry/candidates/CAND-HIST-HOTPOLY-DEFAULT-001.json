@@ -1,0 +1,68 @@
+{
+  "schema": "lean-native.candidate_record.v1",
+  "id": "CAND-HIST-HOTPOLY-DEFAULT-001",
+  "name": "HotPoly default-pipeline cone candidate (rejected, retained)",
+  "status": "rejected_retained",
+  "workload": "WL-NUM-HOTPOLY",
+  "optimizations": [
+    "OPT-PASS-INLINECASES",
+    "OPT-PASS-UNBOXTUPLE",
+    "OPT-PASS-PERCEUSREUSE",
+    "OPT-PASS-WORDPEEPHOLE"
+  ],
+  "provenance": {
+    "source_repository": "Th0rgal/lean-native",
+    "base_commit": "95f5ca9608d0d9904e58d7c761e6820519228bcc",
+    "pr": null,
+    "evidence": [
+      "benchmarks/HotPolyBenchmark.lean",
+      "LeanNative/Driver/Optimize.lean"
+    ],
+    "kernel": "hotCone / hotStep",
+    "target": "HotPolyBenchmark"
+  },
+  "candidate_contract": {
+    "statement": "Default four-pass LNIR0 pipeline (InlineCases, UnboxScalarTuple, PerceusReuse, WordPeephole) applied to the HotPolyBenchmark hotCone cone reaches proof/certificate emission only with a passing benchmarkGate at N >= 11; with gate_passed = false the cone falls back to the unoptimized LNIR0 cone.",
+    "proofs": [
+      "LeanNative.Proofs.Passes.PipelineRefines.optimizeModule_refines",
+      "LeanNative.Proofs.Passes.WordPeepholePass.wordPeephole_passSound",
+      "LeanNative.Proofs.Passes.UnboxSim.unbox_passSound",
+      "LeanNative.Proofs.Passes.InlOwn.inlineCases_modRefines_rcFree",
+      "LeanNative.Proofs.Passes.PerceusSim.perceus_modRefines_of_fusionFree"
+    ],
+    "replacement": "optimizeModuleCore output cone (four default passes)",
+    "reference": "unoptimized LNIR0 hotCone cone"
+  },
+  "hypothesis_expected_impact": {
+    "statement": "Inlining hotStep, unboxing its scalar tuple, fusing dec/alloc into reuse and peephole-rewriting `* 8 -> <<< 3`, `+ 0`, and double XOR should speed up hotCone by roughly 2x.",
+    "confidence_0_1": 0.5,
+    "basis": "Synthetic fixture pastes the four shapes the default passes target; no prior measurement."
+  },
+  "measured_results": {
+    "measured": false,
+    "benchmark_results": [],
+    "note": "No measured A/B result exists for this candidate: the default-pipeline cone was never promoted, and the only recorded evidence is the fixture source and benchmarkGate definition. Any speedup number remains in hypothesis_expected_impact and is not a measurement."
+  },
+  "decisions": [
+    {
+      "date": "2026-12-10",
+      "decision": "retain",
+      "reason": "Administrative baseline retention (`measured: false`): no passing A/B receipt meeting benchmarkGate (`N >= 11` interleaved, `error_count = 0`, matching `work_units`/`digest`, `ab_gain_permille >= 2 * aa_spread_permille`) was committed for the unextended default pipeline on HotPoly; retained as negative baseline motivating `TASK-G8-001`.",
+      "evidence": "benchmarks/HotPolyBenchmark.lean; LeanNative/Driver/Optimize.lean benchmarkGate"
+    }
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/HotPolyBenchmark.lean",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/hotpoly --runs 11"
+    ]
+  }
+}

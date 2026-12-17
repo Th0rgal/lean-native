@@ -9,7 +9,9 @@ This document defines what `lean-native` proves in the Lean 4 (`v4.36.0`) kernel
 Every theorem counted toward `lean-native` verification must satisfy:
 
 1. **Pure Lean 4.36.0 Kernel Axioms Only**:
-   `#verify_lean_native_axioms` in [`LeanNative/Proofs/AxiomAudit.lean`](../LeanNative/Proofs/AxiomAudit.lean) walks both `Lean.collectAxioms` and a direct `ConstantInfo` DAG audit (`AxiomCone.auditCone`, catching `.opaqueInfo`, `isPartial`, and `isUnsafe`) to enforce that every registered theorem in `pureKernelTheorems` depends **only** on Lean's three standard logical axioms (`propext`, `Classical.choice`, `Quot.sound`).
+   - **Main compiler & proof audit**: `#verify_lean_native_axioms` in [`LeanNative/Proofs/AxiomAudit.lean`](../LeanNative/Proofs/AxiomAudit.lean) walks both `Lean.collectAxioms` and a direct `ConstantInfo` DAG audit (`AxiomCone.auditCone`, catching `.opaqueInfo`, `isPartial`, and `isUnsafe`) to enforce that every registered theorem in `pureKernelTheorems` depends **only** on Lean's three standard logical axioms (`propext`, `Classical.choice`, `Quot.sound`).
+   - **Standalone external bridges**: External pin packages under `verification/{lean-mlir,lnsym,sail-riscv,lachesis}-bridge/` define their own `#verify_*_bridge_axioms` pure-kernel checks (pinned to their upstream Lean toolchains, e.g. `v4.35.0` for `lachesis-bridge`), while Python drift/token/pin gates (`scripts/check_*_bridge_sync.py`) run in `.github/workflows/roadmap-conformance.yml` (blocking on matching paths) and `tier1-bridges` (advisory on unrelated PRs) so upstream research packages never enter the default `LeanNative` build DAG.
+   - **Negative test isolation**: Deliberate negative probes (such as `coneProbeAxiom` in `LeanNative/Tests/AxiomConeTests.lean`) live exclusively in `LeanNativeTests`, line-locked in [`TRUSTED.md`](../TRUSTED.md) and isolated from `LeanNative` and `LeanNativeProofs` by `TrustedGate` target layering.
 2. **Zero Compiler-Trust Shortcuts**:
    `0 sorry`, `0 admit`, `0 sorryAx`, `0 native_decide` (`0 ofReduceBool`), `0 Lean.trustCompiler`, `0 bv_decide`, and `0` custom `axiom` declarations in core, semantics, and proofs (enforced by `./.lake/build/bin/lean-native lint` and `verification/continuity/report.py`).
 3. **Two-Sided Non-Vacuity & Anti-Reward-Hacking**:
@@ -28,19 +30,19 @@ Every theorem counted toward `lean-native` verification must satisfy:
 | **Stage 1: Kernel `Lean.Expr`** | `ExprDenote` (`ExprToLCNFContinuity.lean`), `lean4lean` bridge *(Wave Next-4)* | Fuel-bounded denotational evaluation of first-order kernel expressions + compile-time `Elab.process` lock against `LCNFIngest` output. | `sipRoundV1_kernel_expr_to_x86_bytes_end_to_end` (+ 10 negative expression/instance mutants). |
 | **Stage 2: Pure & Impure `LCNF`** | `MonoEval` + `PerceusCert` *(Wave Next-3)*, `LCNFEval` (`LeanNative/Semantics/LCNFEval.lean`) | Operational evaluation of `.mono` value trees and `.impure` explicit-RC `LCNF`, validated by `IngestCert.validateDecl`. | `ingest_validated_unique`, `ingest_sound_final`, `lcnf_pipeline_emit_llvm_sim_fn`. |
 | **Stage 3: `LNIR0` & Passes** | `OmniEval` (~110 LOC) & `ValTree` `RefinesOn` | Big-step omni-semantics: if source terminates under `OmniEval` for postcondition `Q`, optimized code produces an observationally related result satisfying `Q` (under `pipeOwnAdm` & oracle laws). | `optimizeModule_modRefinesOn_own`, `landDagModule_refinesOn`, `AiPccJoinProofs`. |
-| **Stage 4: `LLVMAst` Lowering & Emission** | `LLVMAst.Eval` (`execFn`, `ByteMem`, `HeapMemS`), `PP`/`Parse` | Simulation from `LNIR0` `OmniEval` to `LLVMAst.execFn` over parsed `.lnir.ll` text, including `zeroext`/`signext` attributes and parsed `<lean/lean.h>` runtime shim IR. | `pipeline_emit_llvm_sim_fn`, `ppModule_roundtrip`, `pipeline_lower_sim_fn_obj_calls_mem`, `sipRoundV1Boxed_emitted_llvm_bytemem_correct`. |
-| **Stage 5: Target ISA & GPU Semantics** | `X86Machine`, `Arm64` (`LNSym`), `RV32` (`Official Sail`), `CUDA.Eval` + `Lachesis`, `AMDGCNMachine`, `Metal.Eval`, `SPIRV.Eval` | Translation validation & bisimulation from `LLVMAst` / GPU ASTs to decoded machine/ELF/`.spv` execution and weak-memory race freedom. | `x86_sipRoundV1_llvm_to_elf_bytes_correct`, `RV32EmitSailBridge`, `LachesisBridge` (`exchange_safe`, `exchange_serial`, `drop_unsafe`). |
+| **Stage 4: `LLVMAst` Lowering & Emission** | `LLVMAst.Eval` (`execFn`, `ByteMem`, `HeapMemS`), `PP`/`Parse` | Simulation from `LNIR0` `OmniEval` to `LLVMAst.execFn` over parsed `.lnir.ll` text, including `zeroext`/`signext` attributes and parsed `<lean/lean.h>` core runtime shim IR (`sipRoundV1Boxed` currently conditional on `ObjShims oracle` at `L2`; full `parseModule coreRuntimeShimsLL` discharge to `L3` in Wave Next-3). | `pipeline_emit_llvm_sim_fn`, `ppModule_roundtrip`, `pipeline_lower_sim_fn_obj_calls_mem`, `sipRoundV1Boxed_emitted_llvm_bytemem_correct`. |
+| **Stage 5: Target ISA & GPU Semantics** | `X86Machine`, `Arm64` (`LNSym`), `RV32` (`Official Sail`), `CUDA.Eval` + `Lachesis` (2-lane CTA `Exchange`/`DropBar` + `drf_cta_serial_equivalence`), `AMDGCNMachine` *(Wave Next-2)*, `Metal.Eval`, `SPIRV.Eval` *(Wave Next-5)* | Translation validation & bisimulation from `LLVMAst` / GPU ASTs to decoded machine/ELF/`.spv` execution and CTA barrier-safety models. | `x86_sipRoundV1_llvm_to_elf_bytes_correct`, `RV32EmitSailBridge`, `LachesisBridge` (`exchange_safe`, `exchange_serial`, `drop_unsafe`). |
 
 ### Important Scope Boundaries (Never Implicit)
 - **Partial-correctness direction**: `OmniEval`-to-`execFn` theorems guarantee that *terminating, non-stuck* source runs satisfy the target postcondition given sufficient fuel; they do **not** claim divergence equivalence on infinite loops.
 - **Single-threaded RC domain**: `OmniEval` and `HeapMemS` model single-threaded positive reference counts (`m_rc >= 1`), not concurrent negative `m_rc < 0` atomic transitions.
-- **Premise transparency**: Conditional theorems (`pipeEmitFnOK`, `HInv`, `HeapMemS`, `ExtOwnSig`, `DRF`) are always reported with their explicit hypotheses; only concrete workload instantiations that discharge every premise count toward **composed workload coverage**.
+- **Premise transparency**: Conditional theorems (`pipeEmitFnOK`, `HInv`, `HeapMemS`, `ObjShims`, `ExtOwnSig`, `DRF`) are always reported with their explicit hypotheses; only concrete workload instantiations that discharge every premise count toward **composed workload coverage**.
 
 ---
 
 ## 3. Target Hardware Assurance Matrix (`G3`)
 
-For every target backend, `observatory/collect_observatory.py` tracks **eight distinct assurance dimensions** — simulator pass or instruction-subset membership is never conflated with verified hardware execution:
+For every target backend, `observatory/collect_observatory.py` *(active `M1` Observatory track in `ROADMAP.md` Section 1)* and `registry/coverage/` track **eight distinct assurance dimensions** — simulator pass or instruction-subset membership is never conflated with verified hardware execution:
 
 1. **Implemented lowering**: AST/code emission exists in `LeanNative*`.
 2. **Successful compilation**: External assembler/compiler (`clang`, `ptxas`, `metal`, etc.) accepts emitted output.
@@ -60,11 +62,11 @@ For every target backend, `observatory/collect_observatory.py` tracks **eight di
 1. **Declaration Eligibility Census (`declaration_census`)**:
    Fraction of declarations in a pinned corpus (e.g., `lean-sys`, `lean-ui`, `SipRound`) accepted by `LCNFIngest` / `backend-plan`. *Measures syntactic/fragment support only, not proof coverage.*
 2. **Stage Contract Coverage (`stage_contracts`)**:
-   Per-stage (`front`, `ingest`, `opt`, `cone`, `lower`, `heap`, `attrs`, `print`, `object`) assurance tier (`L0`–`L4` in `verification/continuity/report.py`), listing proved theorems and unresolved premises.
+   Per-stage (`front`, `lcnf` (`NEVER_VERIFIED_FRONTEND`), `ingest`, `opt`, `cone`, `lower`, `heap`, `attrs`, `print`, `object`) assurance tier (`L0`–`L4` in `verification/continuity/report.py`), listing proved theorems and unresolved premises.
 3. **Whole-Module vs. Sub-Cone Closure (`whole_module`)**:
    Whether an executable builds with `--backend=lnir` (`fallback_decls = []`, zero stock `EmitC` fallback) vs. `--backend=hybrid` (`proved_decls` + explained/unexplained `fallback_decls`).
 4. **Semantically Composed Workload Coverage (`composed_workloads`)**:
-   End-to-end workloads (such as `sipRoundV1` and `inc64`) where a single kernel-checked theorem chain connects the source representation all the way to parsed emitted LLVM IR or decoded ISA bytes with **all intermediate premises discharged** on the concrete program.
+   End-to-end workloads (such as scalar `sipRoundV1` and `inc64`) where a single kernel-checked theorem chain connects the source representation all the way to parsed emitted LLVM IR or decoded ISA bytes with **all intermediate premises discharged** on the concrete program (whereas conditional theorems such as `sipRoundV1Boxed_emitted_llvm_bytemem_correct`, which retains an `ObjShims oracle` hypothesis until Wave Next-3 lands, are classified explicitly as conditional `L2` rather than unconditional end-to-end closure).
 
 > **Strict Anti-Inflation Rule**: Never add or average percentages across compiler stages to estimate end-to-end verification, and never use file count, theorem count, or proof LOC as the primary metric of semantic coverage.
 

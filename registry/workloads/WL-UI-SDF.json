@@ -1,0 +1,55 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-UI-SDF",
+  "name": "LeanUI SDF rounded-rectangle layout kernel",
+  "domain": "ui",
+  "status": "active",
+  "description": "Wave 3 dogfood target `SdfLayout`: `LeanUI.Vulkan.sdfRoundedRect16` (Th0rgal/lean-ui@f86c2c485d174fb69772fc7d06fc739d33449954 lean/LeanUI/Vulkan.lean:220-330, lean/LeanUI/Defs.lean:16); opt skips the 64-step `isqrt` when one clamped axis distance is 0, justified by `isqrt_mul_self`.",
+  "inputs": {
+    "source": "benchmarks/Wave3Dogfood/SdfLayout.lean",
+    "generator": "deterministic workload in the target's own main, printing work_units, error_count, digest",
+    "pinned": true,
+    "pinned_revision": "3eeedc9161bb54eb406da90c01e60b649696ec79"
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 1800
+  },
+  "correctness": {
+    "work_units": 976096,
+    "digest": 16670035283432416697,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "sdfRoundedRect16Ref (verbatim shipped LeanUI.Vulkan.sdfRoundedRect16)"
+  },
+  "hardware_targets": [
+    "x86_64"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest",
+    "compile_time_ms"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 3,
+    "rationale": "UI layout is a downstream kernel with a measured win; frequency is narrower than JSON/hash hot paths."
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  }
+}

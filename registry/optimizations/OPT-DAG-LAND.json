@@ -1,0 +1,98 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-DAG-LAND",
+  "name": "DagLand landing (untrusted DAG producer + pure-kernel RefinesOn landing)",
+  "category": "landing_driver",
+  "status": "landed",
+  "summary": "Lands an untrusted e-graph/DAG producer's candidate rewrite into LNIR0 (`landSubConesWith`, `landDagModule`, `backMap`) only through the kernel-checked `landDagModule_refinesOn` contract; rules covered by the built-in producer: `cong`, `add_zero`, `band_idem`, `xor_self`, `xor_cancel`, `trans`, `shift_mask_elim`, `band_lowmask`. Sub-cone landing is `RefinesOn` only, not admitted whole-module (`landDagModule_not_admitted`).",
+  "source": {
+    "files": [
+      "LeanNative/Transform/DagLand.lean",
+      "LeanNative/Transform/DagEmbed.lean",
+      "LeanNative/Transform/CongruenceDag.lean",
+      "LeanNative/Transform/CertifiedGate.lean"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "landDagModule",
+        "file": "LeanNative/Transform/DagLand.lean",
+        "line": 375
+      },
+      {
+        "symbol": "landSubConesWith",
+        "file": "LeanNative/Transform/DagLand.lean",
+        "line": 327
+      },
+      {
+        "symbol": "backMap",
+        "file": "LeanNative/Transform/DagLand.lean",
+        "line": 116
+      },
+      {
+        "symbol": "withFallback",
+        "file": "LeanNative/Transform/CertifiedGate.lean",
+        "line": 29
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "LeanNative/Proofs/Passes/DagLandProofs.lean",
+      "LeanNative/Proofs/Passes/DagEmbedProofs.lean",
+      "LeanNative/Proofs/Passes/CongruenceDagProofs.lean"
+    ],
+    "main_theorem": "LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn",
+    "theorem_file": "LeanNative/Proofs/Passes/DagLandProofs.lean",
+    "theorem_line": 890,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "`landSubConesWith_sound_prog`, `landSubConesAlts_refused`, `landDagModule_sound`, `landDagModule_decl` and `landDagModule_none` accompany it. The theorem is `RefinesOn` (not full `DeclAdmitted`): `landDagModule_not_admitted` shows landing does not establish whole-module admission. `CongruenceDag` checks traces in O(|E|) with two-polarity refinement (`eqExact` vs `refines` over `VeIRWord`) and `CtxFact` discharge."
+  },
+  "verification_level": {
+    "pass_soundness": "refines_on",
+    "continuity_level": "L2",
+    "scope": "Refinement of a landed sub-cone under the `RefinesOn` precondition and `CtxFact` context; whole-module admission is explicitly not claimed."
+  },
+  "trusted_base_delta": {
+    "kind": "checker_only",
+    "description": "The e-graph producer is untrusted; only the small checker (`CongruenceDag` + `DagLand`) is trusted, and it is proved in the pure Lean kernel."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Landing kernel-verified DAG rewrites on i64 cones removes whole-cone `bv_decide` SAT calls and replaces them with O(|E|) kernel-checked congruence traces.",
+    "confidence_0_1": 0.6,
+    "basis": "The Wave 3 Spec Card records this as the intended replacement for whole-cone SAT proofs; no landed dogfood kernel uses `landDagModule` yet (ROADMAP_V3 Wave 3 gate 3)."
+  },
+  "measured_results": {
+    "measured": false,
+    "records": [],
+    "note": "No landed through `landDagModule`; Wave 3 dogfood targets reached their measured speedups through `@[csimp]` in the stock compiler, explicitly recorded as not this path."
+  },
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-UI-SDF"
+  ],
+  "related_tasks": [
+    "TASK-G8-001"
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/Transform/DagLand.lean",
+      "LeanNative/Transform/DagEmbed.lean",
+      "LeanNative/Transform/CongruenceDag.lean",
+      "LeanNative/Proofs/Passes/DagLandProofs.lean"
+    ]
+  },
+  "fallback": "`withFallback` keeps the unoptimized LNIR0 cone whenever the witness fails `evalGate`; `landDagModule_none` and `landDagModule_not_admitted` show the module is returned unchanged when the contract is not satisfied.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Transform.DagLand",
+      "lake env lean LeanNative/Proofs/Passes/DagLandProofs.lean"
+    ]
+  }
+}

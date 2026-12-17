@@ -1,4 +1,4 @@
-# Independent Review & Three-Model Governance Policy (`Section 6`)
+# Independent Review & Three-Model Governance Policy
 
 `lean-native` enforces a strict separation between **mathematical trust** (checked mechanically by the Lean 4.36.0 kernel and CI gates) and **engineering governance** (independent multi-model / maintainer review of specification adequacy, non-vacuity, TCB changes, and maintainability).
 
@@ -16,7 +16,7 @@
 For consequential changes — including `tier:spec-or-tcb-delta` PRs, new target backends, shared schema/roadmap changes, and production optimization promotions — integration requires:
 
 1. **Strict Author / Reviewer Separation**:
-   No agent or contributor reviews its own diff. Every reviewer operates read-only (`writer = false`) against the **exact head commit SHA**, reading the full diff, referenced specifications, and raw verification/benchmark artifacts rather than the author's prose summary.
+   No agent or contributor reviews its own diff. Every reviewer operates strictly read-only against the **exact head commit SHA**, reading the full diff, referenced specifications, and raw verification/benchmark artifacts rather than the author's prose summary.
 2. **Three Distinct Model Families / Providers**:
    Consequential reviews convene **three independent reviewers drawn from distinct model families/providers** (for example: OpenAI GPT-6.3, Anthropic Claude 5.5, and open-weight DeepSeek / Qwen / GLM families) alongside human maintainer oversight (`@Th0rgal` / `CODEOWNERS`).
 3. **Transparent Degraded-Quorum Rule**:
@@ -38,15 +38,15 @@ Every independent governance review must audit:
 6. **Regression risks**: Could compile time, kernel reduction time, memory usage, or fallback behavior regress?
 7. **Performance methodology** *(when applicable)*: `N >= 11` interleaved A/A + A/B trials, `ab_gain_permille >= 2 * aa_spread_permille`, `error_count = 0`, matching digests, separate compile/runtime/memory/size reporting?
 8. **Reproducibility**: Are exact commands, pinned revisions, and offline-safe CI scripts provided?
-9. **Architectural compatibility**: Conforms to `LNIR0`'s 12-constructor boundary and `registry/schemas/` contracts?
+9. **Architectural compatibility**: Conforms to `LNIR0.Code`'s 13-constructor boundary and `registry/schemas/` contracts?
 
 ---
 
 ## 4. Merge & Promotion Lanes
 
-| PR Class | Required Mechanical Gates | Required Governance Quorum | Outcome |
+| PR Class | Required Mechanical Gates | Governance & Auto-Merge Policy | Outcome |
 | :--- | :--- | :--- | :--- |
-| **`tier:docs-only`** | `Classify & Docs Fast-Pass`, link/schema consistency | Multi-family accuracy check on roadmap/governance docs; fast-track on minor prose | Merged to `main` |
-| **`tier:mechanical-only`** (proof / test / observatory) | `Tier-0 Blocking`, `audit-spec`, `lean-native lint` (`0` protected paths) | `>= 2` independent model families (`3` for major vertical slices) | Squash-merged with `--match-head-commit` |
-| **`tier:spec-or-tcb-delta`** | `Tier-0 Blocking`, `audit-spec`, `Roadmap Conformance`, bridge syncs, `report.py --require-l3` | **3-model governance quorum** + `## Spec Brief` | Squash-merged with `--match-head-commit` |
+| **`tier:docs-only`** | `Classify & Docs Fast-Pass`, link/schema consistency | Fast-track auto-merge enabled by `triage.yml` on minor prose; hold consequential roadmap/governance PRs as `--draft` until multi-family review completes | Merged to `main` |
+| **`tier:mechanical-only`** (proof-golf / non-signature edits) | `Tier-0 Blocking`, `audit-spec`, `lean-native lint` (`0` protected paths, `0` signature deltas) | Fast-track eligible in `triage.yml`; hold major vertical-slice PRs as `--draft` until `>= 2`–`3` independent model families approve | Squash-merged with `--match-head-commit` |
+| **`tier:spec-or-tcb-delta`** (protected paths or Lean signature deltas) | `Tier-0 Blocking`, `audit-spec`, `Roadmap Conformance`, bridge syncs, `report.py --require-l3` | **3-model governance quorum** + `### Spec Brief` (never auto-merged by `triage.yml`) | Squash-merged with `--match-head-commit` |
 | **Production Optimization Promotion** | All semantic gates above **plus** `benchmarkGate` (`N >= 11`, `>= 2x A/A`, `error_count = 0`) | **3-model governance quorum** auditing both proof & ROI | Enabled in production (or retained in `registry/candidates/` as research result if low ROI) |

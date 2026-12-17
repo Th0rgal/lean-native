@@ -1,0 +1,113 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-CSIMP-DOGFOOD",
+  "name": "Dogfood @[csimp] replacement pipeline (Wave 3 receipts)",
+  "category": "dogfood_pipeline",
+  "status": "landed",
+  "summary": "Source-level pure-Lean `@[csimp]` replacement modules proved against the shipped kernels and measured with the benchmark gate: `Xxh64Slice` (`xxh64Slice_csimp : @xxh64Slice = @xxh64SliceFast`), `JsonTape` (`scanJsonQuote_csimp`, `indexJsonObject_csimp`), `SdfLayout` (`sdfRoundedRect16_csimp`). `lean-native optimize` emits Stage-1 pure-Lean C-FFI-free replacements and Stage-2/3 `certs/` packages; `runOptimizeWith` enforces the same gate before proof emission.",
+  "source": {
+    "files": [
+      "LeanNative/Driver/Optimize.lean",
+      "benchmarks/Wave3Dogfood/Xxh64Slice.lean",
+      "benchmarks/Wave3Dogfood/JsonTape.lean",
+      "benchmarks/Wave3Dogfood/SdfLayout.lean",
+      "benchmarks/Wave3Dogfood/Runner.lean",
+      "benchmarks/Wave3Dogfood/README.md"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "benchmarkGate",
+        "file": "LeanNative/Driver/Optimize.lean",
+        "line": 129
+      },
+      {
+        "symbol": "runOptimizeWith",
+        "file": "LeanNative/Driver/Optimize.lean",
+        "line": 753
+      },
+      {
+        "symbol": "runOptimizePipeline",
+        "file": "LeanNative/Driver/Optimize.lean",
+        "line": 941
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "benchmarks/Wave3Dogfood/Xxh64Slice.lean",
+      "benchmarks/Wave3Dogfood/JsonTape.lean",
+      "benchmarks/Wave3Dogfood/SdfLayout.lean"
+    ],
+    "main_theorem": "Wave3Dogfood.Xxh64.xxh64Slice_csimp",
+    "theorem_file": "benchmarks/Wave3Dogfood/Xxh64Slice.lean",
+    "theorem_line": 547,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "Axioms `propext`, `Classical.choice`, `Quot.sound` per receipts.json. The `@[csimp]` lemma depends only on pure proof terms; the `plain` lemmas (`mixBlocksU_eq`, `readWord64U_eq`, `mixWordsFast_eq`, `xxh64Slice_eq_fast`, `xxh64SliceRef_eq_shipped`; `isqrt_mul_self`, `outLenFast_eq`) are the supporting reductions. ROADMAP_V3 notes the dogfood proofs are source-level `@[csimp]` in the stock compiler, not `lean-native optimize` landing a `CongruenceDag` certificate."
+  },
+  "verification_level": {
+    "pass_soundness": "none",
+    "continuity_level": "not_applicable",
+    "scope": "Source-level kernel-checked `@[csimp]` equalities (`propext`, `Classical.choice`, `Quot.sound` recorded in `benchmarks/Wave3Dogfood/receipts.json`); main-package `AxiomAudit.pureKernelTheorems` registration remains open (`TASK-G1-005`), and this is not an LNIR0 pass."
+  },
+  "trusted_base_delta": {
+    "kind": "zero",
+    "description": "Pure Lean definitions and kernel-checked equalities; no new TCB entry."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Replacing the shipped kernels with pure-Lean `@[csimp]` fast paths yields roughly 1.3x-2x wall-clock reductions on the three dogfood targets when the gate passes.",
+    "confidence_0_1": 0.8,
+    "basis": "Measured in benchmarks/Wave3Dogfood/receipts.json at base commit 95f5ca9608d0d9904e58d7c761e6820519228bcc (not re-run here)."
+  },
+  "measured_results": {
+    "measured": true,
+    "records": [
+      {
+        "metric": "xxh64Slice speedup",
+        "value": 1981,
+        "unit": "x0.001 (1.981x)",
+        "evidence": "benchmarks/Wave3Dogfood/receipts.json targets[0] (Xxh64Slice), gate_passed true, ab_gain_permille 495 vs aa_spread 5"
+      },
+      {
+        "metric": "indexJsonObject speedup",
+        "value": 1383,
+        "unit": "x0.001 (1.383x)",
+        "evidence": "benchmarks/Wave3Dogfood/receipts.json targets[1] (JsonTape), gate_passed true, ab_gain_permille 277 vs aa_spread 7; side measurement vs verbatim shipped 1.472x"
+      },
+      {
+        "metric": "sdfRoundedRect16 speedup",
+        "value": 1614,
+        "unit": "x0.001 (1.614x)",
+        "evidence": "benchmarks/Wave3Dogfood/receipts.json targets[2] (SdfLayout), gate_passed true, ab_gain_permille 380 vs aa_spread 1"
+      }
+    ],
+    "note": "Recorded as measured evidence from the shipped receipts (base_commit 95f5ca9608d0d9904e58d7c761e6820519228bcc, Intel i7-7700, Lean 4.36.0, clang 23.1.1, Linux 6.8.0-147). The registry was authored at a later source revision and did not re-run the benchmark."
+  },
+  "workloads": [
+    "WL-HASH-XXH64",
+    "WL-CODEC-JSONTAPE",
+    "WL-UI-SDF"
+  ],
+  "related_tasks": [
+    "TASK-G1-005"
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/Driver/Optimize.lean"
+    ]
+  },
+  "fallback": "Ref vs opt kernels are shipped verbatim in the receipt; the stock compiler still uses the original kernel wherever the `@[csimp]` lemma is not selected. `lean-native optimize` falls back to the unoptimized cone if the gate fails.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Driver.Optimize",
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  }
+}

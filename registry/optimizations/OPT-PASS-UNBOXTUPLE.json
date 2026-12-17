@@ -1,0 +1,87 @@
+{
+  "schema": "lean-native.optimization.v1",
+  "id": "OPT-PASS-UNBOXTUPLE",
+  "name": "UnboxScalarTuple pass (non-escaping scalar/constructor tuple unboxing)",
+  "category": "transform_pass",
+  "status": "landed",
+  "summary": "Removes boxed scalar constructors and small tuples whose projections are the only uses: `unbox s (box s x) -> copy x`, forwards `projObj`/`projScalar` to the unboxed scalars and drops dead tuple rcDecs while balancing `rcDec` on eliminations.",
+  "source": {
+    "files": [
+      "LeanNative/Transform/UnboxScalarTuple.lean",
+      "LeanNative/Transform/Pipeline.lean"
+    ],
+    "entrypoints": [
+      {
+        "symbol": "UnboxScalarTuple.runModule",
+        "file": "LeanNative/Transform/UnboxScalarTuple.lean",
+        "line": 172
+      },
+      {
+        "symbol": "defaultPasses",
+        "file": "LeanNative/Transform/Pipeline.lean",
+        "line": 50
+      }
+    ]
+  },
+  "proofs": {
+    "files": [
+      "LeanNative/Proofs/Passes/UnboxPass.lean",
+      "LeanNative/Proofs/Passes/UnboxSim.lean",
+      "LeanNative/Proofs/Passes/UnboxElimSound.lean",
+      "LeanNative/Proofs/Passes/UnboxDeadTupleReject.lean",
+      "LeanNative/Proofs/Passes/PipelineRefines.lean"
+    ],
+    "main_theorem": "LeanNative.Proofs.Passes.UnboxSim.unbox_passSound",
+    "theorem_file": "LeanNative/Proofs/Passes/UnboxPass.lean",
+    "theorem_line": 37,
+    "axiom_basis": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "notes": "Pass 2 of defaultPasses; `unbox_passSound_witness` gives non-vacuity; `unbox_not_passSound_addrExt` shows an address-revealing oracle breaks pass soundness (hence the ExtRename hypothesis)."
+  },
+  "verification_level": {
+    "pass_soundness": "pass_sound",
+    "continuity_level": "not_applicable",
+    "scope": "Whole-module refinement (`unbox_passSound` in `UnboxPass.lean:37-38`) requiring `ExtRename` and `ExtNorm` oracle hypotheses; `pipeModule_unbox_localUnique` (`PipelineRefines.lean:105`) establishes `LocalUnique` of the unboxed output consumed downstream by Perceus (`PipelineRefines.lean:71,78`)."
+  },
+  "trusted_base_delta": {
+    "kind": "zero",
+    "description": "Pure LNIR0-to-LNIR0 transform; no new TCB entry."
+  },
+  "expected_impact_hypothesis": {
+    "statement": "Eliminating boxed scalar/tuple constructors and their RC operations removes allocations from numeric and layout loops.",
+    "confidence_0_1": 0.65,
+    "basis": "Removes `.alloc`/`.rcDec` pairs in the LNIR0 cone; allocation counts are not measured by the current wave receipts."
+  },
+  "measured_results": {
+    "measured": false,
+    "records": [],
+    "note": "No isolated allocation/RC measurement exists yet (see TASK-G4-007)."
+  },
+  "workloads": [
+    "WL-NUM-HOTPOLY",
+    "WL-UI-SDF",
+    "WL-COMPILER-PPMODULE"
+  ],
+  "related_tasks": [
+    "TASK-G4-007"
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "LeanNative/Transform/UnboxScalarTuple.lean",
+      "LeanNative/Proofs/Passes/Unbox*.lean"
+    ]
+  },
+  "fallback": "Total function on `Module`; the pipeline refinement theorem requires `LocalUnique` of the unboxed module, otherwise no soundness claim is made outside the default pipeline.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Transform.UnboxScalarTuple",
+      "lake env lean LeanNative/Proofs/Passes/UnboxPass.lean"
+    ]
+  }
+}

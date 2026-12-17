@@ -1,0 +1,59 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G8-002",
+  "title": "LLVMAst.PP.ppModule O(N) accumulator fusion with round-trip preservation",
+  "status": "blocked",
+  "goal": "Queued behind Wave Next-2 (`LeanNative/Backend/LLVMAst/**` reservation in ROADMAP.md Section 1). Once Wave Next-2 merges, fuse per-instruction string building inside `LeanNative.Backend.LLVMAst.PP.ppModule` (`LLVMAst/PP.lean:430`) into an O(N) accumulator pass in place (or via a proved `@[csimp]` equation without leaving unproved `Twins`), preserving `ppModule_roundtrip (m : LLVMModule) (hwf : WellFormed m) : parseModule (PP.ppModule m) = some m` and the fail-closed `LLVMLower` self-check at `LLVMLower.lean:985`.",
+  "contract": {
+    "statement": "For every `WellFormed m`, `parseModule (PP.ppModule m) = some m` holds on the accumulator-fused printer, producing identical printed text to the reference definition on all fixtures with zero `Twins` lint findings; the `LLVMLower` fail-closed check rejects any parse mismatch.",
+    "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [],
+  "workloads": [
+    "WL-COMPILER-PPMODULE"
+  ],
+  "priority_model": {
+    "measured_potential_1_5": 4,
+    "workload_frequency_1_5": 3,
+    "verification_tractability_1_5": 4,
+    "implementation_simplicity_1_5": 4,
+    "maintenance_low_burden_1_5": 4,
+    "confidence_0_1": 0.6,
+    "priority_score": 2.28
+  },
+  "allowed_paths": [
+    "LeanNative/Backend/LLVMAst/PP.lean",
+    "LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean",
+    "LeanNative/Tests/PPFusionTests.lean",
+    "LeanNative/Tests/LLVMAstRoundtrip*.lean"
+  ],
+  "prohibited_paths": [
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**",
+    "LeanNative/Backend/LLVMAst/Parse.lean"
+  ],
+  "rejection_tests": [
+    "a mutant printer that emits a token without its separator is rejected by parseModule round-trip",
+    "a printer that folds an ill-formed module diverges in output and is not covered by the theorem (WellFormed premise)",
+    "a candidate that changes ppModule's text for any WellFormed fixture fails the identical-output test"
+  ],
+  "fallback": "keep the shipped ppModule; the round-trip self-check remains fail-closed",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Backend.LLVMAst.PP",
+      "lake env lean LeanNative/Proofs/LLVMAst/ModuleRoundtripProofs.lean"
+    ]
+  },
+  "independent_consumer_check": "a consumer compiles SipMain through `lean-native build-exe --backend=hybrid` and checks the emitted LLVM module still parses and the continuity report --require-l3 passes",
+  "acceptance": {
+    "criteria": [
+      "ppModule_roundtrip remains proved for the new implementation",
+      "printed text equality with the shipped printer on all committed fixtures",
+      "benchmark protocol recorded on WL-COMPILER-PPMODULE"
+    ],
+    "benchmark_protocol": "N >= 11 interleaved A/B pairs plus 11 A/A pairs, error_count = 0, matching work_units/digest, ab_gain_permille > 0 and ab_gain_permille >= 2 * aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate); compile time, generated runtime and memory recorded separately"
+  }
+}

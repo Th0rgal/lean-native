@@ -1,0 +1,55 @@
+{
+  "schema": "lean-native.workload.v1",
+  "id": "WL-CODEC-JSONTAPE",
+  "name": "JsonTape object indexer",
+  "domain": "codec",
+  "status": "active",
+  "description": "Wave 3 dogfood target `JsonTape`: `LeanSys.Codec.JsonTape.indexJsonObject` parameterized over the quoted-string scanner (`indexJsonObjectWith`) plus `scanQuotedString` (Th0rgal/lean-sys@661b5c7097b1cab7c5683a7329e7e49c6e886dc2 LeanSys/Codec.lean:63-190, LeanSys/Wave3.lean:562-1257); opt replaces it with an SWAR scanner that skips 8-byte words without `\"` or `\\` lanes.",
+  "inputs": {
+    "source": "benchmarks/Wave3Dogfood/JsonTape.lean",
+    "generator": "deterministic workload in the target's own main, printing work_units, error_count, digest",
+    "pinned": true,
+    "pinned_revision": "3eeedc9161bb54eb406da90c01e60b649696ec79"
+  },
+  "protocol": {
+    "warmup_runs": 1,
+    "aa_runs": 11,
+    "ab_runs": 11,
+    "interleaved": true,
+    "min_runs_per_gate": 11,
+    "timeout_seconds": 1800
+  },
+  "correctness": {
+    "work_units": 81920,
+    "digest": 13948681426310292037,
+    "error_count_must_be_zero": true,
+    "reference_kernel": "indexJsonObjectRef (shipped indexJsonObject over the byte-wise quote scan)"
+  },
+  "hardware_targets": [
+    "x86_64"
+  ],
+  "expected_metrics": [
+    "wall_time_ns",
+    "work_units",
+    "digest",
+    "compile_time_ms"
+  ],
+  "workload_frequency_hypothesis": {
+    "score_1_5": 4,
+    "rationale": "JSON decoding is a common downstream hot path; the SWAR win is measured on the shipped indexer."
+  },
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/Wave3Dogfood/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+    ]
+  }
+}

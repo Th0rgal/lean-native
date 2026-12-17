@@ -1,0 +1,318 @@
+{
+  "schema": "lean-native.verification_coverage.v1",
+  "id": "COV-CONTINUITY-V3-LINUX-X86-64",
+  "scope": "Proof continuity Linux x86-64 hybrid vertical slice (continuity.v3) at authoring revision 15c3f5c5776bd371ad75efde5f1b5142aeaa504d, plus the three Wave 3 dogfood kernels.",
+  "evidence_kind": "source + AxiomAudit pure-kernel cone inspection; no ELF artifact observation",
+  "supports": [
+    "execution",
+    "model",
+    "composition"
+  ],
+  "planned_only": true,
+  "continuity_contract": {
+    "schema": "continuity.v3",
+    "reviewed_base": "fbaf0e1bfd7b84af12dba6e1cbbe0b807f5af9b9",
+    "trusted_contract": "01b1902d8f8d1ea680d11945d3c11e37bfffd6e4",
+    "source_inventory_sha256": "1f185e7c81e2b302ab9947746425217dcb3fdcc9d3f79415678bbbd5dfbb12f4",
+    "axiom_audit_pure_theorem_count": 1974
+  },
+  "proof_layers": [
+    {
+      "name": "front",
+      "level": "L0",
+      "mechanism": "Lean 4.36 elaborator (trusted frontend, no formal operational semantics)",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "ingest",
+      "level": "L1",
+      "mechanism": "IngestCert.validateDecl syntactic translation uniqueness across all 8 SipRound.lean and SipMain.lean declarations (L1 only)",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "opt",
+      "level": "L3",
+      "mechanism": "pure-kernel optimizeModuleCore refinement (opt -> cone -> lower -> attrs -> print) with explicit discharge of preconditions",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "cone",
+      "level": "L3",
+      "mechanism": "BuildExe.closeNativeCone selection and DAG .jp/.jmp + default-cases SSA lowering",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "lower",
+      "level": "L3",
+      "mechanism": "LNIR0 OmniEval to LLVMAst execFn simulation for the slice function subset",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "attrs",
+      "level": "L3",
+      "mechanism": "ExtAttrs.emitModuleLLVMExtAttr? call-site and entry attribute safety (x86-64)",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "print",
+      "level": "L3",
+      "mechanism": "LLVMAst.PP/Parse round-trip (ppModule_roundtrip for WellFormed modules; LLVMLower.lean:985 fail-closed check)",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "heap",
+      "level": "L2",
+      "mechanism": "boxed-wrapper ByteMem lowering across internal scalar helper calls (`sipRoundV1Boxed_omni_distinct`, `sipRoundV1Boxed_aliased_rc1_rejected`) under explicit interface assumptions",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "lcnf",
+      "level": "L0",
+      "mechanism": "no big-step semantics for full .impure LCNF; LCNFEval / ingest_sound_final cover the conforming fragment only",
+      "observed": false,
+      "contract_ceiling": "L0"
+    },
+    {
+      "name": "object",
+      "level": "L0",
+      "mechanism": "no general x86-64 basic-block/CFG instruction translation validation; kernel-decoded slice functions only",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "link",
+      "level": "L0",
+      "mechanism": "ELF partition/relocation checks only in validate_artifact.py (not executed in this registry; planned_only)",
+      "observed": false,
+      "contract_ceiling": "L0"
+    },
+    {
+      "name": "run",
+      "level": "L0",
+      "mechanism": "stock EmitC _lean_main stdin/stdout marshaling stays in the C runtime TCB",
+      "observed": false,
+      "contract_ceiling": "L0"
+    },
+    {
+      "name": "stock",
+      "level": "L0",
+      "mechanism": "stock Clang -O3 x86-64 backend beyond the slice functions is trusted",
+      "observed": false,
+      "contract_ceiling": "L0"
+    },
+    {
+      "name": "lnir0_to_emitted_llvm_ir",
+      "level": "L3",
+      "mechanism": "compositional theorem connecting universal 64-bit SipRound specs through optimizeModuleCore, closeNativeCone, LLVMAst.parseModule to execFn for all 2^128 64-bit input pairs",
+      "observed": false,
+      "contract_ceiling": "L2"
+    },
+    {
+      "name": "dogfood-csimp",
+      "level": "L1",
+      "mechanism": "source-level @[csimp] equalities for Xxh64Slice, JsonTape, SdfLayout; axioms propext, Classical.choice, Quot.sound; receipts base_commit 95f5ca96",
+      "observed": true,
+      "contract_ceiling": "L1"
+    }
+  ],
+  "hardware_targets": [
+    {
+      "target": "x86_64-linux",
+      "arch": "x86_64",
+      "status": "supported",
+      "proof_mechanism": "Pure-kernel x86-64 .text byte-decode equivalence (x86SipRoundV1Bytes / x86Rotl64SipBytes equal sipRoundV1Spec / rotl64SipSpec) plus validate_artifact.py ELF byte gate (not run here; planned_only)",
+      "checked_artifact": false,
+      "simd_capability": "S1 scalar/vector LLVM <N x iW> lowering only (no vpshufb/clmul emission); F2Simd certifies pshufb128/256 and clmul64 models",
+      "lowering_supported": true,
+      "verification_level": "L3",
+      "evidence": [
+        "verification/continuity/report.py --require-l3",
+        "LeanNative/Proofs/Continuity/SipRoundSlice.lean",
+        "verification/continuity/validate_artifact.py --self-test"
+      ],
+      "notes": "L3 contract ceiling; L4 (observed ELF artifact receipt) requires `validate_artifact.py --require-l4` on a built lean-native and is not claimed here."
+    },
+    {
+      "target": "arm64-linux",
+      "arch": "arm64",
+      "status": "unsupported",
+      "proof_mechanism": "no continuity slice; ExtAttrs close criterion mentions arm64 call-site attribute validation but no proof exists",
+      "checked_artifact": false,
+      "simd_capability": "F2Simd model mentions Arm64 tbl as motivation only; no lowering or certificate",
+      "lowering_supported": false,
+      "verification_level": "L0",
+      "evidence": [
+        "verification/continuity/report.py boundaries.attrs.close"
+      ],
+      "notes": "Planned only; ROADMAP_V4 opt-in horizon."
+    },
+    {
+      "target": "riscv64-linux",
+      "arch": "riscv64",
+      "status": "unsupported",
+      "proof_mechanism": "no continuity slice",
+      "checked_artifact": false,
+      "simd_capability": "none",
+      "lowering_supported": false,
+      "verification_level": "L0",
+      "evidence": [
+        "verification/continuity/report.py boundaries.attrs.close"
+      ],
+      "notes": "Listed as a close criterion of the attrs boundary; not implemented."
+    },
+    {
+      "target": "macos-arm64",
+      "arch": "arm64",
+      "status": "unsupported",
+      "proof_mechanism": "none",
+      "checked_artifact": false,
+      "simd_capability": "none",
+      "lowering_supported": false,
+      "verification_level": "L0",
+      "evidence": [
+        "verification/continuity/report.py boundaries.attrs.close"
+      ],
+      "notes": "Planned only."
+    },
+    {
+      "target": "gpu-cuda-ptx8",
+      "arch": "gpu_ptx",
+      "status": "partial",
+      "proof_mechanism": "OMNI refinement for map-shaped PTX 8.0 lowering; Wave 2 GPU gate open: no general RefinesOn for every admitted map shape and no device run",
+      "checked_artifact": false,
+      "simd_capability": "PTX map lowering only (no vpshufb/clmul)",
+      "lowering_supported": true,
+      "verification_level": "L1",
+      "evidence": [
+        "LeanNative/CUDA/MapLower.lean",
+        "SPEC_CARDS/WAVE2_GPU_CUDA.md",
+        "docs/ROADMAP_V3.md Wave 2"
+      ],
+      "notes": "Leans: LeanNativeCUDA is isolated from core; the card marks the GPU gate open."
+    },
+    {
+      "target": "gpu-apple-metal3",
+      "arch": "gpu_metal",
+      "status": "partial",
+      "proof_mechanism": "map-shaped Metal 3.0 lowering with proofs; Apple-GPU smoke #28; Wave 2 GPU gate open (no general RefinesOn for every admitted map shape)",
+      "checked_artifact": false,
+      "simd_capability": "MSL map lowering only",
+      "lowering_supported": true,
+      "verification_level": "L1",
+      "evidence": [
+        "LeanNative/Metal/MapLowerProofs.lean",
+        "SPEC_CARDS/WAVE2_GPU_METAL.md",
+        "docs/ROADMAP_V3.md Wave 2"
+      ],
+      "notes": "Leans: LeanNativeMetal is isolated from core; the card marks the GPU gate open."
+    },
+    {
+      "target": "mcu-thumb-none-eabi",
+      "arch": "mcu_thumb",
+      "status": "partial",
+      "proof_mechanism": "freestanding target description (triple, data layout, 32-bit pointers) in LeanNative/Embedded/Targets.lean; RV32 proof corpus covers 32-bit MCU code only for the RV32 slice",
+      "checked_artifact": false,
+      "simd_capability": "none (thumbv6m/thumbv7em/thumbv8mMain have no vector unit; 128-bit v128 data layout field only)",
+      "lowering_supported": false,
+      "verification_level": "L0",
+      "evidence": [
+        "LeanNative/Embedded/Targets.lean",
+        "LeanNative/Embedded/Freestanding.lean"
+      ],
+      "notes": "Target descriptors only; no continuity slice or executed artifact."
+    },
+    {
+      "target": "mcu-riscv32imac",
+      "arch": "mcu_riscv32",
+      "status": "partial",
+      "proof_mechanism": "RV32 proof corpus (verification/rv32-sail/*, LeanNative/Proofs/RV32*) and riscv32imac target descriptor; no end-to-end continuity slice",
+      "checked_artifact": false,
+      "simd_capability": "none (riscv32imac has no vector extension; data layout i64:64)",
+      "lowering_supported": false,
+      "verification_level": "L1",
+      "evidence": [
+        "LeanNative/Embedded/Targets.lean",
+        "verification/rv32-sail/Refinement.lean",
+        "LeanNative/Proofs/RV32Scalar.lean"
+      ],
+      "notes": "Isolated RV32 proofs; not composed into the continuity slice."
+    }
+  ],
+  "gaps": [
+    {
+      "id": "gap-frontend-lcnf-semantics",
+      "severity": "critical",
+      "current_level": "L0/L1",
+      "target_level": "L3",
+      "blocking_tcb": "frontend",
+      "summary": "Lean source elaboration remains trusted; .impure LCNF now has a big-step semantics (LCNFEval) with ingest_sound_final proving lowering preserves evaluation into OmniEval for the conforming fragment (witnessed end-to-end on inc64, del rejected), but the universal SipRound ingest instance and non-conforming inputs remain open.",
+      "closure_criteria": "Close InputsConform for production-ingested SipRound declarations and connect source elaboration to the LCNF value/heap model."
+    },
+    {
+      "id": "gap-boxed-shim-interproc-bytemem",
+      "severity": "high",
+      "current_level": "L2",
+      "target_level": "L3",
+      "blocking_tcb": "runtime",
+      "summary": "Interprocedural boxed->scalar ObjShims ByteMem simulation and parsed literal <lean/lean.h> core shims are proved in the pure Lean kernel, but ObjShims uses a 16-byte model header (p + 16 + off) while <lean/lean.h> uses an 8-byte { i32, i32 } header (p + 8 + off) and alloc_ctor/inc/dec remain in the C runtime TCB.",
+      "closure_criteria": "Unify HeapMemS with <lean/lean.h> 8-byte lean_object header layout and discharge ObjShims against parsed LLVM IR for alloc_ctor, inc, dec, and field accessors to promote heap from L2 to L3."
+    },
+    {
+      "id": "gap-object-cfg-translation-validation",
+      "severity": "high",
+      "current_level": "L0",
+      "target_level": "L3",
+      "blocking_tcb": "toolchain",
+      "summary": "Only the kernel-decoded slice functions have .text equivalence; general Clang -O3 x86-64 translation validation and stock EmitC _lean_main stdin/stdout marshaling remain in the TCB.",
+      "closure_criteria": "Build a general Lean x86-64 basic-block/CFG instruction translation validator and bind it to the final ELF artifact receipt (L4)."
+    },
+    {
+      "id": "gap-narrow-extattrs-pp",
+      "severity": "medium",
+      "current_level": "L2",
+      "target_level": "L3",
+      "blocking_tcb": "abi",
+      "summary": "Narrow-integer call-site PP/Parse extension attributes and non-x86-64 ABI lowering are not validated.",
+      "closure_criteria": "Validate call-site extension attributes against live target C ABI lowering across non-x86-64 targets (arm64/riscv64/macos)."
+    },
+    {
+      "id": "gap-dogfood-outside-axiom-audit",
+      "severity": "medium",
+      "current_level": "L1",
+      "target_level": "L3",
+      "blocking_tcb": "kernel",
+      "summary": "Dogfood @[csimp] proofs are outside the AxiomAudit cone inventory; ROADMAP_V3 lists dogfood proofs outside the axiom audit, no external e-graph producer, sub-cone landing RefinesOn only, and HotPoly alignment as remaining gaps.",
+      "closure_criteria": "Register the dogfood @[csimp] theorems in AxiomAudit and re-run receipts with matching work_units/digests."
+    },
+    {
+      "id": "gap-simd-f2-lowering",
+      "severity": "medium",
+      "current_level": "L1",
+      "target_level": "L3",
+      "blocking_tcb": "abi",
+      "summary": "Wave 2 S1 emits portable <N x iW> vector ops only; F2-shaped step 2 (vpshufb, clmul, byte-view broadcast) has F2Simd certificates but no LLVMLower emission.",
+      "closure_criteria": "Emit vbin/vpshufb/clmul from LLVMLower with per-op agreement theorems against evalPrimOp."
+    }
+  ],
+  "regeneration": {
+    "commands": [
+      "python3 -B verification/continuity/report.py --require-l3",
+      "python3 -B verification/continuity/test_report.py"
+    ],
+    "inputs": [
+      "verification/continuity/report.py",
+      "verification/continuity/slice.py",
+      "verification/continuity/validate_artifact.py",
+      "verification/continuity/README.md",
+      "LeanNative/Proofs/AxiomAudit.lean"
+    ]
+  }
+}
