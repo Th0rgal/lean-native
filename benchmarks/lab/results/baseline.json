@@ -1,0 +1,2419 @@
+{
+  "schema_version": "lean-native.benchmark_result.v1",
+  "kind": "lean-native.benchmark_suite",
+  "suite": "baseline",
+  "runs": 11,
+  "generated_at_utc": "2026-12-17T18:22:12Z",
+  "workloads_file": "benchmarks/lab/workloads.json",
+  "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+  "tree_clean": true,
+  "environment": {
+    "cpu_model": "AMD EPYC",
+    "arch": "x86_64",
+    "os": "Linux",
+    "kernel": "7.0.0-44-generic",
+    "core_count": 16,
+    "governor": null,
+    "mem_total_kb": 32857984,
+    "python_version": "3.12.3",
+    "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+    "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "lean_sysroot_present": true,
+    "lean_native_version": "lean-native v2.0.0",
+    "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+    "bench_pin_cpu": "0"
+  },
+  "results": [
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:21:45Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-NUM-HOTPOLY",
+      "workload_name": "Hot cone UInt64 arithmetic loop (2,000,000 iterations)",
+      "source_path": "benchmarks/HotPolyBenchmark.lean",
+      "source_sha256": "b0a1887333d548648db84dfcb484c71a70119b7cb7fb715779a5218b0b8b0f92",
+      "pair_id": "backend-hybrid",
+      "pair_kind": "backend",
+      "description": "Stock Lean backend (--backend=lake-llvm) vs lean-native LNIR0->LLVMAst backend (--backend=hybrid)",
+      "applicable": true,
+      "gate_passed": true,
+      "evidence_quality": "promotion_grade",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "stock Lean --backend=lake-llvm",
+        "backend": "lake-llvm",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "opt": {
+        "label": "lean-native --backend=hybrid",
+        "backend": "hybrid",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "ref_backend_receipt": {
+        "backend": "lake-llvm",
+        "module": "/tmp/benchlab-work/WL-NUM-HOTPOLY/HotPolyBenchmarkOpt.lean",
+        "lto_mode": "off",
+        "proved_decls": [],
+        "ast_roundtrip_verified_decls": [],
+        "compiled_decls": [],
+        "fallback_decls": [
+          "l_main___boxed",
+          "l_runLoop___boxed",
+          "l_hotCone___boxed",
+          "l_hotCone",
+          "l_hotStep___boxed",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_hotStep",
+          "_lean_main",
+          "l_runLoop"
+        ],
+        "proved_count": 0,
+        "compiled_count": 0,
+        "fallback_count": 12,
+        "fully_proved_closure": false,
+        "policy_excluded_fallbacks": [
+          {
+            "name": "_lean_main",
+            "class": "stock_entry"
+          }
+        ],
+        "unexplained_fallbacks": [
+          "l_main___boxed",
+          "l_runLoop___boxed",
+          "l_hotCone___boxed",
+          "l_hotCone",
+          "l_hotStep___boxed",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_hotStep",
+          "l_runLoop"
+        ],
+        "policy_excluded_fallback_count": 1,
+        "unexplained_fallback_count": 11,
+        "row4_gate_holds": false
+      },
+      "opt_backend_receipt": {
+        "backend": "hybrid",
+        "module": "/tmp/benchlab-work/WL-NUM-HOTPOLY/HotPolyBenchmarkOpt.lean",
+        "lto_mode": "off",
+        "proved_decls": [
+          "l_main___boxed",
+          "l_runLoop___boxed",
+          "l_hotCone___boxed",
+          "l_hotCone",
+          "l_hotStep___boxed",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_hotStep",
+          "l_runLoop"
+        ],
+        "ast_roundtrip_verified_decls": [
+          "l_main___boxed",
+          "l_runLoop___boxed",
+          "l_hotCone___boxed",
+          "l_hotCone",
+          "l_hotStep___boxed",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_hotStep",
+          "l_runLoop"
+        ],
+        "compiled_decls": [
+          "l_main___boxed",
+          "l_runLoop___boxed",
+          "l_hotCone___boxed",
+          "l_hotCone",
+          "l_hotStep___boxed",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_hotStep",
+          "l_runLoop"
+        ],
+        "fallback_decls": [
+          "_lean_main"
+        ],
+        "proved_count": 11,
+        "compiled_count": 11,
+        "fallback_count": 1,
+        "fully_proved_closure": false,
+        "policy_excluded_fallbacks": [
+          {
+            "name": "_lean_main",
+            "class": "stock_entry"
+          }
+        ],
+        "unexplained_fallbacks": [],
+        "policy_excluded_fallback_count": 1,
+        "unexplained_fallback_count": 0,
+        "row4_gate_holds": true
+      },
+      "compile_ref_ms": 365.853,
+      "compile_opt_ms": 555.301,
+      "aa_ref1_median_ns": 7199186,
+      "aa_ref2_median_ns": 7246606,
+      "aa_spread_permille": 6,
+      "ab_ref_median_ns": 7374466,
+      "ab_opt_median_ns": 7157804,
+      "ab_gain_permille": 29,
+      "speedup_ratio": 1.03,
+      "peak_rss_ref_kb": 19428,
+      "peak_rss_opt_kb": 19464,
+      "code_size_ref_bytes": 14896,
+      "code_size_opt_bytes": 16488,
+      "code_size": {
+        "ref_binary_bytes": 14896,
+        "opt_binary_bytes": 16488,
+        "ref_text_bytes": 10755,
+        "opt_text_bytes": 7576,
+        "ref_text_kind": "c",
+        "opt_text_kind": "ll"
+      },
+      "cert_check_ms": null,
+      "cert_check_kind": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 10211761356198449153,
+        "work_units": 2000000,
+        "observation_count": 46
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            5914107,
+            6078451
+          ],
+          [
+            6537203,
+            7720460
+          ],
+          [
+            7273687,
+            6988372
+          ],
+          [
+            7199186,
+            7274097
+          ],
+          [
+            7146297,
+            7175951
+          ],
+          [
+            7285183,
+            7142843
+          ],
+          [
+            7136833,
+            7246606
+          ],
+          [
+            7390230,
+            7260497
+          ],
+          [
+            7262360,
+            7300837
+          ],
+          [
+            7141249,
+            8126283
+          ],
+          [
+            7297231,
+            6908013
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            7760920,
+            6172200
+          ],
+          [
+            6863487,
+            5839936
+          ],
+          [
+            6344405,
+            5876561
+          ],
+          [
+            6690029,
+            6051371
+          ],
+          [
+            7359344,
+            7390039
+          ],
+          [
+            7719649,
+            7057996
+          ],
+          [
+            7646931,
+            7397210
+          ],
+          [
+            7277582,
+            7476298
+          ],
+          [
+            7389809,
+            7240497
+          ],
+          [
+            7374466,
+            7622344
+          ],
+          [
+            8019024,
+            7157804
+          ]
+        ],
+        "warmup_ns": [
+          6903737,
+          6279450
+        ]
+      },
+      "gate": {
+        "runs_ok": true,
+        "beats_control_2x": true,
+        "passed": true,
+        "reason": "ok"
+      },
+      "stderr_notes": [],
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11",
+      "validator_smoke_ms": 29.797,
+      "validator_smoke_kind": "lean-native fast-check --json",
+      "validator_smoke_passed": true
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:21:46Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-NUM-HOTPOLY",
+      "workload_name": "Hot cone UInt64 arithmetic loop (2,000,000 iterations)",
+      "source_path": "benchmarks/HotPolyBenchmark.lean",
+      "source_sha256": "b0a1887333d548648db84dfcb484c71a70119b7cb7fb715779a5218b0b8b0f92",
+      "pair_id": "backend-lnir",
+      "pair_kind": "backend",
+      "description": "Stock Lean backend (--backend=lake-llvm) vs zero-EmitC native backend (--backend=lnir); fails closed if any declaration cannot lower natively",
+      "applicable": false,
+      "gate_passed": false,
+      "evidence_quality": "exploratory",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "stock Lean --backend=lake-llvm",
+        "backend": "lake-llvm",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "opt": {
+        "label": "lean-native --backend=lnir",
+        "backend": "lnir",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "ref_backend_receipt": {
+        "backend": "lake-llvm",
+        "module": "/tmp/benchlab-work/WL-NUM-HOTPOLY/HotPolyBenchmarkOpt.lean",
+        "lto_mode": "off",
+        "proved_decls": [],
+        "ast_roundtrip_verified_decls": [],
+        "compiled_decls": [],
+        "fallback_decls": [
+          "l_main___boxed",
+          "l_runLoop___boxed",
+          "l_hotCone___boxed",
+          "l_hotCone",
+          "l_hotStep___boxed",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_hotStep",
+          "_lean_main",
+          "l_runLoop"
+        ],
+        "proved_count": 0,
+        "compiled_count": 0,
+        "fallback_count": 12,
+        "fully_proved_closure": false,
+        "policy_excluded_fallbacks": [
+          {
+            "name": "_lean_main",
+            "class": "stock_entry"
+          }
+        ],
+        "unexplained_fallbacks": [
+          "l_main___boxed",
+          "l_runLoop___boxed",
+          "l_hotCone___boxed",
+          "l_hotCone",
+          "l_hotStep___boxed",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_hotStep",
+          "l_runLoop"
+        ],
+        "policy_excluded_fallback_count": 1,
+        "unexplained_fallback_count": 11,
+        "row4_gate_holds": false
+      },
+      "opt_backend_receipt": null,
+      "gate": {
+        "passed": false,
+        "reason": "optimized backend lnir failed closed: [lean-native] --backend=lnir fail-closed: declaration 'l_main___boxed' cannot lower natively (lnir_unsupported_entry_or_construct)"
+      },
+      "reason": "optimized backend lnir failed closed: [lean-native] --backend=lnir fail-closed: declaration 'l_main___boxed' cannot lower natively (lnir_unsupported_entry_or_construct)",
+      "stage": "compile_opt",
+      "compile_ref_ms": 358.801,
+      "compile_opt_ms": null,
+      "aa_ref1_median_ns": null,
+      "aa_ref2_median_ns": null,
+      "aa_spread_permille": null,
+      "ab_ref_median_ns": null,
+      "ab_opt_median_ns": null,
+      "ab_gain_permille": null,
+      "speedup_ratio": null,
+      "peak_rss_ref_kb": null,
+      "peak_rss_opt_kb": null,
+      "code_size_ref_bytes": null,
+      "code_size_opt_bytes": null,
+      "cert_check_ms": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": false,
+        "digests_matched": false,
+        "digest_u64": null
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [],
+        "ab_pairs_ns": []
+      },
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11",
+      "opt_backend_error": "[lean-native] --backend=lnir fail-closed: declaration 'l_main___boxed' cannot lower natively (lnir_unsupported_entry_or_construct)",
+      "opt_backend_returncode": 1,
+      "validator_smoke_ms": null
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:21:47Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-NUM-HOTPOLY",
+      "workload_name": "Hot cone UInt64 arithmetic loop (2,000,000 iterations)",
+      "source_path": "benchmarks/HotPolyBenchmark.lean",
+      "source_sha256": "b0a1887333d548648db84dfcb484c71a70119b7cb7fb715779a5218b0b8b0f92",
+      "pair_id": "optimize-pipeline",
+      "pair_kind": "optimize",
+      "description": "lean-native optimize --runs N (lake-llvm -O2 reference vs hybrid -O2 ThinLTO candidate)",
+      "applicable": true,
+      "gate_passed": false,
+      "evidence_quality": "exploratory",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "lean-native optimize reference (lake-llvm -O2, lto off)",
+        "backend": "lake-llvm",
+        "opt_flag": "-O2",
+        "lto": "off"
+      },
+      "opt": {
+        "label": "lean-native optimize candidate (hybrid -O2, lto thin)",
+        "backend": "hybrid",
+        "opt_flag": "-O2",
+        "lto": "thin"
+      },
+      "compile_command": "lean-native optimize <source> --out-dir <tmp>/opt --runs 11",
+      "optimize_cli": {
+        "wall_ms": 1296.51,
+        "returncode": 1,
+        "stderr_tail": "[lean-native optimize] Wave 3 gate rejected proof emission: ab_gain_permille 2 < 2 * aa_spread_permille 44",
+        "receipt": {
+          "source_file": "/tmp/benchlab-work/WL-NUM-HOTPOLY/HotPolyBenchmarkOpt.lean",
+          "runs": 11,
+          "aa_ref1_median_ns": 11879520,
+          "aa_ref2_median_ns": 12402286,
+          "aa_spread_permille": 44,
+          "ab_ref_median_ns": 12618607,
+          "ab_opt_median_ns": 12592709,
+          "ab_gain_permille": 2,
+          "work_units": 2000000,
+          "digest": 10211761356198449153,
+          "error_count": 0,
+          "work_units_matched": true,
+          "digests_matched": true,
+          "certified_cone_count": 0,
+          "beats_control_2x": false,
+          "gate_runs_ok": true,
+          "gate_beats_control_2x": false,
+          "gate_passed": false,
+          "cert_candidate_count": 2,
+          "certs_emitted": false,
+          "gate_reason": "ab_gain_permille 2 < 2 * aa_spread_permille 44",
+          "dag_proposed_count": 1,
+          "dag_landed_count": 0,
+          "cones": [
+            {
+              "decl": "l_main___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 2132778518401439954,
+              "output_hash": 6939777472278401278,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_runLoop___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 10123287922238836115,
+              "output_hash": 10123287922238836115,
+              "changed_by_passes": false,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_hotCone___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 5359790643870545661,
+              "output_hash": 5097050462083842514,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_hotCone",
+              "call_free": false,
+              "fast_check_status": "passed",
+              "fast_check_passed": true,
+              "fast_check_samples": 881,
+              "certified": false,
+              "input_hash": 17078133979261943717,
+              "output_hash": 12217760353756970921,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": true,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_hotStep___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 13660642080562470485,
+              "output_hash": 12636753975984549846,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_println___at___00main_spec__0___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 7745011517438576314,
+              "output_hash": 18150835641876605352,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 15090511201591670356,
+              "output_hash": 14363027672857072734,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_println___at___00main_spec__0",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 2386673641776725841,
+              "output_hash": 10510958530225636165,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 7007131849509611867,
+              "output_hash": 7007131849509611867,
+              "changed_by_passes": false,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_hotStep",
+              "call_free": true,
+              "fast_check_status": "passed",
+              "fast_check_passed": true,
+              "fast_check_samples": 881,
+              "certified": false,
+              "input_hash": 12965424351072322102,
+              "output_hash": 12110828910568121670,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": true,
+              "dag_proposed": true,
+              "dag_landed": false
+            },
+            {
+              "decl": "_lean_main",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 5015546756680276092,
+              "output_hash": 10164579637040692540,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_runLoop",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 14379597753906217192,
+              "output_hash": 13091884533923901418,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            }
+          ]
+        },
+        "certs_emitted": false
+      },
+      "compile_ref_ms": 339.616,
+      "compile_opt_ms": 534.022,
+      "aa_ref1_median_ns": 6569881,
+      "aa_ref2_median_ns": 6611493,
+      "aa_spread_permille": 6,
+      "ab_ref_median_ns": 7216492,
+      "ab_opt_median_ns": 7122692,
+      "ab_gain_permille": 12,
+      "speedup_ratio": 1.013,
+      "peak_rss_ref_kb": 19428,
+      "peak_rss_opt_kb": 19460,
+      "code_size_ref_bytes": 14784,
+      "code_size_opt_bytes": 12552,
+      "code_size": {
+        "ref_binary_bytes": 14784,
+        "opt_binary_bytes": 12552,
+        "ref_text_bytes": 10755,
+        "opt_text_bytes": 7576,
+        "ref_text_kind": "c",
+        "opt_text_kind": "ll"
+      },
+      "cert_check_ms": null,
+      "cert_check_kind": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 10211761356198449153,
+        "work_units": 2000000,
+        "observation_count": 46
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            6233321,
+            6282043
+          ],
+          [
+            5836802,
+            6274362
+          ],
+          [
+            6044540,
+            6245509
+          ],
+          [
+            6973871,
+            6787474
+          ],
+          [
+            6952549,
+            7022884
+          ],
+          [
+            6812521,
+            6786512
+          ],
+          [
+            6569881,
+            6173261
+          ],
+          [
+            5881418,
+            5666018
+          ],
+          [
+            6560127,
+            8236918
+          ],
+          [
+            6743769,
+            6611493
+          ],
+          [
+            6833483,
+            7557969
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            6595549,
+            7053169
+          ],
+          [
+            6566416,
+            7122692
+          ],
+          [
+            7216492,
+            6520387
+          ],
+          [
+            6299910,
+            6312298
+          ],
+          [
+            7182101,
+            7227728
+          ],
+          [
+            6778571,
+            6644732
+          ],
+          [
+            7434956,
+            7124195
+          ],
+          [
+            7694041,
+            6466317
+          ],
+          [
+            8556653,
+            7913848
+          ],
+          [
+            8232351,
+            8285219
+          ],
+          [
+            8413380,
+            7218975
+          ]
+        ],
+        "warmup_ns": [
+          8019074,
+          6516702
+        ]
+      },
+      "gate": {
+        "runs_ok": true,
+        "beats_control_2x": true,
+        "passed": false,
+        "reason": "optimize_cli gate failed: ab_gain_permille 2 < 2 * aa_spread_permille 44",
+        "optimize_cli_gate_passed": false
+      },
+      "optimize_receipt": {
+        "runs": 11,
+        "aa_ref1_median_ns": 11879520,
+        "aa_ref2_median_ns": 12402286,
+        "aa_spread_permille": 44,
+        "ab_ref_median_ns": 12618607,
+        "ab_opt_median_ns": 12592709,
+        "ab_gain_permille": 2,
+        "work_units": 2000000,
+        "digest": 10211761356198449153,
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "gate_runs_ok": true,
+        "gate_passed": false,
+        "gate_reason": "ab_gain_permille 2 < 2 * aa_spread_permille 44",
+        "cert_candidate_count": 2,
+        "certified_cone_count": 0,
+        "certs_emitted": false,
+        "dag_proposed_count": 1,
+        "dag_landed_count": 0
+      },
+      "stderr_notes": [],
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11",
+      "validator_smoke_ms": 30.304,
+      "validator_smoke_kind": "lean-native fast-check --json",
+      "validator_smoke_passed": true
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:21:49Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-HASH-XXH64",
+      "workload_name": "XXH64 32-byte slice hash over 8 KiB payload (Wave 3 dogfood kernel)",
+      "source_path": "benchmarks/Wave3Dogfood/Xxh64Slice.lean",
+      "source_sha256": "3e975d17f5046588106642712d72cff8477e56ad7807f18693769a52d913a3e3",
+      "pair_id": "csimp-stock",
+      "pair_kind": "csimp_stock",
+      "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution",
+      "applicable": true,
+      "gate_passed": true,
+      "evidence_quality": "promotion_grade",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "stock Lean (lean -> C -> leanc -O3), @[csimp] stripped",
+        "variant": "strip_csimp"
+      },
+      "opt": {
+        "label": "stock Lean (lean -> C -> leanc -O3), source with @[csimp]",
+        "variant": "source"
+      },
+      "compile_command_ref": "lean <Stem>Ref.lean -c <Stem>Ref.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Ref.c -o <Stem>Ref",
+      "compile_command_opt": "lean <Stem>Opt.lean -c <Stem>Opt.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Opt.c -o <Stem>Opt",
+      "compile_ref_ms": 2302.556,
+      "compile_opt_ms": 2330.318,
+      "aa_ref1_median_ns": 32279519,
+      "aa_ref2_median_ns": 31821789,
+      "aa_spread_permille": 14,
+      "ab_ref_median_ns": 32338516,
+      "ab_opt_median_ns": 18508178,
+      "ab_gain_permille": 427,
+      "speedup_ratio": 1.747,
+      "peak_rss_ref_kb": 5628,
+      "peak_rss_opt_kb": 5660,
+      "code_size_ref_bytes": 5507872,
+      "code_size_opt_bytes": 5519744,
+      "code_size": {
+        "ref_binary_bytes": 5507872,
+        "opt_binary_bytes": 5519744,
+        "ref_text_bytes": 233808,
+        "opt_text_bytes": 231149,
+        "ref_text_kind": "c",
+        "opt_text_kind": "c"
+      },
+      "cert_check_ms": null,
+      "cert_check_kind": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 14426894524807665714,
+        "work_units": 12288,
+        "observation_count": 46
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            32279519,
+            34924237
+          ],
+          [
+            41576191,
+            32458985
+          ],
+          [
+            31893234,
+            31512649
+          ],
+          [
+            31922197,
+            32563391
+          ],
+          [
+            30490350,
+            30757737
+          ],
+          [
+            29815438,
+            30825989
+          ],
+          [
+            33697385,
+            33151463
+          ],
+          [
+            32831909,
+            31821789
+          ],
+          [
+            32634345,
+            32001826
+          ],
+          [
+            30619362,
+            30168382
+          ],
+          [
+            33094930,
+            30657919
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            33991633,
+            19962629
+          ],
+          [
+            32338516,
+            18737088
+          ],
+          [
+            31085534,
+            17760457
+          ],
+          [
+            30923454,
+            17709872
+          ],
+          [
+            30381298,
+            18665311
+          ],
+          [
+            33373504,
+            18258738
+          ],
+          [
+            33642543,
+            18508178
+          ],
+          [
+            32760663,
+            18289714
+          ],
+          [
+            31210219,
+            19277501
+          ],
+          [
+            32058580,
+            20396203
+          ],
+          [
+            32454528,
+            17720608
+          ]
+        ],
+        "warmup_ns": [
+          31613699,
+          17798373
+        ]
+      },
+      "gate": {
+        "runs_ok": true,
+        "beats_control_2x": true,
+        "passed": true,
+        "reason": "ok"
+      },
+      "ref_compiled_source_sha256": "ece5b5d47e7ede452890392030b42b8305afa8e4ef3ef219959c752704888f60",
+      "opt_compiled_source_sha256": "3e975d17f5046588106642712d72cff8477e56ad7807f18693769a52d913a3e3",
+      "stderr_notes": [],
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-HASH-XXH64 --runs 11",
+      "validator_smoke_ms": 29.8,
+      "validator_smoke_kind": "lean-native fast-check --json",
+      "validator_smoke_passed": true
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:21:56Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-CODEC-JSONTAPE",
+      "workload_name": "JSON tape object indexer with SWAR quote scan (Wave 3 dogfood kernel)",
+      "source_path": "benchmarks/Wave3Dogfood/JsonTape.lean",
+      "source_sha256": "f903815ec75ed7d336ad1456bd0bf37a832c8ce839e1aa098cb1336dfc5d909c",
+      "pair_id": "csimp-stock",
+      "pair_kind": "csimp_stock",
+      "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution",
+      "applicable": true,
+      "gate_passed": true,
+      "evidence_quality": "promotion_grade",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "stock Lean (lean -> C -> leanc -O3), @[csimp] stripped",
+        "variant": "strip_csimp"
+      },
+      "opt": {
+        "label": "stock Lean (lean -> C -> leanc -O3), source with @[csimp]",
+        "variant": "source"
+      },
+      "compile_command_ref": "lean <Stem>Ref.lean -c <Stem>Ref.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Ref.c -o <Stem>Ref",
+      "compile_command_opt": "lean <Stem>Opt.lean -c <Stem>Opt.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Opt.c -o <Stem>Opt",
+      "compile_ref_ms": 1956.826,
+      "compile_opt_ms": 1837.844,
+      "aa_ref1_median_ns": 98518673,
+      "aa_ref2_median_ns": 98847952,
+      "aa_spread_permille": 3,
+      "ab_ref_median_ns": 99492652,
+      "ab_opt_median_ns": 77420477,
+      "ab_gain_permille": 221,
+      "speedup_ratio": 1.285,
+      "peak_rss_ref_kb": 7000,
+      "peak_rss_opt_kb": 6724,
+      "code_size_ref_bytes": 5488264,
+      "code_size_opt_bytes": 5494088,
+      "code_size": {
+        "ref_binary_bytes": 5488264,
+        "opt_binary_bytes": 5494088,
+        "ref_text_bytes": 235364,
+        "opt_text_bytes": 204402,
+        "ref_text_kind": "c",
+        "opt_text_kind": "c"
+      },
+      "cert_check_ms": null,
+      "cert_check_kind": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 13948681426310292037,
+        "work_units": 81920,
+        "observation_count": 46
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            96769464,
+            97340974
+          ],
+          [
+            98518673,
+            96555416
+          ],
+          [
+            96079439,
+            97637314
+          ],
+          [
+            111243619,
+            100449362
+          ],
+          [
+            99961126,
+            101286176
+          ],
+          [
+            97755539,
+            99378661
+          ],
+          [
+            105476531,
+            101648813
+          ],
+          [
+            99697395,
+            98847952
+          ],
+          [
+            97608662,
+            98325266
+          ],
+          [
+            98007885,
+            97698625
+          ],
+          [
+            101898055,
+            99807879
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            101165747,
+            78975358
+          ],
+          [
+            98989443,
+            77665731
+          ],
+          [
+            101517560,
+            77636198
+          ],
+          [
+            104644896,
+            76935056
+          ],
+          [
+            98087553,
+            77318626
+          ],
+          [
+            96227069,
+            76821758
+          ],
+          [
+            95408122,
+            77639112
+          ],
+          [
+            99492652,
+            77420477
+          ],
+          [
+            101743085,
+            82481718
+          ],
+          [
+            101681974,
+            77230916
+          ],
+          [
+            96703488,
+            76605317
+          ]
+        ],
+        "warmup_ns": [
+          97151992,
+          75817294
+        ]
+      },
+      "gate": {
+        "runs_ok": true,
+        "beats_control_2x": true,
+        "passed": true,
+        "reason": "ok"
+      },
+      "ref_compiled_source_sha256": "a46dcde55933fa2c89128e3a97b9f15fadca884642d150f82f5e0380bf4e1068",
+      "opt_compiled_source_sha256": "f903815ec75ed7d336ad1456bd0bf37a832c8ce839e1aa098cb1336dfc5d909c",
+      "stderr_notes": [],
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-CODEC-JSONTAPE --runs 11",
+      "validator_smoke_ms": 52.175,
+      "validator_smoke_kind": "lean-native fast-check --json",
+      "validator_smoke_passed": true
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:22:04Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-UI-SDF",
+      "workload_name": "Rounded-rectangle SDF rasteriser (Wave 3 dogfood kernel)",
+      "source_path": "benchmarks/Wave3Dogfood/SdfLayout.lean",
+      "source_sha256": "0174e71f86ca990b6a93cbb15262a3d316549b3683a3b7852a793e0112e70aa2",
+      "pair_id": "csimp-stock",
+      "pair_kind": "csimp_stock",
+      "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution",
+      "applicable": true,
+      "gate_passed": true,
+      "evidence_quality": "promotion_grade",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "stock Lean (lean -> C -> leanc -O3), @[csimp] stripped",
+        "variant": "strip_csimp"
+      },
+      "opt": {
+        "label": "stock Lean (lean -> C -> leanc -O3), source with @[csimp]",
+        "variant": "source"
+      },
+      "compile_command_ref": "lean <Stem>Ref.lean -c <Stem>Ref.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Ref.c -o <Stem>Ref",
+      "compile_command_opt": "lean <Stem>Opt.lean -c <Stem>Opt.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Opt.c -o <Stem>Opt",
+      "compile_ref_ms": 1271.161,
+      "compile_opt_ms": 1377.328,
+      "aa_ref1_median_ns": 78925535,
+      "aa_ref2_median_ns": 78892786,
+      "aa_spread_permille": 0,
+      "ab_ref_median_ns": 78294447,
+      "ab_opt_median_ns": 46218390,
+      "ab_gain_permille": 409,
+      "speedup_ratio": 1.694,
+      "peak_rss_ref_kb": 5848,
+      "peak_rss_opt_kb": 5600,
+      "code_size_ref_bytes": 5507208,
+      "code_size_opt_bytes": 5507912,
+      "code_size": {
+        "ref_binary_bytes": 5507208,
+        "opt_binary_bytes": 5507912,
+        "ref_text_bytes": 183449,
+        "opt_text_bytes": 183449,
+        "ref_text_kind": "c",
+        "opt_text_kind": "c"
+      },
+      "cert_check_ms": null,
+      "cert_check_kind": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 16670035283432416697,
+        "work_units": 976096,
+        "observation_count": 46
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            78925535,
+            78216982
+          ],
+          [
+            77676879,
+            78201900
+          ],
+          [
+            76338441,
+            87767942
+          ],
+          [
+            80502548,
+            86119272
+          ],
+          [
+            77800874,
+            79092984
+          ],
+          [
+            82293599,
+            78892786
+          ],
+          [
+            77176496,
+            78058437
+          ],
+          [
+            79103579,
+            85053099
+          ],
+          [
+            77776658,
+            87217044
+          ],
+          [
+            79627368,
+            77022657
+          ],
+          [
+            79386439,
+            78097345
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            77918208,
+            46218390
+          ],
+          [
+            77392278,
+            44822096
+          ],
+          [
+            75766371,
+            44650451
+          ],
+          [
+            76247076,
+            47891405
+          ],
+          [
+            89980551,
+            47429189
+          ],
+          [
+            81600510,
+            47566744
+          ],
+          [
+            78813138,
+            44971758
+          ],
+          [
+            78046529,
+            46215585
+          ],
+          [
+            78294447,
+            47543549
+          ],
+          [
+            79036590,
+            46236768
+          ],
+          [
+            78729845,
+            45187808
+          ]
+        ],
+        "warmup_ns": [
+          94806871,
+          46469282
+        ]
+      },
+      "gate": {
+        "runs_ok": true,
+        "beats_control_2x": true,
+        "passed": true,
+        "reason": "ok"
+      },
+      "ref_compiled_source_sha256": "c1d843e704cd21b6ea91be5e4d378d9880b30b202c40f73fd2e2ea45501957b9",
+      "opt_compiled_source_sha256": "0174e71f86ca990b6a93cbb15262a3d316549b3683a3b7852a793e0112e70aa2",
+      "stderr_notes": [],
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-UI-SDF --runs 11",
+      "validator_smoke_ms": 29.498,
+      "validator_smoke_kind": "lean-native fast-check --json",
+      "validator_smoke_passed": true
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:22:10Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-CRYPTO-SIPROUND",
+      "workload_name": "SipHash SipRound + ChaCha quarter-fold harness over SipRound.lean (2,000,000 iterations)",
+      "source_path": "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean",
+      "source_sha256": "003fa31c3b83c12cb91f43459902efd4fd56d5a5e52af9efa52767b00e839871",
+      "pair_id": "backend-hybrid",
+      "pair_kind": "backend",
+      "description": "Stock Lean backend (--backend=lake-llvm) vs lean-native LNIR0->LLVMAst backend (--backend=hybrid)",
+      "applicable": true,
+      "gate_passed": false,
+      "evidence_quality": "promotion_grade",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "stock Lean --backend=lake-llvm",
+        "backend": "lake-llvm",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "opt": {
+        "label": "lean-native --backend=hybrid",
+        "backend": "hybrid",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "ref_backend_receipt": {
+        "backend": "lake-llvm",
+        "module": "/tmp/benchlab-work/WL-CRYPTO-SIPROUND/SipRoundHarness.lean",
+        "lto_mode": "off",
+        "proved_decls": [],
+        "ast_roundtrip_verified_decls": [],
+        "compiled_decls": [],
+        "fallback_decls": [
+          "l_rotl32Chacha___boxed",
+          "l_runSipLoop",
+          "l_sipCompressWord___boxed",
+          "l_main___boxed",
+          "l_sipRoundV0",
+          "l_rotl64Sip___boxed",
+          "l_runSipLoop___boxed",
+          "l_rotl64Sip",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_chachaQuarterFold___boxed",
+          "l_sipRoundV0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_sipRoundV1___boxed",
+          "l_sipRoundV1",
+          "l_rotl32Chacha",
+          "_lean_main",
+          "l_sipCompressWord",
+          "l_chachaQuarterFold"
+        ],
+        "proved_count": 0,
+        "compiled_count": 0,
+        "fallback_count": 20,
+        "fully_proved_closure": false,
+        "policy_excluded_fallbacks": [
+          {
+            "name": "_lean_main",
+            "class": "stock_entry"
+          }
+        ],
+        "unexplained_fallbacks": [
+          "l_rotl32Chacha___boxed",
+          "l_runSipLoop",
+          "l_sipCompressWord___boxed",
+          "l_main___boxed",
+          "l_sipRoundV0",
+          "l_rotl64Sip___boxed",
+          "l_runSipLoop___boxed",
+          "l_rotl64Sip",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_chachaQuarterFold___boxed",
+          "l_sipRoundV0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_sipRoundV1___boxed",
+          "l_sipRoundV1",
+          "l_rotl32Chacha",
+          "l_sipCompressWord",
+          "l_chachaQuarterFold"
+        ],
+        "policy_excluded_fallback_count": 1,
+        "unexplained_fallback_count": 19,
+        "row4_gate_holds": false
+      },
+      "opt_backend_receipt": {
+        "backend": "hybrid",
+        "module": "/tmp/benchlab-work/WL-CRYPTO-SIPROUND/SipRoundHarness.lean",
+        "lto_mode": "off",
+        "proved_decls": [
+          "l_rotl32Chacha___boxed",
+          "l_runSipLoop",
+          "l_sipCompressWord___boxed",
+          "l_main___boxed",
+          "l_sipRoundV0",
+          "l_rotl64Sip___boxed",
+          "l_runSipLoop___boxed",
+          "l_rotl64Sip",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_chachaQuarterFold___boxed",
+          "l_sipRoundV0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_sipRoundV1___boxed",
+          "l_sipRoundV1",
+          "l_rotl32Chacha",
+          "l_sipCompressWord",
+          "l_chachaQuarterFold"
+        ],
+        "ast_roundtrip_verified_decls": [
+          "l_rotl32Chacha___boxed",
+          "l_runSipLoop",
+          "l_sipCompressWord___boxed",
+          "l_main___boxed",
+          "l_sipRoundV0",
+          "l_rotl64Sip___boxed",
+          "l_runSipLoop___boxed",
+          "l_rotl64Sip",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_chachaQuarterFold___boxed",
+          "l_sipRoundV0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_sipRoundV1___boxed",
+          "l_sipRoundV1",
+          "l_rotl32Chacha",
+          "l_sipCompressWord",
+          "l_chachaQuarterFold"
+        ],
+        "compiled_decls": [
+          "l_rotl32Chacha___boxed",
+          "l_runSipLoop",
+          "l_sipCompressWord___boxed",
+          "l_main___boxed",
+          "l_sipRoundV0",
+          "l_rotl64Sip___boxed",
+          "l_runSipLoop___boxed",
+          "l_rotl64Sip",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_chachaQuarterFold___boxed",
+          "l_sipRoundV0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_sipRoundV1___boxed",
+          "l_sipRoundV1",
+          "l_rotl32Chacha",
+          "l_sipCompressWord",
+          "l_chachaQuarterFold"
+        ],
+        "fallback_decls": [
+          "_lean_main"
+        ],
+        "proved_count": 19,
+        "compiled_count": 19,
+        "fallback_count": 1,
+        "fully_proved_closure": false,
+        "policy_excluded_fallbacks": [
+          {
+            "name": "_lean_main",
+            "class": "stock_entry"
+          }
+        ],
+        "unexplained_fallbacks": [],
+        "policy_excluded_fallback_count": 1,
+        "unexplained_fallback_count": 0,
+        "row4_gate_holds": true
+      },
+      "compile_ref_ms": 369.111,
+      "compile_opt_ms": 624.755,
+      "aa_ref1_median_ns": 12771986,
+      "aa_ref2_median_ns": 12653811,
+      "aa_spread_permille": 9,
+      "ab_ref_median_ns": 12810574,
+      "ab_opt_median_ns": 12847799,
+      "ab_gain_permille": 0,
+      "speedup_ratio": 0.997,
+      "peak_rss_ref_kb": 19432,
+      "peak_rss_opt_kb": 19460,
+      "code_size_ref_bytes": 18048,
+      "code_size_opt_bytes": 19272,
+      "code_size": {
+        "ref_binary_bytes": 18048,
+        "opt_binary_bytes": 19272,
+        "ref_text_bytes": 19804,
+        "opt_text_bytes": 41488,
+        "ref_text_kind": "c",
+        "opt_text_kind": "ll"
+      },
+      "cert_check_ms": null,
+      "cert_check_kind": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": true,
+        "digests_matched": true,
+        "digest_u64": 3886207224923293643,
+        "work_units": 2000000,
+        "observation_count": 46
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [
+          [
+            13314392,
+            13143187
+          ],
+          [
+            12772347,
+            12640120
+          ],
+          [
+            12771986,
+            12653811
+          ],
+          [
+            12779638,
+            13102427
+          ],
+          [
+            12755291,
+            12559601
+          ],
+          [
+            12624438,
+            12556396
+          ],
+          [
+            12682614,
+            12582445
+          ],
+          [
+            12504800,
+            12631878
+          ],
+          [
+            12804304,
+            12779969
+          ],
+          [
+            12767580,
+            12845005
+          ],
+          [
+            12969800,
+            12978663
+          ]
+        ],
+        "ab_pairs_ns": [
+          [
+            12628343,
+            12994467
+          ],
+          [
+            13541720,
+            13138160
+          ],
+          [
+            14386385,
+            15373412
+          ],
+          [
+            13214083,
+            14619902
+          ],
+          [
+            13037290,
+            12884263
+          ],
+          [
+            12814250,
+            12843313
+          ],
+          [
+            12596585,
+            12234658
+          ],
+          [
+            12395397,
+            12382537
+          ],
+          [
+            12506221,
+            12334006
+          ],
+          [
+            12810574,
+            12572069
+          ],
+          [
+            12430539,
+            12847799
+          ]
+        ],
+        "warmup_ns": [
+          14321729,
+          13464665
+        ]
+      },
+      "gate": {
+        "runs_ok": true,
+        "beats_control_2x": false,
+        "passed": false,
+        "reason": "ab_gain_permille = 0"
+      },
+      "stderr_notes": [],
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-CRYPTO-SIPROUND --runs 11",
+      "validator_smoke_ms": 28.635,
+      "validator_smoke_kind": "lean-native fast-check --json",
+      "validator_smoke_passed": true
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:22:12Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-CRYPTO-SIPROUND",
+      "workload_name": "SipHash SipRound + ChaCha quarter-fold harness over SipRound.lean (2,000,000 iterations)",
+      "source_path": "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean",
+      "source_sha256": "003fa31c3b83c12cb91f43459902efd4fd56d5a5e52af9efa52767b00e839871",
+      "pair_id": "backend-lnir",
+      "pair_kind": "backend",
+      "description": "Stock Lean backend (--backend=lake-llvm) vs zero-EmitC native backend (--backend=lnir); fails closed if any declaration cannot lower natively",
+      "applicable": false,
+      "gate_passed": false,
+      "evidence_quality": "exploratory",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "stock Lean --backend=lake-llvm",
+        "backend": "lake-llvm",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "opt": {
+        "label": "lean-native --backend=lnir",
+        "backend": "lnir",
+        "opt_flag": "-O3",
+        "lto": "off"
+      },
+      "ref_backend_receipt": {
+        "backend": "lake-llvm",
+        "module": "/tmp/benchlab-work/WL-CRYPTO-SIPROUND/SipRoundHarness.lean",
+        "lto_mode": "off",
+        "proved_decls": [],
+        "ast_roundtrip_verified_decls": [],
+        "compiled_decls": [],
+        "fallback_decls": [
+          "l_rotl32Chacha___boxed",
+          "l_runSipLoop",
+          "l_sipCompressWord___boxed",
+          "l_main___boxed",
+          "l_sipRoundV0",
+          "l_rotl64Sip___boxed",
+          "l_runSipLoop___boxed",
+          "l_rotl64Sip",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_chachaQuarterFold___boxed",
+          "l_sipRoundV0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_sipRoundV1___boxed",
+          "l_sipRoundV1",
+          "l_rotl32Chacha",
+          "_lean_main",
+          "l_sipCompressWord",
+          "l_chachaQuarterFold"
+        ],
+        "proved_count": 0,
+        "compiled_count": 0,
+        "fallback_count": 20,
+        "fully_proved_closure": false,
+        "policy_excluded_fallbacks": [
+          {
+            "name": "_lean_main",
+            "class": "stock_entry"
+          }
+        ],
+        "unexplained_fallbacks": [
+          "l_rotl32Chacha___boxed",
+          "l_runSipLoop",
+          "l_sipCompressWord___boxed",
+          "l_main___boxed",
+          "l_sipRoundV0",
+          "l_rotl64Sip___boxed",
+          "l_runSipLoop___boxed",
+          "l_rotl64Sip",
+          "l_IO_println___at___00main_spec__0___boxed",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "l_chachaQuarterFold___boxed",
+          "l_sipRoundV0___boxed",
+          "l_IO_println___at___00main_spec__0",
+          "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "l_sipRoundV1___boxed",
+          "l_sipRoundV1",
+          "l_rotl32Chacha",
+          "l_sipCompressWord",
+          "l_chachaQuarterFold"
+        ],
+        "policy_excluded_fallback_count": 1,
+        "unexplained_fallback_count": 19,
+        "row4_gate_holds": false
+      },
+      "opt_backend_receipt": null,
+      "gate": {
+        "passed": false,
+        "reason": "optimized backend lnir failed closed: [lean-native] --backend=lnir fail-closed: declaration 'l_rotl32Chacha___boxed' cannot lower natively (lnir_unsupported_entry_or_construct)"
+      },
+      "reason": "optimized backend lnir failed closed: [lean-native] --backend=lnir fail-closed: declaration 'l_rotl32Chacha___boxed' cannot lower natively (lnir_unsupported_entry_or_construct)",
+      "stage": "compile_opt",
+      "compile_ref_ms": 349.705,
+      "compile_opt_ms": null,
+      "aa_ref1_median_ns": null,
+      "aa_ref2_median_ns": null,
+      "aa_spread_permille": null,
+      "ab_ref_median_ns": null,
+      "ab_opt_median_ns": null,
+      "ab_gain_permille": null,
+      "speedup_ratio": null,
+      "peak_rss_ref_kb": null,
+      "peak_rss_opt_kb": null,
+      "code_size_ref_bytes": null,
+      "code_size_opt_bytes": null,
+      "cert_check_ms": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": false,
+        "digests_matched": false,
+        "digest_u64": null
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [],
+        "ab_pairs_ns": []
+      },
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-CRYPTO-SIPROUND --runs 11",
+      "opt_backend_error": "[lean-native] --backend=lnir fail-closed: declaration 'l_rotl32Chacha___boxed' cannot lower natively (lnir_unsupported_entry_or_construct)",
+      "opt_backend_returncode": 1,
+      "validator_smoke_ms": null
+    },
+    {
+      "schema_version": "lean-native.benchmark_result.v1",
+      "generated_at_utc": "2026-12-17T18:22:12Z",
+      "suite": "baseline",
+      "runs": 11,
+      "workload_id": "WL-CRYPTO-SIPROUND",
+      "workload_name": "SipHash SipRound + ChaCha quarter-fold harness over SipRound.lean (2,000,000 iterations)",
+      "source_path": "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean",
+      "source_sha256": "003fa31c3b83c12cb91f43459902efd4fd56d5a5e52af9efa52767b00e839871",
+      "pair_id": "optimize-pipeline",
+      "pair_kind": "optimize",
+      "description": "lean-native optimize --runs N (lake-llvm -O2 reference vs hybrid -O2 ThinLTO candidate)",
+      "applicable": false,
+      "gate_passed": false,
+      "evidence_quality": "exploratory",
+      "tree_clean": true,
+      "tree_clean_detail": "clean",
+      "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+      "environment": {
+        "cpu_model": "AMD EPYC",
+        "arch": "x86_64",
+        "os": "Linux",
+        "kernel": "7.0.0-44-generic",
+        "core_count": 16,
+        "governor": null,
+        "mem_total_kb": 32857984,
+        "python_version": "3.12.3",
+        "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+        "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+        "lean_sysroot_present": true,
+        "lean_native_version": "lean-native v2.0.0",
+        "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+        "bench_pin_cpu": "0"
+      },
+      "ref": {
+        "label": "lean-native optimize reference (lake-llvm -O2, lto off)",
+        "backend": "lake-llvm",
+        "opt_flag": "-O2",
+        "lto": "off"
+      },
+      "opt": {
+        "label": "lean-native optimize candidate (hybrid -O2, lto thin)",
+        "backend": "hybrid",
+        "opt_flag": "-O2",
+        "lto": "thin"
+      },
+      "compile_command": "lean-native optimize <source> --out-dir <tmp>/opt --runs 11",
+      "optimize_cli": {
+        "wall_ms": 202.308,
+        "returncode": 1,
+        "stderr_tail": "[lean-native optimize] Wave 3 gate rejected proof emission: not_benchmarked: no fast-checked changed scalar cone",
+        "receipt": {
+          "source_file": "/tmp/benchlab-work/WL-CRYPTO-SIPROUND/SipRoundHarness.lean",
+          "runs": 11,
+          "aa_ref1_median_ns": 0,
+          "aa_ref2_median_ns": 0,
+          "aa_spread_permille": 0,
+          "ab_ref_median_ns": 0,
+          "ab_opt_median_ns": 0,
+          "ab_gain_permille": 0,
+          "work_units": 0,
+          "digest": 0,
+          "error_count": 0,
+          "work_units_matched": false,
+          "digests_matched": false,
+          "certified_cone_count": 0,
+          "beats_control_2x": false,
+          "gate_runs_ok": true,
+          "gate_beats_control_2x": false,
+          "gate_passed": false,
+          "cert_candidate_count": 0,
+          "certs_emitted": false,
+          "gate_reason": "not_benchmarked: no fast-checked changed scalar cone",
+          "dag_proposed_count": 0,
+          "dag_landed_count": 0,
+          "cones": [
+            {
+              "decl": "l_rotl32Chacha___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 5068349748863326084,
+              "output_hash": 11831273290773856192,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_runSipLoop",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 1510995980018577333,
+              "output_hash": 15919471337831192903,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_sipCompressWord___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 11102727147182160323,
+              "output_hash": 85163569940331908,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_main___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 2132778518401439954,
+              "output_hash": 6939777472278401278,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_sipRoundV0",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 2593318669425574981,
+              "output_hash": 15934567801046943472,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_rotl64Sip___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 14493517918114448458,
+              "output_hash": 13373072872160993770,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_runSipLoop___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 6802084968777616643,
+              "output_hash": 6802084968777616643,
+              "changed_by_passes": false,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_rotl64Sip",
+              "call_free": true,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 9527178454890071980,
+              "output_hash": 9527178454890071980,
+              "changed_by_passes": false,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_println___at___00main_spec__0___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 7745011517438576314,
+              "output_hash": 18150835641876605352,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 15090511201591670356,
+              "output_hash": 14363027672857072734,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_chachaQuarterFold___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 3981242881794918589,
+              "output_hash": 18384620533106334814,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_sipRoundV0___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 2392172466508432565,
+              "output_hash": 15904418765361195268,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_println___at___00main_spec__0",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 2386673641776725841,
+              "output_hash": 10510958530225636165,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 7007131849509611867,
+              "output_hash": 7007131849509611867,
+              "changed_by_passes": false,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_sipRoundV1___boxed",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 7039167473822402411,
+              "output_hash": 2093468895350572364,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_sipRoundV1",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 12347409450140135403,
+              "output_hash": 11387532399859029415,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_rotl32Chacha",
+              "call_free": true,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 3347531132403410945,
+              "output_hash": 3347531132403410945,
+              "changed_by_passes": false,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "_lean_main",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 5015546756680276092,
+              "output_hash": 10164579637040692540,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_sipCompressWord",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 3774505651361576053,
+              "output_hash": 2314907053197351047,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            },
+            {
+              "decl": "l_chachaQuarterFold",
+              "call_free": false,
+              "fast_check_status": "skipped",
+              "fast_check_passed": false,
+              "fast_check_samples": 0,
+              "certified": false,
+              "input_hash": 4248389910259464487,
+              "output_hash": 10500017479823383827,
+              "changed_by_passes": true,
+              "stage1_module": "",
+              "stage2_cert": "",
+              "cert_candidate": false,
+              "dag_proposed": false,
+              "dag_landed": false
+            }
+          ]
+        },
+        "certs_emitted": false
+      },
+      "gate": {
+        "passed": false,
+        "reason": "not_benchmarked: no fast-checked changed scalar cone"
+      },
+      "reason": "not_benchmarked: no fast-checked changed scalar cone",
+      "stage": "optimize_cli",
+      "compile_ref_ms": null,
+      "compile_opt_ms": null,
+      "aa_ref1_median_ns": null,
+      "aa_ref2_median_ns": null,
+      "aa_spread_permille": null,
+      "ab_ref_median_ns": null,
+      "ab_opt_median_ns": null,
+      "ab_gain_permille": null,
+      "speedup_ratio": null,
+      "peak_rss_ref_kb": null,
+      "peak_rss_opt_kb": null,
+      "code_size_ref_bytes": null,
+      "code_size_opt_bytes": null,
+      "cert_check_ms": null,
+      "correctness": {
+        "error_count": 0,
+        "work_units_matched": false,
+        "digests_matched": false,
+        "digest_u64": null
+      },
+      "raw_samples": {
+        "aa_pairs_ns": [],
+        "ab_pairs_ns": []
+      },
+      "optimize_receipt": {
+        "runs": 11,
+        "gate_passed": false,
+        "gate_reason": "not_benchmarked: no fast-checked changed scalar cone",
+        "cert_candidate_count": 0,
+        "certified_cone_count": 0
+      },
+      "schema_errors": [],
+      "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+      "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-CRYPTO-SIPROUND --runs 11",
+      "validator_smoke_ms": null
+    }
+  ],
+  "gate_summary": {
+    "total_pairs": 9,
+    "applicable_pairs": 6,
+    "inapplicable_pairs": 3,
+    "passed_pairs": 4,
+    "promotion_grade_pairs": 5
+  },
+  "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b"
+}

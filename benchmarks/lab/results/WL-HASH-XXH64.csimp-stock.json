@@ -1,0 +1,191 @@
+{
+  "schema_version": "lean-native.benchmark_result.v1",
+  "generated_at_utc": "2026-12-17T18:21:49Z",
+  "suite": "baseline",
+  "runs": 11,
+  "workload_id": "WL-HASH-XXH64",
+  "workload_name": "XXH64 32-byte slice hash over 8 KiB payload (Wave 3 dogfood kernel)",
+  "source_path": "benchmarks/Wave3Dogfood/Xxh64Slice.lean",
+  "source_sha256": "3e975d17f5046588106642712d72cff8477e56ad7807f18693769a52d913a3e3",
+  "pair_id": "csimp-stock",
+  "pair_kind": "csimp_stock",
+  "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution",
+  "applicable": true,
+  "gate_passed": true,
+  "evidence_quality": "promotion_grade",
+  "tree_clean": true,
+  "tree_clean_detail": "clean",
+  "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+  "environment": {
+    "cpu_model": "AMD EPYC",
+    "arch": "x86_64",
+    "os": "Linux",
+    "kernel": "7.0.0-44-generic",
+    "core_count": 16,
+    "governor": null,
+    "mem_total_kb": 32857984,
+    "python_version": "3.12.3",
+    "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+    "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "lean_sysroot_present": true,
+    "lean_native_version": "lean-native v2.0.0",
+    "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+    "bench_pin_cpu": "0"
+  },
+  "ref": {
+    "label": "stock Lean (lean -> C -> leanc -O3), @[csimp] stripped",
+    "variant": "strip_csimp"
+  },
+  "opt": {
+    "label": "stock Lean (lean -> C -> leanc -O3), source with @[csimp]",
+    "variant": "source"
+  },
+  "compile_command_ref": "lean <Stem>Ref.lean -c <Stem>Ref.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Ref.c -o <Stem>Ref",
+  "compile_command_opt": "lean <Stem>Opt.lean -c <Stem>Opt.c && leanc -O3 -mbranches-within-32B-boundaries <Stem>Opt.c -o <Stem>Opt",
+  "compile_ref_ms": 2302.556,
+  "compile_opt_ms": 2330.318,
+  "aa_ref1_median_ns": 32279519,
+  "aa_ref2_median_ns": 31821789,
+  "aa_spread_permille": 14,
+  "ab_ref_median_ns": 32338516,
+  "ab_opt_median_ns": 18508178,
+  "ab_gain_permille": 427,
+  "speedup_ratio": 1.747,
+  "peak_rss_ref_kb": 5628,
+  "peak_rss_opt_kb": 5660,
+  "code_size_ref_bytes": 5507872,
+  "code_size_opt_bytes": 5519744,
+  "code_size": {
+    "ref_binary_bytes": 5507872,
+    "opt_binary_bytes": 5519744,
+    "ref_text_bytes": 233808,
+    "opt_text_bytes": 231149,
+    "ref_text_kind": "c",
+    "opt_text_kind": "c"
+  },
+  "cert_check_ms": null,
+  "cert_check_kind": null,
+  "correctness": {
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true,
+    "digest_u64": 14426894524807665714,
+    "work_units": 12288,
+    "observation_count": 46
+  },
+  "raw_samples": {
+    "aa_pairs_ns": [
+      [
+        32279519,
+        34924237
+      ],
+      [
+        41576191,
+        32458985
+      ],
+      [
+        31893234,
+        31512649
+      ],
+      [
+        31922197,
+        32563391
+      ],
+      [
+        30490350,
+        30757737
+      ],
+      [
+        29815438,
+        30825989
+      ],
+      [
+        33697385,
+        33151463
+      ],
+      [
+        32831909,
+        31821789
+      ],
+      [
+        32634345,
+        32001826
+      ],
+      [
+        30619362,
+        30168382
+      ],
+      [
+        33094930,
+        30657919
+      ]
+    ],
+    "ab_pairs_ns": [
+      [
+        33991633,
+        19962629
+      ],
+      [
+        32338516,
+        18737088
+      ],
+      [
+        31085534,
+        17760457
+      ],
+      [
+        30923454,
+        17709872
+      ],
+      [
+        30381298,
+        18665311
+      ],
+      [
+        33373504,
+        18258738
+      ],
+      [
+        33642543,
+        18508178
+      ],
+      [
+        32760663,
+        18289714
+      ],
+      [
+        31210219,
+        19277501
+      ],
+      [
+        32058580,
+        20396203
+      ],
+      [
+        32454528,
+        17720608
+      ]
+    ],
+    "warmup_ns": [
+      31613699,
+      17798373
+    ]
+  },
+  "gate": {
+    "runs_ok": true,
+    "beats_control_2x": true,
+    "passed": true,
+    "reason": "ok"
+  },
+  "ref_compiled_source_sha256": "ece5b5d47e7ede452890392030b42b8305afa8e4ef3ef219959c752704888f60",
+  "opt_compiled_source_sha256": "3e975d17f5046588106642712d72cff8477e56ad7807f18693769a52d913a3e3",
+  "stderr_notes": [],
+  "schema_errors": [],
+  "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+  "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-HASH-XXH64 --runs 11",
+  "validator_smoke_ms": 29.8,
+  "validator_smoke_kind": "lean-native fast-check --json",
+  "validator_smoke_passed": true
+}

@@ -1,0 +1,122 @@
+{
+  "schema_version": "lean-native.benchmark_lab.workloads.v1",
+  "description": "Pinned workload definitions for the Reproducible Benchmark Laboratory (G4 + M1). Sources live outside benchmarks/lab and are never modified; all build artifacts are written under /tmp/benchlab-work/.",
+  "workloads": [
+    {
+      "id": "WL-NUM-HOTPOLY",
+      "name": "Hot cone UInt64 arithmetic loop (2,000,000 iterations)",
+      "source": "benchmarks/HotPolyBenchmark.lean",
+      "harness": "source",
+      "expected_stdout_arity": 3,
+      "pairs": [
+        {
+          "id": "backend-hybrid",
+          "kind": "backend",
+          "ref_backend": "lake-llvm",
+          "opt_backend": "hybrid",
+          "opt_flag": "-O3",
+          "lto_ref": "off",
+          "lto_opt": "off",
+          "description": "Stock Lean backend (--backend=lake-llvm) vs lean-native LNIR0->LLVMAst backend (--backend=hybrid)"
+        },
+        {
+          "id": "backend-lnir",
+          "kind": "backend",
+          "ref_backend": "lake-llvm",
+          "opt_backend": "lnir",
+          "opt_flag": "-O3",
+          "lto_ref": "off",
+          "lto_opt": "off",
+          "description": "Stock Lean backend (--backend=lake-llvm) vs zero-EmitC native backend (--backend=lnir); fails closed if any declaration cannot lower natively"
+        },
+        {
+          "id": "optimize-pipeline",
+          "kind": "optimize",
+          "description": "lean-native optimize --runs N (lake-llvm -O2 reference vs hybrid -O2 ThinLTO candidate)"
+        }
+      ]
+    },
+    {
+      "id": "WL-HASH-XXH64",
+      "name": "XXH64 32-byte slice hash over 8 KiB payload (Wave 3 dogfood kernel)",
+      "source": "benchmarks/Wave3Dogfood/Xxh64Slice.lean",
+      "harness": "source",
+      "expected_stdout_arity": 3,
+      "pairs": [
+        {
+          "id": "csimp-stock",
+          "kind": "csimp_stock",
+          "ref_variant": "strip_csimp",
+          "opt_variant": "source",
+          "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution"
+        }
+      ]
+    },
+    {
+      "id": "WL-CODEC-JSONTAPE",
+      "name": "JSON tape object indexer with SWAR quote scan (Wave 3 dogfood kernel)",
+      "source": "benchmarks/Wave3Dogfood/JsonTape.lean",
+      "harness": "source",
+      "expected_stdout_arity": 3,
+      "pairs": [
+        {
+          "id": "csimp-stock",
+          "kind": "csimp_stock",
+          "ref_variant": "strip_csimp",
+          "opt_variant": "source",
+          "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution"
+        }
+      ]
+    },
+    {
+      "id": "WL-UI-SDF",
+      "name": "Rounded-rectangle SDF rasteriser (Wave 3 dogfood kernel)",
+      "source": "benchmarks/Wave3Dogfood/SdfLayout.lean",
+      "harness": "source",
+      "expected_stdout_arity": 3,
+      "pairs": [
+        {
+          "id": "csimp-stock",
+          "kind": "csimp_stock",
+          "ref_variant": "strip_csimp",
+          "opt_variant": "source",
+          "description": "Stock Lean (lean -> C -> leanc -O3) reference with @[csimp] attributes removed vs optimized kernel with @[csimp] substitution"
+        }
+      ]
+    },
+    {
+      "id": "WL-CRYPTO-SIPROUND",
+      "name": "SipHash SipRound + ChaCha quarter-fold harness over SipRound.lean (2,000,000 iterations)",
+      "source": "verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean",
+      "harness": "sipround",
+      "expected_stdout_arity": 3,
+      "pairs": [
+        {
+          "id": "backend-hybrid",
+          "kind": "backend",
+          "ref_backend": "lake-llvm",
+          "opt_backend": "hybrid",
+          "opt_flag": "-O3",
+          "lto_ref": "off",
+          "lto_opt": "off",
+          "description": "Stock Lean backend (--backend=lake-llvm) vs lean-native LNIR0->LLVMAst backend (--backend=hybrid)"
+        },
+        {
+          "id": "backend-lnir",
+          "kind": "backend",
+          "ref_backend": "lake-llvm",
+          "opt_backend": "lnir",
+          "opt_flag": "-O3",
+          "lto_ref": "off",
+          "lto_opt": "off",
+          "description": "Stock Lean backend (--backend=lake-llvm) vs zero-EmitC native backend (--backend=lnir); fails closed if any declaration cannot lower natively"
+        },
+        {
+          "id": "optimize-pipeline",
+          "kind": "optimize",
+          "description": "lean-native optimize --runs N (lake-llvm -O2 reference vs hybrid -O2 ThinLTO candidate)"
+        }
+      ]
+    }
+  ]
+}

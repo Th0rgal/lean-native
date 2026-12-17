@@ -1,0 +1,440 @@
+{
+  "schema_version": "lean-native.benchmark_result.v1",
+  "generated_at_utc": "2026-12-17T18:21:47Z",
+  "suite": "baseline",
+  "runs": 11,
+  "workload_id": "WL-NUM-HOTPOLY",
+  "workload_name": "Hot cone UInt64 arithmetic loop (2,000,000 iterations)",
+  "source_path": "benchmarks/HotPolyBenchmark.lean",
+  "source_sha256": "b0a1887333d548648db84dfcb484c71a70119b7cb7fb715779a5218b0b8b0f92",
+  "pair_id": "optimize-pipeline",
+  "pair_kind": "optimize",
+  "description": "lean-native optimize --runs N (lake-llvm -O2 reference vs hybrid -O2 ThinLTO candidate)",
+  "applicable": true,
+  "gate_passed": false,
+  "evidence_quality": "exploratory",
+  "tree_clean": true,
+  "tree_clean_detail": "clean",
+  "git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
+  "environment": {
+    "cpu_model": "AMD EPYC",
+    "arch": "x86_64",
+    "os": "Linux",
+    "kernel": "7.0.0-44-generic",
+    "core_count": 16,
+    "governor": null,
+    "mem_total_kb": 32857984,
+    "python_version": "3.12.3",
+    "lean_version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "lean_toolchain_pin": "leanprover/lean4:v4.36.0",
+    "leanc_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "clang_version": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+    "lean_sysroot_present": true,
+    "lean_native_version": "lean-native v2.0.0",
+    "lean_native_binary_sha256": "7ddd2bf9666bc75a3773b310390d3f9a635556f33278f3c470e0abb96f117261",
+    "bench_pin_cpu": "0"
+  },
+  "ref": {
+    "label": "lean-native optimize reference (lake-llvm -O2, lto off)",
+    "backend": "lake-llvm",
+    "opt_flag": "-O2",
+    "lto": "off"
+  },
+  "opt": {
+    "label": "lean-native optimize candidate (hybrid -O2, lto thin)",
+    "backend": "hybrid",
+    "opt_flag": "-O2",
+    "lto": "thin"
+  },
+  "compile_command": "lean-native optimize <source> --out-dir <tmp>/opt --runs 11",
+  "optimize_cli": {
+    "wall_ms": 1296.51,
+    "returncode": 1,
+    "stderr_tail": "[lean-native optimize] Wave 3 gate rejected proof emission: ab_gain_permille 2 < 2 * aa_spread_permille 44",
+    "receipt": {
+      "source_file": "/tmp/benchlab-work/WL-NUM-HOTPOLY/HotPolyBenchmarkOpt.lean",
+      "runs": 11,
+      "aa_ref1_median_ns": 11879520,
+      "aa_ref2_median_ns": 12402286,
+      "aa_spread_permille": 44,
+      "ab_ref_median_ns": 12618607,
+      "ab_opt_median_ns": 12592709,
+      "ab_gain_permille": 2,
+      "work_units": 2000000,
+      "digest": 10211761356198449153,
+      "error_count": 0,
+      "work_units_matched": true,
+      "digests_matched": true,
+      "certified_cone_count": 0,
+      "beats_control_2x": false,
+      "gate_runs_ok": true,
+      "gate_beats_control_2x": false,
+      "gate_passed": false,
+      "cert_candidate_count": 2,
+      "certs_emitted": false,
+      "gate_reason": "ab_gain_permille 2 < 2 * aa_spread_permille 44",
+      "dag_proposed_count": 1,
+      "dag_landed_count": 0,
+      "cones": [
+        {
+          "decl": "l_main___boxed",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 2132778518401439954,
+          "output_hash": 6939777472278401278,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_runLoop___boxed",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 10123287922238836115,
+          "output_hash": 10123287922238836115,
+          "changed_by_passes": false,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_hotCone___boxed",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 5359790643870545661,
+          "output_hash": 5097050462083842514,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_hotCone",
+          "call_free": false,
+          "fast_check_status": "passed",
+          "fast_check_passed": true,
+          "fast_check_samples": 881,
+          "certified": false,
+          "input_hash": 17078133979261943717,
+          "output_hash": 12217760353756970921,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": true,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_hotStep___boxed",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 13660642080562470485,
+          "output_hash": 12636753975984549846,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_IO_println___at___00main_spec__0___boxed",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 7745011517438576314,
+          "output_hash": 18150835641876605352,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0___boxed",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 15090511201591670356,
+          "output_hash": 14363027672857072734,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_IO_println___at___00main_spec__0",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 2386673641776725841,
+          "output_hash": 10510958530225636165,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_IO_print___at___00IO_println___at___00main_spec__0_spec__0",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 7007131849509611867,
+          "output_hash": 7007131849509611867,
+          "changed_by_passes": false,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_hotStep",
+          "call_free": true,
+          "fast_check_status": "passed",
+          "fast_check_passed": true,
+          "fast_check_samples": 881,
+          "certified": false,
+          "input_hash": 12965424351072322102,
+          "output_hash": 12110828910568121670,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": true,
+          "dag_proposed": true,
+          "dag_landed": false
+        },
+        {
+          "decl": "_lean_main",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 5015546756680276092,
+          "output_hash": 10164579637040692540,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        },
+        {
+          "decl": "l_runLoop",
+          "call_free": false,
+          "fast_check_status": "skipped",
+          "fast_check_passed": false,
+          "fast_check_samples": 0,
+          "certified": false,
+          "input_hash": 14379597753906217192,
+          "output_hash": 13091884533923901418,
+          "changed_by_passes": true,
+          "stage1_module": "",
+          "stage2_cert": "",
+          "cert_candidate": false,
+          "dag_proposed": false,
+          "dag_landed": false
+        }
+      ]
+    },
+    "certs_emitted": false
+  },
+  "compile_ref_ms": 339.616,
+  "compile_opt_ms": 534.022,
+  "aa_ref1_median_ns": 6569881,
+  "aa_ref2_median_ns": 6611493,
+  "aa_spread_permille": 6,
+  "ab_ref_median_ns": 7216492,
+  "ab_opt_median_ns": 7122692,
+  "ab_gain_permille": 12,
+  "speedup_ratio": 1.013,
+  "peak_rss_ref_kb": 19428,
+  "peak_rss_opt_kb": 19460,
+  "code_size_ref_bytes": 14784,
+  "code_size_opt_bytes": 12552,
+  "code_size": {
+    "ref_binary_bytes": 14784,
+    "opt_binary_bytes": 12552,
+    "ref_text_bytes": 10755,
+    "opt_text_bytes": 7576,
+    "ref_text_kind": "c",
+    "opt_text_kind": "ll"
+  },
+  "cert_check_ms": null,
+  "cert_check_kind": null,
+  "correctness": {
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true,
+    "digest_u64": 10211761356198449153,
+    "work_units": 2000000,
+    "observation_count": 46
+  },
+  "raw_samples": {
+    "aa_pairs_ns": [
+      [
+        6233321,
+        6282043
+      ],
+      [
+        5836802,
+        6274362
+      ],
+      [
+        6044540,
+        6245509
+      ],
+      [
+        6973871,
+        6787474
+      ],
+      [
+        6952549,
+        7022884
+      ],
+      [
+        6812521,
+        6786512
+      ],
+      [
+        6569881,
+        6173261
+      ],
+      [
+        5881418,
+        5666018
+      ],
+      [
+        6560127,
+        8236918
+      ],
+      [
+        6743769,
+        6611493
+      ],
+      [
+        6833483,
+        7557969
+      ]
+    ],
+    "ab_pairs_ns": [
+      [
+        6595549,
+        7053169
+      ],
+      [
+        6566416,
+        7122692
+      ],
+      [
+        7216492,
+        6520387
+      ],
+      [
+        6299910,
+        6312298
+      ],
+      [
+        7182101,
+        7227728
+      ],
+      [
+        6778571,
+        6644732
+      ],
+      [
+        7434956,
+        7124195
+      ],
+      [
+        7694041,
+        6466317
+      ],
+      [
+        8556653,
+        7913848
+      ],
+      [
+        8232351,
+        8285219
+      ],
+      [
+        8413380,
+        7218975
+      ]
+    ],
+    "warmup_ns": [
+      8019074,
+      6516702
+    ]
+  },
+  "gate": {
+    "runs_ok": true,
+    "beats_control_2x": true,
+    "passed": false,
+    "reason": "optimize_cli gate failed: ab_gain_permille 2 < 2 * aa_spread_permille 44",
+    "optimize_cli_gate_passed": false
+  },
+  "optimize_receipt": {
+    "runs": 11,
+    "aa_ref1_median_ns": 11879520,
+    "aa_ref2_median_ns": 12402286,
+    "aa_spread_permille": 44,
+    "ab_ref_median_ns": 12618607,
+    "ab_opt_median_ns": 12592709,
+    "ab_gain_permille": 2,
+    "work_units": 2000000,
+    "digest": 10211761356198449153,
+    "error_count": 0,
+    "work_units_matched": true,
+    "digests_matched": true,
+    "gate_runs_ok": true,
+    "gate_passed": false,
+    "gate_reason": "ab_gain_permille 2 < 2 * aa_spread_permille 44",
+    "cert_candidate_count": 2,
+    "certified_cone_count": 0,
+    "certs_emitted": false,
+    "dag_proposed_count": 1,
+    "dag_landed_count": 0
+  },
+  "stderr_notes": [],
+  "schema_errors": [],
+  "harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
+  "reproduction_command": "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11",
+  "validator_smoke_ms": 30.304,
+  "validator_smoke_kind": "lean-native fast-check --json",
+  "validator_smoke_passed": true
+}
