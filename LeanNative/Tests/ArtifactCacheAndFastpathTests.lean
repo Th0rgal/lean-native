@@ -374,6 +374,18 @@ run_cmd liftTermElabM do
     unless schedCold == .parChunked 8 && !hit0 && schedWarm == .parChunked 8 && hit1 do
       throwError s!"G10 schedule CAS cold/warm mismatch: cold={repr schedCold}/{hit0}, warm={repr schedWarm}/{hit1}"
 
+    -- Both certificates are semantically legal, but their shortest jobs miss 30 us.
+    let hw2 : HardwareProfile := { cpuCores := 2, spawnOverheadNs := 0, elemCostNs := 1 }
+    let shortChunk := DataflowPlan.fusedMapReduce 59999 17 .square .u64Add
+    let shortTree := DataflowPlan.rangeReduce 65537 17 .u64Add
+    for (plan, candidate) in [(shortChunk, Schedule.parChunked 2), (shortTree, .treeReduce 2)] do
+      unless checkScheduleLegal plan {} candidate do
+        throwError "expected a legal schedule below the fork threshold"
+      writeFileAtomic (certCachePath unitCas (scheduleCertKey plan hw2)) (encodeScheduleCertEnvelope candidate)
+      let (actual, hit) ← resolveCachedSchedule plan hw2 {} (some unitCas)
+      unless actual == .seq && !hit do
+        throwError s!"unprofitable cached schedule accepted: {repr actual}/{hit}"
+
     -- Tamper cached schedule certificate for `nonAssocPlan` (`u64Sub`) to claim illegal `.parChunked 8`:
     -- `checkScheduleLegal` MUST reject it and fall back fail-closed to `.seq`!
     let subCertKey := scheduleCertKey nonAssocPlan hw8

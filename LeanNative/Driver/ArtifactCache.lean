@@ -966,7 +966,12 @@ def resolveCachedSchedule (plan : DataflowPlan) (hw : HardwareProfile)
       | none => pure none
   if let some raw := raw? then
     match verifyScheduleCertEnvelope? plan facts raw with
-    | some legalSched => return (legalSched, true)
+    | some legalSched =>
+      -- Legality alone says nothing about the current hardware or minimum job size.
+      -- Old certificates and external producers must agree with today's checked policy.
+      if legalSched = checked plan facts (proposeSchedule plan hw) then
+        return (legalSched, true)
+      return (.seq, false)
     | none =>
       -- Fail-closed zero-trust fallback to sequential execution on tampered/illegal cached witness!
       return (.seq, false)
