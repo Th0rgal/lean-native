@@ -116,4 +116,114 @@ def halfMask : Nat := (1 <<< 64) - 1 + (((1 <<< 64) - 1) <<< 128)
 /-- Shift/mask reference for the half swap (a `vpshufd`-style schedule, no table lookup). -/
 def swapRef (d : Nat) : Nat := ((d &&& halfMask) <<< 64) ^^^ ((d >>> 64) &&& halfMask)
 
+/-! ## Validated byte-shuffle kernels
+
+A legal control byte is an index `0..15` inside its 128-bit lane or has bit 7 set (zero-mask);
+any other control is rejected before a byte moves. -/
+
+/-- One control byte is a zero-mask (`bit 7`) or selects a byte of its own 16-byte lane. -/
+def validShufByte (c : Nat) : Bool := c &&& 0x80 != 0 || (c &&& 0x0F) = c
+
+/-- Every byte lane of a `numBytes`-byte control is a legal shuffle index. -/
+def checkShuffleCtrl (numBytes ctrl : Nat) : Bool :=
+  (List.range numBytes).all fun i => validShufByte (getLane 8 ctrl i)
+
+/-- `pshufb128` after the control check. `none` when any lane is out of range. -/
+def pshufb128Checked (data ctrl : Nat) : Option Nat :=
+  if checkShuffleCtrl 16 ctrl then some (pshufb128 data ctrl) else none
+
+/-- `pshufb256` after the control check. -/
+def pshufb256Checked (data ctrl : Nat) : Option Nat :=
+  if checkShuffleCtrl 32 ctrl then some (pshufb256 data ctrl) else none
+
+/-- Reverse the 16 bytes of one 128-bit lane (`i` maps to `15 - i`).
+Each entry is masked to a byte: `packLanes` does not mask, and `15 - i` for `i > 15`
+would otherwise spill into the next lane. -/
+def byteRevCtrl128 : Nat := packLanes 8 16 fun i => (15 - i) &&& 0xFF
+
+/-- Reverse the bytes inside each 128-bit half of a 256-bit vector.
+`vpshufb` indexes a byte of the current 16-byte lane, so every control byte is `15 - (i % 16)`. -/
+def byteRevCtrl256 : Nat := packLanes 8 32 fun i => (15 - i % 16) &&& 0xFF
+
+/-- Concrete 128-bit byte-reverse kernel. -/
+def byteRev128 (data : Nat) : Nat := pshufb128 data byteRevCtrl128
+
+/-- Concrete 256-bit per-lane byte-reverse kernel. -/
+def byteRev256 (data : Nat) : Nat := pshufb256 data byteRevCtrl256
+
+/-- Scalar reference: byte `i` of a lane comes from byte `15 - (i % 16)` of the same lane. -/
+def byteRevRef (numLanes data : Nat) : Nat :=
+  packLanes 8 (16 * numLanes) fun i =>
+    getLane 8 data (i / 16 * 16 + (15 - i % 16))
+
+/-- Broadcast byte `0` of each 128-bit lane across that lane (a `pshufb` splat). -/
+def byteBroadcastCtrl128 : Nat := packLanes 8 16 fun _ => 0
+
+/-- Broadcast byte `0` of each 128-bit half across that half.
+Every control byte is `0`; `shufbByte` adds the 16-byte lane base. -/
+def byteBroadcastCtrl256 : Nat := packLanes 8 32 fun _ => 0
+
+def byteBroadcast128 (data : Nat) : Nat := pshufb128 data byteBroadcastCtrl128
+
+def byteBroadcast256 (data : Nat) : Nat := pshufb256 data byteBroadcastCtrl256
+
+/-- Scalar reference: every byte of a lane equals byte `0` of that lane. -/
+def byteBroadcastRef (numLanes data : Nat) : Nat :=
+  packLanes 8 (16 * numLanes) fun i => getLane 8 data (i / 16 * 16)
+
+/-! ## Lane-wise carryless multiply
+
+`clmul64` is one 64-bit product. The kernels below apply it lane-wise, matching a
+`pclmulqdq` lowering that never mixes adjacent lanes, and a CRC-style fold that feeds
+the high half of one product into the next lane. -/
+
+/-- 128-bit `pclmulqdq`: one carryless product of the two 64-bit lanes, low half in lane `0`. -/
+def clmul128LanePair (a b : Nat) : Nat := clmul64 (getLane 64 a 0) (getLane 64 b 0)
+
+/-- Scalar reference for `clmul128LanePair`: the Horner product of the low lanes. -/
+def clmul128LanePairRef (a b : Nat) : Nat :=
+  clmulHorner 64 (getLane 64 a 0) (getLane 64 b 0)
+
+/-- 256-bit `vpclmulqdq` on the even quadwords: the 128-bit product of quadword `0` fills
+bits `0..127` and that of quadword `2` fills bits `128..255`. No product crosses a lane. -/
+def clmul256EvenLanes (a b : Nat) : Nat :=
+  (clmul64 (getLane 64 a 0) (getLane 64 b 0) &&& laneMask 128) ^^^
+    ((clmul64 (getLane 64 a 2) (getLane 64 b 2) &&& laneMask 128) <<< 128)
+
+/-- Scalar reference: per 128-bit lane, the Horner product of its low quadwords. -/
+def clmul256EvenLanesRef (a b : Nat) : Nat :=
+  packLanes 128 2 fun i =>
+    clmulHorner 64 (getLane 64 (getLane 128 a i) 0) (getLane 64 (getLane 128 b i) 0) &&&
+      laneMask 128
+
+/-- One CRC-GF2 fold step: the high 64 bits of `clmul64 lo hi` become the next fold word. -/
+def crcGf2FoldStep (lo hi : Nat) : Nat := clmul64 lo hi >>> 64
+
+/-- Scalar reference for the fold step. -/
+def crcGf2FoldStepRef (lo hi : Nat) : Nat := clmulHorner 64 lo hi >>> 64
+
+/-- 128-bit fold: fold lane `0` against lane `1`, result in the low 64 bits. -/
+def crcGf2Fold128 (a : Nat) : Nat := crcGf2FoldStep (getLane 64 a 0) (getLane 64 a 1)
+
+/-- Scalar reference for `crcGf2Fold128`. -/
+def crcGf2Fold128Ref (a : Nat) : Nat := crcGf2FoldStepRef (getLane 64 a 0) (getLane 64 a 1)
+
+/-! ## GF(2^8) split-nibble kernels at 128 and 256 bits -/
+
+/-- 16-byte split-nibble multiply by `0x03`. -/
+def gf256SplitNibble128Mul3 (x : Nat) : Nat := gf256SplitNibbleSimd 16 gfLo3 gfHi3 x
+
+/-- 16-byte split-nibble multiply by `0x09`. -/
+def gf256SplitNibble128Mul9 (x : Nat) : Nat := gf256SplitNibbleSimd 16 gfLo9 gfHi9 x
+
+/-- 32-byte split-nibble multiply by `0x03` (the 256-bit kernel). -/
+def gf256SplitNibble256Mul3 (x : Nat) : Nat := gf256SplitNibbleSimd 32 gfLo3 gfHi3 x
+
+/-- 32-byte split-nibble multiply by `0x09` (the 256-bit kernel). -/
+def gf256SplitNibble256Mul9 (x : Nat) : Nat := gf256SplitNibbleSimd 32 gfLo9 gfHi9 x
+
+/-- Scalar reference: `evalPrimOp (.bxor .i8)` is byte XOR, so `gfMul c` per byte is the
+polynomial product the SIMD lookup must match. -/
+def gf256ByteRef (c numBytes x : Nat) : Nat := mapLanes 8 numBytes (gfMul c) x
+
 end LeanNative.Certs.F2Simd

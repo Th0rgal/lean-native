@@ -1,4 +1,5 @@
 import LeanNative.Certs.F2Simd
+import LeanNative.Semantics.Wave2Specs
 
 /-!
 # Soundness of F2-Linear & Lane-Basis Wide-SIMD Certificates
@@ -9,6 +10,8 @@ import LeanNative.Certs.F2Simd
 2. `checkF2LinearBasis_sound` / `checkF2BilinearBasis_sound`: F2-(bi)linear maps agreeing on unit
    vectors agree on all inputs; applied to `clmul64` (vs. Horner), `pshufb256`, and GF(2^8).
 3. Refuted mutants: carry arithmetic, cross-lane `vpshufb`, corrupted split-nibble table entry.
+4. Scalar bridges: `LeanNative.IR.clmul64` and `evalPrimOp (.bxor .i8)` (via `laneRef`) agree
+   with the `Certs.F2Simd` lane operations the 128/256-bit kernels are checked against.
 -/
 
 namespace LeanNative.Proofs.Passes.F2Simd
@@ -217,5 +220,183 @@ theorem gfHi3_corrupt_refuted :
     checkUniformSimdLanes 8 (splitNibbleByte gfLo3 (gfHi3 ^^^ (1 <<< 40))) (gfMul 3) = false ∧
       gf256SplitNibbleSimd 32 gfLo3 (gfHi3 ^^^ (1 <<< 40)) 0x50 ≠ mapLanes 8 32 (gfMul 3) 0x50 :=
   ⟨by decide, by decide⟩
+
+/-! ## Validated shuffle, lane-wise `clmul`, and 128/256-bit GF kernels -/
+
+/-- A control byte that is neither a zero-mask nor a `0..15` index fails the check. -/
+theorem checkShuffleCtrl_rejects_oob :
+    checkShuffleCtrl 16 (16 : Nat) = false ∧ checkShuffleCtrl 32 (16 : Nat) = false := by
+  decide
+
+/-- The byte-reverse and byte-broadcast controls pass the lane check. -/
+theorem checkShuffleCtrl_accepts_kernels :
+    checkShuffleCtrl 16 byteRevCtrl128 = true ∧ checkShuffleCtrl 32 byteRevCtrl256 = true ∧
+      checkShuffleCtrl 16 byteBroadcastCtrl128 = true ∧
+      checkShuffleCtrl 32 byteBroadcastCtrl256 = true := by
+  decide +kernel
+
+theorem pshufb128Checked_some (data ctrl : Nat) (h : checkShuffleCtrl 16 ctrl = true) :
+    pshufb128Checked data ctrl = some (pshufb128 data ctrl) := by
+  simp [pshufb128Checked, h]
+
+theorem pshufb256Checked_some (data ctrl : Nat) (h : checkShuffleCtrl 32 ctrl = true) :
+    pshufb256Checked data ctrl = some (pshufb256 data ctrl) := by
+  simp [pshufb256Checked, h]
+
+theorem pshufbChecked_rejects (data : Nat) :
+    pshufb128Checked data 16 = none ∧ pshufb256Checked data 16 = none := by
+  simp [pshufb128Checked, pshufb256Checked, checkShuffleCtrl_rejects_oob]
+
+theorem byteRevRef_isF2Linear (numLanes : Nat) : IsF2Linear (byteRevRef numLanes) :=
+  packLanes_isF2Linear (fun i => by
+    refine ⟨by simp [getLane], fun x y => ?_⟩
+    simp [getLane_xor]) _
+
+theorem byteBroadcastRef_isF2Linear (numLanes : Nat) : IsF2Linear (byteBroadcastRef numLanes) :=
+  packLanes_isF2Linear (fun i => by
+    refine ⟨by simp [getLane], fun x y => ?_⟩
+    simp [getLane_xor]) _
+
+/-- 128-bit byte reverse agrees with the scalar per-lane reference on every 128-bit vector. -/
+theorem byteRev128_eq_ref : ∀ data, data < 2 ^ 128 → byteRev128 data = byteRevRef 1 data :=
+  checkF2LinearBasis_sound (pshufb128_isF2Linear byteRevCtrl128) (byteRevRef_isF2Linear 1)
+    (by decide +kernel)
+
+/-- 256-bit per-lane byte reverse agrees with the scalar reference on every 256-bit vector. -/
+theorem byteRev256_eq_ref : ∀ data, data < 2 ^ 256 → byteRev256 data = byteRevRef 2 data :=
+  checkF2LinearBasis_sound (pshufb256_isF2Linear byteRevCtrl256) (byteRevRef_isF2Linear 2)
+    (by decide +kernel)
+
+theorem byteBroadcast128_eq_ref :
+    ∀ data, data < 2 ^ 128 → byteBroadcast128 data = byteBroadcastRef 1 data :=
+  checkF2LinearBasis_sound (pshufb128_isF2Linear byteBroadcastCtrl128)
+    (byteBroadcastRef_isF2Linear 1) (by decide +kernel)
+
+theorem byteBroadcast256_eq_ref :
+    ∀ data, data < 2 ^ 256 → byteBroadcast256 data = byteBroadcastRef 2 data :=
+  checkF2LinearBasis_sound (pshufb256_isF2Linear byteBroadcastCtrl256)
+    (byteBroadcastRef_isF2Linear 2) (by decide +kernel)
+
+/-- Lane-wise 128-bit carryless product agrees with the Horner scalar reference. -/
+theorem clmul128LanePair_eq_ref (a b : Nat) :
+    clmul128LanePair a b = clmul128LanePairRef a b := by
+  unfold clmul128LanePair clmul128LanePairRef
+  exact clmul64_eq_horner (getLane 64 a 0) (getLane 64 b 0) (getLane_lt ..) (getLane_lt ..)
+
+/-- Even-quadword 256-bit carryless product agrees with the per-128-bit-lane Horner reference. -/
+theorem clmul256EvenLanes_eq_ref (a b : Nat) :
+    clmul256EvenLanes a b = clmul256EvenLanesRef a b := by
+  have hq (x i : Nat) : getLane 64 (getLane 128 x i) 0 = getLane 64 x (2 * i) := by
+    simp only [getLane, Nat.zero_mul, Nat.shiftRight_zero, Nat.and_assoc,
+      show laneMask 128 &&& laneMask 64 = laneMask 64 by decide, show 2 * i * 64 = i * 128 by omega]
+  simp only [clmul256EvenLanes, clmul256EvenLanesRef, packLanes, hq, Nat.zero_shiftLeft,
+    Nat.xor_zero, Nat.mul_zero, Nat.zero_add, Nat.mul_one]
+  rw [clmul64_eq_horner _ _ (getLane_lt ..) (getLane_lt ..),
+    clmul64_eq_horner _ _ (getLane_lt ..) (getLane_lt ..)]
+
+/-- CRC-GF2 fold step agrees with the Horner scalar reference. -/
+theorem crcGf2FoldStep_eq_ref (lo hi : Nat) :
+    lo < 2 ^ 64 → hi < 2 ^ 64 → crcGf2FoldStep lo hi = crcGf2FoldStepRef lo hi := by
+  intro hlo hhi
+  unfold crcGf2FoldStep crcGf2FoldStepRef
+  rw [clmul64_eq_horner lo hi hlo hhi]
+
+theorem crcGf2Fold128_eq_ref (a : Nat) : crcGf2Fold128 a = crcGf2Fold128Ref a := by
+  unfold crcGf2Fold128 crcGf2Fold128Ref
+  exact crcGf2FoldStep_eq_ref _ _ (getLane_lt ..) (getLane_lt ..)
+
+/-- 128-bit split-nibble multiply by `0x03` agrees with per-byte `gfMul`. -/
+theorem gf256SplitNibble128Mul3_eq_ref (x : Nat) :
+    gf256SplitNibble128Mul3 x = gf256ByteRef 3 16 x :=
+  checkUniformSimdLanes_sound (by decide +kernel) 16 x
+
+theorem gf256SplitNibble128Mul9_eq_ref (x : Nat) :
+    gf256SplitNibble128Mul9 x = gf256ByteRef 9 16 x :=
+  checkUniformSimdLanes_sound (by decide +kernel) 16 x
+
+theorem gf256SplitNibble256Mul3_eq_ref (x : Nat) :
+    gf256SplitNibble256Mul3 x = gf256ByteRef 3 32 x :=
+  gf256SplitNibbleSimd_mul3 x
+
+theorem gf256SplitNibble256Mul9_eq_ref (x : Nat) :
+    gf256SplitNibble256Mul9 x = gf256ByteRef 9 32 x :=
+  gf256SplitNibbleSimd_mul9 x
+
+/-- Lane-swap mutant of `clmul128`: the product of the high lanes. Wrong on `e0`, and the
+bilinear basis checker rejects it against the low-lane reference. -/
+def clmul128Swap (a b : Nat) : Nat := clmul64 (getLane 64 a 1) (getLane 64 b 1)
+
+theorem clmul128Swap_refuted :
+    clmul128Swap (1 <<< 64) (1 <<< 64) ≠ clmul128LanePairRef (1 <<< 64) (1 <<< 64) ∧
+      checkF2BilinearBasis 128 128 clmul128Swap clmul128LanePairRef = false := by
+  decide +kernel
+
+/-! ## Scalar `evalPrimOp` / `LeanNative.IR` bridges -/
+
+theorem ir_clmul64_go (a b : UInt64) : ∀ k i acc, i + k = 64 →
+    (LeanNative.IR.clmul64.go a b i acc).toNat =
+      (acc.toNat ^^^ clmulNat 64 a.toNat b.toNat ^^^ clmulNat i a.toNat b.toNat) % 2 ^ 64 := by
+  intro k
+  induction k with
+  | zero =>
+    intro i acc h; subst h
+    rw [LeanNative.IR.clmul64.go, dite_eq_right (Nat.lt_irrefl 64), Nat.xor_assoc, Nat.xor_self,
+      Nat.xor_zero, Nat.mod_eq_of_lt acc.toNat_lt]
+  | succ k ih =>
+    intro i acc h; have hi : i < 64 := by omega
+    rw [LeanNative.IR.clmul64.go, dite_eq_left hi, ih (i + 1) _ (by omega)]
+    have hu : i.toUInt64.toNat = i := by simp; omega
+    have hb : (((b >>> i.toUInt64) &&& 1) == 1) = b.toNat.testBit i := by
+      have h : (b >>> i.toUInt64 &&& 1).toNat = b.toNat >>> i % 2 := by
+        simp [UInt64.toNat_and, UInt64.toNat_shiftRight, Nat.and_one_is_mod, Nat.mod_eq_of_lt hi]
+      rw [Nat.testBit, Nat.and_comm, Nat.and_one_is_mod, ← h]
+      generalize b >>> i.toUInt64 &&& 1 = x at h ⊢
+      rcases Nat.mod_two_eq_zero_or_one (b.toNat >>> i) with h0 | h0 <;> rw [h0] at h <;>
+        simp [← UInt64.toNat_inj, h]
+    have hs : (a <<< i.toUInt64).toNat = (a.toNat <<< i) % 2 ^ 64 := by
+      simp [UInt64.toNat_shiftLeft, hu, Nat.mod_eq_of_lt hi]
+    rw [hb, show clmulNat (i + 1) a.toNat b.toNat = clmulNat i a.toNat b.toNat ^^^
+      (if b.toNat.testBit i then a.toNat <<< i else 0) from rfl]
+    cases b.toNat.testBit i <;> simp only [hs, UInt64.toNat_xor, Nat.xor_mod_two_pow, Nat.mod_mod,
+      Nat.xor_zero, ite_true, Bool.false_eq_true, ite_false]
+    rw [Nat.xor_comm (clmulNat i _ _ % _)]; simp only [Nat.xor_assoc]
+    rw [xor_left_comm (clmulNat 64 _ _ % _), xor_xor_cancel]
+
+/-- The IR's `clmul64` (Eval, LLVM, Metal, PTX) is the low 64 bits of the certified `clmul64`. -/
+theorem ir_clmul64_toNat (a b : UInt64) :
+    (LeanNative.IR.clmul64 a b).toNat = clmul64 a.toNat b.toNat % 2 ^ 64 := by
+  rw [LeanNative.IR.clmul64, ir_clmul64_go a b 64 0 0 rfl, UInt64.toNat_zero, Nat.zero_xor,
+    show clmulNat 0 a.toNat b.toNat = 0 from rfl, Nat.xor_zero, clmul64]
+
+/-- Composed with the 128-bit kernel: the IR scalar is the low half of the lane-pair reference. -/
+theorem ir_clmul64_eq_lanePairRef (a b : UInt64) :
+    (LeanNative.IR.clmul64 a b).toNat = clmul128LanePairRef a.toNat b.toNat % 2 ^ 64 := by
+  rw [ir_clmul64_toNat, ← clmul128LanePair_eq_ref, clmul128LanePair, getLane_eq_mod, getLane_eq_mod]
+  simp [Nat.mod_eq_of_lt a.toNat_lt, Nat.mod_eq_of_lt b.toNat_lt]
+
+open LeanNative.Semantics.Wave2Specs in
+/-- Byte lane `i` of `a ^^^ b` is the scalar `evalPrimOp (.bxor .i8)` of byte lane `i`. -/
+theorem laneRef_bxor_byte (a b i : Nat) :
+    laneRef (.bxor .i8) .i8 (.ofNat 64 (getLane 8 a i)) (.ofNat 64 (getLane 8 b i)) =
+      some (.ofNat 64 (getLane 8 (a ^^^ b) i)) := by
+  have hx := getLane_lt 8 a i; have hy := getLane_lt 8 b i
+  rw [getLane_xor]
+  generalize getLane 8 a i = x at hx ⊢
+  generalize getLane 8 b i = y at hy ⊢
+  simp [laneRef, LeanNative.Semantics.evalPrimOp, LeanNative.IR.ScalarTy.clamp,
+    LeanNative.IR.ScalarTy.mask64, show (LeanNative.IR.ScalarTy.i8 == .i8) = true from rfl]
+  apply BitVec.eq_of_toNat_eq
+  simp [Nat.mod_eq_of_lt (by omega : x < 2 ^ 64), Nat.mod_eq_of_lt (by omega : y < 2 ^ 64)]
+  rw [show (255 : Nat) = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.mod_eq_of_lt (Nat.xor_lt_two_pow hx hy)]
+
+open LeanNative.Semantics.Wave2Specs in
+/-- Composed with the 128-bit byte reverse: scalar byte XOR of two kernel outputs is the
+kernel applied to the XOR, lane by lane. -/
+theorem byteRev128_bxor_lane (a b i : Nat) :
+    laneRef (.bxor .i8) .i8 (.ofNat 64 (getLane 8 (byteRev128 a) i))
+        (.ofNat 64 (getLane 8 (byteRev128 b) i)) =
+      some (.ofNat 64 (getLane 8 (byteRev128 (a ^^^ b)) i)) := by
+  simp only [laneRef_bxor_byte, byteRev128, (pshufb128_isF2Linear _).2]
 
 end LeanNative.Proofs.Passes.F2Simd

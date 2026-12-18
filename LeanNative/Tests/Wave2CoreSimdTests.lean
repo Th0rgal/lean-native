@@ -1,5 +1,6 @@
 import LeanNative
 import LeanNative.Proofs.SimdLoweringProofs
+import LeanNative.Tests.F2SimdKernelTests
 
 /-!
 # Wave 2 Core SIMD Regression Suite (`LeanNative.Tests.Wave2CoreSimdTests`)
