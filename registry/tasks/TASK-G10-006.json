@@ -1,0 +1,60 @@
+{
+  "schema": "lean-native.research_task.v1",
+  "id": "TASK-G10-006",
+  "title": "Checked linear recurrences and two-dimensional wavefront schedules",
+  "status": "open",
+  "goal": "Validate untrusted recurrence proposals for pure recursive definitions. Keep sequential evaluation available on rejection.",
+  "contract": {
+    "statement": "For an order L > 0 linear recurrence over a semiring, prove that accepted companion-matrix powering computes the sequential term, including the initial window. For 2D dynamic programs check an integer unimodular skew and strict progress of every dependence along a separating time coordinate. Prove that accepted wavefronts respect the source dependencies.",
+    "frozen_revision": "514f8e8fdb93dbe14d4df8f78c7bd48bc19b2c91",
+    "contract_ceiling": "L2"
+  },
+  "target_optimizations": [
+    "OPT-DATAFLOW-PAR-REDUCE"
+  ],
+  "workloads": [],
+  "priority_model": {
+    "measured_potential_1_5": 4,
+    "workload_frequency_1_5": 3,
+    "verification_tractability_1_5": 3,
+    "implementation_simplicity_1_5": 2,
+    "maintenance_low_burden_1_5": 3,
+    "confidence_0_1": 0.6,
+    "priority_score": 1.8
+  },
+  "allowed_paths": [
+    "LeanNative/Dataflow/Recurrence.lean",
+    "LeanNative/Proofs/Dataflow/RecurrenceProofs.lean",
+    "LeanNative/Tests/DataflowRecurrenceTests.lean"
+  ],
+  "prohibited_paths": [
+    "LeanNative/IR/LNIR0.lean",
+    "runtime/**",
+    "TRUSTED.md",
+    "LeanNative/Proofs/AxiomAudit.lean",
+    "scripts/**",
+    ".github/**"
+  ],
+  "rejection_tests": [
+    "Reject a zero-order or mismatched initial window and an incorrect companion coefficient.",
+    "Reject a skew of determinant zero or magnitude greater than one.",
+    "Reject a missing, backward or same-wave dependency, including under an otherwise unimodular skew."
+  ],
+  "fallback": "Keep the original sequential definition unchanged on rejection.",
+  "reproduction": {
+    "commands": [
+      "lake build LeanNative.Proofs.Dataflow.RecurrenceProofs",
+      "lake env lean LeanNative/Tests/DataflowRecurrenceTests.lean"
+    ]
+  },
+  "independent_consumer_check": "Compare Fibonacci and a non-symmetric order-three recurrence against sequential evaluation at window boundaries and larger indices. Verify a rectangular grid with north and west dependencies on anti-diagonals.",
+  "acceptance": {
+    "criteria": [
+      "Kernel proofs cover the actual checker and accepted recurrence proposals with only propext, Classical.choice and Quot.sound.",
+      "Binary powering uses O(L^3 log n) semiring operations beyond the initial window.",
+      "Both determinant signs are supported and every original dependency advances strictly in wavefront time.",
+      "Check untrusted solver output against the source recurrence and the complete original dependency set. A missing dependency must fail even if the remaining dependencies advance."
+    ],
+    "benchmark_protocol": "Check operation counts and exact results against sequential test fixtures. No native speedup claim."
+  }
+}
