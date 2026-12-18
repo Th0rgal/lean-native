@@ -35,7 +35,7 @@ def proposeSchedule (p : DataflowPlan) (h : HardwareProfile) : Schedule :=
   match p with
   | .rangeMap n _ => vectorSchedule h n.toNat
   | .rangeReduce n .. | .fusedMapReduce n _ .index _ =>
-    if forkChunks h n.toNat w then .treeReduce w
+    if forkTree h n.toNat w then .treeReduce w
     else if w == 1 && n.toNat > 4096 && h.elemCostNs > 0 then .treeReduce 1
     else .seq
   | .fusedMapReduce n .. | .prefixScan n .. =>

@@ -25,12 +25,28 @@ def ForkPolicy.allows (h : HardwareProfile) (actual : Nat) : ForkPolicy → Bool
   | .Guarded => decide (crossElements h ≤ actual)
   | .Always => true
 
-def forkChunks (h : HardwareProfile) (n w : Nat) : Bool :=
+private def profitable (h : HardwareProfile) (n w : Nat) : Bool :=
   let work := n * h.elemCostNs
-  n > 4096 && (forkPolicy h w 0 n).allows h (n / w) &&
+  n > 4096 &&
     (work + w - 1) / w + (w - 1) * h.spawnOverheadNs < work
+
+def forkChunks (h : HardwareProfile) (n w : Nat) : Bool :=
+  (forkPolicy h w 0 n).allows h (n / w) && profitable h n w
 
 /-- Largest power of two strictly below n, for n ≥ 2. -/
 def canonicalSplit (n : Nat) := 2 ^ (n - 1).log2
+
+/-- Smallest subtree assigned to one worker. Below that frontier the
+canonical fold keeps splitting inline. Fail closed if a budget cannot split. -/
+def treeQuantum : Nat → Nat → Nat → Nat
+  | 0, w, n => if w = 1 then n else 0
+  | d+1, w, n =>
+    if w = 1 then n else if w < 2 || n < 2 then 0 else
+    let k := canonicalSplit n
+    min (treeQuantum d (w / 2) k) (treeQuantum d (w - w / 2) (n - k))
+
+def forkTree (h : HardwareProfile) (n w : Nat) : Bool :=
+  let q := treeQuantum 64 w n
+  (forkPolicy h w q q).allows h q && profitable h n w
 
 end LeanNative.Dataflow

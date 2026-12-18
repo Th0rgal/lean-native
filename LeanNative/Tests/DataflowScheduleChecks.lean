@@ -19,9 +19,31 @@ private def red (n : UInt64) := DataflowPlan.fusedMapReduce n 17 .square .u64Add
 #guard synthesize (.prefixScan 60000 11 .u64Add) hw == .parChunked 2
 #guard synthesize (.taskPair (red 60000) (red 60000)) hw == .parTasks .seq .seq
 #guard synthesize (.taskPair (red 2) (red 60000)) hw == .seq
-#guard synthesize (.rangeReduce 60000 5 .u64Mul) hw == .treeReduce 2
+-- Flat chunks have 30000 elements each, but the canonical right job has 27232.
+#guard synthesize (.rangeReduce 60000 5 .u64Mul) hw == .seq
 #guard synthesize (.rangeReduce 60000 5 .u64Mul) {hw with cpuCores := 1} == .treeReduce 1
-#guard synthesize (.fusedMapReduce 60000 5 .index .u64Add) hw == .treeReduce 2
+#guard synthesize (.fusedMapReduce 60000 5 .index .u64Add) hw == .seq
+
+private def tree (n : UInt64) := DataflowPlan.rangeReduce n 5 .u64Mul
+#guard canonicalSplit 65537 == 65536 && treeQuantum 64 2 65537 == 1
+#guard forkChunks hw 65537 2 && !forkTree hw 65537 2
+#guard synthesize (tree 65537) hw == .seq
+#guard synthesize (.fusedMapReduce 65537 5 .index .u64Add) hw == .seq
+#guard synthesize (tree 62767) hw == .seq
+#guard synthesize (tree 62768) hw == .treeReduce 2
+#guard synthesize (.fusedMapReduce 65536 5 .index .u64Add) hw == .treeReduce 2
+#guard synthesize (tree 65536) {hw with spawnOverheadNs := 32769} == .seq
+#guard synthesize (tree 60000) {hw with elemCostNs := 2} == .treeReduce 2
+
+-- Both root jobs clear the floor. The 32769-element right job splits again.
+#guard treeQuantum 64 2 163841 == 32769
+#guard treeQuantum 64 4 163841 == 1
+#guard synthesize (tree 163841) {hw with cpuCores := 4} == .seq
+#guard synthesize (tree 163841) {hw with cpuCores := 3} == .seq
+#guard synthesize (tree 193840) {hw with cpuCores := 4} == .treeReduce 4
+#guard synthesize (tree 131072) {hw with cpuCores := 3} == .treeReduce 3
+#guard synthesize (tree 262144) {hw with cpuCores := 8} == .treeReduce 8
+#guard treeQuantum 64 8 327681 == 0
 #guard synthesize (.rangeMap 512 .index) {hw with gpuCores := 64} == .gpuGrid 64
 #guard synthesize (.rangeMap 513 .square) {hw with gpuCores := 64, simdLanes := 8} == .simd 8
 #guard checked (.rangeMap 513 .square) {} (.gpuGrid 64) == .seq

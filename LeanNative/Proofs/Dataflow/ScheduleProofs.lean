@@ -97,4 +97,56 @@ theorem canonicalSplitBounds (n : Nat) (hn : 2 ≤ n) :
   unfold canonicalSplit
   omega
 
+/-- On the actual input lists, each parallel node unfolds to the two
+recursive calls below, and every single-worker job meets the bound. -/
+def treeJobsBounded (op : α → α → α) (z : α) (q : Nat) :
+    Nat → Nat → List α → Prop
+  | 0, w, xs => w = 1 ∧ q ≤ xs.length
+  | d+1, w, xs =>
+    if w = 1 then q ≤ xs.length else
+    let k := canonicalSplit xs.length
+    let l := max 1 (w / 2)
+    let r := max 1 (w - w / 2)
+    canonicalFold op z (d+1) w xs =
+      op (canonicalFold op z d l (xs.take k)) (canonicalFold op z d r (xs.drop k)) ∧
+    treeJobsBounded op z q d l (xs.take k) ∧ treeJobsBounded op z q d r (xs.drop k)
+
+theorem treeQuantumBound (op : α → α → α) (z : α) (q d w : Nat) (xs : List α)
+    (pos : 0 < q) (bound : q ≤ treeQuantum d w xs.length) :
+    treeJobsBounded op z q d w xs := by
+  induction d generalizing w xs with
+  | zero =>
+    simp only [treeQuantum] at bound
+    rw [treeJobsBounded]
+    split at bound <;> omega
+  | succ d ih =>
+    rw [treeQuantum] at bound
+    rw [treeJobsBounded]
+    split
+    · simp_all
+    · rename_i hw
+      rw [ite_eq_right hw] at bound
+      split at bound
+      · omega
+      · rename_i valid
+        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at valid
+        have hk := (canonicalSplitBounds xs.length (by omega)).1
+        dsimp only at bound ⊢
+        obtain ⟨hl, hr⟩ := Nat.le_min.mp bound
+        refine ⟨?_, ih _ _ ?_, ih _ _ ?_⟩
+        · rw [canonicalFold, ite_eq_right (by omega)]
+        · rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt hk), Nat.max_eq_right (by omega)]
+          exact hl
+        · rw [List.length_drop, Nat.max_eq_right (by omega)]
+          exact hr
+
+theorem forkTreeBound (h : HardwareProfile) (w : Nat) (op : α → α → α) (z : α)
+    (xs : List α) (ok : forkTree h xs.length w = true) :
+    30000 ≤ treeQuantum 64 w xs.length * h.elemCostNs ∧
+    treeJobsBounded op z (treeQuantum 64 w xs.length) 64 w xs := by
+  simp only [forkTree, Bool.and_eq_true] at ok
+  have floor := admittedQuantum h w _ _ _ (Nat.le_refl _) ok.1
+  refine ⟨floor, treeQuantumBound op z _ _ _ xs ?_ (Nat.le_refl _)⟩
+  exact Nat.pos_of_mul_pos_right (by omega : 0 < treeQuantum 64 w xs.length * h.elemCostNs)
+
 end LeanNative.Dataflow
