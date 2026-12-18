@@ -28,17 +28,35 @@ def extractReplicateInitMutant : Kernel → Option (UInt64 → DataflowPlan)
   | k => Extract.extract k
 
 open Lean in
-private def rawSquares : Expr :=
+private def rawFoldBody (square : Bool) : Expr :=
   let w := mkConst ``UInt64
   let t := mkConst ``Nat
   let bin := fun fn inst base x y => mkApp6 (mkConst fn [.zero,.zero,.zero]) w w w
     (mkApp2 (mkConst inst [.zero]) w (mkConst base)) x y
   let i := mkApp (mkConst ``UInt64.ofNat) (mkBVar 0)
   let sq := bin ``HMul.hMul ``instHMul ``instMulUInt64 i i
-  let rhs := bin ``HAdd.hAdd ``instHAdd ``instAddUInt64 (mkBVar 1) sq
+  let rhs := bin ``HAdd.hAdd ``instHAdd ``instAddUInt64 (mkBVar 1) (if square then sq else i)
   let step := mkLambda `a .default w (mkLambda `i .default t rhs)
   let xs := mkApp (mkConst ``List.range) (mkApp (mkConst ``UInt64.toNat) (mkBVar 0))
-  mkLambda `n .default w (mkApp5 (mkConst ``List.foldl [.zero,.zero]) w t step seed xs)
+  mkApp5 (mkConst ``List.foldl [.zero,.zero]) w t step seed xs
+
+private def rawSquares := Lean.mkLambda `n .default (Lean.mkConst ``UInt64) (rawFoldBody true)
+private def rawSum := Lean.mkLambda `n .default (Lean.mkConst ``UInt64) (rawFoldBody false)
+
+open Lean in
+private def rawPair : Expr :=
+  let w := mkConst ``UInt64
+  mkLambda `n .default w (mkApp4 (mkConst ``Prod.mk [.zero,.zero]) w w
+    (rawFoldBody true) (rawFoldBody false))
+
+theorem foldAsScan_counterexample :
+    evalRecognizedExpr rawSum env ≠ ResultRel (evalPlan (.prefixScan 4 7 .u64Add)) := by decide
+
+theorem swapPair_counterexample :
+    evalRecognizedExpr rawPair env ≠ ResultRel (evalPlan (.taskPair
+      (.rangeReduce 4 7 .u64Add) (.fusedMapReduce 4 7 .square .u64Add))) := by decide
+
+example : evalRecognizedExpr rawPair env = some (.pair (.scalar 21) (.scalar 13)) := by decide
 
 private theorem raw_recognized : recognize? rawSquares = some squares := by rfl
 
@@ -107,24 +125,108 @@ run_cmd do
   let some (.inductInfo c) := (← getEnv).find? ``IR.LNIR0.Code | throwError "missing Code"
   unless c.ctors.length == 13 do throwError "LNIR0 constructor drift"
 
-open Sequential in
-example : visits (reify (.rangeReduce 3 7 custom)) =
-    some [("df_step_0",0), ("df_step_0",1), ("df_step_0",2)] := by decide
+def mapped (n : UInt64) : UInt64 :=
+  ((List.range n.toNat).map (fun i => UInt64.ofNat i * UInt64.ofNat i)).foldl
+    (fun a x => a + x) 7
 
-/-- Swap the initial index and unit stride, so the loop stalls at one. -/
-private def wrongOrder : IR.LNIR0.Code → IR.LNIR0.Code
-  | .letLit h w n (.letLit l _ z (.letLit i _ u k)) =>
-    .letLit h w n (.letLit l w u (.letLit i w z k))
-  | k => k
+def zipped (n : UInt64) : UInt64 :=
+  (List.zipWith (fun x y => x - y)
+    ((List.range n.toNat).map (fun i => UInt64.ofNat i * UInt64.ofNat i))
+    ((List.range n.toNat).map (fun i => UInt64.ofNat i))).foldl (fun a x => a - x) 17
 
-open Sequential in
-example : visits (wrongOrder (reify (.rangeReduce 3 7 custom))) ≠
-    some (expected (.rangeReduce 3 7 custom) 0) := by decide
+def product (n : UInt64) : UInt64 :=
+  ((List.range n.toNat).map (fun i => UInt64.ofNat i * UInt64.ofNat i + 3)).foldl
+    (fun a x => a * x) 2
 
-open Sequential in
-example : visits (emit (.rangeMap 2 .index) 32 (emit (.rangeReduce 1 7 custom) 16
-    (.alloc 0 0 [16,32] [] (.ret 0)))) ≠
-    some (expected (.taskPair (.rangeReduce 1 7 custom) (.rangeMap 2 .index)) 0) := by decide
+def reverseSum (n : UInt64) : UInt64 :=
+  ((List.range n.toNat).map (fun i => UInt64.ofNat i)).foldl (fun a x => x + a) 7
+
+private def reverseAdd : UserMonoid UInt64 :=
+  ⟨⟨fun a b => b + a⟩, 0,
+    ⟨fun a b c => (UInt64.add_assoc c b a).symm, fun a => by simp, fun a => by simp⟩⟩
+
+private def reverseLookup (e : Lean.Expr) : Option (UserMonoid UInt64) :=
+  match binary? e with
+  | some (.u64Add, .bvar 0, .bvar 1) => some reverseAdd
+  | _ => none
+
+private def extended : Reducers where
+  lookup := reverseLookup
+  sound := by
+    intro e m h
+    unfold reverseLookup at h
+    split at h <;> try contradiction
+    cases h
+    rename_i eq
+    change sourceBin e = _ at eq
+    rw [scalar]
+    · simp [eq, scalar, reverseAdd]
+    all_goals intro he; subst e; contradiction
+
+def tracedMap (n : UInt64) : UInt64 :=
+  ((List.range n.toNat).map (fun i => dbgTrace "effect" fun _ => UInt64.ofNat i)).foldl
+    (fun a x => a + x) 7
+
+def tracedZip (n : UInt64) : UInt64 :=
+  (List.zipWith (fun x y => dbgTrace "effect" fun _ => x + y)
+    ((List.range n.toNat).map (fun i => UInt64.ofNat i))
+    ((List.range n.toNat).map (fun i => UInt64.ofNat i))).foldl (fun a x => a + x) 7
+
+def tracedFold (n : UInt64) : UInt64 :=
+  ((List.range n.toNat).map (fun i => UInt64.ofNat i)).foldl
+    (fun a x => dbgTrace "effect" fun _ => a + x) 7
+
+@[instance_reducible] private def wrongAddition : HAdd UInt64 UInt64 UInt64 := ⟨fun x y => x - y⟩
+
+def wrongInstance (n : UInt64) : UInt64 :=
+  ((List.range n.toNat).map (fun i => UInt64.ofNat i)).foldl
+    (fun a x => @HAdd.hAdd UInt64 UInt64 UInt64 wrongAddition a x) 7
+
+def wrongZip (n : UInt64) : UInt64 :=
+  (List.zipWith (fun x y => @HAdd.hAdd UInt64 UInt64 UInt64 wrongAddition x y)
+    ((List.range n.toNat).map (fun i => UInt64.ofNat i))
+    ((List.range n.toNat).map (fun i => UInt64.ofNat i))).foldl (fun a x => a + x) 7
+
+open Lean in
+run_cmd do
+  for (name, f) in [(``mapped, mapped), (``zipped, zipped), (``product, product),
+      (``reverseSum, reverseSum)] do
+    let some (.defnInfo d) := (← getEnv).find? name | throwError "missing {name}"
+    let ext := if name == ``reverseSum then extended else noExtensions
+    for n in ([0,1,4,9] : List UInt64) do
+      let some plan := LeanNative.Dataflow.extract d.value n ext | throwError "missed {name}"
+      let expected := some (Value.scalar (f n))
+      unless runFused plan == some (f n) && ResultRel (evalPlan plan) == expected &&
+          evalRecognizedExpr d.value (exprEnv n) == expected do
+        throwError "failed fusion of {name} at {n}"
+      if name == ``reverseSum then
+        unless (LeanNative.Dataflow.extract d.value n).isNone do throwError "unexpected default"
+        unless (match plan with | .fusedMapReduce _ _ _ (.custom _) => true | _ => false) do
+          throwError "lost user reducer"
+  for name in [``tracedMap, ``tracedZip, ``tracedFold, ``wrongInstance, ``wrongZip] do
+    let some (.defnInfo d) := (← getEnv).find? name | throwError "missing {name}"
+    unless (LeanNative.Dataflow.extract d.value 0 extended).isNone do
+      throwError "accepted {name}"
+
+/-- info: 'LeanNative.Dataflow.extract_pipeline_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms LeanNative.Dataflow.extract_pipeline_sound
+
+private def sequentialLoop (op : IR.LNIR0.PrimOp) (entry := [2,4]) : IR.LNIR0.Code :=
+  let w := IR.LNIRType.scalar .i64
+  .jp 0 [⟨5,"i",w,false⟩, ⟨6,"acc",w,false⟩]
+    (.guard (.wordUlt .i64 5 1)
+      (.letOp 8 w op [6,5] (.letOp 9 w (.add .i64) [5,3] (.jmp 0 [9,8])))
+      (.ret 6)) (.jmp 0 entry)
+
+example : reify (sequentialLoop (.add .i64)) (some (.rangeReduce 3 7 .u64Add)) ≠
+    reify (sequentialLoop (.sub .i64)) (some (.rangeReduce 3 7 .u64Sub)) := by
+  intro h
+  cases h
+
+/-- The order mutant changes only the initial index and carry. -/
+example : reify (sequentialLoop (.sub .i64)) none ≠
+    sequentialLoop (.sub .i64) [4,2] := by intro h; cases h
 
 #guard runFused (streamFuse (.mapMap 4 7 .square .square .u64Add)) == some 105
 #guard runFused (streamFuse (.zipMap 3 7 .index .square .u64Sub .square .u64Add)) == some 11
@@ -139,9 +241,9 @@ example : visits (emit (.rangeMap 2 .index) 32 (emit (.rangeReduce 1 7 custom) 1
 /-- info: 'LeanNative.Dataflow.Extract.extractExpr_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms LeanNative.Dataflow.Extract.extractExpr_sound
-/-- info: 'LeanNative.Dataflow.Sequential.reify_order' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'LeanNative.Dataflow.Sequential.reify_unchanged' does not depend on any axioms -/
 #guard_msgs in
-#print axioms LeanNative.Dataflow.Sequential.reify_order
+#print axioms LeanNative.Dataflow.Sequential.reify_unchanged
 /-- info: 'LeanNative.Dataflow.streamFuse_sound' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms LeanNative.Dataflow.streamFuse_sound

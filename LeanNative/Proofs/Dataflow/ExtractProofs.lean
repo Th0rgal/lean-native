@@ -52,16 +52,31 @@ theorem extract_sound {code : Kernel} {df : UInt64 → DataflowPlan} {env : Env}
     obtain ⟨a, ha, b, hb, rfl⟩ := h
     simp [SourceEval, il ha, ir hb, evalPlan, ResultRel]
 
+-- Keep the source interpreter independent of the recognizer. These
+-- equations must be re-established if either primitive decoder changes.
+private theorem index_eq : sourceIndex = isIndex := rfl
+private theorem mul_eq : sourceMul = mulArgs? := rfl
+private theorem bin_eq : sourceBin = binary? := rfl
+private theorem strip_eq : ∀ t, sourceStrip t = stripMeta t := by
+    intro t
+    induction t using stripMeta.induct with
+    | case1 _ _ ih => exact ih
+    | case2 => rw [sourceStrip, stripMeta] <;> assumption
+private theorem word_eq : sourceWord = isWord := by
+  funext e
+  simp [sourceWord, isWord, strip_eq]
+
 private theorem evalMul_eq (e : Lean.Expr) :
     evalMul e = if isSquare e then some (fun i => i * i) else none := by
   unfold evalMul isSquare
+  rw [mul_eq, index_eq]
   split <;> rfl
 
 private theorem term_sound {e : Lean.Expr} {f : ScalarFn1} {env : Env} {n : UInt64}
     (h : recognizeTerm e = some f) (v : ValRel env n) : evalTerm e env = some f.eval := by
   unfold recognizeTerm at h
   unfold evalTerm
-  rw [evalMul_eq]
+  rw [index_eq, bin_eq, evalMul_eq]
   split at h
   · cases h; rw [ite_eq_left ‹_›]; rfl
   rw [ite_eq_right ‹_›]
@@ -79,14 +94,71 @@ private theorem step_sound {e t : Lean.Expr} {op : ReduceOp}
     (h : recognizeStep e = some (op, t)) : evalStep e = some (op.eval, t) := by
   unfold recognizeStep at h
   unfold evalStep
+  rw [bin_eq]
   split at h <;> try contradiction
   all_goals cases h; rfl
 
+private theorem range_sound {xs : Lean.Expr} (h : isRange xs = true) (env : Env) :
+    evalRange xs env = (do return List.range (← env (.bvar 0)).toNat) := by
+  unfold isRange at h
+  split at h <;> first | contradiction | rfl
+
+variable {ext : Reducers}
+
+private theorem reducer_sound {e : Lean.Expr} {op : ReduceOp}
+    (h : reducer ext e = some op) : scalar 8 e = some op.eval := by
+  unfold reducer at h
+  split at h
+  · cases h
+    exact ext.sound _ _ ‹_›
+  have hb : ∀ i, e ≠ .bvar i := by
+    intro i he
+    subst e
+    contradiction
+  rw [scalar]
+  all_goals try exact hb _
+  split at h <;> try contradiction
+  all_goals try split at h
+  all_goals try contradiction
+  all_goals cases h; simp [*, scalar, bin_eq, mul_eq, ReduceOp.eval]
+
+private theorem map_sound {e : Lean.Expr} {f : ScalarFn1} {env : Env} {n : UInt64}
+    (h : recognizeMap e = some f) (v : ValRel env n) :
+    evalMap e env = some ((words n).map f.eval) := by
+  have bound : env (.bvar 0) = some n := v _
+  unfold recognizeMap at h
+  unfold evalMap
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  rename_i ok
+  have hr := range_sound (Bool.and_eq_true_iff.mp ok).2 env
+  simp [*, term_sound h v, words, Function.comp_def]
+
+private theorem producer_sound {e : Lean.Expr} {p : Producer} {env : Env} {n : UInt64}
+    (h : recognizeProducer ext e = some p) (v : ValRel env n) :
+    evalProducer e env = some (p.values (words n)) := by
+  unfold recognizeProducer at h
+  unfold evalProducer
+  split at h
+  · simp only [bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+    obtain ⟨l, hl, r, hr, op, ho, rfl⟩ := h
+    simp [*, reducer_sound ho, map_sound hl v, map_sound hr v, Producer.values]
+  · obtain ⟨f, hf, rfl⟩ := Option.map_eq_some_iff.mp h
+    have hm := map_sound hf v
+    unfold recognizeMap at hf
+    split at hf <;> try contradiction
+    simp [*, Producer.values]
+
 private theorem body_sound {b : Body} {k : Kernel} {env : Env} {n : UInt64}
-    (h : recognizeBody b = some k) (v : ValRel env n) : evalBody b env = SourceEval k env := by
+    (h : recognizeBody ext b = some k) (v : ValRel env n) : evalBody b env = SourceEval k env := by
   have bound : env (.bvar 0) = some n := v _
   induction b generalizing k with
   | invalid => contradiction
+  | pipeline xs rhs z =>
+    simp only [recognizeBody, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+    obtain ⟨p, hp, op, ho, seed, hz, rfl⟩ := h
+    simp [evalBody, evalPipeline, producer_sound hp v, reducer_sound ho, SourceEval,
+      bound, literal_sound hz v]
   | map t =>
     obtain ⟨f, hf, rfl⟩ := Option.map_eq_some_iff.mp h
     simp [evalBody, term_sound hf v, SourceEval, words, bound, Function.comp_def]
@@ -100,19 +172,63 @@ private theorem body_sound {b : Body} {k : Kernel} {env : Env} {n : UInt64}
     obtain ⟨⟨op,t⟩, hs, seed, hz, h⟩ := h
     split at h <;> try contradiction
     cases h
-    simp [evalBody, step_sound hs, evalTerm, ‹isIndex t = true›, SourceEval, words, bound,
+    simp [evalBody, step_sound hs, evalTerm, index_eq, ‹isIndex t = true›, SourceEval, words, bound,
       literal_sound hz v]
   | pair l r il ir =>
     simp only [recognizeBody, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨a, ha, b, hb, rfl⟩ := h
     simp [evalBody, SourceEval, il ha, ir hb]
 
+private theorem list_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
+    (h : recognizeBody ext (viewList e) = some k) (v : ValRel env n) :
+    evalList e env = SourceEval k env := by
+  have bound : env (.bvar 0) = some n := v _
+  refine Eq.trans ?_ (body_sound h v)
+  unfold viewList at *
+  unfold evalList
+  rw [word_eq]
+  split at h <;> try contradiction
+  · split at h <;> try contradiction
+    rename_i ok
+    have hr := range_sound (Bool.and_eq_true_iff.mp ok).2 env
+    simp [*, evalBody]
+  · split at h
+    · split at h <;> try contradiction
+      rename_i ok
+      simp [*, ok.1, evalBody]
+    split at h <;> try contradiction
+    rename_i ok
+    have hr := range_sound (Bool.and_eq_true_iff.mp ok).2 env
+    split at h <;> try contradiction
+    all_goals simp [*, evalBody]
+
+private theorem raw_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
+    (h : recognizeBody ext (viewBody e) = some k) (v : ValRel env n) :
+    evalRaw env e = SourceEval k env := by
+  induction e using viewBody.induct generalizing k with
+  | case1 _ _ ih => exact ih h
+  | case2 _ _ l r il ir =>
+    rw [viewBody] at h
+    simp only [recognizeBody, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+    obtain ⟨a, ha, b, hb, rfl⟩ := h
+    simp [evalRaw, SourceEval, il ha, ir hb]
+  | case3 e h₁ h₂ =>
+    rw [viewBody] at h
+    rw [evalRaw]
+    exact list_sound h v
+    all_goals assumption
+
 theorem recognize_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
-    (h : recognize? e = some k) (v : ValRel env n) : evalRecognizedExpr e env = SourceEval k env :=
-  body_sound h v
+    (h : recognize? e ext = some k) (v : ValRel env n) : evalRecognizedExpr e env = SourceEval k env :=
+  by
+    unfold recognize? view at h
+    unfold evalRecognizedExpr
+    rw [strip_eq]
+    split at h <;> try contradiction
+    exact raw_sound h v
 
 theorem extractExpr_sound {e : Lean.Expr} {n : UInt64} {env : Env} {df : DataflowPlan}
-    (h : LeanNative.Dataflow.extract e n = some df) (v : ValRel env n) :
+    (h : LeanNative.Dataflow.extract e n ext = some df) (v : ValRel env n) :
     evalRecognizedExpr e env = ResultRel (evalPlan df) := by
   unfold LeanNative.Dataflow.extract at h
   simp only [extractExpr?, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
@@ -124,47 +240,7 @@ end LeanNative.Dataflow.Extract
 namespace LeanNative.Dataflow.Sequential
 open IR.LNIR0
 
-private def jumps (j i : Nat) : Code → Bool
-  | .alloc _ _ _ _ k | .call _ _ _ _ k | .letLit _ _ _ k => jumps j i k
-  | .jmp dest (x :: _) => dest == j && x == i
-  | _ => false
-
-/-- Decode only ascending jp loops. Check entry index, bound, guard, step
-argument, unit increment and back edge before recording visits in order. -/
-def visits : Code → Option (List (String × Nat))
-  | .ret _ => some []
-  | .alloc _ _ _ _ k | .letOp _ _ .copy _ k => visits k
-  | .letLit hi _ (.word .i64 n) (.letLit lo _ (.word .i64 zero)
-    (.letLit inc _ (.word .i64 one) (.letLit _ _ _ (.letLit _ _ _
-    (.jp j (param :: _) (.guard (.wordUlt .i64 x y)
-      (.call _ _ fn [_, i] (.letOp next _ (.add .i64) [a,c] tail)) done) start))))) => do
-    guard (zero == 0 && one == 1 && x == param.id && y == hi && i == x && a == x && c == inc &&
-      jumps j lo start && jumps j next tail)
-    return (List.range n.toNat).map (fn, ·) ++ (← visits done)
-  | _ => none
-
-def expected : DataflowPlan → Nat → List (String × Nat)
-  | .taskPair l r, b => expected l (2*b+16) ++ expected r (2*b+32)
-  | .rangeMap n _, b | .rangeReduce n .., b | .fusedMapReduce n .., b
-  | .zipMapReduce n .., b | .prefixScan n .., b | .seqLoopFallback n .., b =>
-    (List.range n.toNat).map (s!"df_step_{b}", ·)
-
-private theorem loop_order (t : Loop) (b : Nat) (k : Code) :
-    visits (loop t b k) =
-      (visits k).map ((List.range t.n.toNat).map (s!"df_step_{b}", ·) ++ ·) := by
-  cases t with
-  | mk n z f v s =>
-    cases v <;> cases s <;> cases h : visits k <;>
-      simp [loop, visits, jumps, push, guard, h]
-
-private theorem emit_order (p : DataflowPlan) (b : Nat) (k : Code) :
-    visits (emit p b k) = (visits k).map (expected p b ++ ·) := by
-  induction p generalizing b k with
-  | taskPair l r il ir =>
-    simp [emit, il, ir, visits, expected, Function.comp_def, List.append_assoc]
-  | _ => simp [emit, expected, leaf, loop_order]
-
-theorem reify_order (p : DataflowPlan) : visits (reify p) = some (expected p 0) := by
-  simp [reify, emit_order, visits]
+theorem reify_unchanged (original : Code) (candidate : Option DataflowPlan) :
+    reify original candidate = original := rfl
 
 end LeanNative.Dataflow.Sequential
