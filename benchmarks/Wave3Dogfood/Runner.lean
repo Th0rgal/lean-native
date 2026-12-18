@@ -160,33 +160,53 @@ def optNum : Option Nat → J
   | some n => .num n
   | none => .null
 
+mutual
 /-- Arrays of numbers (and arrays of such arrays) stay on one line. -/
-partial def J.numeric : J → Bool
+def J.numeric : J → Bool
   | .num _ => true
-  | .arr xs => xs.all J.numeric
+  | .arr xs => J.allNumeric xs
   | _ => false
 
+/-- `xs.all J.numeric`, by structural recursion on the list. -/
+def J.allNumeric : List J → Bool
+  | [] => true
+  | x :: xs => x.numeric && J.allNumeric xs
+end
+
+mutual
 /-- Render with two-space indentation when `pretty`, on one line otherwise. -/
-partial def J.render (pretty : Bool) (depth : Nat := 0) : J → String
+def J.render (pretty : Bool) (depth : Nat := 0) : J → String
   | .num n => toString n
   | .str s => "\"" ++ jsonEscape s ++ "\""
   | .bool b => toString b
   | .null => "null"
   | .arr xs =>
-    if !pretty || xs.all J.numeric then
-      "[" ++ (if pretty then ", " else ",").intercalate (xs.map (J.render false depth)) ++ "]"
+    if !pretty || J.allNumeric xs then
+      "[" ++ (if pretty then ", " else ",").intercalate (J.renderAll false depth xs) ++ "]"
     else
       let pad := "".pushn ' ' (2 * (depth + 1))
-      "[\n" ++ ",\n".intercalate (xs.map fun x => pad ++ x.render pretty (depth + 1)) ++
+      "[\n" ++ ",\n".intercalate ((J.renderAll pretty (depth + 1) xs).map fun x => pad ++ x) ++
         "\n" ++ "".pushn ' ' (2 * depth) ++ "]"
   | .obj kvs =>
     if !pretty then
-      "{" ++ ",".intercalate (kvs.map fun (k, v) => s!"\"{jsonEscape k}\":{v.render false depth}") ++ "}"
+      "{" ++ ",".intercalate ((J.renderFields false depth kvs).map fun (k, v) =>
+        s!"\"{jsonEscape k}\":{v}") ++ "}"
     else
       let pad := "".pushn ' ' (2 * (depth + 1))
-      "{\n" ++ ",\n".intercalate (kvs.map fun (k, v) =>
-        pad ++ s!"\"{jsonEscape k}\": {v.render pretty (depth + 1)}") ++
+      "{\n" ++ ",\n".intercalate ((J.renderFields pretty (depth + 1) kvs).map fun (k, v) =>
+        pad ++ s!"\"{jsonEscape k}\": {v}") ++
         "\n" ++ "".pushn ' ' (2 * depth) ++ "}"
+
+/-- `xs.map (J.render pretty depth)`, by structural recursion on the list. -/
+def J.renderAll (pretty : Bool) (depth : Nat) : List J → List String
+  | [] => []
+  | x :: xs => x.render pretty depth :: J.renderAll pretty depth xs
+
+/-- Each field with its value rendered, by structural recursion on the list. -/
+def J.renderFields (pretty : Bool) (depth : Nat) : List (String × J) → List (String × String)
+  | [] => []
+  | (k, v) :: kvs => (k, v.render pretty depth) :: J.renderFields pretty depth kvs
+end
 
 /-- 1 warmup pair, `runs` A/A pairs, `runs` alternating A/B pairs, then `benchmarkGate`. Returns
 the receipt fields of the measurement (raw samples included) and whether the gate passed. -/

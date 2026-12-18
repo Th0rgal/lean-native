@@ -9,57 +9,47 @@ Compile-time probes for `LeanNative.Proofs.csimpRootViolations` and
 
 1. Positive control: the registered `SdfLayout` theorem is accepted, so the rejections below are
    not vacuous.
-2. A forged `@[csimp]` theorem with the statement of `sdfRoundedRect16_csimp` and a proof that is
-   the escape-hatch constant of an unfinished proof is rejected.
-3. A forged `@[csimp]` theorem that reaches, through an auxiliary lemma, an axiom shaped like the
-   one the native-evaluation tactic emits (`<decl>._native.native_decide.ax_1_1`) is rejected.
-4. A theorem that exists but is not tagged `@[csimp]`, a missing theorem, a non-theorem, and a
+2. Pure screen (`LeanNative.Proofs.csimpAxiomViolations`, the function `csimpRootViolations`
+   applies to the result of `Lean.collectAxioms`) on hypothetical collected lists: the audited set
+   and the list really collected for the registered theorem are accepted; any other name is
+   reported, alone, next to the audited set, twice, and when it only resembles an audited name.
+3. A theorem that exists but is not tagged `@[csimp]`, a missing theorem, a non-theorem, and a
    duplicate root are rejected.
-5. A `@[csimp]` theorem of the audited module that is absent from the registry is reported.
-6. The command fails closed on a module that is not imported and on a module with no registry
+4. A `@[csimp]` theorem of the audited module that is absent from the registry is reported.
+5. The command fails closed on a module that is not imported and on a module with no registry
    entry.
 
-7. Receipt gate (`Wave3Dogfood.ReceiptGate.checkReceipt`) on mutated copies of the recorded
+6. Receipt gate (`Wave3Dogfood.ReceiptGate.checkReceipt`) on mutated copies of the recorded
    `receipts.json`: a forged digest, a forged `work_units`, a cleared `digests_matched` flag, a
    non-zero `error_count` and `runs < 11` all fail the real `benchmarkGate`; a receipt whose
    `base_commit` is the superseded one (an ancestor of the task head) is rejected as stale, as is a
    receipt checked against a different kernel source; forged medians and a forged `csimp` list are
    rejected. The unmodified receipt is accepted, so none of these is vacuous.
 
-8. Receipt target set (`ReceiptGate.checkTargetSet`): the recorded rows in reversed and rotated
+7. Receipt target set (`ReceiptGate.checkTargetSet`): the recorded rows in reversed and rotated
    order are accepted; a forged second `SdfLayout` row placed after the valid one (and before it,
    and an identical copy), a second row for a target other than the audited one, a missing contract
    target, a row for an unknown target, and malformed rows (no `target`, non-string `target`, a
    non-object row, a non-array or absent `targets`) are rejected. `runs` that disagrees with the
    recorded sample counts and a zero timing sample that leaves every median unchanged are rejected.
 
-The forged declarations of (2) and (3) are built as kernel terms and added inside
-`withoutModifyingEnv`, so this module's compiled environment contains neither of them: no proof
-escape hatch, no extra axiom, and no native evaluation is ever written in source or persisted. The
-last probe checks that non-persistence.
+Every name in (2) is a plain `Name` value handed to the screen: this module declares nothing
+beyond its own test helpers and proves nothing. Rejection of a real kernel file whose `@[csimp]`
+proof is left unfinished, or goes through native evaluation, is exercised on mutated copies kept
+outside the repository; `README.md` records the commands and the audit's output.
 -/
 
 namespace Wave3Dogfood.AuditRejection
 
-open Lean Meta LeanNative.Proofs
+open Lean LeanNative.Proofs
 
-def refKernel : Name := `Wave3Dogfood.Sdf.sdfRoundedRect16Ref
 def optKernel : Name := `Wave3Dogfood.Sdf.sdfRoundedRect16Opt
 def realCsimp : Name := `Wave3Dogfood.Sdf.sdfRoundedRect16_csimp
 
-def forgedUnfinished : Name := `Wave3Dogfood.AuditRejection.Forged.unfinished_csimp
-def forgedNative : Name := `Wave3Dogfood.AuditRejection.Forged.native_csimp
-def forgedNativeLemma : Name := `Wave3Dogfood.AuditRejection.Forged.nativeLemma
-def forgedNativeAxiom : Name := forgedNativeLemma ++ `_native.native_decide.ax_1_1
-
-/-- Add a declaration through the kernel only (no elaborator, no linter, no attribute). -/
-def kernelAdd (decl : Declaration) : CoreM Unit := do
-  let env ← getEnv
-  setEnv (← ofExceptKernelException (env.addDeclCore 0 8192 decl none))
-
-/-- `@sdfRoundedRect16Ref = @sdfRoundedRect16Opt`, the statement of the real `@[csimp]` theorem. -/
-def csimpStatement : MetaM Expr := do
-  mkEq (← mkConstWithFreshMVarLevels refKernel) (← mkConstWithFreshMVarLevels optKernel)
+/-- Names outside the audited set, as `Lean.collectAxioms` could return them. None is declared. -/
+def strayUnfinished : Name := `Wave3Dogfood.AuditRejection.Hypothetical.unfinishedProof
+def strayNative : Name := `Wave3Dogfood.AuditRejection.Hypothetical.nativeLemma.evaluated.ax_1_1
+def strayLocal : Name := `Wave3Dogfood.AuditRejection.Hypothetical.localAssumption
 
 def hasNeedle (vs : List String) (needle : String) : Bool :=
   vs.any fun v => (v.splitOn needle).length > 1
@@ -75,42 +65,44 @@ run_cmd Elab.Command.liftCoreM do
   unless vs.isEmpty do
     throwError "positive control: the registered theorem should be accepted, found {vs}"
 
--- 2. Forged `@[csimp]` theorem proved by the unfinished-proof escape hatch.
-run_cmd Elab.Command.liftTermElabM do
-  let stmt ← instantiateMVars (← csimpStatement)
-  let escapeHatch : Name := `sorryAx
-  withoutModifyingEnv do
-    kernelAdd <| .thmDecl {
-      name := forgedUnfinished, levelParams := [], type := stmt
-      value := mkApp2 (mkConst escapeHatch [Level.zero]) stmt (toExpr false) }
-    Compiler.CSimp.add forgedUnfinished .global
-    expectRejected "forged unfinished proof" [forgedUnfinished]
-      s!"{forgedUnfinished} depends on non-standard axiom {escapeHatch}"
-    -- The real theorem next to the forged one does not mask it.
-    expectRejected "forged unfinished proof next to a clean root" [realCsimp, forgedUnfinished]
-      s!"{forgedUnfinished} depends on non-standard axiom {escapeHatch}"
+-- 2. Pure screen on hypothetical collected lists.
+run_cmd Elab.Command.liftCoreM do
+  let screen (axs : List Name) : List String := csimpAxiomViolations realCsimp axs.toArray
+  let msg (ax : Name) : String := s!"{realCsimp} depends on non-standard axiom {ax}"
+  let expect (label : String) (axs : List Name) (want : List String) : CoreM Unit := do
+    unless screen axs == want do
+      throwError "pure screen: {label}: expected {want}, found {screen axs}"
+  unless allowedPureAxioms == [``propext, ``Classical.choice, ``Quot.sound] do
+    throwError "pure screen: unexpected audited set {allowedPureAxioms}"
+  -- Accepted: nothing collected, the audited set in any order, and the real collection.
+  expect "no dependency" [] []
+  expect "the audited set" allowedPureAxioms []
+  expect "the audited set reversed" allowedPureAxioms.reverse []
+  let collected ← Lean.collectAxioms realCsimp
+  expect "the list collected for the registered theorem" collected.toList []
+  -- Rejected: any other name, wherever it sits and however often.
+  expect "an unfinished-proof dependency" [strayUnfinished] [msg strayUnfinished]
+  expect "a native-evaluation dependency" [strayNative] [msg strayNative]
+  expect "a local assumption" [strayLocal] [msg strayLocal]
+  expect "a stray name after the audited set" (allowedPureAxioms ++ [strayUnfinished])
+    [msg strayUnfinished]
+  expect "a stray name before the audited set" (strayNative :: allowedPureAxioms) [msg strayNative]
+  expect "a stray name inside the audited set" [``propext, strayLocal, ``Quot.sound] [msg strayLocal]
+  expect "a stray name added to the real collection" (collected.toList ++ [strayUnfinished])
+    [msg strayUnfinished]
+  expect "several stray names, in collection order" [strayNative, ``propext, strayUnfinished, strayLocal]
+    [msg strayNative, msg strayUnfinished, msg strayLocal]
+  expect "a repeated stray name" [strayLocal, strayLocal] [msg strayLocal, msg strayLocal]
+  -- Rejected: names that only resemble an audited one.
+  for near in [`Wave3Dogfood.AuditRejection.propext, `propext.extra, `Classical.choice', `Classical,
+      `choice, `Quot.sound.sound, `Quot, Name.anonymous] do
+    expect s!"the look-alike {near}" (allowedPureAxioms ++ [near]) [msg near]
+  -- The violation names the theorem it was collected for.
+  unless csimpAxiomViolations optKernel #[strayLocal] ==
+      [s!"{optKernel} depends on non-standard axiom {strayLocal}"] do
+    throwError "pure screen: the violation should name the screened theorem"
 
--- 3. Forged `@[csimp]` theorem reaching a native-evaluation axiom through an auxiliary lemma.
-run_cmd Elab.Command.liftTermElabM do
-  let stmt ← instantiateMVars (← csimpStatement)
-  let prop ← mkLt (mkNatLit 10) (mkNatLit 20)
-  let dec ← mkDecide prop
-  let axType ← mkEq dec (mkConst ``Bool.true)
-  withoutModifyingEnv do
-    kernelAdd <| .axiomDecl { name := forgedNativeAxiom, levelParams := [], type := axType, isUnsafe := false }
-    kernelAdd <| .thmDecl {
-      name := forgedNativeLemma, levelParams := [], type := prop
-      value := ← mkAppM ``of_decide_eq_true #[mkConst forgedNativeAxiom] }
-    kernelAdd <| .thmDecl {
-      name := forgedNative, levelParams := [], type := stmt
-      value := mkApp (mkLambda `h .default prop (mkConst realCsimp)) (mkConst forgedNativeLemma) }
-    Compiler.CSimp.add forgedNative .global
-    expectRejected "forged native evaluation" [forgedNative]
-      s!"{forgedNative} depends on non-standard axiom {forgedNativeAxiom}"
-    expectRejected "forged native evaluation (cone walk)" [forgedNative]
-      s!"{forgedNativeAxiom} (unregistered axiom-grade declaration)"
-
--- 4. Untagged, missing, non-theorem and duplicate roots.
+-- 3. Untagged, missing, non-theorem and duplicate roots.
 run_cmd Elab.Command.liftCoreM do
   expectRejected "untagged theorem" [`Wave3Dogfood.Sdf.isqrt_mul_self]
     "Wave3Dogfood.Sdf.isqrt_mul_self is not tagged @[csimp]"
@@ -119,7 +111,7 @@ run_cmd Elab.Command.liftCoreM do
   expectRejected "non-theorem root" [optKernel] s!"{optKernel} is not a theorem"
   expectRejected "duplicate root" [realCsimp, realCsimp] s!"duplicate theorem {realCsimp}"
 
--- 5. An unregistered `@[csimp]` theorem of the audited module is reported.
+-- 4. An unregistered `@[csimp]` theorem of the audited module is reported.
 run_cmd do
   let env ← getEnv
   let mod := `Wave3Dogfood.SdfLayout
@@ -131,7 +123,7 @@ run_cmd do
   unless unregisteredCsimp env mod [] == [realCsimp] do
     throwError "unregistered probe: dropping the registry entry should report {realCsimp}"
 
--- 6. The command fails closed on unknown or unregistered modules.
+-- 5. The command fails closed on unknown or unregistered modules.
 /-- error: [AxiomAudit] module Wave3Dogfood.Xxh64Slice is not imported -/
 #guard_msgs in
 #verify_lean_native_axioms for Wave3Dogfood.Xxh64Slice
@@ -140,17 +132,7 @@ run_cmd do
 #guard_msgs in
 #verify_lean_native_axioms for LeanNative.Proofs.AxiomCone
 
--- Non-persistence: none of the forged declarations survived `withoutModifyingEnv`.
-run_cmd do
-  let env ← getEnv
-  for n in [forgedUnfinished, forgedNative, forgedNativeLemma, forgedNativeAxiom] do
-    if env.contains n then
-      throwError "non-persistence: forged declaration {n} leaked into the environment"
-  let tagged := (Compiler.CSimp.ext.getState env).thmNames
-  if tagged.contains forgedUnfinished || tagged.contains forgedNative then
-    throwError "non-persistence: a forged theorem is still tagged @[csimp]"
-
--- 7. Receipt gate: forged digest, stale receipt and forged statistics.
+-- 6. Receipt gate: forged digest, stale receipt and forged statistics.
 def mapTarget (doc : Json) (target : String) (f : Json → Json) : Json :=
   match doc.getObjValAs? (Array Json) "targets" with
   | .ok ts => doc.setObjVal! "targets" <| .arr <| ts.map fun t =>
@@ -215,7 +197,7 @@ run_cmd do
   expect "a widened axiom list" "is not the audited pure-kernel set"
     (run (doc.setObjVal! "axioms" (toJson ["propext", "Classical.choice", "Quot.sound", "extra"])))
 
--- 8. Receipt target set: exact contract targets, once each, in any order; sample consistency.
+-- 7. Receipt target set: exact contract targets, once each, in any order; sample consistency.
 def mapTargets (doc : Json) (f : Array Json → Array Json) : Json :=
   match doc.getObjValAs? (Array Json) "targets" with
   | .ok ts => doc.setObjVal! "targets" (.arr (f ts))

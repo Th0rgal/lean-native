@@ -2626,6 +2626,13 @@ def dogfoodCsimpTheorems : List (Name × Name) :=
   , (`Wave3Dogfood.SdfLayout, `Wave3Dogfood.Sdf.sdfRoundedRect16_csimp)
   ]
 
+/-- Pure screen of the axiom list collected for `thm`: one violation per axiom outside
+`allowedPureAxioms`, in collection order. `csimpRootViolations` applies it to the result of
+`Lean.collectAxioms`; it takes the list as an argument so the screen can be tested on its own. -/
+def csimpAxiomViolations (thm : Name) (axs : Array Name) : List String :=
+  (axs.toList.filter (!allowedPureAxioms.contains ·)).map fun ax =>
+    s!"{thm} depends on non-standard axiom {ax}"
+
 /-- Screen `@[csimp]` roots with the same rules as `pureKernelTheorems`, returning every violation
 instead of stopping at the first. A root must exist, be a theorem, carry the `@[csimp]` attribute,
 and depend only on `allowedPureAxioms` (so `sorryAx`, `Lean.ofReduceBool`, `Lean.ofReduceNat`,
@@ -2648,9 +2655,8 @@ def csimpRootViolations (roots : List Name) : CoreM (List String) := do
           out := s!"{thm} is not a theorem" :: out
         unless tagged.contains thm do
           out := s!"{thm} is not tagged @[csimp]" :: out
-        for ax in (← Lean.collectAxioms thm) do
-          unless allowedPureAxioms.contains ax do
-            out := s!"{thm} depends on non-standard axiom {ax}" :: out
+        for v in csimpAxiomViolations thm (← Lean.collectAxioms thm) do
+          out := v :: out
   let coneVs := auditExecutableCone env (seen.reverse.filter env.contains)
   unless coneVs.isEmpty do
     out := s!"cone audit rejected {coneVs.length} reachable constant(s): {renderConeViolations coneVs}" :: out

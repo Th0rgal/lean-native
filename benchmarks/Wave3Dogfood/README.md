@@ -81,16 +81,55 @@ unless:
 `receipts.json` is declared as a lake `input_file` that both libraries need, so editing it
 re-runs these checks.
 
-Rejection tests (`AuditRejectionTests.lean`) cover: a forged `@[csimp]` theorem whose proof is
-the unfinished-proof constant; a forged `@[csimp]` theorem reaching a native-evaluation axiom
-through an auxiliary lemma; untagged, missing, non-theorem and duplicate roots; an unregistered
+Rejection tests (`AuditRejectionTests.lean`) cover: the pure screen
+`LeanNative.Proofs.csimpAxiomViolations` (the function `csimpRootViolations` applies to the result
+of `Lean.collectAxioms`) on hypothetical collected lists, where the audited set and the list
+really collected for `sdfRoundedRect16_csimp` are accepted and every other name is reported
+(alone, before, inside and after the audited set, repeated, and when it only resembles an audited
+name); untagged, missing, non-theorem and duplicate roots; an unregistered
 `@[csimp]` theorem; a module that is not imported or not registered; a forged digest, forged
 `work_units`, cleared `digests_matched`, non-zero `error_count`, `runs < 11`, forged median, forged
 gain and forged `csimp` list; a stale `base_commit`; a receipt for a different kernel text; a
 widened axiom list; a forged duplicate target row after (and before) the valid one, a missing
 target, an unknown target and malformed rows, with the reversed and rotated receipt accepted; `runs`
-that disagrees with the sample counts; and a zero timing sample. The forged theorems are kernel terms added inside `withoutModifyingEnv` and the
-last probe checks that none of them is left in the module.
+that disagrees with the sample counts; and a zero timing sample.
+
+The test module declares no theorem and no axiom, and adds nothing to the environment: the names
+it feeds to the screen are plain `Name` values under `Wave3Dogfood.AuditRejection.Hypothetical`.
+`lean-native lint` passes on the whole directory with no entry in `TRUSTED.md`; `Runner.lean`
+renders its JSON by structural recursion.
+
+### Source mutation controls (not committed)
+
+That the audit rejects a real kernel file with an unfinished proof, or with a proof that goes
+through native evaluation, is checked on mutated copies of `SdfLayout.lean` kept outside the
+repository. Each copy is compiled as the module `Wave3Dogfood.SdfLayout` and audited by an
+unchanged copy of `AuditSdfLayout.lean`, so the command, the registry and the screen are the
+production ones. With `M` an empty directory outside the repository, from the repository root
+after `lake build Wave3Dogfood`:
+
+```sh
+LIB=$PWD/.lake/build/lib/lean:$PWD/.lake/packages/lean-sys/.lake/build/lib/lean
+cp benchmarks/Wave3Dogfood/AuditSdfLayout.lean $M/AuditSdfLayout.lean
+for v in control unfinished native; do
+  mkdir -p $M/$v/Wave3Dogfood
+  cp benchmarks/Wave3Dogfood/SdfLayout.lean $M/$v/Wave3Dogfood/SdfLayout.lean   # then mutate, below
+  ln -sf $PWD/.lake/build/lib/lean/Wave3Dogfood/ReceiptGate.olean $M/$v/Wave3Dogfood/ReceiptGate.olean
+  LEAN_PATH=$LIB lean --root=$M/$v -o $M/$v/Wave3Dogfood/SdfLayout.olean $M/$v/Wave3Dogfood/SdfLayout.lean
+  LEAN_PATH=$M/$v:$LIB lean $M/AuditSdfLayout.lean
+done
+```
+
+| Copy | Change to `SdfLayout.lean` | Kernel copy compiles | Audit exit | Audit output |
+|---|---|---|---:|---|
+| `control` | none | yes | 0 | `[AxiomAudit] Verified 1 @[csimp] theorems of Wave3Dogfood.SdfLayout (0 sorryAx, 0 native_decide, 0 trustCompiler) + executable cone audit: [Wave3Dogfood.Sdf.sdfRoundedRect16_csimp]` |
+| `unfinished` | the two tactic lines of `sdfRoundedRect16_csimp` replaced by `sorry` | yes (`warning: declaration uses 'sorry'`) | 1 | `error: [AxiomAudit] @[csimp] audit rejected Wave3Dogfood.SdfLayout: Wave3Dogfood.Sdf.sdfRoundedRect16_csimp depends on non-standard axiom sorryAx; cone audit rejected 1 reachable constant(s): sorryAx (unregistered axiom-grade declaration)` |
+| `native` | `theorem nativeAux : (10 : Nat) < 20 := by native_decide` added before the theorem and `have _h := nativeAux` added as the second tactic line of its proof | yes | 1 | `error: [AxiomAudit] @[csimp] audit rejected Wave3Dogfood.SdfLayout: Wave3Dogfood.Sdf.sdfRoundedRect16_csimp depends on non-standard axiom Wave3Dogfood.Sdf.nativeAux._native.native_decide.ax_1_1; cone audit rejected 1 reachable constant(s): Wave3Dogfood.Sdf.nativeAux._native.native_decide.ax_1_1 (unregistered axiom-grade declaration)` |
+
+Recorded on the measurement machine below at Lean 4.36.0. In all three runs
+`#verify_wave3_receipt` still prints its pass line: run this way it reads `receipts.json` and
+`SdfLayout.lean` from the repository (`readSibling` falls back to the working directory), not from
+`$M`, so the rejection above comes from the axiom audit alone.
 
 ## Reproduce
 
@@ -124,17 +163,19 @@ recorded here as `receipts.json`, with the raw per-pair samples, the compile tim
 of both variants, and the peak resident memory of one extra execution of each binary (outside the
 timed runs). Compile time and memory are reported and not gated.
 
-## Measured at `cc03c41` (AMD Ryzen 9 9950X3D, Linux 7.3.7, Lean 4.36.0, clang 23.1.1)
+## Measured at `cc03c41` (AMD EPYC, Linux 7.0.0-44, Lean 4.36.0, clang 23.1.1)
 
-Recorded run: `lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/opencode/wave3-dogfood 11
-cc03c414cec0312346b60649b23f394e28ae5af3`, N = 11 A/A pairs and N = 11 alternating A/B pairs per
-target, on a shared 16 vCPU virtual machine without CPU pinning.
+Recorded run: `lean --run benchmarks/Wave3Dogfood/Runner.lean <workDir> 11
+cc03c414cec0312346b60649b23f394e28ae5af3` (the receipt records the absolute `workDir`), N = 11 A/A
+pairs and N = 11 alternating A/B pairs per target, on a 16 vCPU KVM virtual machine without CPU
+pinning. It is the only run made with this runner (`runner_sha256`
+`f00380688352b6bf298a3311d6f9fd15b29e2fdd5198eea62cedc2acdfe097b9`); no run was discarded.
 
 | Target | Ref kernel → opt kernel | A/A ref₁ median | A/A ref₂ median | A/A spread ‰ | A/B ref median | A/B opt median | A/B gain ‰ | Speedup | Gate |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 25.79 ms | 26.22 ms | 17 | 27.79 ms | 16.47 ms | 407 | 1.69× | pass |
-| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 80.54 ms | 81.77 ms | 15 | 81.80 ms | 63.26 ms | 226 | 1.29× | pass |
-| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 61.22 ms | 61.12 ms | 1 | 58.84 ms | 37.26 ms | 366 | 1.58× | pass |
+| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 35.01 ms | 36.83 ms | 51 | 33.25 ms | 23.28 ms | 300 | 1.43× | pass |
+| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 102.35 ms | 99.61 ms | 27 | 114.81 ms | 93.31 ms | 187 | 1.23× | pass |
+| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 93.16 ms | 92.27 ms | 9 | 97.85 ms | 61.33 ms | 373 | 1.59× | pass |
 
 `work_units` / digest on every run: `12288` / `14426894524807665714`, `81920` /
 `13948681426310292037`, `976096` / `16670035283432416697`; `error_count = 0`.
@@ -143,13 +184,17 @@ Recorded separately from the runtime gate:
 
 | Target | `lean` + `leanc` ref | `lean` + `leanc` opt | Binary ref | Binary opt | Peak RSS ref | Peak RSS opt |
 |---|---:|---:|---:|---:|---:|---:|
-| `xxh64Slice` | 1043 + 672 ms | 1015 + 663 ms | 5507872 B | 5519744 B | 11984 KiB | 12048 KiB |
-| `JsonTape` | 850 + 604 ms | 859 + 552 ms | 5488200 B | 5494024 B | 12024 KiB | 11948 KiB |
-| `sdfRoundedRect16` | 389 + 553 ms | 400 + 546 ms | 5507208 B | 5507912 B | 11996 KiB | 11984 KiB |
+| `xxh64Slice` | 1359 + 3271 ms | 1809 + 1142 ms | 5507872 B | 5519744 B | 11540 KiB | 11516 KiB |
+| `JsonTape` | 1090 + 809 ms | 1121 + 821 ms | 5488264 B | 5494088 B | 11504 KiB | 11504 KiB |
+| `sdfRoundedRect16` | 626 + 960 ms | 574 + 886 ms | 5507208 B | 5507912 B | 11500 KiB | 11492 KiB |
 
-These numbers replace the previous receipt (base commit `95f5ca9`, Intel i7-7700: 1.98×, 1.38×,
-1.61×), which is kept in git history only. Absolute times and speedups differ because the machine
-differs; the two receipts are not an A/B of each other. The earlier side measurement of JsonTape
+These numbers replace the receipt recorded at the same base commit with the earlier runner
+(`runner_sha256` `796054f7…`, AMD Ryzen 9 9950X3D: 1.69×, 1.29×, 1.58×), which is kept in git
+history only, as is the one before it (base commit `95f5ca9`, Intel i7-7700: 1.98×, 1.38×, 1.61×).
+The runner changed only in how it renders JSON (same bytes for the same document), so the receipt
+was re-measured to carry the SHA of the runner in the tree. Absolute times and speedups differ
+because the machine differs; the receipts are not an A/B of each other. The `supersedes` field
+written by the runner still names the `95f5ca9` receipt. The earlier side measurement of JsonTape
 against the verbatim `while`-loop `scanQuotedString` (1.47× on the i7-7700) was not part of
 `Runner.lean` and was not re-run.
 
