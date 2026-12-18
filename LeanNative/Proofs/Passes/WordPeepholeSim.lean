@@ -90,6 +90,22 @@ theorem opFacts_sound {w : WordEnv} {env : VarEnv} {h : Heap} {dst : VarId} {new
   · rename_i s a hA hE; exact factsSound_bind hF fun hs => factHolds_neg hA hE hs
   · exact factsSound_erase _ hF
 
+theorem wordOpFacts_sound {w : WordEnv} {env : VarEnv} {h : Heap} {dst : VarId} {op : PrimOp}
+    {args : List VarId} {vs : List Val} {v : Val} (hF : FactsSound w env) (hN : EnvNorm env)
+    (hA : args.mapM env.lookup? = some vs) (hE : evalPrimOp op vs h = some v) :
+    FactsSound (wordOpFacts w dst op args) (env.bind dst v) := by
+  unfold wordOpFacts
+  split
+  · split
+    · rename_i _ _ _ _ _ _ hc
+      exact factsSound_bind hF fun hs => factHolds_addConst hF hN hc hA hE hs
+    · exact factsSound_erase _ hF
+  · split
+    · rename_i _ _ _ _ _ _ hm
+      exact factsSound_bind hF fun hs => factHolds_andMask hF hN hm hA hE hs
+    · exact factsSound_erase _ hF
+  · exact opFacts_sound hF hA hE
+
 theorem scalars_bound {B m : Nat} {scs : List (VarId × ScalarTy)}
     (h : scs.foldl (fun acc (v, _) => max acc v) m < B) : m < B ∧ ∀ p ∈ scs, p.1 < B :=
   ⟨Nat.lt_of_le_of_lt (foldl_maxf_ge_init Prod.fst scs m) h,
@@ -129,7 +145,7 @@ theorem peepholeCode_sim {progR progO : ProgEnv}
     have hS := rewriteOp_sound hF hN hargsO hop
     simp only [peepholeCode]
     generalize hrw : rewriteOp w op args = rs at hS
-    rcases rs with ⟨(⟨s, bv⟩ | n | _)⟩ | ⟨newOp, newArgs⟩ | ⟨(⟨s, bv⟩ | n | _), newOp, lhs⟩ <;>
+    rcases rs with ⟨(⟨s, bv⟩ | n | _)⟩ | ⟨newOp, newArgs⟩ | ⟨s, bv, newOp, src⟩ | ⟨(⟨s, bv⟩ | n | _), newOp, lhs⟩ <;>
       dsimp only
     · simp only [StepSound] at hS
       refine .letLit ?_
@@ -148,7 +164,21 @@ theorem peepholeCode_sim {progR progO : ProgEnv}
         (bind_norm hN hvN) hH hJ
     · obtain ⟨vs, hvs, hev⟩ := hS
       exact .letOp hvs hev (ih _ nv B _ jpsO hkB hnv (agree_bind dst _ hA)
-        (opFacts_sound hF hvs hev) (bind_norm hN hvN) hH hJ)
+        (wordOpFacts_sound hF hN hvs hev) (bind_norm hN hvN) hH hJ)
+    · obtain ⟨va, hsrc, hev⟩ := hS
+      let tmp := max nv (src + 1)
+      have hBtmp : B ≤ tmp := Nat.le_trans hnv (Nat.le_max_left _ _)
+      have hlt : src < tmp := Nat.le_max_right _ _
+      have hargs' : [src, tmp].mapM (envO.bind tmp (evalLit (.word s bv))).lookup? =
+          some [va, evalLit (.word s bv)] := by
+        simp [lb_ne (Nat.ne_of_lt hlt), hsrc, lb_self]
+      have hF' := factsSound_bind (x := tmp) hF fun _ => factHolds_lit (s := s) (bv := bv)
+      have hN' := bind_norm (x := tmp) hN (evalLit_norm (.word s bv))
+      refine .letLit ?_
+      rw [evalLit_clamp]
+      exact .letOp hargs' hev (ih _ (tmp + 1) B _ jpsO hkB (Nat.le_succ_of_le hBtmp)
+        (agree_bind dst v (agree_bind_high _ hBtmp hA))
+        (wordOpFacts_sound hF' hN' hargs' hev) (bind_norm hN' hvN) hH hJ)
     · obtain ⟨va, hla, hev⟩ := hS
       have hlhs : lhs < nv := Nat.lt_of_lt_of_le (hargsB lhs (rewriteOp_litThenOp hrw).1) hnv
       refine .letLit (.letOp (argVals := [va, evalLit (.word s bv)]) ?_ hev ?_)

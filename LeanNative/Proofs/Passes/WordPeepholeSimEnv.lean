@@ -189,11 +189,7 @@ theorem factHolds_frame {xs : List VarId} {env env' : VarEnv} {y : VarId} {f : W
     have hb : b ∉ xs := fun hm => by have := (hy b hm).2; simp [factSafeForDst] at this
     obtain ⟨va, vb, h1, h2, h3⟩ := h
     exact ⟨va, vb, by rw [hfr a ha, h1], by rw [hfr b hb, h2], by rw [hfr y hyn, h3]⟩
-  | bitNot s a =>
-    have ha : a ∉ xs := fun hm => by have := (hy a hm).2; simp [factSafeForDst] at this
-    obtain ⟨va, h1, h3⟩ := h
-    exact ⟨va, by rw [hfr a ha, h1], by rw [hfr y hyn, h3]⟩
-  | arithNeg s a =>
+  | bitNot s a | arithNeg s a | addConst s a _ | andMask s a _ =>
     have ha : a ∉ xs := fun hm => by have := (hy a hm).2; simp [factSafeForDst] at this
     obtain ⟨va, h1, h3⟩ := h
     exact ⟨va, by rw [hfr a ha, h1], by rw [hfr y hyn, h3]⟩
@@ -244,6 +240,7 @@ theorem peepholeCode_mono : ∀ (w : WordEnv) (nv : Nat) (c : Code), nv ≤ (pee
     · exact peepholeCode_mono _ _ k
     · exact Nat.le_trans (Nat.le_succ nv) (peepholeCode_mono _ _ k)
     · exact Nat.le_trans (Nat.le_succ nv) (peepholeCode_mono _ _ k)
+    · exact Nat.le_trans (Nat.le_succ_of_le (Nat.le_max_left _ _)) (peepholeCode_mono _ _ k)
     · exact peepholeCode_mono _ _ k
   | w, nv, .alloc dst tag objs scs k => by simp only [peepholeCode]; exact peepholeCode_mono _ _ k
   | w, nv, .reuse dst slot tag objs scs k => by simp only [peepholeCode]; exact peepholeCode_mono _ _ k
