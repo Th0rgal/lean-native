@@ -883,4 +883,38 @@ theorem dropLaneReduceMutant_not_contract : ¬ simdReduceContract dropLaneReduce
   revert h
   decide
 
+/-! ## F2 lane emission needs the Wave2 contract
+
+A lane-wise `vbin xor` meets `simdLanewiseContract`, so it agrees with the scalar
+`evalPrimOp` reference. The same lowering emitting `vbin or` for `xor` runs through the
+LLVM evaluator and disagrees on lane `0` of `[1, 0] ^ [1, 0]`. -/
+
+/-- `xor` lowered to `vbin or` at shape `s`; every other op is the contracted lowering. -/
+def wrongVBinXorMutant (op : LaneOp) (s : VecShape) (xs ys : List (BitVec 64)) :
+    Option (List (BitVec 64)) :=
+  match op with
+  | .bxor => do
+    let w ← elemWidth s.elem
+    let st ← runSeq (binInitial w xs ys) (lanewiseInstrs .or_ w s.lanes)
+    readVec s.elem st
+  | _ => lanewiseCand op s xs ys
+
+theorem wrongVBinXorMutant_not_contract : ¬ simdLanewiseContract wrongVBinXorMutant := by
+  intro hC
+  obtain ⟨zs, hz, _, hLane⟩ :=
+    hC .bxor v2i64 [1#64, 0#64] [1#64, 0#64] (by decide) (by vec_wf) (by vec_wf)
+  have hMut : wrongVBinXorMutant .bxor v2i64 [1#64, 0#64] [1#64, 0#64] = some [1#64, 0#64] := by
+    decide
+  rw [hMut] at hz
+  cases hz
+  have h0 := hLane 0 (by decide)
+  revert h0
+  decide
+
+/-- The contracted lane-wise `vbin xor` agrees with the scalar reference on that vector. -/
+theorem lanewise_vbin_agrees_unit :
+    lanewiseCand .bxor v2i64 [1#64, 0#64] [1#64, 0#64] = some [0#64, 0#64] ∧
+      laneAt (.bxor .i64) .i64 [1#64, 0#64] [1#64, 0#64] 0 = some 0#64 := by
+  decide
+
 end LeanNative.Proofs.SimdLowering
