@@ -137,6 +137,9 @@ def corpus : List Decl := [
   cone "unary_mix"    (lit 1 32 (op 2 (.mul .i64) [0, 1] (lit 3 0 (op 4 (.bor .i64) [2, 3] (.ret 4))))) 1,
   cone "three_param"  (op 3 (.bxor .i64) [0, 1] (op 4 (.bxor .i64) [3, 1] (lit 5 2 (op 6 (.mul .i64) [2, 5]
                         (op 7 (.add .i64) [4, 6] (.ret 7)))))) 3,
+  -- Keep x ^^^ (y ^^^ z) live on both sides of the proof. Only the trailing + 0 folds.
+  cone "xor_right_nested" (op 3 (.bxor .i64) [1, 2] (op 4 (.bxor .i64) [0, 3]
+                            (lit 5 0 (op 6 (.add .i64) [4, 5] (.ret 6))))) 3,
   cone "mixed_chain"  (lit 2 4 (op 3 (.mul .i64) [0, 2] (lit 4 16 (op 5 (.udiv .i64) [3, 4] (lit 6 8
                         (op 7 (.urem .i64) [5, 6] (lit 8 0 (op 9 (.bor .i64) [7, 8]
                         (op 10 (.add .i64) [9, 1] (.ret 10)))))))))),
@@ -158,6 +161,14 @@ def optDecls : List Decl :=
 
 #guard checkedTriples.length == corpus.length
 #guard checkedTriples.all fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
+
+-- Exercise lnir_xor_left_comm on three distinct operands even after optimization.
+#guard optDecls.any fun d =>
+  d.name == "xor_right_nested" &&
+    match d.body with
+    | .letOp inner _ (.bxor .i64) [1, 2] (.letOp outer _ (.bxor .i64) [0, rhs] (.ret result)) =>
+      rhs == inner && result == outer
+    | _ => false
 
 -- Guard against accidentally testing a fully inlined or uncancelled caller.
 #guard optDecls.any fun d =>
