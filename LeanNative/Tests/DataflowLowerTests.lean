@@ -45,7 +45,14 @@ def agrees (n z : UInt64) : Bool := Id.run do
   let p := plan n z
   let .scalar expected := evalPlan p | return false
   let .sequential c := lowerChecked original p {} wide .seq | return false
-  let .multicore base seed ds := lowerChecked original p {} wide (.parChunked 4) | return false
+  let chunks := lowerChecked original p {} wide (.parChunked 4)
+  if n < 4 then
+    -- Four nonempty chunks cannot cover fewer than four elements.
+    if !rejected chunks then return false
+  else
+    let .multicore base seed ds := chunks | return false
+    if c != base || ds.length != 4 || runWorkers ds seed != some (expected,n.toNat) then
+      return false
   let out := lowerSimd original p {} wide 4
   let v ← match out with
     | .simd scalar v =>
@@ -55,9 +62,8 @@ def agrees (n z : UInt64) : Bool := Id.run do
       if n ≥ 8 || !rejected out then return false
       -- Continue checking the interpreter independently on short inputs.
       pure (VectorLoop.mk n z 4 identityRoute (lanewiseInstrs .mul .i64 4))
-  return c != original && c == base &&
+  return c != original &&
     runCode 10000 c [] [] 0 == some (expected,n.toNat) &&
-    runWorkers ds seed == some (expected,n.toNat) &&
     v.n == n && v.lanes == 4 && v.eval == some expected
 
 #guard [0,1,2,3,4,5,6,7,8,9,17,65].all fun n => [0,17,0xffffffffffffffff].all (agrees n)

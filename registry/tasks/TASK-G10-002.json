@@ -26,6 +26,8 @@
   },
   "allowed_paths": [
     "LeanNative/Dataflow/Schedule*.lean",
+    "LeanNative/Driver/ArtifactCache.lean",
+    "LeanNative/Tests/ArtifactCacheAndFastpathTests.lean",
     "LeanNative/Proofs/Dataflow/ScheduleProofs.lean",
     "LeanNative/Tests/DataflowSchedule*",
     "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
@@ -50,7 +52,7 @@
   "fallback": "`CertifiedGate.withFallback` returns the unchanged verified sequential `LNIR0` whenever `checkScheduleLegal` returns `false`, no law instance is available, or the cost model rejects the schedule.",
   "reproduction": {
     "commands": [
-      "lake build LeanNative.Dataflow.Schedule",
+      "lake build LeanNative.Dataflow.Schedule LeanNative.Proofs.Dataflow.ScheduleSoundness LeanNative.Tests.DataflowScheduleChecks",
       "lake env lean LeanNative/Proofs/Dataflow/ScheduleProofs.lean"
     ]
   },
