@@ -54,6 +54,20 @@ live `SipRound.lean` ingest:
    reuse with scalar padding, a reset inside a `cases` branch next to `unreach`, and reuse of a
    non-reset slot; a wrong reuse slot, reuse replaced by alloc, `unreachable` replaced by a return and
    a reuse of an out-of-scope reset slot are rejected.
+10. foreign declarations under `--from-olean`: for a module importing a non-`Init` dependency whose
+   declaration names share no prefix with either module (one even sits in the target's namespace),
+   the imported `impureExt` is empty, every local source is owned by the target module, only the
+   target's symbols are validated (the dependency's are call targets only), the local mutant is
+   rejected and a dependency-symbol mutant changes nothing, in the library and through
+   `ingest-check` / `backend-plan --from-olean` child dispatch; with the dependency as the target its
+   own symbols validate (control).
+
+Scope: the validator is enforced on every ingesting arm of the `lean-native` executable
+(`LeanNative.Driver.Main.runMain`: `build-exe`, `emit-llvm`, `backend-plan`, `census`, `ingest-check`,
+`optimize`, `self-test`). The public library functions `LCNFIngest.ingestLocalImpureModule`,
+`Census.censusCore` / `runCensus` / `planSourceFile` / `planRowProgram`,
+`Optimize.runOptimizePipeline` and `BuildExe.classifyFromIngested` keep their unvalidated
+signatures and behaviour (check 4 uses that bypass); no CLI arm calls them.
 -/
 
 namespace LeanNative.Tests.IngestCliGate
@@ -638,6 +652,154 @@ run_cmd do
   if (IngestValidate.normDecl escaped "" 16384 []).isSome || (ingest escaped).isSome then
     throwError "reuse of an out-of-scope reset slot must be refused by ingest and validator"
   if valid escaped dSwap then throwError "out-of-scope reset slot: validator admitted a declaration"
+
+-- 10. Foreign declarations under `--from-olean`: a target module `Tgt` imports a non-`Init`
+--     dependency `Dep`, and no declaration of either shares a prefix with either module name; `Dep`
+--     even puts `Omega.depShared` in the target's own `Omega` namespace. Lean 4.36's `impureExt` is a
+--     non-persistent `EnvExtension` (nothing is imported into it), and `withImportedOlean` fills it only
+--     from `monoExt.getModuleEntries env <Tgt>`, so the local sources are exactly `Tgt`'s declarations
+--     (and their `_boxed` wrappers) with no name-prefix filter. Checked:
+--     (a) a fresh `importModules` has an empty `impureExt` although `Dep`'s `monoExt` entries are in
+--         the environment, and `Tgt` has no postponed declarations (the `hydrateImpureFromMono` branch);
+--     (b) after hydration every local source is owned by `Tgt`'s module index, never `Dep`'s;
+--     (c) `ingestValidatedModule` validates exactly `Tgt`'s four symbols, rejects nothing, and reports
+--         no `Dep` symbol as validated, rejected or fallback; `Dep`'s four symbols are only call targets
+--         (`externSigs`), so the import is really used;
+--     (d) the local duplicate-binder mutant is rejected, while a mutant naming a `Dep` symbol finds
+--         nothing to corrupt and changes no result;
+--     (e) control: with `Dep` itself as the `--from-olean` module its symbols are ingested and validated,
+--         so their absence in (c) is module scoping, not an ingest limitation;
+--     (f) real CLI dispatch: `ingest-check --from-olean Tgt` exits 0 with exactly `Tgt`'s symbols, exits
+--         non-zero rejecting `l_Omega_tgtMix` under that mutant, and exits 0 unchanged under a `Dep`
+--         mutant; `backend-plan --from-olean Tgt` plans no `Dep` symbol as proved, compiled or fallback.
+run_cmd do
+  let root := "LeanNativeForeignFixture"
+  let r ← (do
+    let nonce ← IO.monoNanosNow
+    let depMod := Name.mkStr (Name.mkStr .anonymous root) s!"Dep{nonce}"
+    let tgtMod := Name.mkStr (Name.mkStr .anonymous root) s!"Tgt{nonce}"
+    let oleanDir := System.FilePath.mk ".lake/build/lib/lean" / root
+    let depOlean := oleanDir / s!"Dep{nonce}.olean"
+    let tgtOlean := oleanDir / s!"Tgt{nonce}.olean"
+    let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
+    let dir := System.FilePath.mk s!"{tmpBase}/lean-native-foreign-{nonce}"
+    let lean := ((← resolveLeanSysroot) / "bin" / "lean").toString
+    let stub := dir / "CliForeign.lean"
+    let depSrc :=
+      "namespace Zeta.Foreign\n" ++
+      "@[noinline] def depMix (a b : UInt64) : UInt64 := a * 5 + b\n" ++
+      "@[noinline] def depRot (x : UInt64) : UInt64 := (x <<< 7) ||| (x >>> 57)\n" ++
+      "end Zeta.Foreign\n" ++
+      "@[noinline] def gammaTop (x y : UInt64) : UInt64 := x ^^^ (y + 1)\n" ++
+      "@[noinline] def Omega.depShared (x : UInt64) : UInt64 := x * x + 3\n"
+    let tgtSrc :=
+      s!"import {depMod}\n" ++
+      "namespace Omega\n" ++
+      "@[noinline] def tgtMix (a b : UInt64) : UInt64 := Zeta.Foreign.depMix a b + gammaTop a b + depShared a\n" ++
+      "end Omega\n" ++
+      "@[noinline] def tgtTop (x y : UInt64) : UInt64 := Omega.tgtMix x (Zeta.Foreign.depRot y)\n"
+    let compile (src out : System.FilePath) : IO Unit := do
+      let o ← IO.Process.output { cmd := lean, args := #[s!"--root={dir}", "-o", out.toString, src.toString] }
+      if o.exitCode != 0 then throw <| IO.userError s!"lean -o {src} failed: {o.stderr}{o.stdout}"
+    let runCli (args : Array String) (sym? : Option String) : IO IO.Process.Output :=
+      IO.Process.output { cmd := lean, args := #["--run", stub.toString] ++ args,
+                          env := #[("LEAN_NATIVE_INGEST_MUTANT", sym?)] }
+    let ingest (m : Name) (mutate : LNIR0.Module → LNIR0.Module := id) :=
+      withImportedOlean m fun _ _ _ => IngestValidate.ingestValidatedModule m.toString "" mutate
+    try
+      IO.FS.createDirAll (dir / root)
+      IO.FS.createDirAll oleanDir
+      IO.FS.writeFile (dir / root / s!"Dep{nonce}.lean") depSrc
+      IO.FS.writeFile (dir / root / s!"Tgt{nonce}.lean") tgtSrc
+      IO.FS.writeFile stub "import LeanNative.Driver.Main\n"
+      compile (dir / root / s!"Dep{nonce}.lean") depOlean
+      compile (dir / root / s!"Tgt{nonce}.lean") tgtOlean
+      -- (a) the imported environment before any hydration
+      Lean.initSearchPath (← resolveLeanSysroot) (← oleanSearchDirs)
+      -- `loadExts := false`: the builtin `impureExt` / `monoExt` / `postponedCompileDeclsExt` need no initializers.
+      let env ← Lean.importModules #[{ module := tgtMod, importAll := true }] {} (level := .private)
+      let some depIdx := env.getModuleIdx? depMod | throw <| IO.userError s!"{depMod} not imported"
+      let some tgtIdx := env.getModuleIdx? tgtMod | throw <| IO.userError s!"{tgtMod} not imported"
+      let importedImpure := (Compiler.LCNF.impureExt.getState env).toList.map (·.1)
+      let depMono := (Compiler.LCNF.monoExt.getModuleEntries env depIdx).toList.map (·.name)
+      let postponed := (Compiler.LCNF.postponedCompileDeclsExt.getModuleEntries env tgtIdx).size
+      -- (b) owners of the hydrated local sources
+      let owners ← withImportedOlean tgtMod fun _ _ _ => do
+        let (srcs, _) ← IngestValidate.localImpureSources ""
+        let env ← getEnv
+        return srcs.map fun d => (d.name, (env.getModuleIdxFor? d.name).map (·.toNat))
+      -- (c)-(e) library ingest
+      let ok ← ingest tgtMod
+      let localMut ← ingest tgtMod (dupBinderMutant "l_Omega_tgtMix")
+      let depMut ← ingest tgtMod (dupBinderMutant "l_Zeta_Foreign_depMix")
+      let depAsTarget ← ingest depMod
+      -- (f) real CLI dispatch
+      let check := #["ingest-check", "--from-olean", tgtMod.toString]
+      let cliPos ← runCli check none
+      let cliLocal ← runCli check (some "l_Omega_tgtMix")
+      let cliDep ← runCli check (some "l_Zeta_Foreign_depMix")
+      let cliPlan ← runCli #["backend-plan", "--from-olean", tgtMod.toString, "--backend=hybrid"] none
+      return (tgtMod, depIdx.toNat, tgtIdx.toNat, importedImpure, depMono, postponed, owners, ok, localMut,
+        depMut, depAsTarget, cliPos, cliLocal, cliDep, cliPlan)
+    finally
+      try IO.FS.removeDirAll (System.FilePath.mk ".lake/build/lib/lean" / root) catch _ => pure ()
+      try IO.FS.removeDirAll dir catch _ => pure ()
+    : IO _)
+  let (tgtMod, depIdx, tgtIdx, importedImpure, depMono, postponed, owners, ok, localMut, depMut,
+    depAsTarget, cliPos, cliLocal, cliDep, cliPlan) := r
+  let tgtSyms := ["l_Omega_tgtMix", "l_Omega_tgtMix___boxed", "l_tgtTop", "l_tgtTop___boxed"]
+  let depSyms := ["l_Zeta_Foreign_depMix", "l_Zeta_Foreign_depRot", "l_gammaTop", "l_Omega_depShared"]
+  let sameSet (xs ys : List String) : Bool := xs.all ys.contains && ys.all xs.contains && xs.length == ys.length
+  let isDep (s : String) : Bool := depSyms.any fun d => s == d || s == d ++ "___boxed"
+  -- Non-vacuity: no declaration name starts with either module name or the fixture root.
+  let srcNames := owners.map (·.1)
+  if (srcNames ++ depMono).any fun n => (`LeanNativeForeignFixture).isPrefixOf n || tgtMod.isPrefixOf n then
+    throwError s!"fixture names must not share a module prefix: {srcNames ++ depMono}"
+  -- (a)
+  unless importedImpure.isEmpty && depMono.length == 4 && postponed == 0 do
+    throwError s!"(a) imported impureExt={importedImpure} (expected []), Dep monoExt={depMono}, Tgt postponed={postponed}"
+  -- (b)
+  unless owners.length == 4 && owners.all (·.2 == some tgtIdx) && depIdx != tgtIdx do
+    throwError s!"(b) local sources must all be owned by Tgt (module {tgtIdx}, Dep {depIdx}): {owners}"
+  -- (c)
+  let (okMod, okFbs, okRej) := ok
+  let okNames := okMod.decls.map (·.name)
+  unless sameSet okNames tgtSyms && okRej.isEmpty && okFbs.isEmpty do
+    throwError s!"(c) validated={okNames} rejected={okRej} fallbacks={okFbs}, expected exactly {tgtSyms}"
+  unless depSyms.all (okMod.externSigs.map (·.1)).contains do
+    throwError s!"(c) Dep symbols must be call targets of Tgt: externSigs={okMod.externSigs.map (·.1)}"
+  -- (d)
+  let (lmMod, _, lmRej) := localMut
+  unless lmRej == ["l_Omega_tgtMix"] && sameSet (lmMod.decls.map (·.name)) (tgtSyms.erase "l_Omega_tgtMix") do
+    throwError s!"(d) local mutant: rejected={lmRej} kept={lmMod.decls.map (·.name)}"
+  let (dmMod, dmFbs, dmRej) := depMut
+  unless dmRej.isEmpty && dmFbs.isEmpty && dmMod.decls.map (·.name) == okNames do
+    throwError s!"(d) a Dep-symbol mutant must change nothing: rejected={dmRej} kept={dmMod.decls.map (·.name)}"
+  -- (e)
+  let (daMod, _, daRej) := depAsTarget
+  let daNames := daMod.decls.map (·.name)
+  unless daRej.isEmpty && depSyms.all daNames.contains && daNames.all isDep do
+    throwError s!"(e) Dep as target: validated={daNames} rejected={daRej}"
+  -- (f)
+  let describe (out : IO.Process.Output) := s!"exit={out.exitCode} stdout={out.stdout} stderr={out.stderr}"
+  let fields (out : IO.Process.Output) : Option (List String × List String) := do
+    let j ← (Json.parse out.stdout.trimAscii.toString).toOption
+    return (← (j.getObjValAs? (List String) "validated").toOption, ← (j.getObjValAs? (List String) "rejected").toOption)
+  let some (posOk, posRej) := fields cliPos | throwError s!"(f) ingest-check positive: {describe cliPos}"
+  unless cliPos.exitCode == 0 && posRej.isEmpty && sameSet posOk tgtSyms do
+    throwError s!"(f) ingest-check --from-olean Tgt: expected exit 0 validating exactly {tgtSyms}: {describe cliPos}"
+  let some (locOk, locRej) := fields cliLocal | throwError s!"(f) ingest-check local mutant: {describe cliLocal}"
+  unless cliLocal.exitCode != 0 && locRej == ["l_Omega_tgtMix"] && sameSet locOk (tgtSyms.erase "l_Omega_tgtMix") do
+    throwError s!"(f) ingest-check local mutant must exit non-zero rejecting l_Omega_tgtMix: {describe cliLocal}"
+  let some (depOk, depRej) := fields cliDep | throwError s!"(f) ingest-check Dep mutant: {describe cliDep}"
+  unless cliDep.exitCode == 0 && depRej.isEmpty && depOk == posOk do
+    throwError s!"(f) ingest-check Dep mutant must exit 0 unchanged: {describe cliDep}"
+  let planList (key : String) : List String :=
+    (((Json.parse cliPlan.stdout.trimAscii.toString).toOption.bind
+      fun j => (j.getObjValAs? (List String) key).toOption)).getD []
+  let planned := planList "proved_decls" ++ planList "compiled_decls" ++ planList "fallback_decls"
+  unless cliPlan.exitCode == 0 && (planList "proved_decls").any tgtSyms.contains && !planned.any isDep do
+    throwError s!"(f) backend-plan --from-olean Tgt must plan Tgt symbols and no Dep symbol: {describe cliPlan}"
 
 /-- info: 'LeanNative.Proofs.Ingest.ingest_validated_unique_core' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/

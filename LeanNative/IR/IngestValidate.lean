@@ -19,6 +19,18 @@ The `LCNF (.impure) -> LNIR0` translation validator run by the compiler driver. 
   `validateDecl`, reporting it as an `ingest_validate_rejected` fallback.
 
 Validation is `false` outside the supported subset (see `IngestCert`).
+
+Local sources are `impureExt.getState`, with no name-prefix filter. In Lean 4.36 `impureExt` is a
+non-persistent `EnvExtension`, so an imported environment adds nothing to it; under `--from-olean`
+`BuildExe.withImportedOlean` fills it from the target module's own `monoExt` (or postponed) entries
+only, so a dependency's declarations are never validated as local, whatever their names
+(`Tests/IngestCliGateTests` check 10).
+
+Enforcement scope: every ingesting arm of the `lean-native` executable (`Driver.Main.runMain`) runs
+`ingestValidatedModule`. The library functions `LCNFIngest.ingestLocalImpureModule`,
+`Census.censusCore` / `runCensus` / `planSourceFile` / `planRowProgram`,
+`Optimize.runOptimizePipeline` and `BuildExe.classifyFromIngested` remain unvalidated; no CLI arm
+calls them.
 -/
 
 namespace LeanNative.IR.IngestValidate
