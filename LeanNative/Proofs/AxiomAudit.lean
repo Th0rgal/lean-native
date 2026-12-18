@@ -2608,4 +2608,87 @@ elab "#verify_lean_native_axioms" : command => do
 
 #verify_lean_native_axioms
 
+/-- Wave 3 dogfood `@[csimp]` replacement theorems (`benchmarks/Wave3Dogfood`), registered as
+`(defining module, theorem)`.
+
+The dogfood kernels are standalone benchmark files, each with its own root `main`, so no single
+environment can import all of them and they are deliberately not imported here: the default
+`LeanNative` library and the `lean-native` executable gain no module. They are built by the opt-in
+`Wave3Dogfood` lake library, whose per-kernel audit modules import this file together with one
+kernel and run `#verify_lean_native_axioms for <module>` on the entries below. -/
+def dogfoodCsimpTheorems : List (Name × Name) :=
+  [ (`Wave3Dogfood.Xxh64Slice, `Wave3Dogfood.Xxh64.xxh64Slice_csimp)
+  , (`Wave3Dogfood.Xxh64Slice, `Wave3Dogfood.Xxh64.xxh64SliceShipped_csimp)
+  , (`Wave3Dogfood.Xxh64Slice, `Wave3Dogfood.Xxh64.xxh64SliceRef_csimp)
+  , (`Wave3Dogfood.Xxh64Slice, `Wave3Dogfood.Xxh64.readWord64LE_csimp)
+  , (`Wave3Dogfood.JsonTape, `Wave3Dogfood.Json.scanJsonQuote_csimp)
+  , (`Wave3Dogfood.JsonTape, `Wave3Dogfood.Json.indexJsonObject_csimp)
+  , (`Wave3Dogfood.SdfLayout, `Wave3Dogfood.Sdf.sdfRoundedRect16_csimp)
+  ]
+
+/-- Pure screen of the axiom list collected for `thm`: one violation per axiom outside
+`allowedPureAxioms`, in collection order. `csimpRootViolations` applies it to the result of
+`Lean.collectAxioms`; it takes the list as an argument so the screen can be tested on its own. -/
+def csimpAxiomViolations (thm : Name) (axs : Array Name) : List String :=
+  (axs.toList.filter (!allowedPureAxioms.contains ·)).map fun ax =>
+    s!"{thm} depends on non-standard axiom {ax}"
+
+/-- Screen `@[csimp]` roots with the same rules as `pureKernelTheorems`, returning every violation
+instead of stopping at the first. A root must exist, be a theorem, carry the `@[csimp]` attribute,
+and depend only on `allowedPureAxioms` (so `sorryAx`, `Lean.ofReduceBool`, `Lean.ofReduceNat`,
+`Lean.trustCompiler` and any local axiom are refused). Both sides of a `@[csimp]` equation are
+compiled, so the cone walk uses the executable screen (`auditExecutableCone`). -/
+def csimpRootViolations (roots : List Name) : CoreM (List String) := do
+  let env ← getEnv
+  let tagged := (Compiler.CSimp.ext.getState env).thmNames
+  let mut out : List String := []
+  let mut seen : List Name := []
+  for thm in roots do
+    if seen.contains thm then
+      out := s!"duplicate theorem {thm}" :: out
+    else
+      seen := thm :: seen
+      match env.find? thm with
+      | none => out := s!"missing theorem {thm}" :: out
+      | some ci =>
+        unless ci matches .thmInfo _ do
+          out := s!"{thm} is not a theorem" :: out
+        unless tagged.contains thm do
+          out := s!"{thm} is not tagged @[csimp]" :: out
+        for v in csimpAxiomViolations thm (← Lean.collectAxioms thm) do
+          out := v :: out
+  let coneVs := auditExecutableCone env (seen.reverse.filter env.contains)
+  unless coneVs.isEmpty do
+    out := s!"cone audit rejected {coneVs.length} reachable constant(s): {renderConeViolations coneVs}" :: out
+  return out.reverse
+
+/-- `@[csimp]` theorems defined in `mod` that are absent from `registered`. An unregistered
+`@[csimp]` theorem would feed the compiler without being audited. -/
+def unregisteredCsimp (env : Environment) (mod : Name) (registered : List Name) : List Name :=
+  (Compiler.CSimp.ext.getState env).thmNames.toList.filter fun n =>
+    moduleOf? env n == some mod && !registered.contains n
+
+/-- `#verify_lean_native_axioms for M` audits the `dogfoodCsimpTheorems` registered for the
+imported module `M`. It fails closed when `M` is not imported, when nothing is registered for it,
+when a registered theorem is defined elsewhere, when `M` defines a `@[csimp]` theorem that is not
+registered, and on any `csimpRootViolations`. -/
+elab "#verify_lean_native_axioms " "for " mod:ident : command => do
+  let env ← getEnv
+  let modName := mod.getId
+  if (env.getModuleIdx? modName).isNone then
+    throwError "[AxiomAudit] module {modName} is not imported"
+  let registered := (dogfoodCsimpTheorems.filter (·.1 == modName)).map (·.2)
+  if registered.isEmpty then
+    throwError "[AxiomAudit] no @[csimp] theorem registered for module {modName}"
+  for thm in registered do
+    unless moduleOf? env thm == some modName do
+      throwError "[AxiomAudit] registered @[csimp] theorem {thm} is not defined in {modName}"
+  let unregistered := unregisteredCsimp env modName registered
+  unless unregistered.isEmpty do
+    throwError "[AxiomAudit] unregistered @[csimp] theorem(s) in {modName}: {unregistered}"
+  let vs ← liftCoreM <| csimpRootViolations registered
+  unless vs.isEmpty do
+    throwError "[AxiomAudit] @[csimp] audit rejected {modName}: {String.intercalate "; " vs}"
+  logInfo m!"[AxiomAudit] Verified {registered.length} @[csimp] theorems of {modName} (0 sorryAx, 0 native_decide, 0 trustCompiler) + executable cone audit: {registered}"
+
 end LeanNative.Proofs

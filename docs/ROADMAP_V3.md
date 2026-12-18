@@ -209,8 +209,9 @@ Pieces already on `main` before that close: LN-A1
 [#37](https://github.com/Th0rgal/lean-native/pull/37), `CtxFact`
 [#39](https://github.com/Th0rgal/lean-native/pull/39), gated landing
 [#42](https://github.com/Th0rgal/lean-native/pull/42), dogfood `@[csimp]` kernels
-[#43](https://github.com/Th0rgal/lean-native/pull/43) (receipts 1.981× / 1.383× / 1.614×,
-not re-run), differential vectors [#46](https://github.com/Th0rgal/lean-native/pull/46).
+[#43](https://github.com/Th0rgal/lean-native/pull/43) ([original receipt](https://github.com/lfglabs-dev/lean-native/blob/3eeedc9161bb54eb406da90c01e60b649696ec79/benchmarks/Wave3Dogfood/receipts.json),
+1.981× / 1.383× / 1.614×). The [current receipt](../benchmarks/Wave3Dogfood/receipts.json)
+records a separate run. See also differential vectors [#46](https://github.com/Th0rgal/lean-native/pull/46).
 
 `lean-native optimize` runs one deterministic loop wrapped in a witness-size-bounded
 **Checked Producer (`CertifiedGate` + `withFallback`)**:
@@ -288,10 +289,11 @@ targets later drop `clang` from the TCB by lowering directly into the existing
 
 ## Open handoff
 
-From `SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md` ("What is NOT done"), still true on `main`:
+Current status of the open items from `SPEC_CARDS/WAVE3_CERTIFIED_OPTIMIZATION.md`
 
-- Dogfood proofs are outside `lakefile.lean`, CI, and `pureKernelTheorems`. Putting them in
-  the axiom audit needs a lake target for `benchmarks/Wave3Dogfood`.
+- Run `lake build Wave3Dogfood Wave3DogfoodTests` to audit all seven simplification roots,
+  verify the measured receipt and exercise rejection tests. These opt-in targets remain
+  outside the default binary, the main `pureKernelTheorems` inventory and required CI.
 - Search on `dgx-spark` / `colab:t4` is not wired. The only in-tree producer is the default
   rule set in `DagLand.lean`.
 - Sub-cone landing is forward `RefinesOn` only. Stage-1/Stage-2 `@[csimp]` emission still

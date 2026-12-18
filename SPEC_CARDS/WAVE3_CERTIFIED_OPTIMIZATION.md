@@ -99,7 +99,8 @@
   - End-to-end `runOptimizeWith` cases in `Wave3LandTests.lean` (certified + benchmark win lands
     and emits Stage-1 `@[csimp]`; failed certificate lands nothing) and sub-cone landing inside
     `jp`, `guard` and `cases` in `Wave3SubConeTests.lean`.
-  - **Dogfood** (`benchmarks/Wave3Dogfood/receipts.json`, N = 11, all `gate_passed: true`):
+  - **Historical dogfood results** from [the #43 receipt](https://github.com/lfglabs-dev/lean-native/blob/3eeedc9161bb54eb406da90c01e60b649696ec79/benchmarks/Wave3Dogfood/receipts.json)
+    (N = 11, all three targets passed the gate).
 
     | Target | Upstream | `@[csimp]` | A/A spread ‰ | A/B gain ‰ | Speedup |
     | :--- | :--- | :--- | ---: | ---: | ---: |
@@ -145,10 +146,11 @@
       C and native declarations stay cross-module. Measured gains are for that layout only.
     - **FastCheck is sampling.** It filters before benchmarking; it proves nothing. Correctness of
       what lands rests on the certificate check alone.
-    - **Dogfood files are outside the build.** `benchmarks/Wave3Dogfood/*.lean` are not in
-      `lakefile.lean`, not run in CI, and not in `pureKernelTheorems`. Their axiom claim
-      (`[propext, Classical.choice, Quot.sound]`) and the receipts are as recorded in #43, on one
-      host (Intel i7-7700, Lean 4.36.0, base `95f5ca9`). They were not re-run for this card.
+    - **Original measurement.** The table reports the #43 run on an Intel i7-7700 with
+      Lean 4.36.0. The receipt was committed at `3eeedc9` and names `95f5ca9` as its base.
+      The kernels were outside the Lake build and default axiom inventory at that time.
+      The [current receipt](../benchmarks/Wave3Dogfood/receipts.json) records a separate
+      run against the frozen kernel sources at `cc03c414`. Its measurements are host-specific.
     - **`JsonTape` is not verbatim upstream.** `indexJsonObjectWith` is the shipped indexer body
       with the quote scanner as a parameter; `ref` instantiates it with the recursive byte-wise
       scanner. The speedup is relative to that reference, not to the unmodified shipped function.
@@ -169,7 +171,7 @@
   stock backend with the proof merged") is met by `@[csimp]` substitution in the stock compiler,
   not by `lean-native optimize` landing a `CongruenceDag` certificate on those kernels. No dogfood
   kernel is landed through `landDagModule` today.
-- The dogfood proofs are not part of the axiom audit; adding them would need a lake target for
-  `benchmarks/Wave3Dogfood`.
+- The opt-in `Wave3Dogfood` target audits the seven dogfood roots. Required CI does not
+  yet enforce this separate audit or the `Wave3DogfoodTests` rejection suite.
 - Search on `dgx-spark` / `colab:t4` (an external e-graph producer) is not wired; the only
   producer in-tree is the default rule set in `DagLand.lean`.

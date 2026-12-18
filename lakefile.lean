@@ -79,6 +79,38 @@ lean_lib «LeanNativeEmbedded» where
   roots := #[`LeanNativeEmbedded]
   globs := #[.one `LeanNativeEmbedded, .submodules `LeanNative.Embedded]
 
+/-- The recorded dogfood receipt, tracked so that editing it rebuilds `Wave3Dogfood.ReceiptGate`'s
+    `#verify_wave3_receipt` checks. -/
+input_file wave3DogfoodReceipts where
+  path := "benchmarks/Wave3Dogfood/receipts.json"
+  text := true
+
+/-- Opt-in Wave 3 dogfood `@[csimp]` kernels, their axiom audit and the receipt gate
+    (`lake build Wave3Dogfood`). Sources live in `benchmarks/Wave3Dogfood`. Each `Audit*` module
+    imports one standalone kernel file plus `LeanNative.Proofs.AxiomAudit` and runs
+    `#verify_lean_native_axioms for <module>`. Not a default target and imported by no `LeanNative`
+    module, so the default `LeanNative` library and the `lean-native` executable link none of it. -/
+lean_lib «Wave3Dogfood» where
+  srcDir := "benchmarks"
+  needs := #[wave3DogfoodReceipts]
+  roots := #[`Wave3Dogfood]
+  globs := #[
+    .one `Wave3Dogfood.Xxh64Slice,
+    .one `Wave3Dogfood.JsonTape,
+    .one `Wave3Dogfood.SdfLayout,
+    .one `Wave3Dogfood.AuditXxh64Slice,
+    .one `Wave3Dogfood.AuditJsonTape,
+    .one `Wave3Dogfood.AuditSdfLayout,
+    .one `Wave3Dogfood.ReceiptGate
+  ]
+
+/-- Opt-in rejection tests for the dogfood audit and receipt gate (`lake build Wave3DogfoodTests`). -/
+lean_lib «Wave3DogfoodTests» where
+  srcDir := "benchmarks"
+  needs := #[wave3DogfoodReceipts]
+  roots := #[`Wave3DogfoodTests]
+  globs := #[.one `Wave3Dogfood.AuditRejectionTests]
+
 @[default_target]
 lean_exe «lean-native» where
   root := `LeanNative.Driver.Main

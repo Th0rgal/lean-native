@@ -60,7 +60,7 @@
   "expected_impact_hypothesis": {
     "statement": "Replacing the shipped kernels with pure-Lean `@[csimp]` fast paths yields roughly 1.3x-2x wall-clock reductions on the three dogfood targets when the gate passes.",
     "confidence_0_1": 0.8,
-    "basis": "Measured in benchmarks/Wave3Dogfood/receipts.json at base commit 95f5ca9608d0d9904e58d7c761e6820519228bcc (not re-run here)."
+    "basis": "Historical measurements from #43 at 3eeedc9161bb54eb406da90c01e60b649696ec79. The recorded benchmark base was 95f5ca9608d0d9904e58d7c761e6820519228bcc."
   },
   "measured_results": {
     "measured": true,
@@ -69,19 +69,19 @@
         "metric": "xxh64Slice speedup",
         "value": 1981,
         "unit": "x0.001 (1.981x)",
-        "evidence": "benchmarks/Wave3Dogfood/receipts.json targets[0] (Xxh64Slice), gate_passed true, ab_gain_permille 495 vs aa_spread 5"
+        "evidence": "3eeedc9161bb54eb406da90c01e60b649696ec79:benchmarks/Wave3Dogfood/receipts.json targets[0] (Xxh64Slice), gate_passed true, ab_gain_permille 495 vs aa_spread 5"
       },
       {
         "metric": "indexJsonObject speedup",
         "value": 1383,
         "unit": "x0.001 (1.383x)",
-        "evidence": "benchmarks/Wave3Dogfood/receipts.json targets[1] (JsonTape), gate_passed true, ab_gain_permille 277 vs aa_spread 7; side measurement vs verbatim shipped 1.472x"
+        "evidence": "3eeedc9161bb54eb406da90c01e60b649696ec79:benchmarks/Wave3Dogfood/receipts.json targets[1] (JsonTape), gate_passed true, ab_gain_permille 277 vs aa_spread 7; side measurement vs verbatim shipped 1.472x"
       },
       {
         "metric": "sdfRoundedRect16 speedup",
         "value": 1614,
         "unit": "x0.001 (1.614x)",
-        "evidence": "benchmarks/Wave3Dogfood/receipts.json targets[2] (SdfLayout), gate_passed true, ab_gain_permille 380 vs aa_spread 1"
+        "evidence": "3eeedc9161bb54eb406da90c01e60b649696ec79:benchmarks/Wave3Dogfood/receipts.json targets[2] (SdfLayout), gate_passed true, ab_gain_permille 380 vs aa_spread 1"
       }
     ],
     "note": "Recorded as measured evidence from the shipped receipts (base_commit 95f5ca9608d0d9904e58d7c761e6820519228bcc, Intel i7-7700, Lean 4.36.0, clang 23.1.1, Linux 6.8.0-147). The registry was authored at a later source revision and did not re-run the benchmark."
