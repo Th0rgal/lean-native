@@ -80,6 +80,9 @@ Scope: the validator is enforced on every ingesting arm of the `lean-native` exe
 `Census.censusCore` / `runCensus` / `planSourceFile` / `planRowProgram`,
 `Optimize.runOptimizePipeline` and `BuildExe.classifyFromIngested` keep their unvalidated
 signatures and behaviour (check 4 uses that bypass); no CLI arm calls them.
+
+Memory: checks 5 to 11 each run in a child elaboration of this file (`runsHere`), one at a time, so
+the heap copies of `Init` made by their in-process ingests are released between checks.
 -/
 
 namespace LeanNative.Tests.IngestCliGate
@@ -92,8 +95,10 @@ open LeanNative.Driver
 open LeanNative.Driver.BuildExe
 open LeanNative.Proofs.Continuity
 
--- Run before any local `def` so `impureExt.getState baseEnv` is empty.
+-- Run before any local `def` so `impureExt.getState baseEnv` is empty. Checks 1 to 4b stay in the
+-- parent elaboration; a shard child (see `runsHere` below) skips them.
 run_cmd do
+  if (← (IO.getEnv "LEAN_NATIVE_INGEST_GATE_SHARD" : IO _)).isSome then return
   let baseEnv ← getEnv
   let sipSrc ← IO.FS.readFile sipRoundPath
   let mutantSym := "l_sipRoundV1"
@@ -173,8 +178,33 @@ run_cmd do
     unless strictMsg == diag && lnirMsg == diag do
       throwError s!"{sym}: strict and lnir ingest must fail closed with `{diag}`: strict={strictMsg} lnir={lnirMsg}"
 
+/-- Memory isolation. Every in-process `withElaboratedFile` / `withImportedOlean` loads `Init` again;
+    a second load of an `.olean` cannot be mapped at its base address, so it is copied to the heap
+    (about 0.4 GiB per load) and is not released while the process lives. Run in one elaboration,
+    checks 5 to 11 held about 13 GiB. Each of them is therefore a shard: the parent elaboration
+    starts a child `lean` on this same file with `LEAN_NATIVE_INGEST_GATE_SHARD=<k>`, one at a time,
+    and fails unless the child printed the shard's start marker and exited 0 (any error in the shard
+    is the child's error, relayed here). In a child only the named shard runs. The checks themselves
+    are unchanged. -/
+private def runsHere (k : String) : Elab.Command.CommandElabM Bool := do
+  let var := "LEAN_NATIVE_INGEST_GATE_SHARD"
+  let marker := s!"[IngestCliGateTests] shard {k} start"
+  match ← (IO.getEnv var : IO _) with
+  | some s =>
+    if s == k then logInfo marker
+    return s == k
+  | none =>
+    let file ← getFileName
+    let lean := ((← (resolveLeanSysroot : IO _)) / "bin" / "lean").toString
+    let out ← (IO.Process.output { cmd := lean, args := #["-DautoImplicit=false", file],
+                                   env := #[(var, some k)] } : IO _)
+    unless out.exitCode == 0 && (out.stdout.splitOn marker).length > 1 do
+      throwError s!"shard {k} failed in the child elaboration: exit={out.exitCode}\n{out.stdout}\n{out.stderr}"
+    return false
+
 -- 5./6. CLI entry points on the real `withElaboratedFile` route
 run_cmd do
+  unless ← runsHere "5-6" do return
   let mutant := dupBinderMutant "l_sipRoundV1"
   let isRej {α : Type} (r : Except (List String) α) (sym : String) : Bool :=
     match r with | .error rej => rej == [sym] | .ok _ => false
@@ -220,6 +250,7 @@ run_cmd do
 --     exit 0 validating all 8 declarations; with `LEAN_NATIVE_INGEST_MUTANT=l_sipRoundV1` it must
 --     exit non-zero rejecting exactly that declaration.
 run_cmd do
+  unless ← runsHere "6b" do return
   let r ← (do
     let (expected, _) ← ingestValidateInput sipRoundPath none `Main
     let nonce ← IO.monoNanosNow
@@ -261,6 +292,7 @@ run_cmd do
 --     non-zero exit alone is not accepted: unmutated `build-exe SipRound.lean` (no `main`, link fails)
 --     and `--from-olean` without the private `.olean` both fail without any rejection diagnostic.
 run_cmd do
+  unless ← runsHere "6c" do return
   let mutant := "l_sipRoundV1"
   let r ← (do
     let (expected, _) ← ingestValidateInput sipRoundPath none `Main
@@ -400,6 +432,7 @@ run_cmd do
 --    validated copy. The `.olean` goes to `.lake/build/lib/lean` (an `oleanSearchDirs` entry) and is
 --    removed afterwards.
 run_cmd do
+  unless ← runsHere "7" do return
   let r ← (do
     let nonce ← IO.monoNanosNow
     let modName := Name.mkStr (Name.mkStr .anonymous "LeanNativeIngestFixture") s!"Div{nonce}"
@@ -489,6 +522,7 @@ run_cmd do
 --    and leaves no artifact; the unmutated run completes and writes a fresh receipt. Cleanup is scoped
 --    to the current stem's manifest and the benchmark never touches `outDir/.bench_bins`.
 run_cmd do
+  unless ← runsHere "8" do return
   let r ← (do
     let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
     let outDir := System.FilePath.mk s!"{tmpBase}/lean-native-opt-gate-{← IO.monoNanosNow}"
@@ -564,6 +598,7 @@ run_cmd do
 
 -- 9. `unreach` and `reset` / `reuse`
 run_cmd do
+  unless ← runsHere "9" do return
   -- (a) production `unreach`: `fin0._redArg` is `⊥` after Lean 4.36's impure pipeline.
   let r ← (do
     let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
@@ -722,6 +757,7 @@ run_cmd do
 --         non-zero rejecting `l_Omega_tgtMix` under that mutant, and exits 0 unchanged under a `Dep`
 --         mutant; `backend-plan --from-olean Tgt` plans no `Dep` symbol as proved, compiled or fallback.
 run_cmd do
+  unless ← runsHere "10" do return
   let nonce ← IO.monoNanosNow
   let root := s!"LeanNativeForeignFixture{nonce}"
   let r ← (do
@@ -868,6 +904,7 @@ run_cmd do
 --     (e) control: first root without the package directory; Lean resolves the second root, which is
 --         reported and validated (`l_gamma`), so the second root's `.olean` was valid throughout.
 run_cmd do
+  unless ← runsHere "11" do return
   let nonce ← IO.monoNanosNow
   let pkg := s!"LeanNativeFreshFixture{nonce}"
   let modName := Name.mkStr (Name.mkStr .anonymous pkg) "M"
