@@ -145,8 +145,8 @@
       C and native declarations stay cross-module. Measured gains are for that layout only.
     - **FastCheck is sampling.** It filters before benchmarking; it proves nothing. Correctness of
       what lands rests on the certificate check alone.
-    - **Dogfood files are outside the build.** `benchmarks/Wave3Dogfood/*.lean` are not in
-      `lakefile.lean`, not run in CI, and not in `pureKernelTheorems`. Their axiom claim
+    - **Original measurement.** At the time of #43, the dogfood files were outside
+      the Lake build and the default axiom inventory. Their axiom claim
       (`[propext, Classical.choice, Quot.sound]`) and the receipts are as recorded in #43, on one
       host (Intel i7-7700, Lean 4.36.0, base `95f5ca9`). They were not re-run for this card.
     - **`JsonTape` is not verbatim upstream.** `indexJsonObjectWith` is the shipped indexer body
@@ -169,7 +169,7 @@
   stock backend with the proof merged") is met by `@[csimp]` substitution in the stock compiler,
   not by `lean-native optimize` landing a `CongruenceDag` certificate on those kernels. No dogfood
   kernel is landed through `landDagModule` today.
-- The dogfood proofs are not part of the axiom audit; adding them would need a lake target for
-  `benchmarks/Wave3Dogfood`.
+- The opt-in `Wave3Dogfood` target audits the seven dogfood roots. Required CI does not
+  yet enforce this separate audit or the `Wave3DogfoodTests` rejection suite.
 - Search on `dgx-spark` / `colab:t4` (an external e-graph producer) is not wired; the only
   producer in-tree is the default rule set in `DagLand.lean`.

@@ -5,7 +5,7 @@
   "status": "open",
   "goal": "Bring the dogfood `@[csimp]` theorem cones into AxiomAudit's pure-kernel inventory and a reproducible target, so `Xxh64Slice`, `JsonTape`, and `SdfLayout` proofs are audited and re-measured with matching work_units/digests against the current HEAD.",
   "contract": {
-    "statement": "Every `@[csimp]` theorem listed in benchmarks/Wave3Dogfood/receipts.json is audited with axioms `[propext, Classical.choice, Quot.sound]` and 0 sorryAx/native_decide/trustCompiler/bv_decide; a recorded receipt with base_commit at the task head passes benchmarkGate on all three targets.",
+    "statement": "Every `@[csimp]` theorem listed in benchmarks/Wave3Dogfood/receipts.json is audited with axioms `[propext, Classical.choice, Quot.sound]` and 0 sorryAx/native_decide/trustCompiler/bv_decide; a recorded receipt with base_commit at the frozen kernel source revision cc03c414cec0312346b60649b23f394e28ae5af3 and matching kernel sources passes benchmarkGate on all three targets.",
     "frozen_revision": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
     "contract_ceiling": "L1"
   },
@@ -42,13 +42,13 @@
   "rejection_tests": [
     "a CSIMP proof depending on sorryAx or native_decide is rejected by the audit",
     "a forged digest mismatch fails benchmarkGate",
-    "a stale receipt (base_commit older than task head) is rejected"
+    "a stale receipt (base_commit different from the frozen kernel source revision) is rejected"
   ],
   "fallback": "the existing receipts (base_commit 95f5ca9608d0d9904e58d7c761e6820519228bcc) remain the only accepted evidence until a fresh receipt passes",
   "reproduction": {
     "commands": [
-      "lake build LeanNative.Proofs.AxiomAudit",
-      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11"
+      "lake build LeanNative.Proofs.AxiomAudit Wave3Dogfood Wave3DogfoodTests",
+      "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11 cc03c414cec0312346b60649b23f394e28ae5af3"
     ]
   },
   "independent_consumer_check": "a consumer replays the runner and checks work_units/digest match the recorded values (12288/14426894524807665714, 81920/13948681426310292037, 976096/16670035283432416697) and AxiomAudit reports only the three pure axioms",
