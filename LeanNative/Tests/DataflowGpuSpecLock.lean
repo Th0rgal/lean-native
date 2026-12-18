@@ -357,29 +357,32 @@ The declarations reachable from the gate, restricted to `LeanNative`, do not inc
 decoder or the module checker. The SPIR-V summary that uses them runs only in proofs. -/
 
 open Lean in
-private partial def reach (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
-  match todo with
-  | [] => seen
-  | n :: rest =>
-    if seen.contains n || !(`LeanNative).isPrefixOf n then reach env rest seen
+private def reach (env : Environment) : Nat → List Name → NameSet → Option NameSet
+  | _, [], seen => some seen
+  | 0, _ :: _, _ => none
+  | fuel + 1, n :: rest, seen =>
+    if seen.contains n || !(`LeanNative).isPrefixOf n then reach env fuel rest seen
     else
       let used := match env.find? n with
         | some ci => ci.type.getUsedConstants.toList ++
             (ci.value?.map (·.getUsedConstants.toList)).getD []
         | none => []
-      reach env (used ++ rest) (seen.insert n)
+      reach env fuel (used ++ rest) (seen.insert n)
 
 open Lean in
 run_cmd do
   let env ← getEnv
-  let r := reach env [``validateKernel, ``admitGpu, ``checkGpuScheduleLegal, ``gpuChecked,
+  let some r := reach env 1000000 [``validateKernel, ``admitGpu, ``checkGpuScheduleLegal, ``gpuChecked,
     ``gpuCheckedAdmitted, ``emitGpu, ``synthesizeGpu] {}
+    | throwError "GPU gate reachability budget exhausted"
   unless r.contains ``emitArtifact && r.contains ``summarizeCuda do
     throwError "reachability walk is broken"
   for bad in [``LeanNative.SPIRV.decodeSPV, ``LeanNative.SPIRV.checkSPIRVModule, ``summarizeSpirv,
       ``launchRef, ``validateArtifacts] do
     if r.contains bad then throwError "the gate reaches {bad}"
-  unless (reach env [``summarizeSpirv] {}).contains ``LeanNative.SPIRV.decodeSPV do
+  let some control := reach env 1000000 [``summarizeSpirv] {}
+    | throwError "SPIR-V control reachability budget exhausted"
+  unless control.contains ``LeanNative.SPIRV.decodeSPV do
     throwError "summarizeSpirv no longer decodes; update this audit"
 
 /-! ## The production benchmark gate is the external admission -/
