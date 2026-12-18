@@ -39,8 +39,32 @@ def cone (name : String) (body : Code) (arity : Nat := 2) : Decl :=
 
 def maxWord : Nat := 2 ^ 64 - 1
 
+/-- At four call levels the inliner leaves a call under the outer rewrite.
+Certificate endpoints expand it, exposing another literal to reassociation. -/
+private def forward (name callee : String) : Decl :=
+  cone name (.call 1 i64 callee [0] (.ret 1)) 1
+
+private def cancelAfterCall (name callee : String) (c : Nat) : Decl :=
+  cone name (.call 1 i64 callee [0] (lit 2 c (op 3 (.add .i64) [1, 2]
+    (op 4 (.sub .i64) [3, 2] (.ret 4))))) 1
+
 /-- One cone per rewrite; `t` cones apply the rewrite to a compound operand. -/
 def corpus : List Decl := [
+  -- The trailing +0 makes the base itself a changed, eligible cone.
+  cone "astra_base" (lit 1 5 (op 2 (.add .i64) [0, 1] (lit 3 0 (op 4 (.add .i64) [2, 3] (.ret 4))))) 1,
+  forward "astra_two" "astra_base",
+  forward "astra_three" "astra_two",
+  forward "astra_four" "astra_three",
+  cancelAfterCall "astra" "astra_four" 7,
+  cancelAfterCall "astra_wrap" "astra_four" maxWord,
+  cancelAfterCall "astra_zero" "astra_four" (2 ^ 64 - 5),
+  -- Reassociation after expansion also occurs inside a reduced remainder
+  -- and a shift count. Both endpoint renderers mask shifts by 63.
+  cone "astra_mask" (.call 1 i64 "astra_four" [0] (lit 2 7 (op 3 (.add .i64) [1, 2]
+    (op 4 (.sub .i64) [3, 2] (lit 5 256 (op 6 (.urem .i64) [4, 5]
+    (lit 7 63 (op 8 (.band .i64) [6, 7] (op 9 (.shl .i64) [0, 8] (.ret 9)))))))))) 1,
+  cone "xor_overlap" (op 2 (.bxor .i64) [0, 1] (op 3 (.bxor .i64) [0, 2]
+    (op 4 (.bxor .i64) [3, 2] (.ret 4)))),
   cone "add_zero"     (lit 2 0 (op 3 (.add .i64) [0, 2] (.ret 3))),
   cone "zero_add"     (lit 2 0 (op 3 (.add .i64) [2, 0] (.ret 3))),
   cone "add_assoc_c"  (lit 2 5 (op 3 (.add .i64) [0, 2] (lit 4 7 (op 5 (.add .i64) [3, 4] (.ret 5))))),
@@ -135,17 +159,21 @@ def optDecls : List Decl :=
 #guard checkedTriples.length == corpus.length
 #guard checkedTriples.all fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
 
+-- Guard against accidentally testing a fully inlined or uncancelled caller.
+#guard optDecls.any fun d =>
+  d.name == "astra" && d.body.callees == ["astra_base"] &&
+    (renderBitVecCertBody? d.body optDecls).any (fun lines => lines.all (!containsSection · " - "))
+
 def standardAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 structure Elaborated where
   errors : List String
   env : Environment
 
-/-- Elaborate a generated source in-process over exactly what a standalone build of it sees (the
-files have no header, so only `Init`); the kernel checks every declaration. -/
-def elabGenerated (src : String) : IO Elaborated := do
-  unsafe Lean.enableInitializersExecution
-  let env ← importModules #[{ module := `Init }] {} (loadExts := true)
+/-- Start each elaboration from the frontend's immutable imports, excluding all
+local declarations and any previously checked certificates. -/
+def elabGenerated (src : String) : CoreM Elaborated := do
+  let some env := (← getEnv).importEnv? | throwError "missing frontend imports"
   let inputCtx := Parser.mkInputContext src "<generated>"
   let s ← IO.processCommands inputCtx {} (Command.mkState env {} {})
   let errs ← (s.commandState.messages.toList.filter (·.severity == .error)).mapM (·.toString)
@@ -183,9 +211,14 @@ def check (label : String) (ok : Bool) : IO Unit :=
   unless ok do throw <| IO.userError s!"[OptimizeKernelCert] FAIL {label}"
 
 /-- Clean elaboration: zero errors, one theorem per cone, each on standard axioms only. -/
-def checkClean (label : String) (src : String) (suffix : String) : IO Unit := do
+def checkClean (label : String) (src : String) (suffix : String) : CoreM Unit := do
   let e ← elabGenerated src
   check s!"{label}: elaboration errors {e.errors.take 3}" e.errors.isEmpty
+  -- Check that no proof or definition needs any of the test harness imports.
+  -- Kernel replay needs constants only, so no extensions have to be initialized.
+  let base ← importModules #[{ module := `Init }] {}
+  let decls := e.env.constants.foldStage2 (fun cs n ci => cs.insert n ci) (∅ : Std.HashMap Name ConstantInfo)
+  let _ ← base.toKernelEnv.replay decls
   let thms := theoremsEndingWith e.env suffix
   check s!"{label}: {thms.length} theorems for {corpus.length} cones" (thms.length == corpus.length)
   for n in thms do
@@ -193,16 +226,16 @@ def checkClean (label : String) (src : String) (suffix : String) : IO Unit := do
     check s!"{label}: {n} depends on {axs}" (axs.all standardAxioms.contains)
 
 /-- Mutated elaboration: every cone's theorem fails, so it is not on standard axioms only. -/
-def checkMutantKilled (label : String) (src : String) (suffix : String) : IO Unit := do
+def checkMutantKilled (label : String) (src : String) (suffix : String) : CoreM Unit := do
   let e ← elabGenerated src
-  check s!"{label}: mutant elaborated without errors" (!e.errors.isEmpty)
+  check s!"{label}: {e.errors.length} errors for {corpus.length} cones" (e.errors.length == corpus.length)
   let thms := theoremsEndingWith e.env suffix
   check s!"{label}: {thms.length} theorems for {corpus.length} cones" (thms.length == corpus.length)
   for n in thms do
     let axs ← axiomsOf e.env n
     check s!"{label}: mutant {n} still proved" (!axs.all standardAxioms.contains)
 
-def kernelCertE2E : IO Unit := do
+def kernelCertE2E : CoreM Unit := do
   let root ← IO.FS.createTempDir
   try
     let (stage1, stage2, names) ← emitSplitArtifacts root "KernelCertFixture" corpus optDecls checkedTriples
