@@ -31,6 +31,22 @@ class HotConeCoverageTest(unittest.TestCase):
                        lambda r: r['gate'].update(passed=False)):
             self.assertFalse(hcc.gate_ok(hcc.mutate(record, mutate)))
 
+    def test_rejects_stale_narratives_even_for_valid_new_timings(self):
+        for path in (hcc.SIP, hcc.HOTPOLY):
+            rec = json.loads((REPO / path).read_bytes())
+            self.assertTrue(hcc.timing_consistent(rec))
+            rec['raw_samples']['ab_pairs_ns'] = [[1000, 900]] * 11
+            rec.update(ab_ref_median_ns=1000, ab_opt_median_ns=900, ab_gain_permille=100, gate_passed=True)
+            rec['gate'].update(passed=True, beats_control_2x=True, reason='ok')
+            self.assertTrue(hcc.gate_ok(rec))
+            original = Path.read_bytes
+            with patch.object(Path, 'read_bytes', lambda p: json.dumps(rec).encode() if p == REPO / path else original(p)):
+                with self.assertRaisesRegex(ValueError, 'evidence changed since scope review'):
+                    hcc.report_for_checkout(REPO)
+        failed = json.loads((REPO / hcc.SIP).read_bytes())
+        failed['raw_samples']['aa_pairs_ns'] = []
+        self.assertFalse(hcc.timing_consistent(failed))
+
     def test_pairs_and_closure(self):
         stock = json.loads((REPO / hcc.XXH).read_text())
         self.assertTrue(hcc.valid_pair(stock, hcc.XXH))

@@ -60,6 +60,14 @@ SIP_PREMISES = ('ExprDenote first-order kernel Lean.Expr evaluation of the elabo
 HOTPOLY, XXH = LAB + 'WL-NUM-HOTPOLY.backend-hybrid.json', LAB + 'WL-HASH-XXH64.csimp-stock.json'
 JSONT, SDF = LAB + 'WL-CODEC-JSONTAPE.csimp-stock.json', LAB + 'WL-UI-SDF.csimp-stock.json'
 SIP = LAB + 'WL-CRYPTO-SIPROUND.backend-hybrid.json'
+# Narrative claims, including the failed SipRound gate, belong to these exact records.
+RECEIPT_SHA256 = types.MappingProxyType({
+    HOTPOLY: 'd121eaca05a10430de2f1f0ec2d8e6921fdd1fe4ab28608d5efe6e56d5389703',
+    XXH: 'e791575e79bf5b1c4e3a1cb243dca96dcb8baabbd0ee6492cd06accb00294218',
+    JSONT: '7c7dfc0a6f5a1bfa0bdca40a4163868f4a0a3adcfc2026fb629d4edbcd4c5561',
+    SDF: 'a67277f348b2cf3874f4ae18d3d1de99e0c150b0a45b668d7f01eeccbc4ac2f6',
+    SIP: '6d080630a68505b722fd5cca4f8f1de245bf99aed45134eaf566d01dee90ca63',
+})
 ENTRY = 'stock EmitC entrypoint printing work_units, error_count and digest'
 JSON_INNER = ('indexJsonObjectOpt', 'indexJsonObjectWith', 'scanJsonQuoteWordStrided', 'scanJsonQuoteBytewise', 'readWord64LEOpt', 'swarZeroByte', 'swarHit', 'pack8', 'skipWs', 'scanRawValue')
 SDF_INNER = ('sdfRoundedRect16Opt', 'outLenFast', 'outLenShipped', 'isqrt', 'newtonBody')
@@ -121,7 +129,7 @@ def ledger(gap):
     return {k: gap[k] for k in LEDGER_KEYS}
 
 def git(repo, *args):
-    return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
+    return subprocess.check_output(['git', '-C', str(repo), *args], text=True, stderr=subprocess.PIPE).strip()
 
 def continuity(repo):
     spec = importlib.util.spec_from_file_location('lean_native_continuity_report', Path(repo) / 'verification/continuity/report.py')
@@ -155,7 +163,7 @@ def closure(rec):
         return {'backend': None, 'receipt_present': False, 'fully_proved_closure': None}
     return {**{k: receipt[k] for k in ('backend', 'proved_count', 'compiled_count', 'fallback_count', 'fully_proved_closure', 'policy_excluded_fallback_count', 'unexplained_fallback_count', 'row4_gate_holds')}, 'receipt_present': True}
 
-def timing_gate(rec):
+def timing_consistent(rec):
     """Replay the upper medians and integer arithmetic in benchmarks/lab/run_bench.py."""
     n, samples = rec.get('runs'), rec.get('raw_samples')
     if type(n) is not int or n < 11 or not isinstance(samples, dict):
@@ -174,19 +182,21 @@ def timing_gate(rec):
     gain = max(0, ref - opt) * 1000 // ref
     expected = dict(aa_ref1_median_ns=a, aa_ref2_median_ns=b, aa_spread_permille=spread,
                     ab_ref_median_ns=ref, ab_opt_median_ns=opt, ab_gain_permille=gain)
-    return (gain > 0 and gain >= 2 * spread and
-            all(type(rec.get(k)) is int and rec[k] == v for k, v in expected.items()))
+    if not all(type(rec.get(k)) is int and rec[k] == v for k, v in expected.items()):
+        return False
+    passed = gain > 0 and gain >= 2 * spread
+    gate, c = rec.get('gate'), rec.get('correctness')
+    return (isinstance(gate, dict) and isinstance(c, dict)
+            and gate.get('runs_ok') is True and gate.get('beats_control_2x') is passed
+            and gate.get('passed') is passed and rec.get('gate_passed') is passed
+            and rec.get('validator_smoke_passed') is True
+            and type(c.get('error_count')) is int and c['error_count'] == 0
+            and c.get('observation_count') == 4 * n + 2
+            and c.get('work_units_matched') is True and c.get('digests_matched') is True)
 
 
 def gate_ok(rec):
-    c = rec.get('correctness') or {}
-    gate = rec.get('gate')
-    return (timing_gate(rec) and isinstance(gate, dict) and isinstance(c, dict)
-            and all(gate.get(k) is True for k in ('passed', 'runs_ok', 'beats_control_2x'))
-            and rec.get('gate_passed') is True and rec.get('validator_smoke_passed') is True
-            and type(c.get('error_count')) is int and c['error_count'] == 0
-            and c.get('observation_count') == 4 * rec['runs'] + 2
-            and c.get('work_units_matched') is True and c.get('digests_matched') is True)
+    return timing_consistent(rec) and rec['gate_passed']
 
 
 def valid_pair(rec, path):
@@ -336,9 +346,12 @@ def workload_problems(w, ctx):
     if type(rec_path) is not str or rec_path != spec['executable_record']:
         return out + [f'{wid}: executable_record path does not match pinned spec']
     try:
-        rec = json.loads((repo / rec_path).read_text(encoding='utf-8'))
+        raw = (repo / rec_path).read_bytes()
+        rec = json.loads(raw)
     except (OSError, TypeError):
         return out + [f'{wid}: missing committed executable record']
+    check(out, hashlib.sha256(raw).hexdigest() == RECEIPT_SHA256[rec_path], f'{wid}: evidence changed since scope review')
+    check(out, timing_consistent(rec), f'{wid}: raw timings disagree with receipt')
     check(out, valid_pair(rec, rec_path), f'{wid}: wrong benchmark pair or inconsistent backend closure')
     check(out, rec.get('workload_id') == wid and rec.get('source_path') == source, f'{wid}: executable record identity mismatch')
     check(out, rec.get('source_sha256') == hashlib.sha256((repo / source).read_bytes()).hexdigest(), f'{wid}: executable record source_sha256 mismatch')
