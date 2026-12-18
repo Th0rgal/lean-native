@@ -164,19 +164,121 @@ def runSelfTest : IO UInt32 := do
   IO.println "[lean-native v2] self-test PASSED (LNIR0 -> LLVMAst roundtrip, FastCheck, BackendMode hybrid ELF link, ingest validation mutant, Wave 1 rows R1-R4)"
   return 0
 
-/-- `ingestGate` on the built-in Wave 1 row program `rowName`, elaborated as `Census.planRowProgram`
-    does. An unknown row passes through so `planRowProgram` reports it. -/
-def rowIngestGate (rowName : String) : IO Bool := do
-  let some row := Wave1Rows.all.find? (·.name == rowName) | return true
+/-- Choose the input once and run census / plan / optimize on the exact module `IngestValidate`
+    admitted, in one environment. The input is a fresh `--from-olean <M>` import when `fromOlean?`
+    names one, otherwise `srcPath` elaborated as `modName` (never the `build-exe`-only automatic
+    prebuilt lookup). Inside that environment `prep pkgPfx` runs first (e.g. `emitC`), then
+    `IngestValidate.ingestValidatedModule ingestName pkgPfx mutate`; any rejection is returned as
+    `.error rejected` and is final, otherwise `act label pkgPfx prepResult validatedModule fallbacks`
+    runs on the validated module. The source route is taken after a fresh `.olean` only when its
+    import failed before validation started, so no input is ever validated twice. -/
+def withValidatedIngest {α β : Type} (srcPath : String) (fromOlean? : Option Lean.Name)
+    (modName : Lean.Name) (ingestName? : Option String) (mutate : LNIR0.Module → LNIR0.Module)
+    (prep : String → Lean.CoreM β)
+    (act : String → String → β → LNIR0.Module → List (String × String) → Lean.CoreM α) :
+    IO (Except (List String) α) := do
+  let (candMod?, effSrc, srcExists) ← resolveIngestInput srcPath (some (fromOlean?.getD .anonymous))
+  let validationStarted ← IO.mkRef false
+  let run (label pkgPfx : String) : Lean.CoreM (Except (List String) α) := do
+    let pre ← prep pkgPfx
+    validationStarted.set true
+    let (m, fbs, rejected) ← IngestValidate.ingestValidatedModule (ingestName?.getD label) pkgPfx mutate
+    unless rejected.isEmpty do return .error rejected
+    return .ok (← act label pkgPfx pre m fbs)
+  if let some targetMod := candMod? then
+    if (← findFreshOlean? targetMod (if srcExists then some effSrc else none)).isSome then
+      let label := if effSrc.isEmpty then targetMod.toString else effSrc
+      try
+        return ← withImportedOlean targetMod fun pkgPfx _ _ => run label pkgPfx
+      catch e =>
+        if !srcExists || (← validationStarted.get) then throw e
+    else if !srcExists then
+      throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effSrc}' is absent)"
+  withElaboratedFile effSrc modName (run effSrc "")
+
+/-- Report an ingest rejection of command `cmd` on stderr and map the result to the CLI exit path. -/
+def reportRejected {α : Type} (cmd : String) : Except (List String) α → IO (Option α)
+  | .ok a => pure (some a)
+  | .error rejected => do
+    IO.eprintln s!"[lean-native] {cmd}: fail-closed: ingest validation rejected {rejected}"
+    pure none
+
+/-- `Census.censusCore` on the validated module `rawMod` (with its ingest fallbacks `initFbs`)
+    instead of a fresh `ingestLocalImpureModule`. -/
+def censusOfValidated (moduleName : String) (roundtrip : Bool) (rawMod : LNIR0.Module)
+    (initFbs : List (String × String)) : Census.Result :=
+  let optMod := LeanNative.Transform.optimizeModuleCore rawMod
+  let moduleOk (m : LNIR0.Module) : Bool :=
+    if roundtrip then (lowerModuleChecked m .x86_64).isSome
+    else (assembleModule m .x86_64).isSome
+  let (native, fbs) :=
+    closeNativeCone .x86_64 optMod.externSigs moduleOk (optMod.decls.length + 1) optMod.decls initFbs
+  let nativeNames := native.map (·.name)
+  let resolves (c : String) : Bool :=
+    (c.startsWith "lean_native_rt_" && (LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? c).isSome) ||
+    nativeNames.contains c || optMod.externSigs.any (·.1 == c)
+  let fallbacks := fbs.map fun (n, r) =>
+    let unresolved := match optMod.findDecl? n with
+      | some d => (d.body.callees.filter (!resolves ·)).eraseDups
+      | none => []
+    { name := n, reason := r, unresolved : Census.Fallback }
+  let missing := (optMod.decls.flatMap (·.body.callees)).filter fun c =>
+    c.startsWith "lean_native_rt_" && (LeanNative.Backend.RuntimeAbi.lookupRuntimeShim? c).isNone
+  { module := moduleName, roundtrip, proved := nativeNames, fallbacks, missingShims := missing.eraseDups }
+
+/-- `census`: validate and census `srcPath` / `--from-olean <M>` (as `modName`) in one pass. -/
+def censusValidated (srcPath : String) (fromOlean? : Option Lean.Name) (modName : Lean.Name)
+    (roundtrip : Bool) (mutate : LNIR0.Module → LNIR0.Module := id) :
+    IO (Except (List String) Lean.Json) :=
+  withValidatedIngest srcPath fromOlean? modName (some modName.toString) mutate (fun _ => pure ())
+    fun _ _ _ m fbs => pure (censusOfValidated modName.toString roundtrip m fbs).toJson
+
+/-- `backend-plan`: validate and plan `srcPath` / `--from-olean <M>` (as `modName`) in one pass,
+    classified exactly as `Census.planSourceFile` does. -/
+def planValidated (srcPath : String) (fromOlean? : Option Lean.Name) (modName : Lean.Name)
+    (mode : BackendMode) (ltoMode : String := "off") (mutate : LNIR0.Module → LNIR0.Module := id) :
+    IO (Except (List String) BackendReceipt) :=
+  withValidatedIngest srcPath fromOlean? modName (some modName.toString) mutate
+    (fun pkgPfx => do
+      let _ ← Lean.Compiler.LCNF.emitC modName
+      Census.unsafePolicySyms pkgPfx)
+    fun label _ unsafeSyms m fbs => do
+      let (_, recp) ← classifyFromIngested label m fbs mode TargetArch.hostDefault ltoMode
+      return { (recp.withPolicy unsafeSyms) with moduleName := modName.toString }
+
+/-- `backend-plan --program <R>`: the built-in Wave 1 row program, written once to a private
+    directory and validated + planned in one pass as module `Wave1.<R>`. -/
+def planRowValidated (rowName : String) (mode : BackendMode) (ltoMode : String := "off")
+    (mutate : LNIR0.Module → LNIR0.Module := id) : IO (Except (List String) BackendReceipt) := do
+  let some row := Wave1Rows.all.find? (·.name == rowName)
+    | throw <| IO.userError
+        s!"[lean-native] unknown --program '{rowName}' (expected one of {Wave1Rows.all.map (·.name)})"
   let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
-  let dir := System.FilePath.mk s!"{tmpBase}/lean-native-gate-{← IO.monoNanosNow}"
+  let dir := System.FilePath.mk s!"{tmpBase}/lean-native-plan-{← IO.monoNanosNow}"
   IO.FS.createDirAll dir
   let src := (dir / s!"{row.name}.lean").toString
   try
     IO.FS.writeFile src row.source
-    ingestGate "backend-plan" src none (Census.parseModuleName s!"Wave1.{row.name}") (← ingestMutantFromEnv)
+    planValidated src none (Census.parseModuleName s!"Wave1.{row.name}") mode ltoMode mutate
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
+
+/-- `optimize`: `Optimize.runOptimizeWith` (stale artifact cleanup first, then `runs ≥ 11`) whose
+    ingestion elaborates `srcPath` once and hands the validated module to `bench`. A rejection throws
+    after cleanup, so no receipt or certificate from a previous run survives. -/
+def optimizeValidated (srcPath : String) (outDir : System.FilePath) (runs : Nat)
+    (mutate : LNIR0.Module → LNIR0.Module := id)
+    (bench : Module → List (String × String) → String → Nat → IO BenchOutcome :=
+      realOptimizeBench srcPath outDir) :
+    IO OptimizeRunReceipt :=
+  runOptimizeWith srcPath outDir runs
+    (do
+      match ← withValidatedIngest srcPath none `Main (some srcPath) mutate
+          (fun _ => Lean.Compiler.LCNF.emitC `Main) (fun _ _ cOut m fbs => pure (m, fbs, cOut)) with
+      | .ok r => pure r
+      | .error rejected =>
+        throw <| IO.userError s!"[lean-native] optimize: fail-closed: ingest validation rejected {rejected}")
+    bench
 
 def printUsage : IO Unit := do
   IO.println s!"lean-native v{LeanNative.version} — Formally Verified Lean 4 Compiler (LNIR0 / OmniEval / LLVMAst)"
@@ -213,22 +315,18 @@ def runMain (args : List String) : IO UInt32 := do
       let lto := findFlagVal rest "--lto" "off"
       let modStr := findFlagVal rest "--module" "Main"
       let fromOlean? := parseFromOleanArg? rest
-      match positionalInput? rest, findFlagVal rest "--program" "", fromOlean? with
-      | some srcPath, "", _ =>
-        unless ← ingestGate "backend-plan" srcPath fromOlean? (Census.parseModuleName modStr) (← ingestMutantFromEnv) do return 1
-        unsafe Lean.enableInitializersExecution
-        IO.println (← Census.planSourceFile srcPath modStr mode lto fromOlean?).toJson
-      | none, "", some oleanMod =>
-        unless ← ingestGate "backend-plan" "" (some oleanMod) oleanMod (← ingestMutantFromEnv) do return 1
-        IO.println (← Census.planSourceFile "" oleanMod.toString mode lto (some oleanMod)).toJson
-      | none, "", none =>
-        let summary : BackendDeclSummary := { name := sampleScalarDecl.name, proved := true, compiledNative := true }
-        IO.println (← IO.ofExcept (planBackendDispatch mode "LNIR0.Sample" [summary] lto)).toJson
-      | none, rowName, _ =>
-        unless ← rowIngestGate rowName do return 1
-        unsafe Lean.enableInitializersExecution
-        IO.println (← Census.planRowProgram rowName mode lto).toJson
-      | some _, _, _ => throw <| IO.userError "[lean-native] --program excludes a positional source file"
+      let mutate ← ingestMutantFromEnv
+      let planned ← match positionalInput? rest, findFlagVal rest "--program" "", fromOlean? with
+        | some srcPath, "", _ =>
+          planValidated srcPath fromOlean? (fromOlean?.getD (Census.parseModuleName modStr)) mode lto mutate
+        | none, "", some oleanMod => planValidated "" (some oleanMod) oleanMod mode lto mutate
+        | none, "", none =>
+          let summary : BackendDeclSummary := { name := sampleScalarDecl.name, proved := true, compiledNative := true }
+          pure (.ok (← IO.ofExcept (planBackendDispatch mode "LNIR0.Sample" [summary] lto)))
+        | none, rowName, _ => planRowValidated rowName mode lto mutate
+        | some _, _, _ => throw <| IO.userError "[lean-native] --program excludes a positional source file"
+      let some recp ← reportRejected "backend-plan" planned | return 1
+      IO.println recp.toJson
       return 0
     | "ingest-check" :: rest =>
       let fromOlean? := parseFromOleanArg? rest
@@ -251,9 +349,9 @@ def runMain (args : List String) : IO UInt32 := do
       let modStr := findFlagVal rest "--module" "Main"
       let modName := fromOlean?.getD (Census.parseModuleName modStr)
       let roundtrip := rest.contains "--roundtrip"
-      unless ← ingestGate "census" srcPath fromOlean? modName (← ingestMutantFromEnv) do return 1
-      unsafe Lean.enableInitializersExecution
-      IO.println (← LeanNative.Driver.Census.runCensus srcPath modName roundtrip fromOlean?.isSome).compress
+      let some json ← reportRejected "census"
+          (← censusValidated srcPath fromOlean? modName roundtrip (← ingestMutantFromEnv)) | return 1
+      IO.println json.compress
       return 0
     | "emit-llvm" :: rest =>
       let archStr := findFlagVal rest "--arch" ""
@@ -314,12 +412,10 @@ def runMain (args : List String) : IO UInt32 := do
     | "optimize" :: rest =>
       let some srcPath := positionalInput? rest
         | IO.eprintln "[lean-native] optimize requires a <file.lean> input"; return 1
-      unless ← ingestGate "optimize" srcPath none (mutate := ← ingestMutantFromEnv) do return 1
-      unsafe Lean.enableInitializersExecution
       let outDirStr := findFlagVal rest "--out-dir" ".lean-native-opt"
       let runsStr := findFlagVal rest "--runs" "11"
       let runs := max 1 (runsStr.toNat?.getD 11)
-      let recp ← runOptimizePipeline srcPath (System.FilePath.mk outDirStr) runs
+      let recp ← optimizeValidated srcPath (System.FilePath.mk outDirStr) runs (← ingestMutantFromEnv)
       IO.println (receiptToJson recp)
       return if recp.errorCount == 0 && recp.workUnitsMatched && recp.digestsMatched && recp.certifiedConeCount > 0 then 0 else 1
     | "--version" :: _ | "-v" :: _ =>

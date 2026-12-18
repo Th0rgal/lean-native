@@ -12,8 +12,9 @@ The `LCNF (.impure) -> LNIR0` translation validator run by the compiler driver. 
   whose injectivity is proved there).
 * `normCode` is a second traversal of the impure LCNF input, written from the documented ingest
   table with its own variable-numbering context. It shares only the leaf tables
-  `classifyImpureType?`, `matchScalarPrimOp?`, `returnTypeOfExpr?` and `mangleDeclName` with
-  `LCNFIngest`.
+  `classifyImpureType?`, `matchScalarPrimOp?`, `returnTypeOfExpr?`, `mangleDeclName`, `ctorPaddingTys`,
+  `ssetShim?` and the callee / runtime-shim symbol tables with `LCNFIngest`. It covers the production impure forms `LCNFIngest` lowers, including `unreach` and
+  `reset` / `reuse` (the subset is listed in `IngestCert`).
 * `ingestValidatedModule` runs `ingestLocalImpureModule` and removes every declaration that fails
   `validateDecl`, reporting it as an `ingest_validate_rejected` fallback.
 
@@ -114,24 +115,43 @@ def nParams (c : NCtx) (ps : List (Param .impure)) : Option (List LNIR0.Param ×
     if ty == .unit then some (acc, pre ++ [tN 0, tN x, tT .unit, tL .unit], c')
     else some (acc ++ [{ id := x, name := p.binderName.toString, ty := ty, borrow := p.borrow }], pre, c')
 
-/-- Expected token stream of the `LNIR0` body (fuel-bounded; `none` outside the subset). -/
+/-- Constructor fields as `ctorFields` binds them: `nArgs`, the scalar slots (each must be a bound
+    scalar), then zero-valued padding temporaries for the slots `ctorPaddingTys` still reserves.
+    Returns `(prefix tokens, object ids, scalar slots, context)`. -/
+def nCtorFields (c : NCtx) (info : CtorInfo) (args : List (Arg .impure)) :
+    Option (List Tok × List Nat × List (Nat × ScalarTy) × NCtx) := do
+  let (pre0, xs, c0) ← nArgs c args
+  let objs := xs.take info.size
+  let scs ← (xs.drop info.size).mapM fun x =>
+    match c0.1.find? (·.2.1 == x) with
+    | some (_, _, .scalar st) => some (x, st)
+    | _ => none
+  let haveB := scs.foldl (fun a (_, st) => a + st.byteSize) 0
+  let pad := (ctorPaddingTys info haveB).zipIdx.map fun (st, i) => (c0.2 + i, st)
+  let pre := pad.flatMap fun (v, st) => [tN 0, tN v, tT (.scalar st), tL (.word st 0#64)]
+  some (pre0 ++ pre, objs, scs ++ pad, (c0.1, c0.2 + pad.length))
+
+/-- Expected token stream of the `LNIR0` body (fuel-bounded; `none` outside the subset). `R` maps
+    each in-scope `reset` binder to the id of the object it resets (the reuse slot), as `IngestCtx.resetMap`
+    does; `J` maps join points. -/
 def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
-    Nat → List (FVarId × Nat) × Nat → NCtx → Code .impure → Option (List Tok × Nat × Nat)
-  | 0, _, _, _ => none
-  | n + 1, J, c, code =>
+    Nat → List (FVarId × Nat) → List (FVarId × Nat) × Nat → NCtx → Code .impure → Option (List Tok × Nat × Nat)
+  | 0, _, _, _, _ => none
+  | n + 1, R, J, c, code =>
     match code with
     | .return fv => do let (x, _) ← nLook c fv; some ([tN 11, tN x], c.2, J.2)
+    | .unreach _ => some ([tN 12], c.2, J.2)
     | .inc fv k _ _ r => do
-      let (x, _) ← nLook c fv; let (t, nx, nj) ← normCode pkgPfx callees n J c r; some (tN 4 :: tN x :: tN k :: t, nx, nj)
+      let (x, _) ← nLook c fv; let (t, nx, nj) ← normCode pkgPfx callees n R J c r; some (tN 4 :: tN x :: tN k :: t, nx, nj)
     | .dec fv k _ _ _ r => do
-      let (x, _) ← nLook c fv; let (t, nx, nj) ← normCode pkgPfx callees n J c r; some (tN 5 :: tN x :: tN k :: t, nx, nj)
+      let (x, _) ← nLook c fv; let (t, nx, nj) ← normCode pkgPfx callees n R J c r; some (tN 5 :: tN x :: tN k :: t, nx, nj)
     | .del .. => none -- Shallow deletion has no LNIR0 encoding.
     | .let ld r => do
       let dstTy ← (classifyImpureType? ld.type).toOption
       let simpleAt (c0 : NCtx) (pre : List Tok) (ty : LNIRType) (hd : Nat → List Tok) :
           Option (List Tok × Nat × Nat) := do
         let (d, c1) := nBind c0 ld.fvarId ty
-        let (t, nx, nj) ← normCode pkgPfx callees n J c1 r
+        let (t, nx, nj) ← normCode pkgPfx callees n R J c1 r
         some (pre ++ hd d ++ t, nx, nj)
       let simple := simpleAt c []
       match ld.value with
@@ -173,18 +193,23 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
         else if info.size == 0 && info.usize == 0 && info.ssize == 0 then
           simple .obj (fun d => [tN 0, tN d, tT .obj, tL (.imm info.cidx)])
         else do
-          let (pre0, xs, c0) ← nArgs c args.toList
-          let objs := xs.take info.size
-          let scs ← (xs.drop info.size).mapM fun x =>
-            match c.1.find? (·.2.1 == x) with
-            | some (_, _, .scalar st) => some (x, st)
-            | _ => none
-          let haveB := scs.foldl (fun a (_, st) => a + st.byteSize) 0
-          let pad := (ctorPaddingTys info haveB).zipIdx.map fun (st, i) => (c0.2 + i, st)
-          let pre := pad.flatMap fun (v, st) => [tN 0, tN v, tT (.scalar st), tL (.word st 0#64)]
-          let (d, c1) := nBind (c0.1, c0.2 + pad.length) ld.fvarId .obj
-          let (t, nx, nj) ← normCode pkgPfx callees n J c1 r
-          some (pre0 ++ pre ++ tN 2 :: tN d :: tN info.cidx :: tV objs :: tW (scs ++ pad) :: t, nx, nj)
+          let (pre, objs, scs, c0) ← nCtorFields c info args.toList
+          let (d, c1) := nBind c0 ld.fvarId .obj
+          let (t, nx, nj) ← normCode pkgPfx callees n R J c1 r
+          some (pre ++ tN 2 :: tN d :: tN info.cidx :: tV objs :: tW scs :: t, nx, nj)
+      | .reset _ src _ => do
+        let (x, _) ← nLook c src
+        let (d, c1) := nBind c ld.fvarId .obj
+        let (t, nx, nj) ← normCode pkgPfx callees n ((ld.fvarId, x) :: R) J c1 r
+        some (tN 1 :: tN d :: tT .obj :: tO .copy :: tV [x] :: t, nx, nj)
+      | .reuse slot info _ args _ => do
+        let slotId ← match R.find? (·.1 == slot) with
+          | some (_, x) => some x
+          | none => (nLook c slot).map (·.1)
+        let (pre, objs, scs, c0) ← nCtorFields c info args.toList
+        let (d, c1) := nBind c0 ld.fvarId .obj
+        let (t, nx, nj) ← normCode pkgPfx callees n R J c1 r
+        some (pre ++ tN 3 :: tN d :: tN slotId :: tN info.cidx :: tV objs :: tW scs :: t, nx, nj)
       | .pap fn args _ => do
         let info ← (callees.find? (·.1 == fn)).map (·.2)
         if info.isExtern then none else
@@ -194,7 +219,7 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
         let sets := xs.zipIdx.flatMap fun (a, i) =>
           [tN 0, tN (b + 4 + 2 * i), tT (.scalar .i32), tL (.word .i32 (BitVec.ofNat 64 i)),
            tN 6, tN (b + 5 + 2 * i), tT .unit, tS "lean_native_rt_closure_set", tV [d, b + 4 + 2 * i, a]]
-        let (t, nx, nj) ← normCode pkgPfx callees n J (c1.1, c1.2 + 2 * xs.length) r
+        let (t, nx, nj) ← normCode pkgPfx callees n R J (c1.1, c1.2 + 2 * xs.length) r
         some (pre ++ [tN 1, tN b, tT .obj, tO (.fnAddr info.sym), tV [],
           tN 0, tN (b + 1), tT (.scalar .i32), tL (.word .i32 (BitVec.ofNat 64 info.arity)),
           tN 0, tN (b + 2), tT (.scalar .i32), tL (.word .i32 (BitVec.ofNat 64 xs.length)),
@@ -213,7 +238,7 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
           if opTy == .scalar .i1 then
             let cmp := c0.2
             let (d, c1) := nBind (c0.1, c0.2 + 1) ld.fvarId (.scalar .i8)
-            let (t, nx, nj) ← normCode pkgPfx callees n J c1 r
+            let (t, nx, nj) ← normCode pkgPfx callees n R J c1 r
             some (pre ++ tN 1 :: tN cmp :: tT (.scalar .i1) :: tO op :: tV xs ::
               tN 1 :: tN d :: tT (.scalar .i8) :: tO (.zext .i1 .i8) :: tV [cmp] :: t, nx, nj)
           else simpleAt c0 pre opTy (fun d => [tN 1, tN d, tT opTy, tO op, tV xs])
@@ -237,25 +262,25 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
     | .oset xf i y r => do
       let (x, _) ← nLook c xf
       let (pre, ys, c0) ← nArgs c [y]
-      let (t, nx, nj) ← normCode pkgPfx callees n J (c0.1, c0.2 + 2) r
+      let (t, nx, nj) ← normCode pkgPfx callees n R J (c0.1, c0.2 + 2) r
       some (pre ++ tN 0 :: tN c0.2 :: tT (.scalar .i32) :: tL (.word .i32 (BitVec.ofNat 64 i)) ::
         tN 6 :: tN (c0.2 + 1) :: tT .unit :: tS "lean_native_rt_ctor_set" :: tV (x :: c0.2 :: ys) :: t, nx, nj)
     | .uset xf i yf r => do
       let (x, _) ← nLook c xf
       let (y, _) ← nLook c yf
-      let (t, nx, nj) ← normCode pkgPfx callees n J (c.1, c.2 + 2) r
+      let (t, nx, nj) ← normCode pkgPfx callees n R J (c.1, c.2 + 2) r
       some (tN 0 :: tN c.2 :: tT (.scalar .i32) :: tL (.word .i32 (BitVec.ofNat 64 i)) ::
         tN 6 :: tN (c.2 + 1) :: tT .unit :: tS "lean_native_rt_ctor_set_usize" :: tV [x, c.2, y] :: t, nx, nj)
     | .sset xf i off yf ty r => do
       let (x, _) ← nLook c xf
       let (y, _) ← nLook c yf
       let (sh, _) ← (ssetShim? ty).toOption
-      let (t, nx, nj) ← normCode pkgPfx callees n J (c.1, c.2 + 2) r
+      let (t, nx, nj) ← normCode pkgPfx callees n R J (c.1, c.2 + 2) r
       some (tN 0 :: tN c.2 :: tT (.scalar .i32) :: tL (.word .i32 (BitVec.ofNat 64 (8 * i + off))) ::
         tN 6 :: tN (c.2 + 1) :: tT .unit :: tS sh :: tV [x, c.2, y] :: t, nx, nj)
     | .setTag xf cidx r => do
       let (x, _) ← nLook c xf
-      let (t, nx, nj) ← normCode pkgPfx callees n J (c.1, c.2 + 2) r
+      let (t, nx, nj) ← normCode pkgPfx callees n R J (c.1, c.2 + 2) r
       some (tN 0 :: tN c.2 :: tT (.scalar .i8) :: tL (.word .i8 (BitVec.ofNat 64 cidx)) ::
         tN 6 :: tN (c.2 + 1) :: tT .unit :: tS "lean_native_rt_ctor_set_tag" :: tV [x, c.2] :: t, nx, nj)
     | .cases (.mk _ _ fv alts) => do
@@ -266,13 +291,13 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
         fun (acc, dt, nx, nj) alt =>
           match alt with
           | .ctorAlt info b => do
-            let (t, nx', nj') ← normCode pkgPfx callees n (J.1, nj) (c.1, nx) b
+            let (t, nx', nj') ← normCode pkgPfx callees n R (J.1, nj) (c.1, nx) b
             let head := match sTy with
               | .scalar st => [tN 2, tL (.word st (BitVec.ofNat 64 info.cidx))]
               | _ => [tN 1, tN info.cidx, tV [], tW []]
             some (acc ++ head ++ t, dt, nx', nj')
           | .default b => do
-            let (t, nx', nj') ← normCode pkgPfx callees n (J.1, nj) (c.1, nx) b
+            let (t, nx', nj') ← normCode pkgPfx callees n R (J.1, nj) (c.1, nx) b
             some (acc, some t, nx', nj')
           | _ => none
       let ot := match dt with | none => [tN 0] | some t => tN 1 :: t
@@ -281,8 +306,8 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
       let jid := J.2
       let J1 := ((jfv, jid) :: J.1, J.2 + 1)
       let (ps, pre, cb) ← nParams c params.toList
-      let (tb, nxb, njb) ← normCode pkgPfx callees n J1 cb jb
-      let (tk, nxk, njk) ← normCode pkgPfx callees n (J1.1, njb) (c.1, nxb) k
+      let (tb, nxb, njb) ← normCode pkgPfx callees n R J1 cb jb
+      let (tk, nxk, njk) ← normCode pkgPfx callees n R (J1.1, njb) (c.1, nxb) k
       some (tN 8 :: tN jid :: tP ps :: pre ++ tb ++ tk, nxk, njk)
     | .jmp jfv args => do
       let jid ← (J.1.find? (·.1 == jfv)).map (·.2)
@@ -298,7 +323,7 @@ def normDecl (src : Decl .impure) (pkgPfx : String) (fuel : Nat) (callees : List
   let .code code := src.value | none
   let (ps, pre, c) ← nParams (([] : List (FVarId × Nat × LNIRType)), 0) src.params.toList
   let retTy ← (returnTypeOfExpr? (src.params.size + 4) src.type).toOption
-  let (t, _, _) ← normCode pkgPfx callees fuel ([], 0) c code
+  let (t, _, _) ← normCode pkgPfx callees fuel [] ([], 0) c code
   some (ps, retTy, pre ++ t)
 
 /-- Everything but the symbol name: parameters, return type, `recursive` flag and body. -/

@@ -8,7 +8,7 @@ import LeanNative.Tests.IngestCliGateTests
 # Live Frontend & Hybrid Slice Continuity Regression (`LeanNative.Tests.ContinuitySliceTests`)
 
 Elaboration-time (`run_cmd`) verification connecting the pure-kernel `sipRoundRawModule`
-specification in `LeanNative.Proofs.Continuity.SipRoundSlice` to live `Lean.Elab.process`,
+specification in `LeanNative.Proofs.Continuity.SipRoundSlice` to live frontend elaboration,
 `LCNFIngest.ingestLocalImpureModule`, `IngestCert.validateDecl`, and `BuildExe.classifyFromIngested`
 without requiring `unsafe`:
 
@@ -30,7 +30,11 @@ without requiring `unsafe`:
      `"l_rotl64Sip"` and `"l_sipRoundV1"`, while dropping `"l_rotl64Sip"` from `decls` into
      `externSigs`-only fallback flips `pipeEmitFnOK` to `false`.
 3. **Fail-closed CLI ingest validation** (`IngestCliGateTests`, imported): the duplicate-binder
-   mutant is rejected and never enters `proved_decls`; bypassing `validateDecl` fails the gate.
+   mutant is rejected and never enters `proved_decls`; bypassing `validateDecl` fails the gate;
+   `census` / `backend-plan` / `optimize` validate and lower one input in one pass.
+
+Sections 1 and 2 elaborate each source on a fresh `Init`-only environment (`withElaboratedFile`),
+as the standalone harness does.
 -/
 
 namespace LeanNative.Tests.ContinuitySlice
@@ -43,9 +47,11 @@ open LeanNative.Driver.BuildExe
 open LeanNative.Proofs.Ingest
 open LeanNative.Proofs.Continuity
 
--- Run before any local `def` so `impureExt.getState baseEnv` is completely empty!
+-- Each source is elaborated by `withElaboratedFile` on a fresh environment that imports only `Init`
+-- (what the standalone `report.py` harness sees), so its `impureExt` state holds only the source's
+-- declarations and the harness `main` cannot clash with the root `main` that the imported
+-- `IngestCliGateTests` brings in through `LeanNative.Driver.Main`.
 run_cmd do
-  let baseEnv ← getEnv
   let sipMainHarness : String :=
     "\ndef main : IO Unit := do\n" ++
     "  let input ← IO.getStdin\n" ++
@@ -84,13 +90,15 @@ run_cmd do
         callees := callees ++ [(n, info)]
     return (impureDecls, callees)
   let runOnSource {α : Type} (fileName : String) (src : String) (act : CoreM α) : IO α := do
-    let opts : Options := {}
-    let (env, msgs) ← Elab.process src baseEnv opts (some fileName)
-    if msgs.hasErrors then
-      let errs ← (msgs.toList.filter (·.severity == .error)).mapM (·.toString)
-      throw <| IO.userError s!"Elab.process failed on {fileName}: {String.intercalate "; " errs}"
-    let ctx : Core.Context := { fileName := fileName, fileMap := src.toFileMap, options := opts }
-    Prod.fst <$> act.toIO ctx { env := env }
+    let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
+    let dir := System.FilePath.mk s!"{tmpBase}/lean-native-continuity-{← IO.monoNanosNow}"
+    IO.FS.createDirAll dir
+    try
+      let path := dir / ((System.FilePath.mk fileName).fileName.getD "Input.lean")
+      IO.FS.writeFile path src
+      withElaboratedFile path.toString `Main act
+    finally
+      try IO.FS.removeDirAll dir catch _ => pure ()
 
   let sipSrc ← IO.FS.readFile sipRoundPath
   -- 1. Live elaboration & ingest of standalone `SipRound.lean`

@@ -9,8 +9,8 @@ There is no LCNF semantics in the repository, so this is a **syntactic** certifi
 * `normDecl` is `IngestValidate.normDecl`: a second traversal (`IngestValidate.normCode`) of the
   impure LCNF input, written from the documented ingest table with its own variable-numbering
   context. It prints the expected `LNIR0` term as tokens. It shares only the leaf tables
-  `classifyImpureType?`, `matchScalarPrimOp?`, `returnTypeOfExpr?` and `mangleDeclName` with
-  `LCNFIngest`.
+  `classifyImpureType?`, `matchScalarPrimOp?`, `returnTypeOfExpr?`, `mangleDeclName`, `ctorPaddingTys`,
+  `ssetShim?` and the callee / runtime-shim symbol tables with `LCNFIngest`.
 * `validateDecl src d` compares `normDecl src` with the declaration `d` produced by ingest. The
   body is compared through the injective encoding `encCode` (`IngestEnc`).
 * `validateDecl_unique`: at most one `LNIR0.Decl` validates against a given source. So `true`
@@ -19,9 +19,15 @@ There is no LCNF semantics in the repository, so this is a **syntactic** certifi
   `BuildExe` runs on every ingested declaration.
 * `ingest_validated_unique_core`: uniqueness proved directly over `IngestValidate.validateDecl`.
 
-Not certified: the meaning of LCNF, whether the shared leaf tables or the normalizer itself
-describe Lean's/`EmitC`'s behaviour, and anything outside the supported subset (`return`; `let` of a
-uint literal or of a scalar primitive `fap`; `inc`/`dec`; `cases`). Validation is `false` outside the subset.
+Not certified: the meaning of LCNF, and whether the shared leaf tables or the normalizer itself
+describe Lean's/`EmitC`'s behaviour.
+
+Supported subset (`IngestValidate.normCode`): `return`, `unreach`, `inc` / `dec`, `cases`, `jp` /
+`jmp`, `oset` / `uset` / `sset` / `setTag`, and `let` of a literal (fixed-width uint, small `Nat`),
+`erased`, `oproj` / `uproj` / `sproj`, `isShared`, `box` / `unbox`, `ctor`, `reset` / `reuse` (the
+reuse slot is the in-scope reset's source, else the slot variable itself), `pap`, `fvar`
+application and `fap` (scalar primitive, local or extern callee, runtime shim). `del`, string and
+large `Nat` literals, and any other form have no normal form, so validation is `false` on them.
 -/
 
 namespace LeanNative.Proofs.Ingest

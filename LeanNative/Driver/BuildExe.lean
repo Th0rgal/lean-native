@@ -614,8 +614,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
       let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
       return (closedMod, recp, cOut)
 
-/-- The CLI ingest gate for commands that ingest through other drivers (`census`, `backend-plan`,
-    `optimize`, `ingest-check`): ingest `filePath` (or `--from-olean <modName>`, falling back to the
+/-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, falling back to the
     source exactly as `classifyAndEmitSource` does) and run `IngestValidate.validateDecl` on every
     declaration, returning `(validated decl names, rejected decl names)`. -/
 def ingestValidateInput (filePath : String) (fromOlean? : Option Lean.Name := none)
@@ -652,20 +651,6 @@ def ingestMutantFromEnv : IO (LNIR0.Module → LNIR0.Module) := do
   match (← IO.getEnv "LEAN_NATIVE_INGEST_MUTANT").getD "" with
   | "" => return id
   | sym => return dupBinderMutant sym
-
-/-- Fail-closed ingest gate for commands that ingest through `Census` / `Optimize`: run
-    `IngestValidate.validateDecl` on every declaration of the input and refuse the command (exit 1)
-    on any rejection. -/
-def ingestGate (cmd srcPath : String) (fromOlean? : Option Lean.Name) (modName : Lean.Name := `Main)
-    (mutate : LNIR0.Module → LNIR0.Module := id) : IO Bool := do
-  unsafe Lean.enableInitializersExecution
-  -- Census and Optimize elaborate source unless an explicit module was requested.
-  -- Suppress the build-exe-only automatic prebuilt lookup on this route.
-  let target := fromOlean?.getD modName
-  let (_, rejected) ← ingestValidateInput srcPath (some (fromOlean?.getD .anonymous)) target mutate
-  unless rejected.isEmpty do
-    IO.eprintln s!"[lean-native] {cmd}: fail-closed: ingest validation rejected {rejected}"
-  return rejected.isEmpty
 
 /-- Pick an available C/LLVM compiler (`clang` preferred for `.ll` and ThinLTO; bundled toolchain `clang` checked first). -/
 def resolveClangBin (sysroot : System.FilePath) : IO String := do
