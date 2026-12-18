@@ -1,3 +1,4 @@
+import LeanNative.Dataflow.Lower
 import LeanNative.Dataflow.Partition
 import LeanNative.Dataflow.Schedule
 
@@ -57,12 +58,29 @@ def checkedSplit (op : α → α → α) (laws : Option (SplitLaws op)) (n : Nat
     (s.bounds.map fun b => (rangeChunk b).map f).foldl (combineSlot op) z
   else ((List.range n).map f).foldl op z
 
+/-- Consume a single scheduling decision. A refusal skips emission entirely. -/
+def emitScheduled (s : Schedule) (original : α) (emit : Schedule → Option α) : α :=
+  match s with
+  | .seq => original
+  | candidate => (emit candidate).getD original
+
 /-- Keep the original artifact verbatim, including formatting, on fallback.
 Only the caller's lowering function constructs new text. -/
 def scheduleText (p : DataflowPlan) (h : HardwareProfile) (original : String)
     (emit : Schedule → Option String) : String :=
-  match synthesize p h with
-  | .seq => original
-  | s => (emit s).getD original
+  emitScheduled (synthesize p h) original emit
+
+/-- Lower exactly the admitted split. A sequential request to `lowerChecked`
+can rebuild the body, so bypass it on refusal. Commit code and text together
+only when the backend supports the split and emission succeeds. -/
+def lowerCheckedChunks (df : IR.LNIR0.Code) (original : String)
+    (n z : UInt64) (f : ScalarFn1) (op : ReduceOp) (facts : AlgebraicFacts)
+    (h : HardwareProfile) (reads : List (Nat × Nat)) (s : SplitWitness)
+    (emit : Lowered → Option String) : Lowered × String :=
+  emitScheduled (checkedChunks n z f op facts h reads s) (.sequential df, original) fun sched =>
+    let out := lowerChecked df (.fusedMapReduce n z f op) facts h sched
+    match out with
+    | .multicore .. => (emit out).map fun text => (out, text)
+    | _ => none
 
 end LeanNative.Dataflow

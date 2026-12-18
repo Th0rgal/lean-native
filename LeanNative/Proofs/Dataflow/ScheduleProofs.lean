@@ -19,9 +19,58 @@ theorem rejectedSchedule (p : DataflowPlan) (facts : AlgebraicFacts) (s : Schedu
   rw [bad]
   rfl
 
+@[simp] theorem emitScheduledSeq (original : α) (emit : Schedule → Option α) :
+    emitScheduled .seq original emit = original := rfl
+
 theorem fallbackText (p : DataflowPlan) (h : HardwareProfile) (original : String)
     (emit : Schedule → Option String) (hs : synthesize p h = .seq) :
     scheduleText p h original emit = original := by simp [scheduleText, hs]
+
+section
+variable (df : IR.LNIR0.Code) (original : String) (n z : UInt64) (f : ScalarFn1) (op : ReduceOp)
+  (facts : AlgebraicFacts) (h : HardwareProfile) (reads : List (Nat × Nat)) (s : SplitWitness)
+  (emit : Lowered → Option String)
+
+theorem rejectedChunksPreserve
+    (refused : checkedChunks n z f op facts h reads s = .seq) :
+    lowerCheckedChunks df original n z f op facts h reads s emit = (.sequential df, original) := by
+  simp [lowerCheckedChunks, refused]
+
+theorem unprofitableChunksPreserve (cost : forkChunks h n.toNat s.workers = false) :
+    lowerCheckedChunks df original n z f op facts h reads s emit = (.sequential df, original) := by
+  apply rejectedChunksPreserve
+  simp [checkedChunks, cost, Transform.CertifiedGate.withAdmission]
+
+theorem unsupportedChunksPreserve (body : IR.LNIR0.Code)
+    (unsupported : lowerChecked df (.fusedMapReduce n z f op) facts h
+      (checkedChunks n z f op facts h reads s) = .sequential body) :
+    lowerCheckedChunks df original n z f op facts h reads s emit = (.sequential df, original) := by
+  unfold lowerCheckedChunks emitScheduled
+  split
+  · rfl
+  · simp [unsupported]
+
+theorem admittedChunksEmit (w : Nat) (body : IR.LNIR0.Code) (seed : UInt64)
+    (ds : List ChunkDesc) (text : String)
+    (admitted : checkedChunks n z f op facts h reads s = .parChunked w)
+    (lowered : lowerChecked df (.fusedMapReduce n z f op) facts h (.parChunked w) =
+      .multicore body seed ds)
+    (emitted : emit (.multicore body seed ds) = some text) :
+    lowerCheckedChunks df original n z f op facts h reads s emit =
+      (.multicore body seed ds, text) := by
+  simp [lowerCheckedChunks, admitted, emitScheduled, lowered, emitted]
+
+theorem failedChunkEmissionPreserves
+    (failed : emit (lowerChecked df (.fusedMapReduce n z f op) facts h
+      (checkedChunks n z f op facts h reads s)) = none) :
+    lowerCheckedChunks df original n z f op facts h reads s emit = (.sequential df, original) := by
+  unfold lowerCheckedChunks emitScheduled
+  split
+  · rfl
+  · dsimp only
+    split <;> simp [failed]
+
+end
 
 private theorem slotSound (law : IsAssociative op) (z : α) (xs : List α) :
     combineSlot op z xs = xs.foldl op z := by

@@ -146,4 +146,44 @@ private def validate := checkedChunks 60000 17 .square .u64Add {} hw
 #guard validate [] {workers := 3, bounds := chunkBounds 60000 3} == .seq
 #guard checkedChunks 60000 17 .square floatAdd {} hw [] large == .seq
 
+-- Distinguish the caller's artifact from the body rebuilt by lowerChecked .seq.
+private def caller := litWord 42 17 (.ret 42)
+private def changed (_ : Lowered) := some "  ret %42\n"
+private def preserved (result : Lowered × String) : Bool :=
+  loweredSeq? result.1 == some caller && result.2.toUTF8 == original.toUTF8
+
+private def lowerSplit := lowerCheckedChunks caller original 60000 17 .square .u64Add {}
+
+#guard loweredSeq? (lowerChecked caller (red 60000) {} hw .seq) != some caller
+#guard preserved (lowerSplit hw [(30000,29999)] large changed)
+#guard preserved (lowerSplit hw [] {large with bounds := [(0,29999),(30000,60000)]} changed)
+#guard preserved (lowerSplit hw [] {large with bounds := [(0,30001),(30000,60000)]} changed)
+#guard preserved (lowerSplit hw [] {large with order := .unordered} changed)
+-- Isolate the core budget from the minimum work per worker.
+#guard forkChunks {hw with cpuCores := 3, elemCostNs := 2} 60000 3
+#guard preserved (lowerSplit {hw with elemCostNs := 2} []
+  {workers := 3, bounds := chunkBounds 60000 3} changed)
+#guard preserved (lowerSplit {hw with spawnOverheadNs := 30000} [] large changed)
+#guard preserved (lowerCheckedChunks caller original 60000 17 .square .u64Add
+  {lookup := fun _ => none} hw [] large changed)
+#guard preserved (lowerCheckedChunks caller original 60000 17 .square floatAdd {} hw [] large changed)
+#guard preserved (lowerCheckedChunks caller original 60000 17 .square .u64Sub {} hw [] large changed)
+-- Legal split, unsupported backend kernel.
+#guard checkedChunks 60000 17 (.squarePlus 3) .u64Add {} hw [] large == .parChunked 2
+#guard preserved (lowerCheckedChunks caller original 60000 17 (.squarePlus 3) .u64Add {}
+  hw [] large changed)
+#guard preserved (lowerSplit hw [] large (fun _ => none))
+
+private def emittedSplit (h : HardwareProfile) : Bool := Id.run do
+  let (out, text) := lowerSplit h [(30001,30000)] large fun
+    | .multicore _ seed ds => some s!"seed={seed} workers={ds.length}\n"
+    | _ => none
+  let .multicore body seed ds := out | return false
+  return body == squareBody 0 60000 17 && seed == 17 &&
+    ds == [⟨0,30000⟩, ⟨30000,60000⟩] && text == "seed=17 workers=2\n"
+
+#guard emittedSplit hw
+-- Automatic synthesis would refuse three workers. Keep the explicit two.
+#guard emittedSplit {hw with cpuCores := 3}
+
 end LeanNative.Tests.DataflowSchedule
