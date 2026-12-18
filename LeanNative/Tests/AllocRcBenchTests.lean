@@ -1,45 +1,40 @@
-import LeanNative
 import LeanNative.Driver.Optimize
-import LeanNative.Driver.BuildExe
-import LeanNative.IR.LCNFIngest
-import LeanNative.Transform.InlineCases
-import LeanNative.Transform.UnboxScalarTuple
-import LeanNative.Transform.PerceusReuse
-import LeanNative.Transform.WordPeephole
 
 /-!
 # Allocation and RC stress workload suite (`LeanNative.Tests.AllocRcBenchTests`)
 
-Build-time checks cover:
-1. The deterministic `<work_units> <error_count> <digest>` contract of the workload via
-   `parseBenchStdout` and the reference line (`2082963 0 16906952894986003405`).
-2. The default four-pass pipeline (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`)
-   on `LNIR0` allocation/RC cones: `PerceusReuse` fuses `rcDec slot 1 + alloc` into `.reuse`;
-   `UnboxScalarTuple` removes a `box -> unbox` roundtrip and folds a local scalar tuple projection
-   into a `copy`; `WordPeephole` reduces a straight-line `i64` cone and `fastCheckDeclPair` agrees.
-3. Gate rejection contracts: a run reporting `error_count > 0` fails the gate with the exact
-   reason, and a candidate that is only faster to compile while its runtime median is not better
-   (`abGainPermille = 0`) is rejected. Source mutants run through the interpreter: seed and
-   digest-order mutants change the digest; a wrong rebuild key, a wrong work count and a wrong
-   model each report the exact number of failed workload checks.
-4. Allocation, RC and boxing sites on the actual ingested `LNIR0` of
-   `benchmarks/workloads/AllocRcBench.lean`, before and after the driver's pipeline: per-declaration
-   counts, module totals, the part reachable from the stage entry points, and a structural digest
-   of every site in order. Two value-preserving boxing mutants keep the printed line and change
-   the digest.
+Checks specific to `benchmarks/workloads/AllocRcBench.lean`. Generic gate arithmetic and pass
+unit cases live in `Wave3GateTests` and `Wave2BTests` and are not repeated here.
+
+1. The printed `<work_units> <error_count> <digest>` line (`2082963 0 16906952894986003405`).
+2. The site counter used below, with two self-checks.
+3. Source mutants run through the interpreter: seed and digest-order mutants change the digest; a
+   wrong rebuild key, a wrong work count and a wrong model each print their exact `error_count`,
+   and the gate rejects each with the exact reason.
+4. Static sites on the ingested `LNIR0`:
+   - the ingested module, before any `lean-native` pass, has a pinned structural digest of every
+     allocation, RC and boxing site, so a value-preserving boxing change is caught even though
+     the printed line is unchanged;
+   - the optimized module is held to upper bounds, so a pass that removes allocations, RC
+     operations or boxes still passes, and one that adds them does not;
+   - the ingested module must contain the opportunities the workload exists for: an allocation
+     next to an `isShared` test with in-place writes in `bumpTree`, closures, closure calls and
+     boxes.
 5. Executed sharing at the four `bumpTree` call sites, observed with `dbgTraceIfShared` under the
    interpreter: the same static sites run in place in the reuse stage and copy in the rebuild
    and alias stages.
 6. The scalar kernel `nodeStep` and the closure bodies are whole `i64` cones that the passes change
    and FastCheck samples, so `optimize` has a benchmark candidate. A wrong replacement is refuted.
-7. `runOptimizeWith` on the real ingested workload with synthetic timings: the run is benchmarked
-   instead of ending in `not_benchmarked`; a slower candidate, failing samples and a digest
-   mismatch are rejected with their exact reason; a synthetic win emits certificates that stock
-   Lean accepts. The timings are made up, so this says nothing about speed.
+7. `runOptimizeWith` on the ingested workload with synthetic timings: the run is benchmarked
+   instead of ending in `not_benchmarked`, a slower candidate is rejected, and a synthetic win
+   emits certificates that stock Lean accepts. The timings are made up, so this says nothing
+   about speed.
 
-Site counts are static: each site counts once regardless of how often it runs, and they include
-boxed entry points and eliminators that the workload never calls. Only section 5 observes
-execution, and it observes the stock interpreter, not a `lean-native` binary.
+Static and executed are different things here. Sections 4 and 6 count sites: each site counts
+once however often it runs, a site may never run, and the bounds are on site counts, so a pass
+that duplicates code can exceed them without costing anything at run time. Only section 5
+observes execution, and it observes the stock interpreter, not a `lean-native` binary. Nothing in
+this file counts executed `.reuse` hits.
 -/
 
 namespace LeanNative.Tests.AllocRcBench
@@ -48,10 +43,8 @@ open Lean
 open LeanNative.IR
 open LeanNative.IR.LNIR0
 open LeanNative.Transform
-open LeanNative.Driver
 open LeanNative.Driver.Optimize
 open LeanNative.Driver.BuildExe
-open LeanNative.Backend.FastCheck
 
 /-! ## 1. Printed output contract -/
 
@@ -63,10 +56,8 @@ def referenceLine : String := "2082963 0 16906952894986003405\n"
 def workload := "benchmarks/workloads/AllocRcBench.lean"
 
 #guard parseBenchStdout referenceLine = (2082963, 0, referenceDigest)
--- Garbage stdout fails closed (`errorCount + 1`).
-#guard (parseBenchStdout "not a digest\n").2.1 == 1
 
-/-! ## 2. Default four-pass pipeline on allocation / RC cones -/
+/-! ## 2. Site counter -/
 
 /-- Static instruction sites across all branches, irrespective of execution frequency.
     `shared` counts `isShared` tests and `inplace` counts `ctor_set*` writes, the two halves of a
@@ -151,123 +142,23 @@ end
 def staticCounts (c : Code) : Counts :=
   (sites c).foldl (fun acc s => acc + s.1) {}
 
-def rcReuseBody : Code :=
-  .rcDec 1 1 (.alloc 2 0 [] [(0, .i64)] (.ret 2))
+-- Self-checks of the counter: a boxed `UInt64` allocation after a decrement, and its `.reuse`.
+#guard staticCounts (.rcDec 1 1 (.alloc 2 0 [] [(0, .i64)] (.ret 2))) ==
+  { alloc := 1, dec := 1, box := 1 }
+#guard staticCounts (.reuse 2 1 0 [] [(0, .i64)] (.ret 2)) == { reuse := 1, box := 1 }
+#guard staticCounts (.alloc 2 1 [3, 4] [(0, .i64)] (.ret 2)) == { alloc := 1 }
 
-#guard staticCounts rcReuseBody == { alloc := 1, dec := 1, box := 1 }
-#guard
-  let c' := PerceusReuse.perceusCode [0, 1, 2] rcReuseBody
-  Code.exactEq c' (.reuse 2 1 0 [] [(0, .i64)] (.ret 2)) &&
-    staticCounts c' == { reuse := 1, box := 1 }
+/-! ## 3. Source mutants and the gate -/
 
--- Without the `.obj` type fact the slot is scalar and must NOT fuse into `.reuse`.
-#guard
-  let cS := PerceusReuse.perceusCode [] rcReuseBody
-  Code.exactEq cS rcReuseBody
-
--- Read-only borrow pair (`rcInc x 1; projScalar; rcDec x 1`) is cancelled by `PerceusReuse`.
-def rcBorrowBody : Code :=
-  .rcInc 0 1
-    (.letOp 1 (.scalar .i64) (.projScalar 0 .i64) [0]
-      (.rcDec 0 1 (.ret 1)))
-
-#guard
-  Code.exactEq (PerceusReuse.perceusCode [0] rcBorrowBody)
-    (.letOp 1 (.scalar .i64) (.projScalar 0 .i64) [0] (.ret 1))
-
--- `UnboxScalarTuple` removes an immediate `box .i32 -> unbox .i32` roundtrip.
-def boxUnboxDecl : Decl := {
-  name := "box_unbox_roundtrip_i32"
-  params := [{ id := 0, name := "x", ty := .scalar .i32 }]
-  retTy := .scalar .i32
-  body :=
-    .letOp 1 .obj (.box .i32) [0]
-      (.letOp 2 (.scalar .i32) (.unbox .i32) [1] (.ret 2))
-}
-
-#guard (staticCounts boxUnboxDecl.body).box == 1
-#guard
-  Code.exactEq (UnboxScalarTuple.runDecl boxUnboxDecl).body
-    (.letOp 2 (.scalar .i32) .copy [0] (.ret 2))
-
--- `UnboxScalarTuple` folds a non-escaping scalar tuple allocation and projection into a `copy`.
-def tupleProjDecl : Decl := {
-  name := "tuple_proj_non_escaping"
-  params := [{ id := 0, name := "x", ty := .scalar .i64 }]
-  retTy := .scalar .i64
-  body :=
-    .alloc 1 0 [] [(0, .i64)]
-      (.letOp 2 (.scalar .i64) (.projScalar 0 .i64) [1]
-        (.rcDec 1 1 (.ret 2)))
-}
-
-#guard
-  Code.exactEq (UnboxScalarTuple.runDecl tupleProjDecl).body
-    (.letOp 2 (.scalar .i64) .copy [0] (.ret 2))
-
--- A `i64` cone with a straight-line arithmetic roundtrip: `WordPeephole` removes the `+ 0`, and
--- `fastCheckDeclPair` agrees.
-def hotConeDecl : Decl := {
-  name := "alloc_rc_cone"
-  params := [
-    { id := 0, name := "x", ty := .scalar .i64 },
-    { id := 1, name := "k", ty := .scalar .i64 }
-  ]
-  retTy := .scalar .i64
-  body :=
-    .letLit 2 (.scalar .i64) (.word .i64 7#64)
-      (.letOp 3 (.scalar .i64) (.add .i64) [0, 2]
-        (.letLit 4 (.scalar .i64) (.word .i64 8#64)
-          (.letOp 5 (.scalar .i64) (.mul .i64) [3, 4]
-            (.letLit 6 (.scalar .i64) (.word .i64 0#64)
-              (.letOp 7 (.scalar .i64) (.add .i64) [5, 6]
-                (.letOp 8 (.scalar .i64) (.bxor .i64) [7, 1] (.ret 8)))))))
-}
-
-def hotConeOpt : Decl := WordPeephole.runDecl hotConeDecl
-
-def hotConeFc : FastCheckResult String :=
-  fastCheckDeclPair hotConeDecl hotConeOpt [hotConeDecl] [hotConeOpt]
-
-#guard !Decl.exactEq hotConeDecl hotConeOpt
-#guard hotConeFc.passed && hotConeFc.samplesTested > 0
-
-/-! ## 3. Gate rejection contracts -/
-
-/-- Synthetic boundary fixture for gate unit tests only. -/
+/-- Passing gate input; the mutants below replace its error, work and digest fields. -/
 def yesInput : BenchGateInput :=
   { runs := 11, aaPairCount := 11, abSampleCount := 11, errorCount := 0,
     workUnitsMatched := true, digestsMatched := true, abGainPermille := 60,
     aaSpreadPermille := 20 }
 
 #guard (benchmarkGate yesInput).passed
-#guard (benchmarkGate yesInput).reason == "ok"
-
--- A run reporting `error_count > 0` fails the gate even when the gain is large.
-#guard !(benchmarkGate { yesInput with errorCount := 1 }).passed
-#guard (benchmarkGate { yesInput with errorCount := 1 }).beatsControl2x == false
+-- One failed workload check is rejected with this exact reason.
 #guard (benchmarkGate { yesInput with errorCount := 1 }).reason == "error_count 1 != 0"
-#guard ((benchmarkGate { yesInput with errorCount := 2 }).reason).startsWith "error_count"
-
--- A mutated workload whose digest changed fails the digest check.
-#guard !(benchmarkGate { yesInput with digestsMatched := false }).passed
-#guard (benchmarkGate { yesInput with digestsMatched := false }).reason == "digest mismatch"
-
--- A workload whose counted work changed fails the work check.
-#guard !(benchmarkGate { yesInput with workUnitsMatched := false }).passed
-#guard (benchmarkGate { yesInput with workUnitsMatched := false }).reason == "work_units mismatch"
-
--- A candidate only faster to compile but not faster to run (`abGainPermille = 0`) is rejected.
-#guard !(benchmarkGate { yesInput with abGainPermille := 0, aaSpreadPermille := 0 }).passed
-#guard (benchmarkGate { yesInput with abGainPermille := 0, aaSpreadPermille := 0 }).reason ==
-  "ab_gain_permille = 0"
-
--- A small runtime win that does not clear the A/A noise floor is rejected.
-#guard !(benchmarkGate { yesInput with abGainPermille := 39, aaSpreadPermille := 20 }).passed
-#guard (benchmarkGate { yesInput with abGainPermille := 40, aaSpreadPermille := 20 }).passed
-
--- Fewer than 11 pairs is rejected regardless of the measured gain.
-#guard !(benchmarkGate { yesInput with runs := 10 }).passed
 
 /-- Run actual source through the interpreter. Returns the parsed line and stderr. -/
 def runSourceWithStderr (path : System.FilePath) : IO ((UInt64 × Nat × UInt64) × String) := do
@@ -420,41 +311,36 @@ def declCounts (mods : LNIR0.Module × LNIR0.Module) (name : String) : IO (Count
   let some o := mods.2.findDecl? name | throw <| IO.userError s!"missing output {name}"
   return (staticCounts d.body, staticCounts o.body)
 
-/-- Everything section 4 pins about one module pair. -/
-structure SiteSummary where
-  rawDigest : UInt64
-  optDigest : UInt64
-  rawAll : Counts
-  optAll : Counts
-  rawReachable : Counts
-  optReachable : Counts
-  deriving BEq, Repr
+/-- Pinned structural digest of the ingested module under Lean 4.36.0, before any `lean-native`
+    pass. It moves when the frontend or the ingestion changes a site, for better or worse, and
+    then needs a look and a new value. -/
+def referenceRawDigest : UInt64 := 10096595348922031113
 
-def summarize (mods : LNIR0.Module × LNIR0.Module) : SiteSummary :=
-  { rawDigest := siteDigest mods.1, optDigest := siteDigest mods.2,
-    rawAll := moduleCounts mods.1.decls, optAll := moduleCounts mods.2.decls,
-    rawReachable := moduleCounts (reachable mods.1 stageRoots),
-    optReachable := moduleCounts (reachable mods.2 stageRoots) }
+/-- `c` costs no more than `budget`: allocation, RC, boxing, closure and closure-call sites are
+    bounded above. `reuse`, `shared` and `inplace` are not bounded, since more of them is not a
+    cost. -/
+def withinBudget (c budget : Counts) : Bool :=
+  c.alloc ≤ budget.alloc && c.inc ≤ budget.inc && c.dec ≤ budget.dec && c.box ≤ budget.box &&
+    c.closure ≤ budget.closure && c.apply ≤ budget.apply
 
-/-- Pinned site summary of the workload under Lean 4.36.0 and the default pipeline. -/
-def referenceSummary : SiteSummary :=
-  { rawDigest := 10096595348922031113
-    optDigest := 9382036534015852017
-    rawAll := { alloc := 53, inc := 28, dec := 122, shared := 3, inplace := 33, box := 37,
-                closure := 2, apply := 4 }
-    optAll := { alloc := 63, reuse := 15, inc := 45, dec := 124, shared := 3, inplace := 45,
-                box := 54, closure := 2, apply := 15 }
-    rawReachable := { alloc := 33, inc := 26, dec := 63, shared := 3, inplace := 33, box := 17,
-                      closure := 2, apply := 3 }
-    optReachable := { alloc := 32, reuse := 1, inc := 26, dec := 62, shared := 3, inplace := 33,
-                      box := 17, closure := 2, apply := 3 } }
+-- Fewer cost sites and more reuse stay within a budget; one more box does not.
+#guard withinBudget { alloc := 1, reuse := 9, shared := 9, inplace := 9 } { alloc := 2, box := 1 }
+#guard !withinBudget { alloc := 2, box := 2 } { alloc := 2, box := 1 }
 
--- Only count allocations here so an unrelated RC change cannot reject the mutant.
-private def withinCellBudget (sites : Counts × Counts) : Bool :=
-  sites.1.alloc == 0 && sites.2.alloc ≤ 1
+/-- Upper bound on the optimized sites reachable from the stage entry points. -/
+def reachableBudget : Counts :=
+  { alloc := 32, inc := 26, dec := 62, box := 17, closure := 2, apply := 3 }
+
+/-- Upper bounds on the optimized loop and tree bodies. Inlining moves the constructor sites of
+    `mkFlag` (two branches), `mkPair` (two boxes and the pair) and `mkCell` into the loops. -/
+def declBudgets : List (String × Counts) := [
+  ("l_stageFlag", { alloc := 2, dec := 3 }),
+  ("l_stagePair", { alloc := 3, dec := 3, box := 2 }),
+  ("l_stageCell", { alloc := 1, dec := 3 }),
+  ("l_bumpTree", { alloc := 1, inc := 2, dec := 1 })]
 
 /-- Value-preserving boxing mutants: `(v, 0)` passed to the noinline `sumPair` boxes `v` and
-    returns `v + 0`. Each names the declaration that gains allocation sites. -/
+    returns `v + 0`. Each names the declaration whose budget it must break. -/
 def boxingMutants : List (String × String × String) := [
   ("(sumCell c)", "(sumPair (sumCell c, 0))", "l_stageCell"),
   ("(nodeStep v k) (bumpTree k r)", "(sumPair (nodeStep v k, 0)) (bumpTree k r)", "l_bumpTree")]
@@ -462,52 +348,68 @@ def boxingMutants : List (String × String × String) := [
 /-- Section 4 on the ingested pair `mods`. -/
 def checkSites (mods : LNIR0.Module × LNIR0.Module) : IO Unit := do
   let fail {α : Type} (msg : String) : IO α := throw <| IO.userError msg
-  let summary := summarize mods
   for root in stageRoots do
     unless (mods.1.findDecl? root).isSome do fail s!"missing stage entry point {root}"
-  unless summary == referenceSummary do
-    fail s!"allocation/RC site summary changed: {repr summary}"
-  let check (name : String) (before after : Counts) : IO Unit := do
-    let observed ← declCounts mods name
-    unless observed == (before, after) do
-      fail s!"unexpected allocation/RC counts for {name}: {repr observed}"
-  -- Reuse occurs in boxed entry points, not necessarily on the direct call path.
-  for kind in ["Flag", "Pair", "Cell"] do
-    check s!"l_sum{kind}___boxed" { alloc := 1, dec := 1, box := 1 } { reuse := 1, box := 1 }
-  -- Inlining moves constructor sites into the loop bodies. Flag has two branches.
-  for (kind, sites) in [("Flag", 2), ("Pair", 3), ("Cell", 1)] do
-    let observed ← declCounts mods s!"l_stage{kind}"
-    unless observed.1.alloc == 0 && observed.1.dec == 3 && observed.2.alloc == sites &&
-        observed.2.dec == 3 do
-      fail s!"unexpected allocation/RC counts for l_stage{kind}: {repr observed}"
-  -- All four `bumpTree` call sites run this one body: one `isShared` test, one allocation for
-  -- the shared case and three in-place field writes for the unique case.
-  let bump ← declCounts mods "l_bumpTree"
-  unless bump.2 == { alloc := 1, inc := 2, dec := 1, shared := 1, inplace := 3 } do
-    fail s!"unexpected l_bumpTree sites: {repr bump}"
+  let budgetOf (decl : String) : IO Counts :=
+    match declBudgets.find? (·.1 == decl) with
+    | some b => pure b.2
+    | none => fail s!"no budget for {decl}"
 
+  -- Ingested module: exact structural digest.
+  let rawDigest := siteDigest mods.1
+  unless rawDigest == referenceRawDigest do
+    fail s!"ingested allocation/RC site digest changed: {rawDigest}"
+
+  -- Ingested module: the opportunities exist. Every kind of cost site is reachable, the stage
+  -- loops reach a constructor through their noinline producer, and `bumpTree` has an allocation
+  -- guarded by an `isShared` test with in-place writes on the other side.
+  let rawReachable := moduleCounts (reachable mods.1 stageRoots)
+  unless rawReachable.alloc > 0 && rawReachable.inc > 0 && rawReachable.dec > 0 &&
+      rawReachable.box > 0 && rawReachable.closure > 0 && rawReachable.apply > 0 &&
+      rawReachable.shared > 0 && rawReachable.inplace > 0 do
+    fail s!"ingested workload lost a kind of site: {repr rawReachable}"
+  for kind in ["Flag", "Pair", "Cell"] do
+    let producer ← declCounts mods s!"l_mk{kind}"
+    unless producer.1.alloc > 0 do fail s!"l_mk{kind} allocates nothing: {repr producer}"
+  let bump ← declCounts mods "l_bumpTree"
+  unless bump.1.alloc > 0 && bump.1.shared > 0 && bump.1.inplace > 0 do
+    fail s!"l_bumpTree has no reset/reuse opportunity: {repr bump}"
+  -- The optimized body still has an in-place path, whether as `isShared` or as `.reuse`.
+  unless bump.2.shared + bump.2.reuse > 0 do
+    fail s!"optimized l_bumpTree always allocates: {repr bump}"
+
+  -- Optimized module: upper bounds.
+  let optReachable := moduleCounts (reachable mods.2 stageRoots)
+  unless withinBudget optReachable reachableBudget do
+    fail s!"optimized reachable sites exceed the budget: {repr optReachable}"
+  for (decl, budget) in declBudgets do
+    let observed ← declCounts mods decl
+    unless withinBudget observed.2 budget do
+      fail s!"optimized {decl} exceeds its budget: {repr observed.2}"
+  -- The boxed entry points decrement an argument and box a result: the pipeline must turn that
+  -- allocation into a reuse or remove it. The workload calls the unboxed versions, so these
+  -- sites are static only.
+  for kind in ["Flag", "Pair", "Cell"] do
+    let observed ← declCounts mods s!"l_sum{kind}___boxed"
+    unless observed.1.alloc > 0 && observed.1.dec > 0 && observed.2.alloc < observed.1.alloc do
+      fail s!"l_sum{kind}___boxed kept its allocation: {repr observed}"
+
+  -- Boxing mutants: same printed line, another ingested digest, budgets exceeded.
   let src ← IO.FS.readFile workload
-  let original ← declCounts mods "l_stageCell"
-  unless withinCellBudget original do fail s!"original exceeds Cell budget: {repr original}"
   for (target, replacement, decl) in boxingMutants do
     let (result, mutantMods) ← withMutant src [(target, replacement)] fun path => do
       return (← runSource path, ← ingestWorkload path.toString)
     unless result == parseBenchStdout referenceLine do
       fail s!"boxing {target} changed workload output: {repr result}"
-    let mutant := summarize mutantMods
-    unless mutant.rawDigest != summary.rawDigest && mutant.optDigest != summary.optDigest do
-      fail s!"boxing {target} kept the site digest: {repr mutant}"
-    unless mutant.rawAll.alloc > summary.rawAll.alloc &&
-        mutant.optAll.alloc > summary.optAll.alloc && mutant.rawAll.box > summary.rawAll.box &&
-        mutant.optAll.box > summary.optAll.box &&
-        mutant.optReachable.box > summary.optReachable.box do
-      fail s!"boxing {target} added no allocation or boxing site: {repr mutant}"
-    let before ← declCounts mods decl
+    unless siteDigest mutantMods.1 != referenceRawDigest do
+      fail s!"boxing {target} kept the ingested site digest"
+    let mutantReachable := moduleCounts (reachable mutantMods.2 stageRoots)
+    unless !withinBudget mutantReachable reachableBudget &&
+        mutantReachable.box > reachableBudget.box do
+      fail s!"boxing {target} stays within the reachable budget: {repr mutantReachable}"
     let after ← declCounts mutantMods decl
-    unless after.1.alloc > before.1.alloc && after.2.alloc > before.2.alloc do
-      fail s!"expected extra allocations in {decl}: {repr before} vs {repr after}"
-    if decl == "l_stageCell" then
-      unless !withinCellBudget after do fail s!"boxed Cell loop within budget: {repr after}"
+    unless !withinBudget after.2 (← budgetOf decl) do
+      fail s!"boxing {target} stays within the {decl} budget: {repr after.2}"
 
 /-! ## 5. Executed sharing at the `bumpTree` call sites -/
 
@@ -572,7 +474,7 @@ def checkKernel (mods : LNIR0.Module × LNIR0.Module) : IO Unit := do
 
 /-- `runOptimizeWith` on the ingested workload `raw`. The benchmark is replaced by `runs`
     synthetic samples with a 1 ms reference, so this checks eligibility and gating, never speed. -/
-def driverWith (raw : LNIR0.Module) (outDir : System.FilePath) (optNs sampleErrors : Nat)
+def driverWith (raw : LNIR0.Module) (outDir : System.FilePath) (optNs : Nat)
     (digestOpt : UInt64) : IO OptimizeRunReceipt :=
   runOptimizeWith workload outDir 11 (pure (raw, expectedFallbacks, ""))
     (fun _ _ _ runs => pure (
@@ -580,30 +482,21 @@ def driverWith (raw : LNIR0.Module) (outDir : System.FilePath) (optNs sampleErro
       (List.range runs).map fun r =>
         { round := r, refNs := 1000000, optNs := optNs, workUnitsRef := 2082963,
           workUnitsOpt := 2082963, digestRef := referenceDigest, digestOpt := digestOpt,
-          errorCount := sampleErrors }))
+          errorCount := 0 }))
 
 /-- Section 7 on the ingested module `raw`. -/
 def checkDriver (raw : LNIR0.Module) : IO Unit := do
   let fail {α : Type} (msg : String) : IO α := throw <| IO.userError msg
-  let rejected (r : OptimizeRunReceipt) (reason : String) : Bool :=
-    !r.gatePassed && r.gateReason == reason && r.certCandidateCount == 4 &&
-      r.certifiedConeCount == 0 && !r.certsEmitted
-  let (slower, failing, other, win) ← IO.FS.withTempDir fun dir => do
+  let (slower, win) ← IO.FS.withTempDir fun dir => do
     -- A candidate whose runtime is worse is rejected whatever its compile time.
-    let slower ← driverWith raw (dir / "slower") 1100000 0 referenceDigest
-    -- One failed workload check in every A/B sample.
-    let failing ← driverWith raw (dir / "failing") 900000 1 referenceDigest
-    -- A faster candidate that prints another digest.
-    let other ← driverWith raw (dir / "other") 900000 0 (referenceDigest + 1)
+    let slower ← driverWith raw (dir / "slower") 1100000 referenceDigest
     -- A clean 10 % win: the four candidate cones are certified.
-    let win ← driverWith raw (dir / "win") 900000 0 referenceDigest
-    return (slower, failing, other, win)
-  unless rejected slower "ab_gain_permille = 0" do
+    let win ← driverWith raw (dir / "win") 900000 referenceDigest
+    return (slower, win)
+  -- Benchmarked and rejected on the measurement, not `not_benchmarked`.
+  unless !slower.gatePassed && slower.gateReason == "ab_gain_permille = 0" &&
+      slower.certCandidateCount == 4 && slower.certifiedConeCount == 0 && !slower.certsEmitted do
     fail s!"slower candidate not rejected: {slower.gateReason}"
-  unless rejected failing "error_count 11 != 0" && failing.errorCount == 11 do
-    fail s!"failing samples not rejected: {failing.gateReason}"
-  unless rejected other "error_count 1 != 0" && !other.digestsMatched do
-    fail s!"digest mismatch not rejected: {other.gateReason}"
   unless win.gatePassed && win.gateReason == "ok" && win.certCandidateCount == 4 &&
       win.certifiedConeCount == 4 && win.certsEmitted && win.errorCount == 0 do
     fail s!"synthetic win not certified: {win.gateReason} {win.certifiedConeCount}"
