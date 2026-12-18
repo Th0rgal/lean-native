@@ -4,7 +4,13 @@
 
 # `lean-native`
 
-Standalone, formally verified optimizing compiler backend for Lean 4 (`v4.36.0`).
+Formally verified optimizing compiler, automatic parallelization & schedule-synthesis engine, and autonomous optimization research platform for Lean 4 (`v4.36.0`).
+
+> **In a world of infinite intelligence, the fastest programs will be written in pure mathematics.**
+>
+> **Compilers will discover parallelism, allocate it onto your hardware, and formally prove equivalence.**
+>
+> **Going lower-level is the wrong direction — write the mathematics in Lean 4.**
 
 <p align="center">
   <a href="https://veritylabs.dev/tools"><b>The Verity Lean Stack</b></a><br/>
@@ -13,6 +19,17 @@ Standalone, formally verified optimizing compiler backend for Lean 4 (`v4.36.0`)
   <a href="https://github.com/Th0rgal/lean-sys">lean-sys</a> ·
   <a href="https://github.com/Th0rgal/lean-ui">lean-ui</a>
 </p>
+
+## Why Pure Mathematics Wins
+
+Low-level systems languages force humans and AI agents to manually tangle **what** a program computes with **how** it is laid out in memory, vectorized across SIMD lanes, partitioned across CPU threads or GPU warps, and synchronized. Doing so destroys the high-level algebraic structure a compiler needs to transform algorithms safely.
+
+`lean-native` inverts that stack:
+
+1. **You write pure mathematics in Lean 4** (with full access to dependent types, `Mathlib`, and user- or AI-proved algebraic laws such as associativity, monoids, homomorphisms, and `@[csimp]` equivalences).
+2. **Untrusted planners and AI search engines propose schedules and rewrites** (chunking, tree reductions, two-phase prefix scans, task DAGs, cache tiling, GPU grid launches, and e-graph/DAG rewrites) outside the Trusted Computing Base.
+3. **Small, kernel-proved Lean 4 checkers verify equivalence** (`0 sorryAx`, `0 bv_decide`, `0 native_decide`, `0 Lean.trustCompiler` across **2,314 pure-kernel theorems** in [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean)), falling back fail-closed (`CertifiedGate.withFallback`) whenever a candidate is illegal or unprofitable.
+4. **Verified lowering and binary/ISA translation validation** carry semantic guarantees across `LLVMAst` (`1.161x` `@[csimp]` accumulator-fused emitter), `x86-64` / `Arm64` / `Sail RV32IMAC` ELF binaries, `CUDA PTX` (`Lachesis` weak-memory barrier safety), `AMDGPU` (`.hsaco` ELF64 TV), `Binary SPIR-V 1.5` (`.spv` + exact-int tensor tiles), `Apple Metal`, `StableHLO (TPU)`, and freestanding MCUs.
 
 ## Where `lean-native` Fits (`Lake` vs. `turbo-lean` vs. `lean-native`)
 
@@ -35,17 +52,27 @@ Standalone, formally verified optimizing compiler backend for Lean 4 (`v4.36.0`)
    - **Small, provable semantics**: Proving optimizations sound against `LNIR0`'s ~110-LOC big-step `OmniEval` semantics (`+ lnir_wp`) is vastly simpler than proving passes directly on raw LLVM IR.
    - **Optimize once, lower anywhere**: Passes and kernel-checked rewrite certificates optimize `LNIR0` once, then lower to verified `LLVMAst` (`clang` for CPU/DSP targets) or directly to opt-in accelerator and freestanding ASTs.
 
-```text
-Lean 4 source (.lean)
-  └─► [stock `lean`]  Lean.Compiler.LCNF (.impure)
-        └─► [lean-native]  LNIR0  (13-constructor clean-room ANF IR)
-              ├─► Verified default passes (InlineCases, UnboxScalarTuple, PerceusReuse, WordPeephole)
-              ├─► Formal proofs (`OmniEval` ~110 LOC + `lnir_wp` + `CutpointSim` + `RefinesOn.guard_intro`)
-              ├─► Offline `lean-native optimize` (`@[csimp]` + `certs/` + `<1 ms` `FastCheck` + A/B receipts)
-              └─► Target lowering:
-                    ├─► Verified `LLVMAst` + `VeIRValidator` ──► clang ──► standalone CPU binary
-                    │     (bisimulation bridges: `lean-mlir`, Arm64 `LNSym`, RV64 `sail-riscv-lean`)
-                    └─► Opt-in targets: Metal 3.0 / CUDA PTX 8.0 / StableHLO (TPU) / Embedded MCU
+```mermaid
+flowchart TD
+    Src["Lean 4 Mathematics (.lean + user/AI-proved algebraic laws)"]
+    Mono["Elaborated Expr & LCNF (.mono -> PerceusCert -> .impure)"]
+    DF["G10 Semantic Dataflow IR (LeanNative.Dataflow: map/reduce/scan/GEMM/DAG)"]
+    Gate["Kernel Legality Checkers (checkScheduleLegal, CongruenceDag, AiPcc)"]
+    LNIR["LNIR0 Core ANF IR (13 constructors, ~110-LOC OmniEval, 4 static passes)"]
+    Par["Multicore CPU Chunks (standalone pthread/OpenMP receipts; BuildExe wiring in Wave v5)"]
+    LLVM["Verified LLVMAst (ppModuleFast @[csimp] 1.161x + fail-closed parseModule roundtrip)"]
+    ELF["CPU/MCU Binaries + ELF TV (x86-64, Arm64 LNSym, Sail RV32IMAC, MultiIsaCFGTV)"]
+    GPU["@[gpu_kernel] & Accelerators (CUDA PTX + Lachesis, AMDGPU .hsaco TV, SPIR-V .spv, Metal, TPU)"]
+
+    Src --> Mono
+    Src -.->|"Pre-erasure dataflow extraction"| DF
+    DF --> Gate
+    Gate -->|"Legal parallel schedule"| Par
+    Gate -->|"Legal VectorPlan"| GPU
+    Gate -->|"Fail-closed fallback"| LNIR
+    Mono -->|"1-to-1 LCNFIngest"| LNIR
+    LNIR --> Gate
+    LNIR --> LLVM -->|"clang / lld"| ELF
 ```
 
 Key TCB invariants:
@@ -55,15 +82,18 @@ Key TCB invariants:
 
 ## Modular Lake Targets (`lakefile.lean`)
 
-Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`). Only the core CPU compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 6 libraries are opt-in so a default build stays fast and skips proofs or GPU/MCU backends unless explicitly requested (`turbo-lean build LeanNativeMetal`, etc.):
+Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`). Only the core CPU compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 9 libraries are opt-in so a default build stays fast and skips proofs or GPU/MCU backends unless explicitly requested (`turbo-lean build LeanNativeAMDGPU`, etc.):
 
 | Target | Default | Purpose |
 | :--- | :---: | :--- |
-| `LeanNative` & `lean-native` | **Yes** (`@[default_target]`) | Clean CPU compiler core (`LNIR0`, `LCNFIngest`, default passes, `RuntimeAbi`, verified `LLVMLower`, `<1 ms` `FastCheck`, `twins`/`TRUSTED.md` linter, `--backend=lnir\|lake-llvm\|hybrid` linker). |
-| `LeanNativeProofs` | Opt-in | `HeapAndPrim`, ~110-LOC `OmniEval`, `ValTree` observational `RefinesOn` & `RefinesOn.guard_intro`, `lnir_wp`, `LLVMAst` roundtrip & lowering proofs, two-sided mutants, and `#verify_lean_native_axioms`. |
-| `LeanNativeTests` | Opt-in | Executable unit, `FastCheck`, `LLVMLower` roundtrip, 1-to-1 LCNF ingest, `twins`, and line-locked `TRUSTED.md` regression suite. |
+| `LeanNative` & `lean-native` | **Yes** (`@[default_target]`) | Clean CPU compiler core (`LNIR0`, `LCNFIngest`, `LeanNative.Dataflow`, default passes, `CongruenceDag`/`DagLand`, `RuntimeAbi`, verified `LLVMLower` + `ppModuleFast`, `<1 ms` `FastCheck`, `twins`/`TRUSTED.md` linter, `--backend=lnir\|lake-llvm\|hybrid` linker). |
+| `LeanNativeProofs` | Opt-in | `HeapAndPrim`, ~110-LOC `OmniEval`, `PerceusCert`, `Dataflow` schedule/tiling/GPU-bridge proofs, `MultiIsaCFGTV`, `LLVMAst` roundtrip & lowering proofs, two-sided mutants, and `#verify_lean_native_axioms` (2,314 pure-kernel theorems). |
+| `LeanNativeTests` | Opt-in | Executable unit, `FastCheck`, `LLVMLower` roundtrip, 1-to-1 LCNF ingest, `Dataflow` spec-locks, `twins`, and line-locked `TRUSTED.md` regression suite. |
+| `LeanNativeCUDA` | Opt-in | NVIDIA CUDA PTX 8.0 AST, SIMT/CTA-order evaluator, and `Lachesis` weak-memory barrier-safety bridge. |
+| `LeanNativeAMDGPU` | Opt-in | AMD RDNA2 (`gfx1036`) & CDNA3 (`gfx942`) GPUOpen ISA semantics and `.hsaco` ELF64 translation validation. |
+| `LeanNativeSPIRV` | Opt-in | Khronos Binary `SPIR-V 1.5` `.spv` word codec, structured-CFG SIMT evaluator, and validation gates. |
+| `LeanNativeGPU` | Opt-in | Unified `@[gpu_kernel]` portable DSL and exact-integer Hopper/CDNA3 tensor-tile contracts across `CUDA`, `Metal`, `SPIR-V`, and `AMDGPU`. |
 | `LeanNativeMetal` | Opt-in | Apple Metal 3.0 AST, SIMT/memory-model evaluator, and kernel proofs. |
-| `LeanNativeCUDA` | Opt-in | NVIDIA CUDA PTX 8.0 AST, SIMT/CTA-order evaluator, and kernel proofs. |
 | `LeanNativeTPU` | Opt-in | OpenXLA StableHLO tensor IR, evaluator, and algebraic proofs. |
 | `LeanNativeEmbedded` | Opt-in | Freestanding 32-bit MCU target specifications (`thumbv6m`, `thumbv8m.main`, `riscv32imac`). |
 
@@ -109,13 +139,19 @@ turbo-lean build LeanNativeProofs LeanNativeTests
 # (Stock fallback: `LEAN_NUM_THREADS=2 lake build LeanNativeProofs LeanNativeTests`)
 
 # 6. Build opt-in accelerator / embedded targets on demand
-turbo-lean build LeanNativeMetal LeanNativeCUDA LeanNativeTPU LeanNativeEmbedded
+turbo-lean build LeanNativeCUDA LeanNativeAMDGPU LeanNativeSPIRV LeanNativeGPU LeanNativeMetal LeanNativeTPU LeanNativeEmbedded
 
-# 7. Verify C runtime ABI & external ISA/IR bridge synchronization
-python3 scripts/check_runtime_abi_sync.py
-python3 scripts/check_lean_mlir_bridge_sync.py
-python3 scripts/check_lnsym_bridge_sync.py
-python3 scripts/check_sail_riscv_bridge_sync.py
+# 7. Verify C runtime ABI, external ISA/IR bridges, Research Registry, Observatory, and Static Dashboard
+python3 -B scripts/check_runtime_abi_sync.py
+python3 -B scripts/check_lean_mlir_bridge_sync.py
+python3 -B scripts/check_lnsym_bridge_sync.py
+python3 -B scripts/check_sail_riscv_bridge_sync.py
+python3 -B scripts/check_lachesis_bridge_sync.py
+python3 -B scripts/check_amdgpu_isa_sync.py
+python3 -B scripts/check_spirv_grammar_sync.py
+python3 -B registry/validate_registry.py --check-index
+python3 -B observatory/collect_observatory.py --check
+python3 -B site/build_site.py --check
 ```
 
 ## Build telemetry
@@ -229,7 +265,8 @@ multithreaded negative-`m_rc` reference counting fall outside these guarantees.
 - [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) — Reproducible `N >= 11` interleaved A/A + A/B benchmark laboratory methodology.
 - [`docs/OPTIMIZATION_RESEARCH.md`](docs/OPTIMIZATION_RESEARCH.md) — Untrusted optimization discovery, candidate evaluation, and research registry lifecycle.
 - [`docs/AGENT_CONTRIBUTING.md`](docs/AGENT_CONTRIBUTING.md) — Playbook for external contributors and autonomous AI agents.
-- [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md) & [`docs/DECISIONS/`](docs/DECISIONS/) — Three-model independent review policy and Architecture Decision Records. `ADR-0004` records the proposed `G10` verified semantic dataflow, schedule legality gate, and mixed sequential/parallel execution model.
+- [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md) & [`docs/DECISIONS/`](docs/DECISIONS/) — Three-model independent review policy and Architecture Decision Records (`ADR-0004` defines Workstream `G10` verified semantic dataflow, schedule legality, and mixed sequential/parallel execution; Vertical Slices 1 & 2 landed in `#288` and `#289`, with compiler-driver `BuildExe` integration tracked in [`ROADMAP.md`](ROADMAP.md)).
+- [`registry/INDEX.md`](registry/INDEX.md), [`observatory/REPORT.md`](observatory/REPORT.md) & [`site/README.md`](site/README.md) — Machine-validated optimization research registry (43 records), `10 targets x 8 distinctions` verification observatory, and offline zero-database HTML/SVG dashboard.
 - [`TRUSTED.md`](TRUSTED.md) & [`docs/TRUSTED_BASE.md`](docs/TRUSTED_BASE.md) — Line-locked TCB manifest (`0 bv_decide`, checked by `lean-native lint`) and external bridge walkthrough.
 - [`SPEC_CARDS/README.md`](SPEC_CARDS/README.md) — Human Specification Cards indexing epistemic boundaries (`Proved`, `Mutant-refuted`, `Unchecked / TCB`, `Outside scope`).
 
