@@ -35,7 +35,7 @@ python3 observatory/collect_observatory.py               # compact summary
 
 ## Determinism and revision pinning
 
-Output is deterministic for a given working tree and HEAD (sorted JSON keys, no timestamps). `git_revision` pins the observed revision; `--check` accepts a snapshot whose recorded revision is an ancestor of HEAD only when no evidence path outside `observatory/**` changed since that pin, so additive observatory commits keep the committed snapshot checkable while any evidence change forces regeneration.
+Output is deterministic for a given working tree and HEAD (sorted JSON keys, no timestamps). `git_revision` pins the observed revision and `evidence_tree_sha256` pins the SHA-256 over all tracked paths and bytes outside `observatory/**` and `site/**`; `--check` accepts a snapshot whose recorded revision is an ancestor of HEAD (or a pre-squash commit after a GitHub squash-merge) only when no evidence path outside `observatory/**` and `site/**` changed (`evidence_tree_sha256` matches), so additive observatory/site commits and squash-merges keep the committed snapshot checkable while any evidence change forces regeneration.
 
 ## Scope
 

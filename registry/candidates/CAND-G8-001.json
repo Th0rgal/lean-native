@@ -1,0 +1,71 @@
+{
+  "schema": "lean-native.candidate_record.v1",
+  "id": "CAND-G8-001",
+  "name": "DagLand 9-rule i64 algebraic and bitwise extension on HotPoly (LN-G8-01, PR #284)",
+  "status": "rejected_retained",
+  "workload": "WL-NUM-HOTPOLY",
+  "optimizations": [
+    "OPT-DAG-LAND"
+  ],
+  "provenance": {
+    "source_repository": "lfglabs-dev/lean-native",
+    "base_commit": "18d616509df5d5bc86bbbbf94749b6b46a89c412",
+    "pr": "https://github.com/lfglabs-dev/lean-native/pull/284",
+    "evidence": [
+      "benchmarks/results/LN-G8-01_bench_receipt.json",
+      "LeanNative/Transform/CongruenceDag.lean",
+      "LeanNative/Transform/DagLand.lean",
+      "LeanNative/Proofs/Passes/CongruenceDagProofs.lean"
+    ],
+    "kernel": "l_hotStep / hotCone",
+    "target": "HotPolyBenchmark"
+  },
+  "candidate_contract": {
+    "statement": "Nine pure-kernel i64 DagStep rules (band_zero_lhs, sub_self, sub_zero, or_zero, or_idem, mul_one, shl_zero, lshr_zero, add_assoc_const) checked by checkDagStep_sound and landed only through DagLand.landDagModule_refinesOn when benchmarkGate passes.",
+    "proofs": [
+      "LeanNative.Proofs.Passes.DagLandProofs.landDagModule_refinesOn",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.checkDagStep_sound",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.add_assoc_clamp",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.mul_one_clamp",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.shl_zero_bits",
+      "LeanNative.Proofs.Passes.CongruenceDagProofs.lshr_zero_bits"
+    ],
+    "replacement": "DagLand.produce output cone firing the extended 17-rule CongruenceDag producer on l_hotStep",
+    "reference": "default four-pass LNIR0 hotCone without landed DAG rewrite"
+  },
+  "hypothesis_expected_impact": {
+    "statement": "Extending DagLand.produce with 9 zero-SAT i64 algebraic and bitwise rules enables certified sub-cone landing on l_hotStep (`dag_landed_count = 1` vs `0` on main baseline) and simplifies constant-offset and identity expressions.",
+    "confidence_0_1": 0.6,
+    "basis": "Pre-feature DagLand.simplify lacked sub_self, sub_zero, or_zero, or_idem, mul_one, shl_zero, lshr_zero, band_zero_lhs, and add_assoc_const."
+  },
+  "measured_results": {
+    "measured": true,
+    "benchmark_results": [
+      "BENCH-NUM-HOTPOLY-LNG801-001"
+    ],
+    "note": "In PR #284 (merged as e6feb61443199e0270ec257e7d761e482050bf81), the standalone `lean-native optimize` consumer check certified and landed `l_hotStep` (`dag_proposed_count = 1`, `dag_landed_count = 1`, `881` FastCheck samples, matching digest `10211761356198449153`), while on the shared build VM the full `run_bench.py` `N = 11` `optimize-pipeline` sweep measured `ab_gain_permille = 0` (`aa_spread_permille = 29`, `speedup_x1000 = 963`, `gate.passed = false`), causing `Optimize.lean:848` (`gate.passed && benchmarked`) to fail closed and withhold emission on that noisy run. Recorded truthfully as `rejected_retained` on `WL-NUM-HOTPOLY` while retaining the pure-kernel verified rules in `CongruenceDag` and `DagLand`."
+  },
+  "decisions": [
+    {
+      "date": "2026-12-17",
+      "decision": "retain",
+      "reason": "All 9 i64 rewrite rules and mutant refutations are pure-kernel verified (`0 sorry`, `0 bv_decide`) and merged in PR #284 (`e6feb614`), while the shared-VM `run_bench.py` `N = 11` sweep on `WL-NUM-HOTPOLY` failed `benchmarkGate` (`ab_gain_permille = 0`, `aa_spread_permille = 29`) and correctly triggered fail-closed fallback; retained as verified producer capability and honest negative runtime result on `WL-NUM-HOTPOLY`.",
+      "evidence": "BENCH-NUM-HOTPOLY-LNG801-001"
+    }
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "python3 benchmarks/lab/run_bench.py --suite single --workload WL-NUM-HOTPOLY --runs 11",
+      "./.lake/build/bin/lean-native optimize benchmarks/HotPolyBenchmark.lean --out-dir /tmp/opt-consumer --runs 11"
+    ]
+  }
+}

@@ -53,7 +53,7 @@
     {
       "kind": "observatory",
       "path": "observatory/evidence/verification_observatory.json",
-      "sha256": "8b2638a7be55a74883734a1ee0e00886c605b08ff0159b58fd340e676629e3ce"
+      "sha256": "de425e6563d62dece60bc893d4ce19952884c9459e3e1a3506740d192007347d"
     },
     {
       "kind": "registry",
@@ -62,13 +62,33 @@
     },
     {
       "kind": "registry",
+      "path": "registry/benchmark_results/BENCH-COMPILER-PPMODULE-001.json",
+      "sha256": "81da09cbcb9e09f16bd4001c4a1416f2dbbaebbadb5ae47d56c9d3fe33650c58"
+    },
+    {
+      "kind": "registry",
       "path": "registry/benchmark_results/BENCH-HASH-XXH64-001.json",
       "sha256": "a9d0b00b82719f86fa62257d8f3643034f16d9288dc5ad1104605ccebf0ef4dc"
     },
     {
       "kind": "registry",
+      "path": "registry/benchmark_results/BENCH-NUM-HOTPOLY-LNG801-001.json",
+      "sha256": "83d56e5441f80a12bdba9d11a9e69bd7defa955483c43cb14bce2f327248927b"
+    },
+    {
+      "kind": "registry",
       "path": "registry/benchmark_results/BENCH-UI-SDF-001.json",
       "sha256": "e0ee9608ad6a593e4fe2984f0d030300fdb5ebef9e5488ee6b09200183c4a755"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/candidates/CAND-G8-001.json",
+      "sha256": "40e45543115fb53bce585f877bbbe6166b5cc48f8337752c4e1d006300194a71"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/candidates/CAND-G8-002.json",
+      "sha256": "7a70565fb23db251b40ce2ccfc194e0f2809b1daea8a0a811838640aef205c93"
     },
     {
       "kind": "registry",
@@ -93,12 +113,12 @@
     {
       "kind": "registry",
       "path": "registry/coverage/COV-CONTINUITY-V3-LINUX-X86-64.json",
-      "sha256": "a03740c7ed9fa8c7c5e7bfe491b3a91baaf3bac942337644cfea9e4e00ce4cb4"
+      "sha256": "11824be7a7b6a74ab352530768ec355908fb7c03d8c3eeeea188c579bcd9e419"
     },
     {
       "kind": "registry",
       "path": "registry/coverage/COV-G10-SCHEDULE.json",
-      "sha256": "c457145cf7b5505614986467952a4a61d5d6c8a08dd5064133fff5b0dfb5353e"
+      "sha256": "f772d1d056e398b2b45aa5b30a286ad9ea96835432353d61bf41129db915b1ac"
     },
     {
       "kind": "registry",
@@ -113,12 +133,17 @@
     {
       "kind": "registry",
       "path": "registry/optimizations/OPT-DAG-LAND.json",
-      "sha256": "b1e400ecaac480a2bb7aafd6694df6ad93d1a3eea180f46c78aea0d055e33473"
+      "sha256": "bc4a3a0d0c6f53d1633f9d6d3a35fd273d636057b600930b5c8c3d0de0906036"
     },
     {
       "kind": "registry",
       "path": "registry/optimizations/OPT-DATAFLOW-PAR-REDUCE.json",
       "sha256": "379e8190a59493f50fea2619acce7080c09d03851360ba5eeb74dfdb07c45199"
+    },
+    {
+      "kind": "registry",
+      "path": "registry/optimizations/OPT-LLVM-PP-FUSION.json",
+      "sha256": "842a4e7d29e380119cea3efcd639b42d121bcc6b0d6b91a76a6738b8791911f7"
     },
     {
       "kind": "registry",
@@ -198,17 +223,17 @@
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G6-009.json",
-      "sha256": "710fb47db40e3fe03e0ede7e90dba6cf683f750bf98a3df20f47b75443d3e983"
+      "sha256": "bc80293f9c241d492ccc7bddc9554babb0cf36b59499f8078d10a719c2d7b79c"
     },
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G8-001.json",
-      "sha256": "0b13dcd1fa2685f840389c5a3241df0df60697ee98312ac558a93e944731ce17"
+      "sha256": "c8a3d6cb686469dc8d8d8f39d7975d0fd55eb132ac7d546c1dcd1a0db760717f"
     },
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G8-002.json",
-      "sha256": "29f73a300238145d8253aaaa5d7ebd10e7c09d4fe970940afbdf192757eb7436"
+      "sha256": "7b8606c3c41a86e0511535bcb97163e5d02c738938e01e641423b024baf98e8e"
     },
     {
       "kind": "registry",
@@ -218,7 +243,7 @@
     {
       "kind": "registry",
       "path": "registry/workloads/WL-COMPILER-PPMODULE.json",
-      "sha256": "96eb32a46e2b790ff3282e0ee6d22666d36b841a71b7622aead5cdb02c548d7b"
+      "sha256": "d2fc977248a0f842400d624dd4f8cfb3f146b87b94991b6deb71e1af569b5889"
     },
     {
       "kind": "registry",
@@ -265,8 +290,8 @@
     "benchmark_harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
     "benchmark_workloads_file": "benchmarks/lab/workloads.json",
     "continuity_tree_sha256": "2e59abe9f5409c73b86bd4fc1c2bf2ba14df0b272d8cd782e84850ffed0be9db",
-    "measured_revision": "301a2d31c3fd2bbba5ab44619328a2b022936e02",
-    "observatory_git_revision": "301a2d31c3fd2bbba5ab44619328a2b022936e02",
+    "measured_revision": "54210b3b4d001d8f169505abdb30a2eb5da3d973",
+    "observatory_git_revision": "54210b3b4d001d8f169505abdb30a2eb5da3d973",
     "observatory_schema_version": "lean-native.verification_coverage.v1"
   },
   "schema": "lean-native.site_bundle.v1",

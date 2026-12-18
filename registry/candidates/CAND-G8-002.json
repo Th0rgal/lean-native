@@ -1,0 +1,68 @@
+{
+  "schema": "lean-native.candidate_record.v1",
+  "id": "CAND-G8-002",
+  "name": "LLVMAst.PP.ppModule @[csimp] accumulator fusion (LN-G8-02, PR #286)",
+  "status": "promoted",
+  "workload": "WL-COMPILER-PPMODULE",
+  "optimizations": [
+    "OPT-LLVM-PP-FUSION"
+  ],
+  "provenance": {
+    "source_repository": "lfglabs-dev/lean-native",
+    "base_commit": "af72b5dfdbe60779861ac4750a5e81787a48b552",
+    "pr": "https://github.com/lfglabs-dev/lean-native/pull/286",
+    "evidence": [
+      "benchmarks/results/LN-G8-02_bench_receipt.json",
+      "benchmarks/PPModuleBench.lean",
+      "benchmarks/run_pp_fusion_bench.py",
+      "LeanNative/Backend/LLVMAst/PP.lean"
+    ],
+    "kernel": "LeanNative.Backend.LLVMAst.PP.ppModule",
+    "target": "PPModuleBench"
+  },
+  "candidate_contract": {
+    "statement": "LeanNative.Backend.LLVMAst.ppModule_eq_fast : PP.ppModule = ppModuleFast and LeanNative.Backend.LLVMAst.ppModuleFast_roundtrip : WellFormed m -> parseModule (ppModuleFast m) = some m",
+    "proofs": [
+      "LeanNative.Backend.LLVMAst.ppModuleFast_eq",
+      "LeanNative.Backend.LLVMAst.ppModule_eq_fast",
+      "LeanNative.Backend.LLVMAst.ppModuleFast_roundtrip",
+      "LeanNative.Backend.LLVMAst.ppModuleFast_eq_ppModule"
+    ],
+    "replacement": "ppModuleFast (single-pass left-folding String accumulator rewritten at compile time via @[csimp] ppModule_eq_fast)",
+    "reference": "PPModuleBench.ppModuleUnfusedRef (inline String.intercalate reference matching the transparent PP.ppModule specification)"
+  },
+  "hypothesis_expected_impact": {
+    "statement": "Eliminating intermediate List.map and String.intercalate allocations across 5000 functions should reduce peak RSS and cut serialization time by > 10%.",
+    "confidence_0_1": 0.75,
+    "basis": "Observed transient list allocations at instruction, block, parameter, and function granularity in LLVMAst/PP.lean."
+  },
+  "measured_results": {
+    "measured": true,
+    "benchmark_results": [
+      "BENCH-COMPILER-PPMODULE-001"
+    ],
+    "note": "Measured on clean tree af72b5dfdbe60779861ac4750a5e81787a48b552 (squash-merged as 8cf845a427aa9d15c68dede0b07644a40b7a67e6 in PR #286): speedup 1.161x (speedup_x1000 = 1160, ab_gain_permille = 138 vs aa_spread_permille = 1), peak RSS 37832 KiB vs 45124 KiB (-16.2%), compile time 384.962 ms vs 391.209 ms, C codegen verified (opt calls ppModuleFast, ref calls String.intercalate)."
+  },
+  "decisions": [
+    {
+      "date": "2026-12-17",
+      "decision": "promote",
+      "reason": "Pure-kernel @[csimp] ppModule_eq_fast and ppModuleFast_roundtrip proved (0 sorry, 0 bv_decide, synced LeanMLIRBridge mirror), benchmarkGate passed at N = 11 (gain 138 permille vs spread 1 permille, -16.2% peak RSS), and 3-model governance review approved PR #286.",
+      "evidence": "BENCH-COMPILER-PPMODULE-001"
+    }
+  ],
+  "owner_paths": {
+    "allowed": [
+      "registry/**"
+    ],
+    "prohibited": [
+      "benchmarks/**",
+      "LeanNative/**"
+    ]
+  },
+  "reproduction": {
+    "commands": [
+      "python3 benchmarks/run_pp_fusion_bench.py --runs 11 --out benchmarks/results/LN-G8-02_bench_receipt.json"
+    ]
+  }
+}

@@ -74,7 +74,7 @@
       "current_level": "L2",
       "target_level": "L2",
       "blocking_tcb": "kernel",
-      "summary": "Exact `checkedSound` (`L2`) now covers `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, recursive `parTasks` DAGs, `UserMonoid` (including non-commutative `AffineU64`), 2D tiled `matmulTiled_eq_ref`, and `lowerGPUSound`, while irregular divide-and-conquer recurrences, stencil halos, and deferred `checkApproxScheduleLegal` (`ApproxContract`) remain open.",
+      "summary": "Exact `checkedSound` (`L2`) now covers `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, alongside sibling pure-kernel theorems `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64`), 2D tiled `matmulTiled_eq_ref`, and `lowerGPUSound` over `VectorPlan`, while `.gpuGrid` admission inside `checkScheduleLegal`, irregular divide-and-conquer recurrences, stencil halos, and deferred `checkApproxScheduleLegal` (`ApproxContract`) remain open.",
       "closure_criteria": "Extend `LeanNative.Dataflow` when stencil halo dependencies, irregular divide-and-conquer recursion, or explicit opt-in `ApproxContract` (`ErrorRel`) floating-point reductions are introduced."
     },
     {

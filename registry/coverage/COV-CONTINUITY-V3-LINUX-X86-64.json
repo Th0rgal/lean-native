@@ -62,7 +62,7 @@
     {
       "name": "print",
       "level": "L3",
-      "mechanism": "LLVMAst.PP/Parse round-trip (ppModule_roundtrip for WellFormed modules; LLVMLower.lean:985 fail-closed check)",
+      "mechanism": "LLVMAst.PP/Parse round-trip (ppModule_roundtrip for WellFormed modules; LLVMLower.lean:987 fail-closed verifyModuleRoundtrip check)",
       "observed": false,
       "contract_ceiling": "L2"
     },

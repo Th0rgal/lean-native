@@ -171,6 +171,8 @@ jobs:
           fi
           "$CLIENT" --no-daemon --no-telemetry --json cache pull --project-dir . --tag turbo-lean-cache --trust-domain "$TRUST_DOMAIN" \
             || echo "::warning::turbo-lean cache pull skipped (no published cache pack yet or offline)"
+          "$CLIENT" --no-daemon --no-telemetry --json hydrate-traces --project-dir . || true
+          "$CLIENT" --no-daemon --no-telemetry --json seed-oleans --project-dir . || true
           echo "TURBO_LEAN_NO_AUTO_PULL=1" >> "$GITHUB_ENV"
           echo "TURBO_LEAN_HOME=$TURBO_LEAN_HOME" >> "$GITHUB_ENV"
           echo "TL_TRUST_DOMAIN=$TRUST_DOMAIN" >> "$GITHUB_ENV"
@@ -260,7 +262,7 @@ jobs:
           fi
           BUDGET_MB=$(( ENV_MB * 80 / 100 ))
           THREADS=2; EXTRA_ENV=()
-          if [ "$COMMIT_MB" -gt 0 ] && [ "$COMMIT_MB" -lt 3000 ]; then
+          if [ "$COMMIT_MB" -gt 0 ] && [ "$COMMIT_MB" -lt 9000 ]; then
             BUDGET_MB=$(( ENV_MB * 65 / 100 ))
             THREADS=1
             EXTRA_ENV=(TURBO_LEAN_JOBS=1 TURBO_LEAN_LOW_MEMORY=1 TURBO_LEAN_MAX_ZYGOTE_PROCESSES=0 LEAN_STACK_SIZE_KB=16384 MIMALLOC_ARENA_RESERVE=16MiB RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1)
