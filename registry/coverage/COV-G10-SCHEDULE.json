@@ -26,7 +26,7 @@
     {
       "name": "dataflow-schedule",
       "level": "L2",
-      "mechanism": "Vertical Slices 1 and 2: untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:106`) across `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, plus `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64` with `affineReversedMutant_refuted`), `matmulTiled_eq_ref` (`droppedKTile_refuted`), and `lowerGPUSound` over `VectorPlan` (`checkScheduleLegal` now admits `.gpuGrid` for nonempty range maps with an exact partition and a block size from 1 through 1024. This proves schedule legality only. `lowerGPU` independently checks `gridLegal` on the actual VectorPlan length, profitability and artifact agreement: all-input agreement proved for `Metal` via `evalMetalBackend_*_eq_ref` and per-input translation validation via `validateArtifacts` for `CUDA`, `SPIR-V`, and `AMDGPU`) wired through `CertifiedGate.withFallback`",
+      "mechanism": "Kernel theorem `checkedSound` (`ScheduleSoundness.lean:106`) establishes equality of simulated execution with `evalPlan`. Tree reductions use canonical power-of-two splits for range and fused reductions. One worker evaluates its subtree inline. Ordered chunks support fused reductions and two-phase prefix scans. Reduction and scan worker counts must lie in 1..min(maxWorkers, n) and the operator needs monoid evidence. Task pairs check both children. Range maps admit SIMD widths 2..n and exact GPU grids with nonzero length and block size 1..1024. The tree and range-map simulator equalities also hold independently of these admission checks. They do not prove native execution or performance. The separate `lowerGPU` path checks `gridLegal` on the actual VectorPlan length, profitability and artifact agreement. Metal has all-input agreement and CUDA, SPIR-V and AMDGPU use per-input validation via `validateArtifacts`.",
       "observed": true,
       "contract_ceiling": "L2"
     },
@@ -65,7 +65,7 @@
       "current_level": "L2",
       "target_level": "L2",
       "blocking_tcb": "kernel",
-      "summary": "Exact `checkedSound` (`L2`) now covers `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, alongside sibling pure-kernel theorems `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64`), 2D tiled `matmulTiled_eq_ref`, and `lowerGPUSound` over `VectorPlan`, while `.gpuGrid` admission inside `checkScheduleLegal`, irregular divide-and-conquer recurrences, stencil halos, and deferred `checkApproxScheduleLegal` (`ApproxContract`) remain open.",
+      "summary": "The L2 simulator theorem covers canonical tree reductions, contiguous chunks, prefix scans, task pairs and range-map SIMD and GPU schedules. Separate theorems cover ordered user monoids, tiled matrix multiplication and VectorPlan lowering. Stencil halos and approximate legality via ApproxContract remain open.",
       "closure_criteria": "Extend `LeanNative.Dataflow` when stencil halo dependencies, irregular divide-and-conquer recursion, or explicit opt-in `ApproxContract` (`ErrorRel`) floating-point reductions are introduced."
     },
     {
