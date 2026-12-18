@@ -40,13 +40,13 @@
     ],
     "main_theorem": "LeanNative.Dataflow.checkedSound",
     "theorem_file": "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
-    "theorem_line": 66,
+    "theorem_line": 104,
     "axiom_basis": [
       "propext",
       "Classical.choice",
       "Quot.sound"
     ],
-    "notes": "Vertical Slices 1 and 2 (#288 + G10 Slice 2, 29 pure-kernel Dataflow theorems in `AxiomAudit.lean`) prove `LeanNative.Dataflow.checkedSound` (`ScheduleSoundness.lean:66`: `execute p facts (checked p facts s) = evalPlan p`) across `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, plus `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64`), `matmulTiled_eq_ref`, and `lowerGPUSound` over `VectorPlan` (separate from `checkScheduleLegal`, which still rejects `.gpuGrid`: proving all-input semantic agreement for `Metal` via `evalMetalBackend_*_eq_ref` and per-input translation validation via `validateArtifacts` for `CUDA`, `SPIR-V`, and `AMDGPU`). Full `ExprDenote` or `OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool integration (`TASK-G10-003`), and SIMD schedule lowering (`TASK-G10-004`) remain in development."
+    "notes": "Vertical Slices 1 and 2 (#288 + G10 Slice 2, 29 pure-kernel Dataflow theorems in `AxiomAudit.lean`) prove `LeanNative.Dataflow.checkedSound` (`ScheduleSoundness.lean:104`: `execute p facts (checked p facts s) = evalPlan p`) across `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, plus `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64`), `matmulTiled_eq_ref`, and `lowerGPUSound` over `VectorPlan` (separate from `checkScheduleLegal`, which still rejects `.gpuGrid`: proving all-input semantic agreement for `Metal` via `evalMetalBackend_*_eq_ref` and per-input translation validation via `validateArtifacts` for `CUDA`, `SPIR-V`, and `AMDGPU`). Full `ExprDenote` or `OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool integration (`TASK-G10-003`), and SIMD schedule lowering (`TASK-G10-004`) remain in development."
   },
   "verification_level": {
     "pass_soundness": "checker_sound",

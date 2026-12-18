@@ -26,7 +26,7 @@
     {
       "name": "dataflow-schedule",
       "level": "L2",
-      "mechanism": "Vertical Slices 1 and 2: untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:66`) across `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, plus `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64` with `affineReversedMutant_refuted`), `matmulTiled_eq_ref` (`droppedKTile_refuted`), and `lowerGPUSound` over `VectorPlan` (separate from `checkScheduleLegal`, which still rejects `.gpuGrid`: all-input agreement proved for `Metal` via `evalMetalBackend_*_eq_ref` and per-input translation validation via `validateArtifacts` for `CUDA`, `SPIR-V`, and `AMDGPU`) wired through `CertifiedGate.withFallback`",
+      "mechanism": "Vertical Slices 1 and 2: untrusted `Schedule` + `HardwareProfile` checked by kernel-proved exact `checkScheduleLegal` -> `checkedSound` (`ScheduleSoundness.lean:104`) across `parChunked`, balanced `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, plus `chunkedUserSound` and `treeUserSound` over `UserMonoid` (including non-commutative `AffineU64` with `affineReversedMutant_refuted`), `matmulTiled_eq_ref` (`droppedKTile_refuted`), and `lowerGPUSound` over `VectorPlan` (separate from `checkScheduleLegal`, which still rejects `.gpuGrid`: all-input agreement proved for `Metal` via `evalMetalBackend_*_eq_ref` and per-input translation validation via `validateArtifacts` for `CUDA`, `SPIR-V`, and `AMDGPU`) wired through `CertifiedGate.withFallback`",
       "observed": true,
       "contract_ceiling": "L2"
     },
