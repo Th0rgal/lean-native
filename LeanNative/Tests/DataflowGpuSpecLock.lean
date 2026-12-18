@@ -87,6 +87,32 @@ private def diff := DataflowPlan.fusedMapReduce 512 0 .index .u64Sub
 #guard targets.all fun t => (synthesizeGpu (.rangeMap 256 .index) hw t) == {}
 #guard targets.all fun t => (synthesizeGpu iota {hw with gpuCores := 0} t) == {}
 
+/-! ## The proposer only proposes admitted choices; CUDA gets one block -/
+
+private def plans : List DataflowPlan :=
+  [iota, sum, .rangeMap 257 .index, .rangeMap 1000 .index, .rangeMap 1024 .index,
+    .rangeMap 1025 .index, .rangeMap 2048 .index, .rangeMap 3000 .index,
+    .rangeMap (2 ^ 30) .index, .rangeMap (2 ^ 30 + 1024) .index,
+    .fusedMapReduce 1024 0 .index .u64Add]
+
+/- Every proposed choice passes the gate and emits an artifact of the proposed target. -/
+#guard plans.all fun p => targets.all fun t =>
+  match (proposeGpuSchedule p hw t).gpu with
+  | some c => gpuChecked p {} hw (proposeGpuSchedule p hw t) == proposeGpuSchedule p hw t &&
+      ((emitGpu p {} hw (proposeGpuSchedule p hw t)).map (·.artifact.target)) == some t &&
+      (c.target != .cuda ||
+        (emitGpu p {} hw (proposeGpuSchedule p hw t)).any (·.launch.gridDim == 1))
+  | none => true
+#guard [512, 1000, 1024].all fun n =>
+  synthesizeGpu (.rangeMap n .index) hw .cuda == ⟨.seq, some ⟨.cuda, n.toNat⟩⟩ &&
+    (emitGpu (.rangeMap n .index) {} hw (synthesizeGpu (.rangeMap n .index) hw .cuda)).any
+      fun e => e.launch.gridDim == 1 && e.launch.blockDim == n.toNat
+/- Longer CUDA vectors are not proposed at all; the other targets keep a 1024 wide grid. -/
+#guard [1025, 2048, 3000].all fun n => (proposeGpuSchedule (.rangeMap n .index) hw .cuda).gpu.isNone
+#guard [GpuTarget.spirv, .amdgpu, .metal].all fun t =>
+  synthesizeGpu (.rangeMap 2048 .index) hw t == ⟨.seq, some ⟨t, 1024⟩⟩
+#guard targets.all fun t => (proposeGpuSchedule (.rangeMap (2 ^ 30 + 1024) .index) hw t).gpu.isNone
+
 /-! ## Plans without an automatic lowering stay on the host -/
 
 #guard targets.all fun t => rejected (.rangeMap 512 .square) {} hw (sched t)
@@ -126,7 +152,13 @@ private def cudaMutants (k : GPUKernelDecl) : List GpuArtifact := [
     (lowerToCUDA k).body.drop ((lowerToCUDA k).body.length - 2) },
   .cuda { lowerToCUDA k with body := (lowerToCUDA k).body.map fun
     | .instr _ (.stGlobal ty a v) => .instr (some ⟨"%p", false⟩) (.stGlobal ty a v)
-    | s => s }]
+    | s => s },
+  .cuda { lowerToCUDA k with name := "other" },
+  .cuda { lowerToCUDA k with regDecls := (lowerToCUDA k).regDecls.map fun d =>
+    if d.prefixName == "%r" then { d with ty := .u64 } else d },
+  .cuda { lowerToCUDA k with regDecls := (lowerToCUDA k).regDecls.filter (·.prefixName != "%ro") },
+  .cuda { lowerToCUDA k with localBytes := 4 },
+  .cuda { lowerToCUDA k with params := (lowerToCUDA k).params.reverse }]
 
 #guard [vecAddKernel, axpyKernel].all fun k => (cudaMutants k).all (!ok k ·)
 #guard !ok vecAddKernel (.cuda cudaSubMutantKernel)
@@ -146,6 +178,14 @@ open LeanNative.Metal
 private def metalMut (k : GPUKernelDecl) (f : MSLStmt → MSLStmt) : GpuArtifact :=
   .metal { lowerToMetal k with body := (lowerToMetal k).body.map f }
 
+/-- Rebinds buffer parameters to other host slots, leaving the body untouched. -/
+private def metalSlots (k : GPUKernelDecl) (slot : String → Option Nat) : GpuArtifact :=
+  let rebind (p : MSLParamDecl) : MSLParamDecl :=
+    match slot p.name with
+    | some s => { p with attr := some (.buffer s) }
+    | none => p
+  .metal { lowerToMetal k with params := (lowerToMetal k).params.map rebind }
+
 private def metalMutants (k : GPUKernelDecl) : List GpuArtifact := [
   metalMut k fun | .varDecl ty "vb" _ => .varDecl ty "vb" (.index "a" (.var "idx")) | s => s,
   metalMut k fun | .varDecl ty "vb" _ => .varDecl ty "vb" (.index "out" (.var "idx")) | s => s,
@@ -161,10 +201,26 @@ private def metalMutants (k : GPUKernelDecl) : List GpuArtifact := [
   .metal { lowerToMetal k with params := (lowerToMetal k).params.map fun p =>
     if p.name == "b" then { p with name := "a" } else p },
   .metal { lowerToMetal k with params := (lowerToMetal k).params.map fun p =>
-    if p.name == "idx" then { p with attr := some (.buffer 4) } else p }]
+    if p.name == "idx" then { p with attr := some (.buffer 4) } else p },
+  metalSlots k fun | "a" => some 1 | "b" => some 0 | _ => none,
+  metalSlots k fun | "b" => some 2 | "out" => some 1 | _ => none,
+  metalSlots k fun | "a" => some 2 | "out" => some 0 | _ => none,
+  metalSlots k fun | "out" => some 3 | _ => none,
+  metalSlots k fun | "a" => some 1 | _ => none,
+  .metal { lowerToMetal k with name := "other" },
+  .metal { lowerToMetal k with params := (lowerToMetal k).params.map fun p =>
+    if p.name == "a" then { p with ty := .pointer .constant false .int } else p },
+  .metal { lowerToMetal k with params := (lowerToMetal k).params.map fun p =>
+    if p.name == "idx" then { p with attr := some .threadPositionInThreadgroup } else p }]
 
 #guard [vecAddKernel, axpyKernel].all fun k => (metalMutants k).all (!ok k ·)
 #guard !ok vecAddKernel (.metal metalSubMutantKernel)
+/- A slot swap is rejected by the summary itself, not only by the exact template comparison. -/
+#guard [vecAddKernel, axpyKernel].all fun k =>
+  [metalSlots k (fun | "a" => some 1 | "b" => some 0 | _ => none),
+   metalSlots k (fun | "b" => some 2 | "out" => some 1 | _ => none)].all fun
+    | .metal m => (summarizeMetal k m).isNone
+    | _ => false
 
 end Metal
 
@@ -173,6 +229,12 @@ open LeanNative.SPIRV
 
 private def spirvMut (k : GPUKernelDecl) (f : SPIRVInstr → SPIRVInstr) : GpuArtifact :=
   .spirv (encodeSPV { lowerToSPIRV k 3 with instrs := (lowerToSPIRV k 3).instrs.map f })
+
+private def spirvWords (k : GPUKernelDecl) (f : List SPIRVInstr → List SPIRVInstr) : Array UInt32 :=
+  encodeSPV { lowerToSPIRV k 3 with instrs := f (lowerToSPIRV k 3).instrs }
+
+private def spirvEdit (k : GPUKernelDecl) (f : List SPIRVInstr → List SPIRVInstr) : GpuArtifact :=
+  .spirv (spirvWords k f)
 
 private def spirvMutants (k : GPUKernelDecl) : List GpuArtifact := [
   spirvMut k fun i => if i.op == .opAccessChain && i.words == [2, 15, 8, 11]
@@ -189,9 +251,42 @@ private def spirvMutants (k : GPUKernelDecl) : List GpuArtifact := [
     then { i with words := [2, 8, 1] } else i,
   .spirv (lowerToSPVWords k 3).pop,
   .spirv ((lowerToSPVWords k 3).set! 0 0),
-  .spirv #[]]
+  .spirv #[],
+  spirvEdit k (·.filter (· != instrVariable 3 10 .input)),
+  spirvEdit k (·.map fun i => if i == instrVariable 3 10 .input then instrVariable 3 10 .private_ else i),
+  spirvEdit k (·.map fun i => if i == instrTypeInt 1 32 true then instrTypeInt 1 16 true else i),
+  spirvEdit k (·.map fun i => if i == instrTypeInt 1 32 true then instrTypeInt 1 32 false else i),
+  spirvEdit k (·.map fun i =>
+    if i == instrTypePointer 2 .storageBuffer 1 then instrTypePointer 2 .function 1 else i),
+  spirvEdit k (·.map fun i =>
+    if i == instrTypePointer 3 .input 1 then instrTypePointer 3 .private_ 1 else i),
+  spirvEdit k (·.map fun i => if i == instrVariable 2 9 .storageBuffer then instrVariable 3 9 .storageBuffer else i),
+  spirvEdit k (·.map fun i => if i == instrVariable 2 7 .storageBuffer then instrVariable 2 7 .private_ else i),
+  spirvEdit k (·.map fun i =>
+    if i == instrExecutionMode 6 (.localSize 1 1 1) then instrExecutionMode 6 (.localSize 2 1 1) else i),
+  spirvEdit k (·.map fun i =>
+    if i == instrEntryPoint .glCompute 6 k.name [7, 8, 9, 10] then instrEntryPoint .glCompute 6 k.name [7, 9]
+    else i),
+  spirvEdit k (·.map fun i =>
+    if i == instrEntryPoint .glCompute 6 k.name [7, 8, 9, 10] then instrEntryPoint .glCompute 6 "other" [7, 8, 9, 10]
+    else i),
+  spirvEdit k (· ++ [instrVariable 2 30 .storageBuffer]),
+  .spirv (encodeSPV { lowerToSPIRV k 3 with header := { (lowerToSPIRV k 3).header with bound := 65 } }),
+  .spirv ((lowerToSPVWords k 3).push 0)]
+
 
 #guard [vecAddKernel, axpyKernel].all fun k => (spirvMutants k).all (!ok k ·)
+/- The undeclared invocation index, a narrowed integer type and a wider workgroup are rejected
+by the certifying summary too. -/
+#guard [vecAddKernel, axpyKernel].all fun k =>
+  (summarizeSpirv 3 (spirvWords k (·.filter (· != instrVariable 3 10 .input)))).isNone
+#guard [vecAddKernel, axpyKernel].all fun k =>
+  (summarizeSpirv 3 (spirvWords k (·.map fun i =>
+    if i == instrTypeInt 1 32 true then instrTypeInt 1 16 true else i))).isNone
+#guard [vecAddKernel, axpyKernel].all fun k =>
+  (summarizeSpirv 3 (spirvWords k (·.map fun i =>
+    if i == instrExecutionMode 6 (.localSize 1 1 1) then instrExecutionMode 6 (.localSize 2 1 1)
+    else i))).isNone
 #guard !ok vecAddKernel (.spirv (encodeSPV spirvSubMutantModule))
 /- The module constant must be the plan's `alpha`. -/
 #guard validateKernel axpyKernel (-3) (.spirv (lowerToSPVWords axpyKernel (-3)))
@@ -227,7 +322,11 @@ private def amdgpuMutants (k : GPUKernelDecl) : List GpuArtifact := [
   .amdgpu { lowerToAMDGPU k with blocks := (lowerToAMDGPU k).blocks.map fun b =>
     { b with body := b.body.dropLast } },
   .amdgpu { lowerToAMDGPU k with params := (lowerToAMDGPU k).params.map fun p =>
-    if p.name == "b" then { p with name := "a" } else p }]
+    if p.name == "b" then { p with name := "a" } else p },
+  .amdgpu { lowerToAMDGPU k with cc := .fastcc },
+  .amdgpu { lowerToAMDGPU k with retExtAttr := some .zeroext },
+  .amdgpu { lowerToAMDGPU k with blocks := (lowerToAMDGPU k).blocks.map fun b =>
+    { b with label := "other" } }]
 
 #guard [vecAddKernel, axpyKernel].all fun k => (amdgpuMutants k).all (!ok k ·)
 
@@ -245,6 +344,43 @@ private def vec (n : Nat) (op : KernelOp := .vecAdd) : VectorPlan := ⟨op, n, I
 #guard [GpuTarget.spirv, .amdgpu, .metal].all fun t => admitGpu (vec (2 ^ 30) .axpy) hw ⟨t, 1024⟩
 #guard admitGpu (vec 1024 .axpy) hw ⟨.cuda, 1024⟩
 #guard !admitGpu (vec (2 ^ 30 + 1024) .axpy) hw ⟨.spirv, 1024⟩
+
+/- Oversized artifacts are rejected after one pass; a quadratic check would not finish here. -/
+#guard !ok vecAddKernel (.spirv ((lowerToSPVWords vecAddKernel 3) ++ Array.replicate (2 ^ 20) 0))
+#guard !ok vecAddKernel (.spirv (Array.replicate (2 ^ 20) 0 ++ (lowerToSPVWords vecAddKernel 3)))
+#guard !ok vecAddKernel (.cuda { lowerToCUDA vecAddKernel with
+  body := (lowerToCUDA vecAddKernel).body ++ List.replicate (2 ^ 16) (.instr none .ret) })
+
+/-! ## Validation never decodes SPIR-V
+
+The declarations reachable from the gate, restricted to `LeanNative`, do not include the
+decoder or the module checker. The SPIR-V summary that uses them runs only in proofs. -/
+
+open Lean in
+private partial def reach (env : Environment) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | n :: rest =>
+    if seen.contains n || !(`LeanNative).isPrefixOf n then reach env rest seen
+    else
+      let used := match env.find? n with
+        | some ci => ci.type.getUsedConstants.toList ++
+            (ci.value?.map (·.getUsedConstants.toList)).getD []
+        | none => []
+      reach env (used ++ rest) (seen.insert n)
+
+open Lean in
+run_cmd do
+  let env ← getEnv
+  let r := reach env [``validateKernel, ``admitGpu, ``checkGpuScheduleLegal, ``gpuChecked,
+    ``gpuCheckedAdmitted, ``emitGpu, ``synthesizeGpu] {}
+  unless r.contains ``emitArtifact && r.contains ``summarizeCuda do
+    throwError "reachability walk is broken"
+  for bad in [``LeanNative.SPIRV.decodeSPV, ``LeanNative.SPIRV.checkSPIRVModule, ``summarizeSpirv,
+      ``launchRef, ``validateArtifacts] do
+    if r.contains bad then throwError "the gate reaches {bad}"
+  unless (reach env [``summarizeSpirv] {}).contains ``LeanNative.SPIRV.decodeSPV do
+    throwError "summarizeSpirv no longer decodes; update this audit"
 
 /-! ## The production benchmark gate is the external admission -/
 
@@ -330,7 +466,9 @@ run_cmd do
       ``gpuCheckedSound, ``emitGpuRejected, ``emitGpuSound, ``unprofitableRejected,
       ``illegalHostRejected, ``illegalGridRejected, ``noEvidenceRejected, ``unadmittedUnchanged,
       ``cudaSubMutantRejected, ``metalSubMutantRejected, ``spirvSubMutantRejected,
-      ``amdgpuBadEntryMutantRejected, ``gridWellFormed, ``lowerGPUSound] do
+      ``amdgpuBadEntryMutantRejected, ``gridWellFormed, ``lowerGPUSound, ``templateCertified,
+      ``validateKernelSound, ``depStageGpu, ``emitGpuMapStage, ``emitGpuCudaSingleBlock,
+      ``proposeGpuAdmitted] do
     let axs ← collectAxioms thm
     unless axs.all allowed.contains do
       throwError "{thm} depends on {axs}"

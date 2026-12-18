@@ -7,12 +7,16 @@ An untrusted `GpuSchedule` pairs a host `Schedule` with an optional GPU target. 
 only when `checkScheduleLegal` accepts the host schedule and the automatically lowered kernel
 passes `validateKernel` on the selected target, all behind `CertifiedGate.withFallback`.
 
-`validateKernel` replaces the per-input `validateArtifacts` simulation on the new path. Each
-backend artifact (`lowerToCUDA`, `lowerToSPVWords`, `lowerToAMDGPU`, `lowerToMetal`) is
-summarized by one symbolic pass over its AST or word stream into the per-element dependency
-expression `KExpr`, which must equal the dependency expression of the dataflow kernel. The pass
-never sees a `LaunchDesc`, a buffer or a length, and every step consults an environment of at
-most `maxSymBindings` entries, so its cost is linear in the artifact size.
+`validateKernel` replaces the per-input `validateArtifacts` simulation on the new path. The
+artifact must equal, word for word or node for node, the canonical production artifact of its
+target (`lowerToCUDA`, `lowerToSPVWords`, `lowerToAMDGPU`, `lowerToMetal`), generated from the
+kernel and `alpha` alone. That template is certified by a symbolic pass over its AST or word
+stream into the per-element dependency expression `KExpr`, which equals the dependency
+expression of the dataflow kernel. The CUDA, Metal and AMDGPU summaries also run at validation
+time; the SPIR-V summary decodes the module and runs only in the certification theorems, so
+validation never calls `decodeSPV` or `checkSPIRVModule`. No check sees a `LaunchDesc`, a buffer
+or a length, and every summary step consults an environment of at most `maxSymBindings`
+entries, so the cost is linear in the artifact size.
 
 Host and device buffer management, H2D and D2H transfers, launch marshaling, driver calls,
 device synchronization and physical execution are outside this module.
@@ -73,6 +77,7 @@ inductive SymVal where
   | index
   | byteOff
   | entry
+  | builtin
   | base (buf : KBuf)
   | elem (buf : KBuf)
   | val (e : KExpr)
@@ -184,18 +189,24 @@ def cudaRun (k : GPUKernelDecl) (params : List CUDA.PTXParamDecl) :
 
 /-- `%tid.x` is block local, so the summary indexes by the thread position in its block. -/
 def summarizeCuda (k : GPUKernelDecl) (art : CUDA.PTXKernel) : Option KExpr :=
-  if art.params.length ≤ maxSymBindings && art.sharedDecls.isEmpty then
+  if art.name == k.name && art.params.length ≤ maxSymBindings && art.sharedDecls.isEmpty then
     cudaRun k art.params art.body {}
   else none
 
 /-! ### Metal MSL -/
 
+/-- Host buffer slot of each buffer in the `lowerToMetal` binding convention. -/
+def KBuf.metalSlot : KBuf → Nat
+  | .a => 0
+  | .b => 1
+  | .out => 2
+
 def metalParam (k : GPUKernelDecl) (st : SymState String) (p : Metal.MSLParamDecl) :
     Option (SymState String) :=
   match p.ty, p.attr with
-  | .pointer .device false .int, some (.buffer _) =>
+  | .pointer .device false .int, some (.buffer s) =>
     match kernelBuf k p.name with
-    | some buf => st.bindFresh p.name (.base buf)
+    | some buf => if s == buf.metalSlot then st.bindFresh p.name (.base buf) else none
     | none => none
   | .uint, some .threadPositionInGrid => st.bindFresh p.name .index
   | .int, some (.buffer 3) => st.bindFresh p.name (.val .alpha)
@@ -229,7 +240,7 @@ def metalStep (st : SymState String) : Metal.MSLStmt → Option (SymState String
   | _ => none
 
 def summarizeMetal (k : GPUKernelDecl) (art : Metal.MSLKernelDecl) : Option KExpr :=
-  if art.sharedDecls.isEmpty then
+  if art.name == k.name && art.sharedDecls.isEmpty then
     match runSteps (metalParam k) art.params {} with
     | some st =>
       match runSteps metalStep art.body st with
@@ -246,19 +257,24 @@ def spirvBuf (id : UInt32) : Option KBuf :=
 
 def spirvGlobalStep (st : SymState UInt32) (i : SPIRV.SPIRVInstr) : Option (SymState UInt32) :=
   match i.op, i.words with
-  | .opCapability, _ | .opMemoryModel, _ | .opExecutionMode, _ | .opTypeVoid, _ | .opTypeInt, _
-  | .opTypePointer, _ | .opTypeFunction, _ => some st
+  | .opCapability, _ | .opMemoryModel, _ | .opTypeVoid, _ | .opTypePointer, _
+  | .opTypeFunction, _ => some st
+  | .opExecutionMode, [fn, m, 1, 1, 1] =>
+    if m == (SPIRV.ExecutionMode.localSize 1 1 1).code && st.get fn == some .entry then some st
+    else none
+  | .opTypeInt, [_, 32, 1] => some st
   | .opEntryPoint, _ :: fn :: _ => st.bindFresh fn .entry
   | .opDecorate, [t, d, b] =>
     if d == (SPIRV.Decoration.builtIn .globalInvocationId).code &&
-        b == SPIRV.BuiltIn.globalInvocationId.code then st.bindFresh t .index else none
+        b == SPIRV.BuiltIn.globalInvocationId.code then st.bindFresh t .builtin else none
   | .opVariable, [_, id, sc] =>
     if sc == SPIRV.StorageClass.storageBuffer.code then
       match spirvBuf id with
       | some buf => st.bindFresh id (.base buf)
       | none => none
     else if sc == SPIRV.StorageClass.input.code then
-      if st.get id == some .index then some st else none
+      -- The decorated id becomes the invocation index only once it is declared `Input`.
+      if st.get id == some .builtin then st.bind id .index else none
     else none
   | .opConstant, [_, id, v] =>
     if st.const.isNone then (st.bindFresh id (.val .alpha)).map ({ · with const := some v })
@@ -357,6 +373,8 @@ def GpuArtifact.target : GpuArtifact → GpuTarget
   | .amdgpu _ => .amdgpu
   | .metal _ => .metal
 
+deriving instance DecidableEq for GpuArtifact
+
 /-- Number of statements, instructions or words the validator traverses. -/
 def GpuArtifact.astSize : GpuArtifact → Nat
   | .cuda kernel => kernel.params.length + kernel.body.length
@@ -378,10 +396,19 @@ def summarizeArtifact (k : GPUKernelDecl) (alpha : Int) : GpuArtifact → Option
   | .amdgpu fn => summarizeAmdgpu k fn
   | .metal kernel => summarizeMetal k kernel
 
-/-- Input-independent agreement test: the artifact's memory accesses and arithmetic must equal
-the dataflow dependency graph of the kernel. -/
+/-- The summary that runs at validation time. SPIR-V words are compared exactly with the
+certified template instead, so no decoding happens here. -/
+def summaryChecked (k : GPUKernelDecl) : GpuArtifact → Bool
+  | .cuda kernel => summarizeCuda k kernel == some (kernelDeps k.op)
+  | .spirv _ => true
+  | .amdgpu fn => summarizeAmdgpu k fn == some (kernelDeps k.op)
+  | .metal kernel => summarizeMetal k kernel == some (kernelDeps k.op)
+
+/-- Input-independent agreement test: the artifact must be the canonical production artifact of
+its target, whose memory accesses and arithmetic equal the dataflow dependency graph of the
+kernel. Both checks are linear in the artifact size. -/
 def validateKernel (k : GPUKernelDecl) (alpha : Int) (art : GpuArtifact) : Bool :=
-  summarizeArtifact k alpha art == some (kernelDeps k.op)
+  art == emitArtifact art.target k alpha && summaryChecked k art
 
 /-! ## The schedule gate -/
 
@@ -460,11 +487,19 @@ def emitGpu (p : DataflowPlan) (facts : AlgebraicFacts) (h : HardwareProfile) (s
   | some c, some v => some ⟨c, v.kernel, v.launch c.block, emitArtifact c.target v.kernel v.alpha⟩
   | _, _ => none
 
+/-- CUDA indexes by `%tid.x`, so its only block is the whole vector. -/
+def gpuBlock (t : GpuTarget) (n : Nat) : Nat :=
+  if t.blockLocalIndex then n else Nat.gcd n 1024
+
+/-- Only a choice that `admitGpu` accepts is proposed. A CUDA vector longer than one block of
+`1024` threads stays on the host. -/
+def gpuProposable (t : GpuTarget) (h : HardwareProfile) (n : Nat) : Bool :=
+  gpuProfitable h n && n ≤ 2 ^ 30 && (!t.blockLocalIndex || n ≤ 1024)
+
 def proposeGpuSchedule (p : DataflowPlan) (h : HardwareProfile) (t : GpuTarget) : GpuSchedule :=
   match autoVector p with
   | some v =>
-    if gpuProfitable h v.n then
-      ⟨proposeSchedule p h, some ⟨t, if t.blockLocalIndex then v.n else Nat.gcd v.n 1024⟩⟩
+    if gpuProposable t h v.n then ⟨proposeSchedule p h, some ⟨t, gpuBlock t v.n⟩⟩
     else ⟨proposeSchedule p h, none⟩
   | none => ⟨proposeSchedule p h, none⟩
 
