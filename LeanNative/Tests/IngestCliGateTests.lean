@@ -61,6 +61,14 @@ live `SipRound.lean` ingest:
    rejected and a dependency-symbol mutant changes nothing, in the library and through
    `ingest-check` / `backend-plan --from-olean` child dispatch; with the dependency as the target its
    own symbols validate (control).
+11. `.olean` freshness is checked on the path Lean resolves: with two real `LEAN_PATH` roots that
+   both hold the `--from-olean` module (three distinguishable declarations: first root, second root,
+   source), a stale first root is never consumed because the second root is fresh (the source is
+   validated instead and only its own mutant is rejected); a first root holding only the package
+   directory or a non-`.olean` file does not fall through to the second root either, and without a
+   source `ingest-check` exits non-zero on the missing input; a fresh first root is consumed with or
+   without the source (positive control), and the second root is consumed once the first has no
+   package directory (control), all through `ingest-check` child exit statuses.
 
 Scope: the validator is enforced on every ingesting arm of the `lean-native` executable
 (`LeanNative.Driver.Main.runMain`: `build-exe`, `emit-llvm`, `backend-plan`, `census`, `ingest-check`,
@@ -800,6 +808,178 @@ run_cmd do
   let planned := planList "proved_decls" ++ planList "compiled_decls" ++ planList "fallback_decls"
   unless cliPlan.exitCode == 0 && (planList "proved_decls").any tgtSyms.contains && !planned.any isDep do
     throwError s!"(f) backend-plan --from-olean Tgt must plan Tgt symbols and no Dep symbol: {describe cliPlan}"
+
+-- 11. Freshness on the resolved path: `Lean.importModules` takes `<Mod>.olean` from the first search
+--     path entry that holds the module's root package (a `<Pkg>` directory or `<Pkg>.olean`), whether
+--     or not the module file exists there, so `findFreshOlean?` must judge that file and no other. Two
+--     real `LEAN_PATH` roots, in a private `IO.FS.createTempDir`, both hold `<Pkg>.M`; the first root
+--     defines `alpha`, the second `gamma` and the source `beta`, so each run shows which copy was
+--     validated. Every run is a child `ingest-check` (the `lean --run` stub of 6b) or a child probe
+--     printing `findFreshOlean?`, and its exit status is asserted. File times are read back and
+--     asserted, never assumed.
+--     (a) first root stale, second fresh, source present: no fresh `.olean`; the source is validated
+--         (`l_beta`), its mutant exits non-zero, the `l_alpha` and `l_gamma` mutants change nothing;
+--     (b) first root holds only the package directory: still no fall-through to the second root; the
+--         source is validated, and without a source the run exits non-zero on the missing input;
+--     (c) first root holds a newer file without the `olean` magic: same as (b);
+--     (d) positive control: first root fresh; it is the reported path and is validated (`l_alpha`)
+--         with and without the source, its mutant exits non-zero, the other two change nothing;
+--     (e) control: first root without the package directory; Lean resolves the second root, which is
+--         reported and validated (`l_gamma`), so the second root's `.olean` was valid throughout.
+run_cmd do
+  let nonce ← IO.monoNanosNow
+  let pkg := s!"LeanNativeFreshFixture{nonce}"
+  let modName := Name.mkStr (Name.mkStr .anonymous pkg) "M"
+  let dir ← IO.FS.createTempDir
+  let olean1 := dir / "root1" / pkg / "M.olean"
+  let olean2 := dir / "root2" / pkg / "M.olean"
+  let src := dir / "src" / pkg / "M.lean"
+  let runs ← (do
+    let lean := ((← resolveLeanSysroot) / "bin" / "lean").toString
+    let stub := dir / "CliFresh.lean"
+    let probe := dir / "ProbeFresh.lean"
+    let childTmp := dir / "tmp"
+    let sep := System.SearchPath.separator
+    let leanPath := s!"{dir / "root1"}{sep}{dir / "root2"}{sep}{(← IO.getEnv "LEAN_PATH").getD ""}"
+    let child (args : Array String) (sym? : Option String) : IO IO.Process.Output :=
+      IO.Process.output { cmd := lean, args := args,
+                          env := #[("LEAN_NATIVE_INGEST_MUTANT", sym?), ("LEAN_PATH", some leanPath),
+                                   ("LEAN_NATIVE_USE_PREBUILT_OLEAN", none), ("TMPDIR", some childTmp.toString)] }
+    let withSrc := #["--run", stub.toString, "ingest-check", src.toString, "--from-olean", modName.toString]
+    let noSrc := #["--run", stub.toString, "ingest-check", "--from-olean", modName.toString]
+    let probeArgs (srcArg : String) := #["--run", probe.toString, modName.toString, srcArg]
+    let defOf (name : String) := s!"@[noinline] def {name} (a b : UInt64) : UInt64 := a * 3 + b\n"
+    let compile (name : String) (out : System.FilePath) : IO Unit := do
+      let inp := dir / name / pkg / "M.lean"
+      IO.FS.createDirAll (dir / name / pkg)
+      if let some d := out.parent then IO.FS.createDirAll d
+      IO.FS.writeFile inp (defOf name)
+      let o ← IO.Process.output { cmd := lean, args := #[s!"--root={dir / name}", "-o", out.toString, inp.toString] }
+      if o.exitCode != 0 then throw <| IO.userError s!"lean -o {inp} failed: {o.stderr}{o.stdout}"
+    let mtime (f : System.FilePath) : IO IO.FS.SystemTime := (·.modified) <$> f.metadata
+    let newer (a b : IO.FS.SystemTime) : Bool := a.sec > b.sec || (a.sec == b.sec && a.nsec > b.nsec)
+    -- Rewrite `f` until its modification time is strictly later than `ref`'s (bounded wait).
+    let writeNewer (f ref : System.FilePath) (content : String) : IO Unit := do
+      for _ in [0:200] do
+        IO.FS.writeFile f content
+        if newer (← mtime f) (← mtime ref) then return
+        IO.sleep 20
+      throw <| IO.userError s!"could not make {f} newer than {ref}"
+    let out ← IO.mkRef (#[] : Array (String × IO.Process.Output))
+    let record (label : String) (args : Array String) (sym? : Option String := none) : IO Unit := do
+      let o ← child args sym?
+      out.modify (·.push (label, o))
+    try
+      IO.FS.createDirAll childTmp
+      IO.FS.createDirAll (dir / "src" / pkg)
+      IO.FS.writeFile stub "import LeanNative.Driver.Main\n"
+      IO.FS.writeFile probe <|
+        "import LeanNative.Driver.BuildExe\n" ++
+        "def main (args : List String) : IO UInt32 := do\n" ++
+        "  let m := (args.getD 0 \"\").toName\n" ++
+        "  let s := args.getD 1 \"\"\n" ++
+        "  match (← LeanNative.Driver.BuildExe.findFreshOlean? m (if s.isEmpty then none else some s)) with\n" ++
+        "  | some p => IO.println s!\"fresh:{p}\"\n" ++
+        "  | none => IO.println \"none\"\n" ++
+        "  return 0\n"
+      -- (a) first root stale (older than the source), second root fresh (not older than the source)
+      compile "alpha" olean1
+      writeNewer src olean1 (defOf "beta")
+      compile "gamma" olean2
+      let (t1, ts, t2) := (← mtime olean1, ← mtime src, ← mtime olean2)
+      unless newer ts t1 && !newer ts t2 do
+        throw <| IO.userError "fixture (a): expected first .olean older than the source and second not older"
+      record "a.probe" (probeArgs src.toString)
+      record "a.check" withSrc
+      record "a.mutBeta" withSrc (some "l_beta")
+      record "a.mutAlpha" withSrc (some "l_alpha")
+      record "a.mutGamma" withSrc (some "l_gamma")
+      -- (b) first root keeps the package directory but not the module file
+      IO.FS.removeFile olean1
+      record "b.probe" (probeArgs src.toString)
+      record "b.probeNoSrc" (probeArgs "")
+      record "b.check" withSrc
+      record "b.mutGamma" withSrc (some "l_gamma")
+      record "b.noSrc" noSrc
+      -- (c) first root holds a file newer than the source that lacks the `olean` magic
+      writeNewer olean1 src "not an olean file\n"
+      record "c.probe" (probeArgs src.toString)
+      record "c.check" withSrc
+      record "c.noSrc" noSrc
+      -- (d) first root fresh
+      IO.FS.removeFile olean1
+      compile "alpha" olean1
+      if newer (← mtime src) (← mtime olean1) then
+        throw <| IO.userError "fixture (d): expected first .olean not older than the source"
+      record "d.probe" (probeArgs src.toString)
+      record "d.check" withSrc
+      record "d.mutAlpha" withSrc (some "l_alpha")
+      record "d.mutBeta" withSrc (some "l_beta")
+      record "d.mutGamma" withSrc (some "l_gamma")
+      record "d.noSrc" noSrc
+      record "d.noSrcMutAlpha" noSrc (some "l_alpha")
+      -- (e) first root without the package directory
+      IO.FS.removeDirAll (dir / "root1" / pkg)
+      record "e.probe" (probeArgs src.toString)
+      record "e.check" withSrc
+      record "e.mutGamma" withSrc (some "l_gamma")
+      out.get
+    finally
+      try IO.FS.removeDirAll dir catch _ => pure ()
+    : IO _)
+  let describe (o : IO.Process.Output) := s!"exit={o.exitCode} stdout={o.stdout} stderr={o.stderr}"
+  let has (s pat : String) : Bool := (s.splitOn pat).length > 1
+  let fields (o : IO.Process.Output) : Option (List String × List String) := do
+    let j ← (Json.parse o.stdout.trimAscii.toString).toOption
+    return (← (j.getObjValAs? (List String) "validated").toOption, ← (j.getObjValAs? (List String) "rejected").toOption)
+  let get (label : String) : Elab.Command.CommandElabM IO.Process.Output := do
+    let some (_, o) := runs.find? (·.1 == label) | throwError s!"fresh-path run {label} missing"
+    return o
+  let decls := ["l_alpha", "l_beta", "l_gamma"]
+  -- exit 0 validating `sym` and no declaration of the other two copies
+  let validates (label sym : String) : Elab.Command.CommandElabM Unit := do
+    let o ← get label
+    let some (ok, rej) := fields o | throwError s!"fresh-path {label}: no ingest-check JSON: {describe o}"
+    unless o.exitCode == 0 && rej.isEmpty && ok.contains sym &&
+        !ok.any (fun d => decls.any fun other => other != sym && d.startsWith other) do
+      throwError s!"fresh-path {label}: expected exit 0 validating {sym} only: {describe o}"
+  let rejects (label sym : String) : Elab.Command.CommandElabM Unit := do
+    let o ← get label
+    let some (ok, rej) := fields o | throwError s!"fresh-path {label}: no ingest-check JSON: {describe o}"
+    unless o.exitCode != 0 && rej == [sym] && !ok.contains sym do
+      throwError s!"fresh-path {label}: expected a non-zero exit rejecting exactly {sym}: {describe o}"
+  let missing (label : String) : Elab.Command.CommandElabM Unit := do
+    let o ← get label
+    unless o.exitCode != 0 && o.stdout.trimAscii.toString.isEmpty &&
+        has o.stderr s!"prebuilt .olean for '{modName}' not found" && !has o.stderr "ingest validation rejected" do
+      throwError s!"fresh-path {label}: expected a non-zero exit on the missing input, no JSON: {describe o}"
+  let probed (label expected : String) : Elab.Command.CommandElabM Unit := do
+    let o ← get label
+    unless o.exitCode == 0 && o.stdout.trimAscii.toString == expected do
+      throwError s!"fresh-path {label}: expected findFreshOlean? = {expected}: {describe o}"
+  probed "a.probe" "none"
+  validates "a.check" "l_beta"
+  rejects "a.mutBeta" "l_beta"
+  validates "a.mutAlpha" "l_beta"
+  validates "a.mutGamma" "l_beta"
+  probed "b.probe" "none"
+  probed "b.probeNoSrc" "none"
+  validates "b.check" "l_beta"
+  validates "b.mutGamma" "l_beta"
+  missing "b.noSrc"
+  probed "c.probe" "none"
+  validates "c.check" "l_beta"
+  missing "c.noSrc"
+  probed "d.probe" s!"fresh:{olean1}"
+  validates "d.check" "l_alpha"
+  rejects "d.mutAlpha" "l_alpha"
+  validates "d.mutBeta" "l_alpha"
+  validates "d.mutGamma" "l_alpha"
+  validates "d.noSrc" "l_alpha"
+  rejects "d.noSrcMutAlpha" "l_alpha"
+  probed "e.probe" s!"fresh:{olean2}"
+  validates "e.check" "l_gamma"
+  rejects "e.mutGamma" "l_gamma"
 
 /-- info: 'LeanNative.Proofs.Ingest.ingest_validated_unique_core' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/

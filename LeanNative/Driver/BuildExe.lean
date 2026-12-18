@@ -220,12 +220,26 @@ private def hasOleanMagic (p : System.FilePath) : IO Bool := do
   catch _ =>
     return false
 
-/-- Locate a valid `<Mod>.olean` across `oleanSearchDirs` that carries the `"olean"` magic header
-    and is at least as fresh as `srcPath?` (when `srcPath?` exists on disk); returns `none` if
-    `.olean` is absent, truncated/non-olean, or stale. -/
+/-- The `<Mod>.olean` path `Lean.importModules` reads under `withImportedOlean`'s search path
+    (`Lean.initSearchPath sysroot (← oleanSearchDirs)`). Lean takes the first entry that holds the
+    module's root package (a `<Pkg>` directory or `<Pkg>.olean`) and looks no further, whether or
+    not the module file exists there (`Lean.SearchPath.findWithExt`, as `Lean.findOLean` does). -/
+private def resolvedOleanPath? (modName : Lean.Name) : IO (Option System.FilePath) := do
+  if modName.isAnonymous || modName.components.any (!·.isStr) then return none
+  try
+    let builtin ← Lean.getBuiltinSearchPath (← resolveLeanSysroot)
+    let sp := (← oleanSearchDirs) ++ (← Lean.addSearchPathFromEnv builtin)
+    Lean.SearchPath.findWithExt sp "olean" modName
+  catch _ => return none
+
+/-- The `<Mod>.olean` that `withImportedOlean` would import (`resolvedOleanPath?`), if it carries
+    the `"olean"` magic header and is at least as fresh as `srcPath?` (when `srcPath?` exists on
+    disk); returns `none` if that file is absent, truncated/non-olean, or stale. Only the resolved
+    path is examined: a fresh copy in a later search path entry is never reported, since the import
+    would not read it. -/
 def findFreshOlean? (modName : Lean.Name) (srcPath? : Option String := none) :
     IO (Option System.FilePath) := do
-  let some rel := oleanRelPathOfModule modName | return none
+  let some cand ← resolvedOleanPath? modName | return none
   let srcTime? : Option IO.FS.SystemTime ←
     match srcPath? with
     | none => pure none
@@ -236,17 +250,15 @@ def findFreshOlean? (modName : Lean.Name) (srcPath? : Option String := none) :
         try
           if ← fp.pathExists then some <$> (·.modified) <$> fp.metadata else pure none
         catch _ => pure none
-  for dir in (← oleanSearchDirs) do
-    let cand := dir / rel
-    try
-      let md ← cand.metadata
-      if md.type == .file && md.byteSize ≥ 5 then
-        let fresh := match srcTime? with
-          | none => true
-          | some st => isSystemTimeAtLeast md.modified st
-        if fresh && (← hasOleanMagic cand) then
-          return some cand
-    catch _ => pure ()
+  try
+    let md ← cand.metadata
+    if md.type == .file && md.byteSize ≥ 5 then
+      let fresh := match srcTime? with
+        | none => true
+        | some st => isSystemTimeAtLeast md.modified st
+      if fresh && (← hasOleanMagic cand) then
+        return some cand
+  catch _ => pure ()
   return none
 
 /-- Rewrite `EmitC`'s self-initializer call when `env` was constructed via `Lean.importModules #[modName]`
