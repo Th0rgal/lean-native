@@ -1,8 +1,8 @@
 {
   "schema": "lean-native.verification_coverage.v1",
   "id": "COV-G10-SCHEDULE",
-  "scope": "Trust boundary and Vertical Slices 1 and 2 coverage for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution). Vertical Slices 1 and 2 landed `LeanNative.Dataflow`, `checkedSound` across `parChunked`, `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, `UserMonoid` non-commutative `AffineU64` proofs, `matmulTiled_eq_ref`, and `lowerGPUSound` (29 pure-kernel Dataflow theorems, `L2`), plus standalone multicore scaling receipts (`LN-G10-01_sumsq_scaling.json` and `LN-G10-02_progressive_scaling.json`), while `ExprDenote`/`OmniEval` extraction correspondence (`TASK-G10-001`), compiler-driver pool wiring (`TASK-G10-003`), and SIMD schedule lowering (`TASK-G10-004`) remain open. In `continuity_contract`, `reviewed_base` records `verification/continuity/report.py` `BASE` (`b0d32bc8`) while `trusted_contract`, `source_inventory_sha256`, and `axiom_audit_pure_theorem_count` (`2314`) match the Slice 2 tree.",
-  "evidence_kind": "pure-kernel schedule legality, UserMonoid, prefixScan, tiled matmul, and GPU lowering theorems (29 theorems) + standalone multicore differential scaling receipts (LN-G10-01_sumsq_scaling.json, LN-G10-02_progressive_scaling.json); extraction correspondence and compiler-driver wiring still open",
+  "scope": "Trust boundary and Vertical Slices 1 and 2 coverage for Workstream G10 (verified semantic dataflow, schedule legality, and mixed sequential/parallel execution). Vertical Slices 1 and 2 landed `LeanNative.Dataflow`, `checkedSound` across `parChunked`, `treeReduce`, two-phase `prefixScan`, and recursive `parTasks` DAGs, `UserMonoid` non-commutative `AffineU64` proofs, `matmulTiled_eq_ref`, and `lowerGPUSound` (29 pure-kernel Dataflow theorems, `L2`), plus standalone multicore scaling receipts (`LN-G10-01_sumsq_scaling.json` and `LN-G10-02_progressive_scaling.json`). PR #292 adds extraction for the admitted fragment. Driver and SIMD integration remain open. The continuity_contract pins describe the historical Slice 2 tree.",
+  "evidence_kind": "pure-kernel schedule legality, UserMonoid, prefixScan, tiled matmul, and GPU lowering theorems (29 theorems) + standalone multicore differential scaling receipts (LN-G10-01_sumsq_scaling.json, LN-G10-02_progressive_scaling.json). Extraction uses the kernel-checked denotation bridge. Compiler-driver wiring remains open.",
   "planned_only": false,
   "supports": [
     "model",
@@ -18,9 +18,9 @@
   "proof_layers": [
     {
       "name": "dataflow-extract",
-      "level": "L0",
-      "mechanism": "syntactic matcher over elaborated `Lean.Expr` (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`) with negative dependent-loop rejection tests, but formal extraction correspondence `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` against `ExprDenote`/`OmniEval` (`TASK-G10-001`) is not yet proved",
-      "observed": false,
+      "level": "L2",
+      "mechanism": "PR #292 (514f8e8f) proves extraction for the admitted pure fragment. Source.extract_denote_sound relates a successful extraction on a quoted source to its Lean denotation. The reifier checks the elaborated expression and generates kernel-checked equations for accepted definitions. This claim excludes arbitrary Lean expressions and production driver lowering.",
+      "observed": true,
       "contract_ceiling": "L2"
     },
     {
@@ -55,19 +55,10 @@
         "runtime/lean_native_par_rt.c",
         "benchmarks/results/LN-G10-01_sumsq_scaling.json"
       ],
-      "notes": "Standalone Vertical Slice 1 (#288, `4ceb837`) landed (`4.79x` on 16 cores at `n = 100000000` over `W in {1, 2, 4, 8, 16}`). Compiler-integrated pipeline extraction (`TASK-G10-001`) and `runtime/lean_native_rt.c` pool (`TASK-G10-003`) remain open; 13-constructor `LNIR0.Code` is unchanged."
+      "notes": "Standalone Vertical Slice 1 (#288, `4ceb837`) landed (`4.79x` on 16 cores at `n = 100000000` over `W in {1, 2, 4, 8, 16}`). Production BuildExe wiring and the runtime pool remain open. LNIR0.Code retains 13 constructors."
     }
   ],
   "gaps": [
-    {
-      "id": "gap-g10-dataflow-extract",
-      "severity": "high",
-      "current_level": "L0",
-      "target_level": "L2",
-      "blocking_tcb": "frontend",
-      "summary": "A syntactic matcher over elaborated `Lean.Expr` (`LeanNative/Dataflow/Extract.lean`) landed in #288 (`4ceb837`), but formal extraction semantic correspondence against `ExprDenote` or `OmniEval` does not yet exist and `LNIR0` compiler pipeline loops remain sequential `jp`-loops.",
-      "closure_criteria": "Land `TASK-G10-001`: pure `LeanNative.Dataflow` extraction from unannotated pure kernels with `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)` proved under the kernel axiom basis, plus positive and negative extraction tests whose dropped-dependency and replicated-`init` mutants violate `SourceEval = Dataflow.evalPlan` directly."
-    },
     {
       "id": "gap-g10-schedule-extensions",
       "severity": "low",
@@ -113,7 +104,9 @@
     "inputs": [
       "registry/coverage/COV-G10-SCHEDULE.json",
       "docs/DECISIONS/ADR-0004-semantic-dataflow-and-schedule-synthesis.md",
-      "docs/VERIFICATION.md"
+      "docs/VERIFICATION.md",
+      "LeanNative/Proofs/Dataflow/SourceBridge.lean",
+      "LeanNative/Tests/DataflowExtractBridge.lean"
     ]
   }
 }

@@ -2,8 +2,8 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G10-004",
   "title": "Heterogeneous lowering from one verified dataflow to LNIR0 and SIMD",
-  "status": "blocked",
-  "goal": "Lower a legal schedule from `LeanNative.Dataflow` to sequential `LNIR0` (fallback), to a multicore CPU dispatch, and to portable SIMD by delegating lane shape to `LeanNative.Backend.SimdChoose`/`SimdLower` and `F2Simd` certificates, without adding constructors to `LNIR0.Code` (still 13). Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
+  "status": "open",
+  "goal": "Lower a legal schedule from `LeanNative.Dataflow` to sequential `LNIR0` (fallback), to a multicore CPU dispatch, and to portable SIMD by delegating lane shape to `LeanNative.Backend.SimdChoose`/`SimdLower` and `F2Simd` certificates, without adding constructors to `LNIR0.Code` (still 13).",
   "contract": {
     "statement": "Every emitted target from one `checkScheduleLegal`-accepted schedule preserves `Dataflow.evalPlan` under the declared laws; the SIMD lane shape chosen by `SimdChoose.chooseLanes` must agree with `SimdChoose.expectedPayoff` and the schedule's `HardwareProfile` witness, and rejection at any lowering step returns the sequential `LNIR0`.",
     "frozen_revision": "e6feb61443199e0270ec257e7d761e482050bf81",
