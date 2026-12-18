@@ -52,7 +52,16 @@ theorem band_sound {wenv : WordEnv} {env : VarEnv} {h : Heap} {s : ScalarTy} {a 
       · split
         · rename_i _ hm; simp at hm
           exact step_copy ha (by rw [clamp_and, hm, nx]; exact congrArg _ nx.symm)
-        · exact step_same hA (by simp [evalPrimOp])
+        · split
+          · rename_i t src m hf
+            split
+            · rename_i ht
+              obtain rfl := sty_beq ht
+              obtain ⟨u, hu, hx⟩ := lookupFact_sound hF hf
+              have hx' : x = s.clamp (u &&& m) := by simpa [ha] using hx
+              exact ⟨_, hu, by simp [evalPrimOp, evalLit, hx', clamp_and, clamp_idem, BitVec.and_assoc]⟩
+            · exact step_same hA (by simp [evalPrimOp])
+          · exact step_same hA (by simp [evalPrimOp])
     · rw [lookupConst_sound hF ha hca]
       split
       · rename_i hz; simp at hz
@@ -140,7 +149,7 @@ theorem bxor_sound {wenv : WordEnv} {env : VarEnv} {h : Heap} {s : ScalarTy} {a 
             · exact step_same hA (by simp [evalPrimOp])
         | constWord => exact step_same hA (by simp [evalPrimOp])
         | bitNot => exact step_same hA (by simp [evalPrimOp])
-        | arithNeg => exact step_same hA (by simp [evalPrimOp])
+        | arithNeg | addConst | andMask => exact step_same hA (by simp [evalPrimOp])
     · rw [lookupConst_sound hF hb hcb]
       split
       · rename_i hz; simp at hz

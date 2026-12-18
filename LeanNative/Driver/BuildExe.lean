@@ -1,5 +1,13 @@
 import Lean
 import Lean.Compiler.LCNF.EmitC
+import Lean.Compiler.LCNF.PhaseExt
+import Lean.Compiler.LCNF.Main
+import Lean.Compiler.LCNF.Passes
+import Lean.Compiler.LCNF.SplitSCC
+import Lean.Compiler.LCNF.ToImpure
+import Lean.Compiler.IR
+import Lean.Compiler.NameMangling
+import Lean.Compiler.ModPkgExt
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 import LeanNative.IR.LCNFIngest
@@ -7,6 +15,7 @@ import LeanNative.IR.IngestValidate
 import LeanNative.Transform.Pipeline
 import LeanNative.Backend.LLVMLower
 import LeanNative.Driver.BackendMode
+import LeanNative.Driver.ArtifactCache
 
 /-!
 # Native & Hybrid Object-Linking Executable Builder (`LeanNative.Driver.BuildExe`)
@@ -64,32 +73,273 @@ def resolveLeanSysroot : IO System.FilePath := do
       if ← p.pathExists then return p
     return System.FilePath.mk s!"{home}/.elan/toolchains/leanprover--lean4---v4.36.0"
 
-/-- Locate `runtime/lean_native_rt.c` relative to CWD or relative to the `lean-native` executable binary. -/
-def resolveRuntimeCPath : IO System.FilePath := do
-  let cwdPath := System.FilePath.mk "runtime/lean_native_rt.c"
-  if ← cwdPath.pathExists then
-    return cwdPath
+/-- Resolved runtime shim artifact for `lean_native_rt` / `lean_native_par_rt`:
+    pre-compiled LLVM bitcode (`.bc` for ThinLTO), pre-compiled object (`.o` for `--lto=off`),
+    or fallback C source (`.c`). -/
+inductive RuntimeArtifact where
+  | prebuiltBitcode (path : System.FilePath)
+  | prebuiltObject  (path : System.FilePath)
+  | cSource         (path : System.FilePath)
+  deriving Repr, DecidableEq, Inhabited, BEq
+
+namespace RuntimeArtifact
+
+def path : RuntimeArtifact → System.FilePath
+  | .prebuiltBitcode p => p
+  | .prebuiltObject p  => p
+  | .cSource p         => p
+
+def isPrebuilt : RuntimeArtifact → Bool
+  | .prebuiltBitcode _ | .prebuiltObject _ => true
+  | .cSource _ => false
+
+end RuntimeArtifact
+
+/-- Ordered runtime artifact search directories (`WIRE_CONTRACT.md` §1.1):
+    `LEAN_NATIVE_RUNTIME_DIR` override (if set), `/opt/leanci-nix/share/lean-native/runtime`,
+    `/opt/leanci-nix/runtime`, `<binDir>/../share/lean-native/runtime`, CWD `runtime/`, and
+    `<binDir>`-relative development `runtime/` directories. -/
+def defaultRuntimeSearchDirs (binDir? : Option System.FilePath) (envDir? : Option String := none) :
+    List System.FilePath := Id.run do
+  let mut dirs : List System.FilePath := []
+  if let some raw := envDir? then
+    let t := raw.trimAscii.toString
+    if !t.isEmpty then
+      dirs := dirs ++ [System.FilePath.mk t]
+  dirs := dirs ++ [
+    System.FilePath.mk "/opt/leanci-nix/share/lean-native/runtime",
+    System.FilePath.mk "/opt/leanci-nix/runtime"
+  ]
+  if let some binDir := binDir? then
+    dirs := dirs ++ [binDir / ".." / "share" / "lean-native" / "runtime"]
+  dirs := dirs ++ [System.FilePath.mk "runtime"]
+  if let some binDir := binDir? then
+    dirs := dirs ++ [
+      binDir / ".." / ".." / ".." / "runtime",
+      binDir / ".." / "runtime",
+      binDir / "runtime"
+    ]
+  return dirs
+
+private def nonEmptyRegularFile (p : System.FilePath) : IO Bool := do
   try
+    let md ← p.metadata
+    return md.type == .file && md.byteSize > 0
+  catch _ =>
+    return false
+
+/-- Discover pre-compiled `<stem>.bc` (when `ltoMode == "thin"`) or `<stem>.o` (when `ltoMode == "off"`)
+    across `dirs`, falling back cleanly to `<stem>.c` when pre-compiled artifacts are absent. -/
+def findRuntimeArtifact (dirs : List System.FilePath) (ltoMode : String := "off")
+    (stem : String := "lean_native_rt") : IO RuntimeArtifact := do
+  let preExt := if ltoMode == "thin" then "bc" else "o"
+  for dir in dirs do
+    let cand := dir / s!"{stem}.{preExt}"
+    if ← nonEmptyRegularFile cand then
+      return if ltoMode == "thin" then .prebuiltBitcode cand else .prebuiltObject cand
+  for dir in dirs do
+    let cCand := dir / s!"{stem}.c"
+    if ← nonEmptyRegularFile cCand then
+      return .cSource cCand
+  throw <| IO.userError s!"[lean-native] {stem}.c (or prebuilt .{preExt}) not found in runtime search paths"
+
+def activeRuntimeSearchDirs : IO (List System.FilePath) := do
+  let envDir? ← IO.getEnv "LEAN_NATIVE_RUNTIME_DIR"
+  let binDir? ← try
     let app ← IO.appPath
-    if let some binDir := app.parent then
-      for cand in [
-        binDir / ".." / ".." / ".." / "runtime" / "lean_native_rt.c",
-        binDir / ".." / "runtime" / "lean_native_rt.c",
-        binDir / "runtime" / "lean_native_rt.c"
-      ] do
-        if ← cand.pathExists then return cand
-  catch _ => pure ()
+    pure app.parent
+  catch _ => pure none
+  return defaultRuntimeSearchDirs binDir? envDir?
+
+/-- Resolve `lean_native_rt.{bc,o,c}` for `ltoMode` (`"thin"` prefers `.bc`, `"off"` prefers `.o`, fallback `.c`). -/
+def resolveRuntimeArtifact (ltoMode : String := "off") : IO RuntimeArtifact := do
+  findRuntimeArtifact (← activeRuntimeSearchDirs) ltoMode "lean_native_rt"
+
+/-- Resolve parallel G10 runtime `lean_native_par_rt.{bc,o,c}` for `ltoMode`. -/
+def resolveParRuntimeArtifact (ltoMode : String := "off") : IO RuntimeArtifact := do
+  findRuntimeArtifact (← activeRuntimeSearchDirs) ltoMode "lean_native_par_rt"
+
+/-- Locate `runtime/lean_native_rt.c` relative to runtime search directories, CWD, or binary path. -/
+def resolveRuntimeCPath : IO System.FilePath := do
+  for dir in (← activeRuntimeSearchDirs) do
+    let cand := dir / "lean_native_rt.c"
+    if ← nonEmptyRegularFile cand then
+      return cand
   throw <| IO.userError "[lean-native] runtime/lean_native_rt.c not found relative to CWD or binary path"
+
+def parseDottedModuleName (modStr : String) : Lean.Name :=
+  (modStr.trimAscii.toString.splitOn ".").foldl
+    (fun acc seg => if seg.isEmpty then acc else Lean.Name.mkStr acc seg)
+    Lean.Name.anonymous
+
+/-- Infer a Lean module name from a `.lean` source path (e.g. `"Foo/Bar.lean"` → `` `Foo.Bar ``,
+    `"/tmp/work/Hello.lean"` → `` `Hello ``). -/
+def moduleNameFromSourcePath? (filePath : String) : Option Lean.Name :=
+  let t := filePath.trimAscii.toString
+  let t := if t.startsWith "./" then (t.drop 2).toString else t
+  if !t.endsWith ".lean" then none
+  else if t.startsWith "/" then
+    match (System.FilePath.mk t).fileStem with
+    | some stem => if stem.isEmpty then none else some (Lean.Name.mkStr .anonymous stem)
+    | none => none
+  else
+    let withoutExt := (t.take (t.length - 5)).toString
+    let parts := (withoutExt.splitOn "/").filter (!·.isEmpty)
+    if parts.isEmpty || parts.any (fun p => p == "." || p == "..") then none
+    else some (parts.foldl Lean.Name.mkStr Lean.Name.anonymous)
+
+def sourcePathOfModule (modName : Lean.Name) : String :=
+  let comps := modName.components.map (·.toString (escape := false))
+  if comps.isEmpty then "" else String.intercalate "/" comps ++ ".lean"
+
+def oleanRelPathOfModule (modName : Lean.Name) : Option System.FilePath :=
+  let comps := modName.components.map (·.toString (escape := false))
+  if comps.isEmpty then none
+  else some (System.FilePath.mk (String.intercalate "/" comps ++ ".olean"))
+
+def oleanSearchDirs : IO Lean.SearchPath := do
+  let mut dirs : Lean.SearchPath := []
+  if let some lp ← IO.getEnv "LEAN_PATH" then
+    for p in System.SearchPath.parse lp do
+      if (← p.pathExists) && !dirs.contains p then
+        dirs := dirs ++ [p]
+  for d in [".lake/build/lib/lean", "build/olean"] do
+    let p := System.FilePath.mk d
+    if (← p.pathExists) && !dirs.contains p then
+      dirs := dirs ++ [p]
+  return dirs
+
+private def isSystemTimeAtLeast (a b : IO.FS.SystemTime) : Bool :=
+  a.sec > b.sec || (a.sec == b.sec && a.nsec ≥ b.nsec)
+
+private def hasOleanMagic (p : System.FilePath) : IO Bool := do
+  try
+    let h ← IO.FS.Handle.mk p .read
+    let hdr ← h.read 5
+    return hdr.size == 5 && String.fromUTF8? hdr == some "olean"
+  catch _ =>
+    return false
+
+/-- Locate a valid `<Mod>.olean` across `oleanSearchDirs` that carries the `"olean"` magic header
+    and is at least as fresh as `srcPath?` (when `srcPath?` exists on disk); returns `none` if
+    `.olean` is absent, truncated/non-olean, or stale. -/
+def findFreshOlean? (modName : Lean.Name) (srcPath? : Option String := none) :
+    IO (Option System.FilePath) := do
+  let some rel := oleanRelPathOfModule modName | return none
+  let srcTime? : Option IO.FS.SystemTime ←
+    match srcPath? with
+    | none => pure none
+    | some sp =>
+      if sp.isEmpty then pure none
+      else
+        let fp := System.FilePath.mk sp
+        try
+          if ← fp.pathExists then some <$> (·.modified) <$> fp.metadata else pure none
+        catch _ => pure none
+  for dir in (← oleanSearchDirs) do
+    let cand := dir / rel
+    try
+      let md ← cand.metadata
+      if md.type == .file && md.byteSize ≥ 5 then
+        let fresh := match srcTime? with
+          | none => true
+          | some st => isSystemTimeAtLeast md.modified st
+        if fresh && (← hasOleanMagic cand) then
+          return some cand
+    catch _ => pure ()
+  return none
+
+/-- Rewrite `EmitC`'s self-initializer call when `env` was constructed via `Lean.importModules #[modName]`
+    so `initialize_<Mod>` invokes each direct dependency's `initialize_<Dep>` instead of itself. -/
+def rewriteSelfInitInEmitC (env : Lean.Environment) (modName : Lean.Name)
+    (pkg? : Option Lean.PkgId) (directImports : Array Lean.Import) (cOut : String) : String := Id.run do
+  let selfFn := Lean.mkModuleInitializationFunctionName modName pkg?
+  let mut depFns : List String := []
+  for imp in directImports do
+    let impPkg? := (env.getModuleIdx? imp.module).bind (env.getModulePackageByIdx? ·)
+    let fn := Lean.mkModuleInitializationFunctionName imp.module impPkg?
+    if fn != selfFn && !depFns.contains fn then
+      depFns := depFns ++ [fn]
+  let selfDecl := s!"lean_object* {selfFn}(uint8_t builtin);"
+  let depDecls := String.intercalate "\n" (depFns.map fun fn => s!"lean_object* {fn}(uint8_t builtin);")
+  let selfCall :=
+    s!"res = {selfFn}(builtin);\nif (lean_io_result_is_error(res)) return res;\nlean_dec_ref(res);"
+  let depCalls := String.intercalate "\n" (depFns.map fun fn =>
+    s!"res = {fn}(builtin);\nif (lean_io_result_is_error(res)) return res;\nlean_dec_ref(res);")
+  let c1 := String.intercalate depDecls (cOut.splitOn selfDecl)
+  return String.intercalate depCalls (c1.splitOn selfCall)
+
+private def hydrateImpureFromMono (monoEntries : Array (Lean.Compiler.LCNF.Decl .pure)) :
+    Lean.CoreM Unit := do
+  Lean.Compiler.LCNF.CompilerM.run do
+    let manager ← Lean.Compiler.LCNF.getPassManager
+    let sccs ← Lean.Compiler.LCNF.splitScc monoEntries
+    for scc in sccs do
+      let imp0 : Array (Lean.Compiler.LCNF.Decl .impure) ← Lean.Compiler.LCNF.withPhase .mono do
+        Lean.Compiler.LCNF.toImpure.phase.toPurity.withAssertPurity .pure fun hIn =>
+          Lean.Compiler.LCNF.toImpure.phaseOut.toPurity.withAssertPurity .impure fun hOut => do
+            let r ← Lean.Compiler.LCNF.toImpure.run (hIn.symm ▸ scc)
+            pure (hOut ▸ r)
+      Lean.Compiler.LCNF.withPhase .impure do
+        let cur ← manager.impurePasses.foldlM (init := imp0) fun acc pass =>
+          pass.phase.toPurity.withAssertPurity .impure fun hIn =>
+            pass.phaseOut.toPurity.withAssertPurity .impure fun hOut => do
+              let r ← pass.run (hIn.symm ▸ acc)
+              pure (hOut ▸ r)
+        let irDecls ← Lean.IR.toIR cur
+        discard <| Lean.IR.compile irDecls
+
+/-- Load pre-elaborated `<modName>.olean` via `Lean.importModules`, hydrate impure LCNF directly
+    from persisted `monoExt` / `postponedCompileDeclsExt` without re-running `Lean.Elab.runFrontend`,
+    and run `act` with `(pkgSymbolPrefix, modulePackage?, directImports)`. -/
+def withImportedOlean {α : Type} (modName : Lean.Name)
+    (act : String → Option Lean.PkgId → Array Lean.Import → Lean.CoreM α) : IO α := do
+  if modName == .anonymous then
+    throw <| IO.userError "[lean-native] --from-olean requires a non-empty module name"
+  let sysroot ← resolveLeanSysroot
+  let extra ← oleanSearchDirs
+  Lean.initSearchPath sysroot extra
+  unsafe Lean.enableInitializersExecution
+  let opts : Lean.Options := {}
+  let env ← Lean.importModules #[{ module := modName, importAll := true }] opts
+    (loadExts := true) (level := .private)
+  let some modIdx := env.getModuleIdx? modName
+    | throw <| IO.userError s!"[lean-native] imported module '{modName}' missing from environment index"
+  let some modData := env.header.moduleData[modIdx.toNat]?
+    | throw <| IO.userError s!"[lean-native] imported moduleData missing for '{modName}'"
+  let pkg? := env.getModulePackageByIdx? modIdx
+  let pkgPfx := if pkg?.isNone then "" else Lean.mkPackageSymbolPrefix pkg?
+  let monoEntries : Array (Lean.Compiler.LCNF.Decl .pure) :=
+    Lean.Compiler.LCNF.monoExt.getModuleEntries env modIdx
+  let postponed : Array Lean.Compiler.LCNF.PostponedCompileDecls :=
+    Lean.Compiler.LCNF.postponedCompileDeclsExt.getModuleEntries env modIdx
+  let env := (env.setMainModule modName).setModulePackage pkg?
+  let ctx : Lean.Core.Context := {
+    fileName := sourcePathOfModule modName
+    fileMap := "".toFileMap
+    options := opts
+  }
+  Prod.fst <$> (do
+    if !postponed.isEmpty then
+      Lean.modifyEnv (Lean.Compiler.LCNF.postponedCompileDeclsExt.setState ·
+        (postponed.foldl (fun s (e : Lean.Compiler.LCNF.PostponedCompileDecls) =>
+          e.declNames.foldl (·.insert · e) s) {}))
+      for (p : Lean.Compiler.LCNF.PostponedCompileDecls) in postponed do
+        for d in p.declNames do
+          Lean.Compiler.LCNF.resumeCompilation d opts
+    else
+      hydrateImpureFromMono monoEntries
+    act pkgPfx pkg? modData.imports
+  ).toIO ctx { env := env }
 
 /-- Elaborate `filePath` and execute `act` inside `CoreM`. -/
 def withElaboratedFile {α : Type} (filePath : String) (modName : Lean.Name := `Main)
     (act : Lean.CoreM α) : IO α := do
   let sysroot ← resolveLeanSysroot
-  let mut extra : Lean.SearchPath := []
-  for d in [".lake/build/lib/lean", "build/olean"] do
-    let p := System.FilePath.mk d
-    if ← p.pathExists then extra := extra ++ [p]
+  let extra ← oleanSearchDirs
   Lean.initSearchPath sysroot extra
+  -- Re-enable initializers in case a preceding `importModules` attempt cleared the runtime flag.
+  unsafe Lean.enableInitializersExecution
   let src ← IO.FS.readFile filePath
   let opts : Lean.Options := {}
   let some env ← Lean.Elab.runFrontend src opts filePath modName
@@ -275,31 +525,147 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     let recp ← IO.ofExcept (planBackendDispatch .hybrid filePath (nativeSummaries ++ fbSummaries) ltoMode)
     return (closedMod, recp)
 
-/-- Ingest the elaborated module and run `IngestValidate.validateDecl` on every declaration. A
-    rejected declaration leaves the module as an `ingest_validate_rejected` fallback, so it is never
-    proved or compiled; under `--backend=lnir` (or `strict`) it throws. `mutate` corrupts the ingest
-    output before validation (negative tests only). -/
+/-- Ingest the module in the current environment and run `IngestValidate.validateDecl` on every
+    declaration. A rejected declaration leaves the module as an `ingest_validate_rejected` fallback,
+    so it is never proved or compiled; under `--backend=lnir` (or `strict`) it throws. `mutate`
+    corrupts the ingest output before validation (negative tests only). -/
 def ingestValidatedForMode (filePath : String) (mode : BackendMode) (strict : Bool := false)
-    (mutate : LNIR0.Module → LNIR0.Module := id) : CoreM (LNIR0.Module × List (String × String)) := do
-  let (rawMod, fallbacks, rejected) ← IngestValidate.ingestValidatedModule filePath "" mutate
+    (mutate : LNIR0.Module → LNIR0.Module := id) (pkgPfx : String := "") :
+    CoreM (LNIR0.Module × List (String × String)) := do
+  let (rawMod, fallbacks, rejected) ← IngestValidate.ingestValidatedModule filePath pkgPfx mutate
   if (strict || mode == .lnir) && !rejected.isEmpty then
     throwError s!"[lean-native] fail-closed: ingest validation rejected {rejected}"
   return (rawMod, fallbacks)
 
-/-- Inspect and classify a `.lean` source file under `mode`, returning `(closedModule, receipt, emittedC)`. -/
+private def autoPrebuiltOleanEnabled : IO Bool := do
+  let v := ((← IO.getEnv "LEAN_NATIVE_USE_PREBUILT_OLEAN").getD "").trimAscii.toString.toLower
+  return v == "1" || v == "true"
+
+/-- Try pre-elaborated `.olean` ingestion (prior to `classifyFromIngested` so `.lnir` mode rejections
+    still propagate fail-closed), returning `(rawMod, initFallbacks, directImportNames, cOut)`. The
+    ingest output passes `ingestValidatedForMode` exactly as on the source route. -/
+private def ingestFromOleanRaw (label : String) (modName : Lean.Name) (mode : BackendMode)
+    (strict : Bool) (mutate : LNIR0.Module → LNIR0.Module) :
+    IO (LNIR0.Module × List (String × String) × List Lean.Name × String) := do
+  let emitStockC := mode != .lnir
+  withImportedOlean modName fun pkgPfx pkg? directImports => do
+    let env ← Lean.getEnv
+    let rawC ← if emitStockC then Lean.Compiler.LCNF.emitC modName else pure ""
+    let fixedC := if emitStockC then rewriteSelfInitInEmitC env modName pkg? directImports rawC else ""
+    let (rawMod, initFallbacks) ← ingestValidatedForMode label mode strict mutate pkgPfx
+    return (rawMod, initFallbacks, (directImports.map (·.module)).toList, fixedC)
+
+/-- Resolve the `.olean` candidate and effective source path for `filePath` / `--from-olean <Mod>`:
+    `(candidate module, effective source path, source exists)`. -/
+def resolveIngestInput (filePath : String) (fromOlean? : Option Lean.Name) :
+    IO (Option Lean.Name × String × Bool) := do
+  let autoOlean ← autoPrebuiltOleanEnabled
+  let candMod? : Option Lean.Name :=
+    match fromOlean? with
+    | some m => if m == .anonymous then none else some m
+    | none => if autoOlean then moduleNameFromSourcePath? filePath else none
+  let effectiveSrcPath : String :=
+    if !filePath.isEmpty then filePath
+    else match candMod? with
+      | some m => sourcePathOfModule m
+      | none => ""
+  let srcExists ←
+    if effectiveSrcPath.isEmpty then pure false
+    else (System.FilePath.mk effectiveSrcPath).pathExists
+  return (candMod?, effectiveSrcPath, srcExists)
+
+/-- Inspect and classify a `.lean` source file or pre-elaborated `--from-olean <Mod>` module under `mode`,
+    falling back cleanly to `withElaboratedFile` when a candidate `.olean` is absent, stale, or unreadable.
+    Both routes run `ingestValidatedForMode`; `strict` makes every rejection throw (the CLI default). -/
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
-    (ltoMode : String := "off") (strict : Bool := false) (mutate : LNIR0.Module → LNIR0.Module := id) :
+    (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
+    (mutate : LNIR0.Module → LNIR0.Module := id) :
     IO (LNIR0.Module × BackendReceipt × String) := do
-  withElaboratedFile filePath `Main do
-    if mode == .lnir then
-      let env ← Lean.getEnv
-      if env.header.imports.any (fun imp => imp.module != `Init) then
-        Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
-    -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
-    let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
-    let (rawMod, initFallbacks) ← ingestValidatedForMode filePath mode strict mutate
-    let (closedMod, recp) ← classifyFromIngested filePath rawMod initFallbacks mode arch ltoMode
+  let (candMod?, effectiveSrcPath, srcExists) ← resolveIngestInput filePath fromOlean?
+  let mut oleanIngested? : Option (LNIR0.Module × List (String × String) × List Lean.Name × String) := none
+  if let some targetMod := candMod? then
+    let freshOlean? ← findFreshOlean? targetMod (if srcExists then some effectiveSrcPath else none)
+    if freshOlean?.isSome then
+      let label := if !effectiveSrcPath.isEmpty then effectiveSrcPath else targetMod.toString
+      try
+        oleanIngested? := some (← ingestFromOleanRaw label targetMod mode strict mutate)
+      catch e =>
+        -- An ingest validation rejection is final: never retry it on the source route.
+        if !srcExists || (toString e).startsWith "[lean-native] fail-closed: ingest validation rejected" then
+          throw e
+    else if !srcExists then
+      throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effectiveSrcPath}' is absent)"
+  match oleanIngested? with
+  | some (rawMod, initFallbacks, directImportMods, cOut) =>
+    let label := if !effectiveSrcPath.isEmpty then effectiveSrcPath else rawMod.moduleName
+    if mode == .lnir && directImportMods.any (· != `Init) then
+      throw <| IO.userError "[lean-native] --backend=lnir standalone driver supports only Init imports"
+    let (closedMod, recp) ← classifyFromIngested label rawMod initFallbacks mode arch ltoMode
     return (closedMod, recp, cOut)
+  | none =>
+    withElaboratedFile effectiveSrcPath `Main do
+      if mode == .lnir then
+        let env ← Lean.getEnv
+        if env.header.imports.any (fun imp => imp.module != `Init) then
+          Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
+      -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
+      let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
+      let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
+      let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
+      return (closedMod, recp, cOut)
+
+/-- The CLI ingest gate for commands that ingest through other drivers (`census`, `backend-plan`,
+    `optimize`, `ingest-check`): ingest `filePath` (or `--from-olean <modName>`, falling back to the
+    source exactly as `classifyAndEmitSource` does) and run `IngestValidate.validateDecl` on every
+    declaration, returning `(validated decl names, rejected decl names)`. -/
+def ingestValidateInput (filePath : String) (fromOlean? : Option Lean.Name := none)
+    (modName : Lean.Name := `Main) (mutate : LNIR0.Module → LNIR0.Module := id) :
+    IO (List String × List String) := do
+  let (candMod?, effectiveSrcPath, srcExists) ← resolveIngestInput filePath fromOlean?
+  let summarize (r : LNIR0.Module × List (String × String) × List String) : List String × List String :=
+    (r.1.decls.map (·.name), r.2.2)
+  if let some targetMod := candMod? then
+    let freshOlean? ← findFreshOlean? targetMod (if srcExists then some effectiveSrcPath else none)
+    if freshOlean?.isSome then
+      let label := if !effectiveSrcPath.isEmpty then effectiveSrcPath else targetMod.toString
+      try
+        return summarize (← withImportedOlean targetMod fun pkgPfx _ _ =>
+          IngestValidate.ingestValidatedModule label pkgPfx mutate)
+      catch e =>
+        if !srcExists then throw e
+    else if !srcExists then
+      throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effectiveSrcPath}' is absent)"
+  summarize <$> withElaboratedFile effectiveSrcPath modName
+    (IngestValidate.ingestValidatedModule effectiveSrcPath "" mutate)
+
+/-- Built-in rejected mutant: declaration `sym` with its last binder renamed to its first binder's name. -/
+def dupBinderMutant (sym : String) (m : LNIR0.Module) : LNIR0.Module :=
+  { m with decls := m.decls.map fun d =>
+      match d.params with
+      | p :: _ :: _ => if d.name == sym then { d with params := d.params.dropLast ++ [{ d.params.getLast! with name := p.name }] } else d
+      | _ => d }
+
+/-- Built-in rejected mutant fixture for CLI fail-closed checks: `LEAN_NATIVE_INGEST_MUTANT=<sym>`
+    applies `dupBinderMutant sym` to the ingest output before validation. Validation still runs on
+    the mutated module, so the variable can only add rejections, never admit a declaration. -/
+def ingestMutantFromEnv : IO (LNIR0.Module → LNIR0.Module) := do
+  match (← IO.getEnv "LEAN_NATIVE_INGEST_MUTANT").getD "" with
+  | "" => return id
+  | sym => return dupBinderMutant sym
+
+/-- Fail-closed ingest gate for commands that ingest through `Census` / `Optimize`: run
+    `IngestValidate.validateDecl` on every declaration of the input and refuse the command (exit 1)
+    on any rejection. -/
+def ingestGate (cmd srcPath : String) (fromOlean? : Option Lean.Name) (modName : Lean.Name := `Main)
+    (mutate : LNIR0.Module → LNIR0.Module := id) : IO Bool := do
+  unsafe Lean.enableInitializersExecution
+  -- Census and Optimize elaborate source unless an explicit module was requested.
+  -- Suppress the build-exe-only automatic prebuilt lookup on this route.
+  let target := fromOlean?.getD modName
+  let (_, rejected) ← ingestValidateInput srcPath (some (fromOlean?.getD .anonymous)) target mutate
+  unless rejected.isEmpty do
+    IO.eprintln s!"[lean-native] {cmd}: fail-closed: ingest validation rejected {rejected}"
+  return rejected.isEmpty
 
 /-- Pick an available C/LLVM compiler (`clang` preferred for `.ll` and ThinLTO; bundled toolchain `clang` checked first). -/
 def resolveClangBin (sysroot : System.FilePath) : IO String := do
@@ -385,10 +751,20 @@ def lnirDriverMainC (arityOne : Bool) : String :=
   runRes ++
   "}\n"
 
+/-- Extract the emitted module initializer `LEAN_EXPORT lean_object* initialize_<Mod>(uint8_t ...)`
+    from `stock.c`, defaulting to `"initialize_Main"`. -/
+def extractModuleInitSym (stockC : String) : String :=
+  let hits := (stockC.splitOn "\n").filterMap fun line =>
+    match extractExportedDefSym? line with
+    | some sym => if sym.startsWith "initialize_" then some sym else none
+    | none => none
+  hits.getLastD "initialize_Main"
+
 /-- Compile and link an already-classified `(nativeMod, receipt, stockC)` bundle to a native binary at `outBin`. -/
 def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendReceipt)
     (stockC outBin : String) (arch : TargetArch := TargetArch.hostDefault)
-    (optFlag : String := "-O3") (ltoMode : String := "off") :
+    (optFlag : String := "-O3") (ltoMode : String := "off")
+    (preEmittedLLVM? : Option String := none) :
     IO (LNIR0.Module × String × BackendReceipt) := do
   if ltoMode != "off" && ltoMode != "thin" then
     throw <| IO.userError s!"[lean-native] invalid --lto value '{ltoMode}' (expected 'off' or 'thin')"
@@ -432,6 +808,7 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     else
       let effectiveStockC := stripOverriddenCDefs stockC overriddenNames ++
         constReadWrappers nativeMod
+      let initSym := extractModuleInitSym effectiveStockC
       IO.FS.writeFile stockCPath effectiveStockC
       IO.FS.writeFile mainWrapperPath (
         "#include <lean/lean.h>\n" ++
@@ -440,14 +817,14 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
         "extern void lean_io_mark_end_initialization(void);\n" ++
         "extern void lean_init_task_manager(void);\n" ++
         "extern void lean_finalize_task_manager(void);\n" ++
-        "extern lean_object * initialize_Main(uint8_t builtin);\n" ++
+        s!"extern lean_object * {initSym}(uint8_t builtin);\n" ++
         "extern lean_object * _lean_main(void);\n" ++
         "char ** lean_setup_args(int argc, char ** argv);\n" ++
         "int main(int argc, char ** argv) {\n" ++
         "  argv = lean_setup_args(argc, argv);\n" ++
         "  lean_initialize_runtime_module();\n" ++
         "  lean_set_panic_messages(false);\n" ++
-        "  lean_object * res = initialize_Main(1);\n" ++
+        s!"  lean_object * res = {initSym}(1);\n" ++
         "  lean_io_mark_end_initialization();\n" ++
         "  if (lean_io_result_is_ok(res)) {\n" ++
         "    lean_dec_ref(res);\n" ++
@@ -474,20 +851,44 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
     let ltoFlags : Array String := if ltoMode == "thin" then #["-flto=thin"] else #[]
 
     if !nativeMod.decls.isEmpty then
-      let some llText := LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr? nativeMod arch
-        | throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
+      let llText ← match preEmittedLLVM? with
+        | some txt => pure txt
+        | none =>
+          let some (txt, _) ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode
+            | throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
+          pure txt
       IO.FS.writeFile llOutPath llText
       let lnirObj := (workDir / "lnir.o").toString
-      let rtSrc ← resolveRuntimeCPath
-      -- The `lean_native_rt_*` shims are one-line `lean.h` `static inline` wrappers. Linked as a
-      -- separate object, every Nat/RC/box op in a native cone becomes an out-of-line call that stock
-      -- `EmitC` inlines, so the native cone is slower than the code it replaces. Link the runtime as
-      -- builtin bitcode into `lnir.o` instead: shims are inlined and internalized (no `T` symbols), so
-      -- no separate `lean_native_rt.o` is linked.
-      let rtBc := (workDir / "lean_native_rt.bc").toString
-      let _ ← runCheckedCmd clangBin (#["-c", "-emit-llvm", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtBc])
-      let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
-        "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ ltoFlags)
+      let rtArt ← resolveRuntimeArtifact ltoMode
+      let mut rtExtraLinkObjs : Array String := #[]
+      match rtArt with
+      | .prebuiltBitcode bcPath =>
+        let prebuiltOk ← try
+          let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
+            "-Xclang", "-mlink-builtin-bitcode", "-Xclang", bcPath.toString, "-o", lnirObj] ++ ltoFlags)
+          pure true
+        catch e =>
+          let cFallback? ← try some <$> resolveRuntimeCPath catch _ => pure none
+          match cFallback? with
+          | some rtSrc =>
+            let rtBc := (workDir / "lean_native_rt.bc").toString
+            let _ ← runCheckedCmd clangBin (#["-c", "-emit-llvm", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtBc])
+            let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
+              "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ ltoFlags)
+            pure true
+          | none => throw e
+        if !prebuiltOk then
+          throw <| IO.userError "[lean-native] bitcode runtime link failed"
+      | .prebuiltObject objPath =>
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath, "-o", lnirObj] ++ ltoFlags)
+        rtExtraLinkObjs := #[objPath.toString]
+      | .cSource rtSrc =>
+        -- Link the runtime as builtin bitcode into `lnir.o` when no prebuilt `.bc`/`.o` is present:
+        -- shims are inlined and internalized (no `T` symbols), so no separate `lean_native_rt.o` is linked.
+        let rtBc := (workDir / "lean_native_rt.bc").toString
+        let _ ← runCheckedCmd clangBin (#["-c", "-emit-llvm", optFlag, "-I", includeDir] ++ bundledIncFlags ++ #[rtSrc.toString, "-o", rtBc])
+        let _ ← runCheckedCmd clangBin (#["-c", optFlag, "-x", "ir", llOutPath,
+          "-Xclang", "-mlink-builtin-bitcode", "-Xclang", rtBc, "-o", lnirObj] ++ ltoFlags)
       -- Verify exact token-level `nm` symbols: `stock.o` keeps 0 overridden definitions (hybrid
       -- only), and `lnir.o` (when not bitcode LTO) defines every native decl as `T` with 0
       -- init/closed symbols leaked.
@@ -512,8 +913,8 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
             if s.startsWith "l_" then
               throw <| IO.userError s!"[lean-native] --backend=lnir lnir.o references external stock-EmitC Lean symbol {s}"
       linkInputs :=
-        if receipt.mode == .lnir then #[mainObj, lnirObj]
-        else (if stockHasMain then #[] else #[mainObj]) ++ #[lnirObj, stockObj]
+        if receipt.mode == .lnir then #[mainObj, lnirObj] ++ rtExtraLinkObjs
+        else (if stockHasMain then #[] else #[mainObj]) ++ #[lnirObj] ++ rtExtraLinkObjs ++ #[stockObj]
 
     let linkArgs : Array String :=
       #[optFlag] ++ ltoFlags ++ linkInputs ++
@@ -523,11 +924,12 @@ def buildExecutableFromClassified (nativeMod : LNIR0.Module) (receipt : BackendR
   finally
     match ← IO.getEnv "LEAN_NATIVE_KEEP_WORK_DIR" with | some d => try IO.FS.rename workDir d catch _ => pure () | none => try IO.FS.removeDirAll workDir catch _ => pure ()
 
-/-- Compile and link a `.lean` source file to a native binary at `outBin` under `mode`. -/
+/-- Compile and link a `.lean` source file (or `--from-olean <Mod>`) to a native binary at `outBin` under `mode`. -/
 def buildExecutable (filePath outBin : String) (mode : BackendMode)
     (arch : TargetArch := TargetArch.hostDefault) (optFlag : String := "-O3")
-    (ltoMode : String := "off") : IO (LNIR0.Module × String × BackendReceipt) := do
-  let (nativeMod, receipt, stockC) ← classifyAndEmitSource filePath mode arch ltoMode
+    (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false) :
+    IO (LNIR0.Module × String × BackendReceipt) := do
+  let (nativeMod, receipt, stockC) ← classifyAndEmitSource filePath mode arch ltoMode fromOlean? strict
   buildExecutableFromClassified nativeMod receipt stockC outBin arch optFlag ltoMode
 
 end LeanNative.Driver.BuildExe

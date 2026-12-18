@@ -16,7 +16,12 @@ live `SipRound.lean` ingest:
 3. under `--backend=hybrid` the rejected mutant is an `ingest_validate_rejected` fallback and never
    enters `proved_decls` or `compiled_decls`;
 4. bypassing `validateDecl` (raw `ingestLocalImpureModule` + mutant) puts the mutant in
-   `proved_decls`, so the gate of (3) fails on the bypass.
+   `proved_decls`, so the gate of (3) fails on the bypass;
+5. CLI entry points, positive: `ingestValidateInput` (what `ingest-check` prints) validates all 8
+   declarations and `ingestGate` (run before `census` / `backend-plan` / `optimize`) admits them;
+6. CLI entry points, corrupted: with the built-in duplicate-binder mutant `ingestGate` refuses
+   `census` / `backend-plan` / `optimize`, and the strict `classifyAndEmitSource` that `build-exe` and
+   `emit-llvm` run throws for both `hybrid` and `lnir`.
 -/
 
 namespace LeanNative.Tests.IngestCliGate
@@ -81,5 +86,32 @@ run_cmd do
     return (← classifyFromIngested sipRoundPath (dupBinder raw) fbs .hybrid .x86_64 "off").2
   if gateHolds bypassRec then
     throwError s!"bypass mutant must reach proved_decls and fail the gate: {bypassRec.toJson}"
+
+-- 5./6. CLI entry points on the real `withElaboratedFile` route
+run_cmd do
+  let mutant := dupBinderMutant "l_sipRoundV1"
+  let r ← (do
+    let (okNames, okRej) ← ingestValidateInput sipRoundPath none `Main
+    let gateOk ← ingestGate "census" sipRoundPath none `Main
+    let (_, mutRej) ← ingestValidateInput sipRoundPath none `Main mutant
+    let gateMut ← ingestGate "census" sipRoundPath none `Main mutant
+    let strictThrows (mode : BackendMode) : IO Bool := do
+      try
+        discard <| classifyAndEmitSource sipRoundPath mode .x86_64 "off" (strict := true) (mutate := mutant)
+        pure false
+      catch e => pure ((toString e).startsWith "[lean-native] fail-closed: ingest validation rejected")
+    return (okNames.length, okRej, gateOk, mutRej, gateMut, ← strictThrows .hybrid, ← strictThrows .lnir) : IO _)
+  let (nOk, okRej, gateOk, mutRej, gateMut, hybThrows, lnirThrows) := r
+  unless nOk == 8 && okRej.isEmpty && gateOk do
+    throwError s!"CLI positive: validated={nOk} rejected={okRej} gate={gateOk}"
+  unless mutRej == ["l_sipRoundV1"] && !gateMut do
+    throwError s!"CLI corrupted: rejected={mutRej} gate={gateMut} (gate must refuse)"
+  unless hybThrows && lnirThrows do
+    throwError s!"CLI corrupted: strict build-exe/emit-llvm route must fail closed: hybrid={hybThrows} lnir={lnirThrows}"
+
+/-- info: 'LeanNative.Proofs.Ingest.ingest_validated_unique_core' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms LeanNative.Proofs.Ingest.ingest_validated_unique_core
 
 end LeanNative.Tests.IngestCliGate

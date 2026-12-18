@@ -38,9 +38,9 @@ structure Result where
   fallbacks  : List Fallback
   missingShims : List String
 
-/-- Census of the module elaborated in the current `CoreM` environment. -/
-def censusCore (moduleName : String) (roundtrip : Bool) : CoreM Result := do
-  let (rawMod, initFbs) ← ingestLocalImpureModule moduleName ""
+/-- Census of the module elaborated or `.olean`-imported in the current `CoreM` environment. -/
+def censusCore (moduleName : String) (roundtrip : Bool) (pkgPfx : String := "") : CoreM Result := do
+  let (rawMod, initFbs) ← ingestLocalImpureModule moduleName pkgPfx
   let optMod := optimizeModuleCore rawMod
   let moduleOk (m : LNIR0.Module) : Bool :=
     if roundtrip then (LeanNative.Backend.LLVMLower.lowerModuleChecked m .x86_64).isSome
@@ -74,8 +74,18 @@ def Result.toJson (r : Result) : Json :=
     ("missing_shims", strArr r.missingShims)
   ]
 
-/-- Elaborate `filePath` as module `modName` and return its census JSON. -/
-def runCensus (filePath : String) (modName : Name) (roundtrip : Bool := false) : IO Json := do
+/-- Elaborate `filePath` (or import fresh `--from-olean <modName>`) and return its census JSON. -/
+def runCensus (filePath : String) (modName : Name) (roundtrip : Bool := false)
+    (preferOlean : Bool := false) : IO Json := do
+  if preferOlean then
+    let fresh? ← findFreshOlean? modName (if filePath.isEmpty then none else some filePath)
+    if fresh?.isSome then
+      try
+        let r ← withImportedOlean modName fun pkgPfx _ _ =>
+          censusCore modName.toString roundtrip pkgPfx
+        return r.toJson
+      catch e =>
+        if filePath.isEmpty || !(← (System.FilePath.mk filePath).pathExists) then throw e
   let r ← withElaboratedFile filePath modName (censusCore modName.toString roundtrip)
   return r.toJson
 
@@ -92,12 +102,27 @@ def unsafePolicySyms (pkgPfx : String := "") : CoreM (List String) := do
     | some ci => if ci.isUnsafe then some (mangleDeclName pkgPfx d.name) else none
     | none => none
 
-/-- Plan `srcPath`, elaborated as module `modStr`, exactly as `build-exe` classifies it (`emitC`,
+/-- Plan `srcPath` (or pre-elaborated `fromOlean?`), exactly as `build-exe` classifies it (`emitC`,
     `ingestLocalImpureModule`, `classifyFromIngested`), then split every fallback into its row-4 policy
     class with the environment-derived `unsafePolicySyms`. -/
-def planSourceFile (srcPath modStr : String) (mode : BackendMode) (ltoMode : String := "off") :
-    IO BackendReceipt := do
-  let modName := parseModuleName modStr
+def planSourceFile (srcPath modStr : String) (mode : BackendMode) (ltoMode : String := "off")
+    (fromOlean? : Option Name := none) : IO BackendReceipt := do
+  let modName := match fromOlean? with
+    | some m => if m == .anonymous then parseModuleName modStr else m
+    | none => parseModuleName modStr
+  if fromOlean?.isSome then
+    let fresh? ← findFreshOlean? modName (if srcPath.isEmpty then none else some srcPath)
+    if fresh?.isSome then
+      try
+        return ← withImportedOlean modName fun pkgPfx _ _ => do
+          let _ ← Lean.Compiler.LCNF.emitC modName
+          let unsafeSyms ← unsafePolicySyms pkgPfx
+          let (rawMod, initFbs) ← ingestLocalImpureModule modName.toString pkgPfx
+          let label := if srcPath.isEmpty then modName.toString else srcPath
+          let (_, recp) ← classifyFromIngested label rawMod initFbs mode TargetArch.hostDefault ltoMode
+          return { (recp.withPolicy unsafeSyms) with moduleName := modName.toString }
+      catch e =>
+        if srcPath.isEmpty || !(← (System.FilePath.mk srcPath).pathExists) then throw e
   withElaboratedFile srcPath modName do
     let _ ← Lean.Compiler.LCNF.emitC modName
     let unsafeSyms ← unsafePolicySyms ""

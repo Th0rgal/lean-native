@@ -17,6 +17,7 @@ There is no LCNF semantics in the repository, so this is a **syntactic** certifi
   certifies that the ingest output is *exactly* the term the independent normalizer derives.
 * `validateDecl_eq_core`: `validateDecl` is the Core validator `IngestValidate.validateDecl` that
   `BuildExe` runs on every ingested declaration.
+* `ingest_validated_unique_core`: uniqueness proved directly over `IngestValidate.validateDecl`.
 
 Not certified: the meaning of LCNF, whether the shared leaf tables or the normalizer itself
 describe Lean's/`EmitC`'s behaviour, and anything outside the supported subset (`return`; `let` of a
@@ -102,5 +103,42 @@ theorem ingest_validated_unique {src : Decl .impure} {pkgPfx : String} {callees}
     (hv : validateDecl src d pkgPfx (callees := callees) = true) :
     ∀ d', validateDecl src d' pkgPfx (callees := callees) = true → d' = d :=
   fun _ h => validateDecl_unique h hv
+
+/-- The Core token encoder `IngestValidate.encCode` is injective. -/
+theorem core_encCode_injective {c₁ c₂ : LNIR0.Code}
+    (h : IngestValidate.encCode c₁ = IngestValidate.encCode c₂) : c₁ = c₂ := by
+  rw [encCode_core, encCode_core] at h
+  exact encCode_injective h
+
+/-- **Soundness (uniqueness) of the Core validator.** At most one `LNIR0.Decl` passes
+    `IngestValidate.validateDecl` (the check `BuildExe` runs fail-closed) against a given LCNF source. -/
+theorem core_validateDecl_unique {src : Decl .impure} {pkgPfx : String} {fuel : Nat} {callees}
+    {d₁ d₂ : LNIR0.Decl}
+    (h₁ : IngestValidate.validateDecl src d₁ pkgPfx fuel callees = true)
+    (h₂ : IngestValidate.validateDecl src d₂ pkgPfx fuel callees = true) : d₁ = d₂ := by
+  unfold IngestValidate.validateDecl IngestValidate.validateBody at h₁ h₂
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h₁ h₂
+  obtain ⟨n1, h₁⟩ := h₁
+  obtain ⟨n2, h₂⟩ := h₂
+  cases hn : IngestValidate.normDecl src pkgPfx fuel callees with
+  | none => rw [hn] at h₁; cases h₁
+  | some v =>
+    obtain ⟨ps, rt, t⟩ := v
+    rw [hn] at h₁ h₂
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h₁ h₂
+    obtain ⟨⟨⟨b1, c1⟩, e1⟩, f1⟩ := h₁
+    obtain ⟨⟨⟨b2, c2⟩, e2⟩, f2⟩ := h₂
+    have hb := core_encCode_injective (f1.trans f2.symm)
+    cases d₁; cases d₂
+    simp_all
+
+/-- **`ingest_validated_unique` for the Core validator.** If `lowerImpureDecl` returns `d` and
+    `IngestValidate.validateDecl` accepts it, every declaration the Core validator accepts against
+    the same source is `d`. -/
+theorem ingest_validated_unique_core {src : Decl .impure} {pkgPfx : String} {callees} {d : LNIR0.Decl}
+    (_hi : lowerImpureDecl src pkgPfx (callees := callees) = .ok d)
+    (hv : IngestValidate.validateDecl src d pkgPfx (callees := callees) = true) :
+    ∀ d', IngestValidate.validateDecl src d' pkgPfx (callees := callees) = true → d' = d :=
+  fun _ h => core_validateDecl_unique h hv
 
 end LeanNative.Proofs.Ingest
