@@ -64,22 +64,30 @@ just the same.
 `#verify_wave3_receipt M` reads `receipts.json` and the kernel source and rejects the receipt
 unless:
 
-- `environment.base_commit` is the task head pinned in `ReceiptGate.taskHead`, and the kernel
-  sources were byte-identical to that commit when measured (a stale receipt is refused, including
-  one whose `base_commit` is an ancestor of the task head);
+- `environment.base_commit` is the frozen kernel baseline pinned in `ReceiptGate.taskHead`, and the
+  kernel sources were byte-identical to that commit when measured (a stale receipt is refused,
+  including one whose `base_commit` is an ancestor of that baseline);
 - `source_hash64` matches the kernel source being built;
 - the `targets` array is exactly the contract target set (`Xxh64Slice`, `JsonTape`, `SdfLayout`),
   each once and in any order: a malformed row, a row for an unknown target, a second row for a
   target (wherever it sits relative to the valid one) and a missing target are refused;
 - the receipt's `csimp` list is exactly the audited registry for `M`;
-- every raw `aa_pairs_ns` / `ab_pairs_ns` sample is positive, and medians, spread and gain
-  recomputed from them equal the recorded ones;
+- every raw `aa_pairs_ns` / `ab_pairs_ns` sample is positive, and medians, spread, gain and
+  `speedup_x1000` recomputed from them equal the recorded ones;
 - `runs` equals the number of A/A pairs and of A/B pairs recorded;
 - `work_units` and `digest` equal the contract values, and `benchmarkGate`
   (`LeanNative/Driver/Optimize.lean`, the real function, not a copy) passes.
 
 `receipts.json` is declared as a lake `input_file` that both libraries need, so editing it
 re-runs these checks.
+
+`ReceiptGate.taskHead` (`cc03c414cec0312346b60649b23f394e28ae5af3`) is a frozen baseline for the
+measured kernels, not the head of the branch that carries the gate. It is the commit whose
+`Xxh64Slice.lean`, `JsonTape.lean` and `SdfLayout.lean` were measured; the receipt is tied to it by
+`base_commit`, `kernel_sources_match_base_commit` and `source_hash64`. The signed integration head
+is a later commit that adds the audit, the gate, the runner and the receipt on top of that baseline
+and leaves the three kernel sources byte-identical. It is not recorded in the receipt and the gate
+does not check it. Changing a kernel source, or moving `taskHead`, requires a new measurement.
 
 Rejection tests (`AuditRejectionTests.lean`) cover: the pure screen
 `LeanNative.Proofs.csimpAxiomViolations` (the function `csimpRootViolations` applies to the result
@@ -89,7 +97,8 @@ really collected for `sdfRoundedRect16_csimp` are accepted and every other name 
 name); untagged, missing, non-theorem and duplicate roots; an unregistered
 `@[csimp]` theorem; a module that is not imported or not registered; a forged digest, forged
 `work_units`, cleared `digests_matched`, non-zero `error_count`, `runs < 11`, forged median, forged
-gain and forged `csimp` list; a stale `base_commit`; a receipt for a different kernel text; a
+gain, forged `speedup_x1000` (one above and one below the recomputed value, inflated, zero and
+non-numeric) and forged `csimp` list; a stale `base_commit`; a receipt for a different kernel text; a
 widened axiom list; a forged duplicate target row after (and before) the valid one, a missing
 target, an unknown target and malformed rows, with the reversed and rotated receipt accepted; `runs`
 that disagrees with the sample counts; and a zero timing sample.
@@ -139,7 +148,8 @@ From the repository root, with Lean 4.36.0 (`lean`, `leanc`) on `PATH`:
 lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11
 ```
 
-The third argument is the commit recorded as `base_commit` (default: `git rev-parse HEAD`):
+The third argument is the commit recorded as `base_commit` (default: `git rev-parse HEAD`). The
+gate accepts only the frozen kernel baseline `ReceiptGate.taskHead`, so pass that commit:
 
 ```sh
 lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11 <commit>
@@ -165,17 +175,20 @@ timed runs). Compile time and memory are reported and not gated.
 
 ## Measured at `cc03c41` (AMD EPYC, Linux 7.0.0-44, Lean 4.36.0, clang 23.1.1)
 
-Recorded run: `lean --run benchmarks/Wave3Dogfood/Runner.lean <workDir> 11
-cc03c414cec0312346b60649b23f394e28ae5af3` (the receipt records the absolute `workDir`), N = 11 A/A
-pairs and N = 11 alternating A/B pairs per target, on a 16 vCPU KVM virtual machine without CPU
-pinning. It is the only run made with this runner (`runner_sha256`
-`f00380688352b6bf298a3311d6f9fd15b29e2fdd5198eea62cedc2acdfe097b9`); no run was discarded.
+Recorded run: `lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11
+cc03c414cec0312346b60649b23f394e28ae5af3`, N = 11 A/A pairs and N = 11 alternating A/B pairs per
+target, on a 16 vCPU KVM virtual machine without CPU pinning. `cc03c41` is the frozen kernel
+baseline, not the commit the runner was started from: the working tree was a later commit with the
+three kernel sources byte-identical to it (`kernel_sources_match_base_commit = true`). It is the
+only run made with this runner (`runner_sha256`
+`f3778b873348ba20aae740ad8200ebfd10e9de7d0fe5a71330048618ea732d77`); no run was discarded and none
+was repeated for timing.
 
 | Target | Ref kernel → opt kernel | A/A ref₁ median | A/A ref₂ median | A/A spread ‰ | A/B ref median | A/B opt median | A/B gain ‰ | Speedup | Gate |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 35.01 ms | 36.83 ms | 51 | 33.25 ms | 23.28 ms | 300 | 1.43× | pass |
-| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 102.35 ms | 99.61 ms | 27 | 114.81 ms | 93.31 ms | 187 | 1.23× | pass |
-| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 93.16 ms | 92.27 ms | 9 | 97.85 ms | 61.33 ms | 373 | 1.59× | pass |
+| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 46.04 ms | 46.49 ms | 9 | 40.99 ms | 26.20 ms | 360 | 1.56× | pass |
+| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 121.30 ms | 117.91 ms | 28 | 112.96 ms | 93.82 ms | 169 | 1.20× | pass |
+| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 96.82 ms | 94.75 ms | 21 | 94.09 ms | 58.20 ms | 381 | 1.62× | pass |
 
 `work_units` / digest on every run: `12288` / `14426894524807665714`, `81920` /
 `13948681426310292037`, `976096` / `16670035283432416697`; `error_count = 0`.
@@ -184,19 +197,25 @@ Recorded separately from the runtime gate:
 
 | Target | `lean` + `leanc` ref | `lean` + `leanc` opt | Binary ref | Binary opt | Peak RSS ref | Peak RSS opt |
 |---|---:|---:|---:|---:|---:|---:|
-| `xxh64Slice` | 1359 + 3271 ms | 1809 + 1142 ms | 5507872 B | 5519744 B | 11540 KiB | 11516 KiB |
-| `JsonTape` | 1090 + 809 ms | 1121 + 821 ms | 5488264 B | 5494088 B | 11504 KiB | 11504 KiB |
-| `sdfRoundedRect16` | 626 + 960 ms | 574 + 886 ms | 5507208 B | 5507912 B | 11500 KiB | 11492 KiB |
+| `xxh64Slice` | 1568 + 855 ms | 1861 + 1158 ms | 5507872 B | 5519744 B | 11476 KiB | 11540 KiB |
+| `JsonTape` | 1285 + 934 ms | 1343 + 829 ms | 5488264 B | 5494088 B | 11516 KiB | 11540 KiB |
+| `sdfRoundedRect16` | 549 + 762 ms | 527 + 769 ms | 5507208 B | 5507912 B | 11644 KiB | 11508 KiB |
 
-These numbers replace the receipt recorded at the same base commit with the earlier runner
-(`runner_sha256` `796054f7…`, AMD Ryzen 9 9950X3D: 1.69×, 1.29×, 1.58×), which is kept in git
-history only, as is the one before it (base commit `95f5ca9`, Intel i7-7700: 1.98×, 1.38×, 1.61×).
-The runner changed only in how it renders JSON (same bytes for the same document), so the receipt
-was re-measured to carry the SHA of the runner in the tree. Absolute times and speedups differ
-because the machine differs; the receipts are not an A/B of each other. The `supersedes` field
-written by the runner still names the `95f5ca9` receipt. The earlier side measurement of JsonTape
-against the verbatim `while`-loop `scanQuotedString` (1.47× on the i7-7700) was not part of
-`Runner.lean` and was not re-run.
+These numbers replace three earlier receipts, all kept in git history only:
+
+| Base commit | `runner_sha256` | Machine | Speedups |
+|---|---|---|---|
+| `cc03c41` | `f0038068…` | AMD EPYC | 1.43×, 1.23×, 1.59× |
+| `cc03c41` | `796054f7…` | AMD Ryzen 9 9950X3D | 1.69×, 1.29×, 1.58× |
+| `95f5ca9` | not recorded | Intel i7-7700 | 1.98×, 1.38×, 1.61× |
+
+The receipt was re-measured because the runner changed, so that it carries the SHA of the runner
+in the tree. The runner no longer writes a `supersedes` field: the earlier runner hardcoded it to
+the `95f5ca9` receipt, which was not the receipt being replaced, and the receipt now names no
+earlier receipt at all. Absolute times and speedups differ between receipts because the machine
+and its load differ; the receipts are not an A/B of each other. The earlier side measurement of
+JsonTape against the verbatim `while`-loop `scanQuotedString` (1.47× on the i7-7700) was not part
+of `Runner.lean` and was not re-run.
 
 In row 1 `ref` is the verbatim shipped `LeanSys.Hash.xxh64Slice` (`Hash.lean:51-82`, `mixWords`
 strided core), not the slower `List.range` reference `xxh64SliceRef`.

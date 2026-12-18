@@ -22,9 +22,9 @@ Compile-time probes for `LeanNative.Proofs.csimpRootViolations` and
 6. Receipt gate (`Wave3Dogfood.ReceiptGate.checkReceipt`) on mutated copies of the recorded
    `receipts.json`: a forged digest, a forged `work_units`, a cleared `digests_matched` flag, a
    non-zero `error_count` and `runs < 11` all fail the real `benchmarkGate`; a receipt whose
-   `base_commit` is the superseded one (an ancestor of the task head) is rejected as stale, as is a
-   receipt checked against a different kernel source; forged medians and a forged `csimp` list are
-   rejected. The unmodified receipt is accepted, so none of these is vacuous.
+   `base_commit` is an earlier one (an ancestor of the frozen kernel baseline) is rejected as
+   stale, as is a receipt checked against a different kernel source; forged medians, a forged gain,
+   a forged `speedup_x1000` and a forged `csimp` list are rejected. The unmodified receipt is accepted, so none of these is vacuous.
 
 7. Receipt target set (`ReceiptGate.checkTargetSet`): the recorded rows in reversed and rotated
    order are accepted; a forged second `SdfLayout` row placed after the valid one (and before it,
@@ -139,7 +139,8 @@ def mapTarget (doc : Json) (target : String) (f : Json → Json) : Json :=
       if (t.getObjValAs? String "target").toOption == some target then f t else t
   | .error _ => doc
 
-/-- Base commit of the superseded receipt: an ancestor of `ReceiptGate.taskHead`. -/
+/-- Base commit of an earlier receipt: an ancestor of the frozen kernel baseline
+`ReceiptGate.taskHead`. -/
 def supersededBase : String := "95f5ca9608d0d9904e58d7c761e6820519228bcc"
 
 run_cmd do
@@ -182,6 +183,21 @@ run_cmd do
     (run (onSdf (·.setObjVal! "ab_opt_median_ns" (toJson (1 : Nat)))))
   expect "a forged gain" "recorded ab_gain_permille does not match the raw samples"
     (run (onSdf (·.setObjVal! "ab_gain_permille" (toJson (999 : Nat)))))
+  -- `speedup_x1000` is recomputed from the raw A/B medians, like the gain.
+  let speedup ← match (onSdf id).getObjValAs? (Array Json) "targets" with
+    | .ok ts => pure <| (ts.filterMap fun t =>
+        if (t.getObjValAs? String "target").toOption == some "SdfLayout" then
+          (t.getObjValAs? Nat "speedup_x1000").toOption else none)[0]?
+    | .error e => throwError "receipt gate: {e}"
+  let some speedup := speedup
+    | throwError "receipt gate: the recorded SdfLayout row has no speedup_x1000"
+  for (label, forged) in [("a forged speedup (one above)", speedup + 1),
+      ("a forged speedup (one below)", speedup - 1), ("a forged speedup (inflated)", 9999),
+      ("a forged speedup (zero)", 0)] do
+    expect label "recorded speedup_x1000 does not match the raw samples"
+      (run (onSdf (·.setObjVal! "speedup_x1000" (toJson forged))))
+  expect "a non-numeric speedup" "Natural number expected"
+    (run (onSdf (·.setObjVal! "speedup_x1000" (toJson "1.5"))))
   expect "a forged csimp list" "differs from the audited registry"
     (run (onSdf (·.setObjVal! "csimp" (toJson ([] : List String)))))
   let envJson ← match doc.getObjVal? "environment" with

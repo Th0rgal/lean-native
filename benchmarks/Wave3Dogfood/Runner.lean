@@ -21,6 +21,9 @@ It prints one JSON receipt per target, writes `<workDir>/receipts.jsonl` (one li
 `<workDir>/receipts.json` (the full document recorded as `benchmarks/Wave3Dogfood/receipts.json`),
 and exits non-zero unless every target passes the gate. `baseCommit` defaults to `git rev-parse
 HEAD`; the receipt records whether the three kernel sources are byte-identical to that commit.
+`baseCommit` is the frozen baseline of the measured kernels (`ReceiptGate.taskHead`), not the head
+of the branch the runner is started from. The receipt names no earlier receipt: earlier ones are
+kept in git history only.
 
 The recorded document is re-checked at build time by `Wave3Dogfood.ReceiptGate`
 (`lake build Wave3Dogfood`), which recomputes the medians from the raw samples and applies the
@@ -334,8 +337,6 @@ def main (args : List String) : IO UInt32 := do
       ("kernel_sources_match_base_commit", .bool (← sourcesMatch base)),
       ("runner_sha256", if runnerSha == "" then .null else .str runnerSha)]),
     ("axioms", .arr [.str "propext", .str "Classical.choice", .str "Quot.sound"]),
-    ("supersedes", .obj [("base_commit", .str "95f5ca9608d0d9904e58d7c761e6820519228bcc"),
-      ("note", .str "previous receipt (Intel Core i7-7700, no raw samples); kept in git history only")]),
     ("targets", .arr docs)]
   IO.FS.writeFile s!"{work}/receipts.json" (doc.render true ++ "\n")
   return if ok then 0 else 1

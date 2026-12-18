@@ -7,16 +7,16 @@ import LeanNative.Proofs.AxiomAudit
 `#verify_wave3_receipt M` re-checks `benchmarks/Wave3Dogfood/receipts.json` for the kernel module
 `M` whenever the opt-in `Wave3Dogfood` library is built:
 
-* `environment.base_commit` is the task head (`taskHead`): a receipt measured at any other commit
-  is stale;
+* `environment.base_commit` is the frozen kernel baseline (`taskHead`): a receipt measured at any
+  other commit is stale;
 * `source_hash64` is the hash of the kernel source that is being built, so a receipt measured on a
   different kernel text is stale;
 * the `targets` array is exactly the contract target set (`contractPins`), each target once, in
   any order: a malformed row, a row for an unknown target, a second row for a target and a missing
   contract target are all refused (`checkTargetSet`), so no row of the receipt is left unread;
 * the receipt's `csimp` list is exactly the set audited by `#verify_lean_native_axioms for M`;
-* every raw timing sample is positive; medians, spread and gain are recomputed from the raw samples
-  with `Optimize.medianNat` and must equal the recorded ones;
+* every raw timing sample is positive; medians, spread, gain and `speedup_x1000` are recomputed
+  from the raw samples with `Optimize.medianNat` and must equal the recorded ones;
 * `work_units` and `digest` equal the contract values (`contractPins`), and the real
   `Optimize.benchmarkGate` passes on the recomputed statistics;
 * `runs` equals the number of A/A pairs and of A/B pairs actually recorded.
@@ -26,13 +26,24 @@ receipt rebuilds these checks. `source_hash64` is Lean's 64-bit `String` hash: i
 to the kernel text it was measured on and is not a cryptographic commitment (`source_sha256` is
 recorded for that and is not checked here). Commit ancestry is not consulted: any `base_commit`
 other than `taskHead` is refused.
+
+`taskHead` is a frozen baseline, not the head of the branch that carries this file. It names the
+commit whose three kernel sources (`Xxh64Slice.lean`, `JsonTape.lean`, `SdfLayout.lean`) were
+measured, and the gate ties the receipt to it through `base_commit`,
+`kernel_sources_match_base_commit` and `source_hash64`. The signed integration head is a later
+commit that adds the audit, this gate, the runner and the receipt on top of that baseline without
+touching the kernel sources; it is not recorded in the receipt and this gate does not check it.
+Moving `taskHead` requires a new measurement at the new baseline.
 -/
 
 namespace Wave3Dogfood.ReceiptGate
 
 open Lean Elab Command LeanNative.Driver.Optimize
 
-/-- Commit the recorded receipt must have been measured at (the TASK-G1-005 task head). -/
+/-- Frozen baseline of the measured kernels: the commit whose kernel sources the recorded receipt
+must have been measured on (`environment.base_commit`). The name is the TASK-G1-005 contract's
+"task head"; it is not the signed integration head, which is a later commit and is not checked
+here. -/
 def taskHead : String := "cc03c414cec0312346b60649b23f394e28ae5af3"
 
 /-- `(target, work_units, digest)` fixed by the TASK-G1-005 contract. -/
@@ -41,12 +52,13 @@ def contractPins : List (String × Nat × Nat) :=
   , ("JsonTape", 81920, 13948681426310292037)
   , ("SdfLayout", 976096, 16670035283432416697) ]
 
-/-- Receipt-wide checks: freshness against `taskHead` and the audited axiom set. -/
+/-- Receipt-wide checks: freshness against the frozen kernel baseline `taskHead`, and the
+audited axiom set. -/
 def checkEnvelope (doc : Json) : Except String Unit := do
   let env ← doc.getObjVal? "environment"
   let base ← env.getObjValAs? String "base_commit"
   unless base == taskHead do
-    throw s!"stale receipt: base_commit {base} is not the task head {taskHead}"
+    throw s!"stale receipt: base_commit {base} is not the frozen kernel baseline {taskHead}"
   unless (← env.getObjValAs? Bool "kernel_sources_match_base_commit") do
     throw "stale receipt: the kernel sources differed from base_commit when it was measured"
   let axioms ← doc.getObjValAs? (List String) "axioms"
@@ -107,7 +119,8 @@ def checkTarget (target kernelSrc : String) (registered : List Name) (doc : Json
   let gain := if abRef > abOpt then (abRef - abOpt) * 1000 / max 1 abRef else 0
   for (k, v) in [("aa_pairs", aa.length), ("ab_samples", ab.length), ("aa_ref1_median_ns", aa1),
       ("aa_ref2_median_ns", aa2), ("ab_ref_median_ns", abRef), ("ab_opt_median_ns", abOpt),
-      ("aa_spread_permille", spread), ("ab_gain_permille", gain)] do
+      ("aa_spread_permille", spread), ("ab_gain_permille", gain),
+      ("speedup_x1000", abRef * 1000 / max 1 abOpt)] do
     unless (← nat k) == v do
       throw s!"{target}: recorded {k} does not match the raw samples (recomputed {v})"
   let gate := benchmarkGate {
@@ -151,6 +164,6 @@ elab "#verify_wave3_receipt " mod:ident : command => do
   match checkReceipt target (← readSibling s!"{target}.lean") receipt registered with
   | .error e => throwError "[ReceiptGate] {e}"
   | .ok gate =>
-    logInfo m!"[ReceiptGate] {target}: receipt at {taskHead} passes benchmarkGate ({gate.reason}), contract work_units/digest matched"
+    logInfo m!"[ReceiptGate] {target}: receipt measured at the frozen kernel baseline {taskHead} passes benchmarkGate ({gate.reason}), contract work_units/digest matched"
 
 end Wave3Dogfood.ReceiptGate
