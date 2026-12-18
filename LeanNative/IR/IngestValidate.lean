@@ -15,6 +15,10 @@ The `LCNF (.impure) -> LNIR0` translation validator run by the compiler driver. 
   `classifyImpureType?`, `matchScalarPrimOp?`, `returnTypeOfExpr?`, `mangleDeclName`, `ctorPaddingTys`,
   `ssetShim?` and the callee / runtime-shim symbol tables with `LCNFIngest`. It covers the production impure forms `LCNFIngest` lowers, including `unreach` and
   `reset` / `reuse` (the subset is listed in `IngestCert`).
+  The closure-application bound is also shared: both traversals refuse a nonempty `LetValue.fvar`
+  application with more than `LCNFIngest.maxApplyArity` arguments (`lean_apply_1` through
+  `lean_apply_16`), so the validator and the lowering cannot drift apart on that limit
+  (`Tests/IngestCliGateTests` check 9c).
 * `ingestValidatedModule` runs `ingestLocalImpureModule` and removes every declaration that fails
   `validateDecl`, reporting it as an `ingest_validate_rejected` fallback.
 
@@ -239,7 +243,7 @@ def normCode (pkgPfx : String) (callees : List (Lean.Name × CalleeInfo)) :
       | .fvar f args => do
         let (fx, _) ← nLook c f
         if args.isEmpty then simple dstTy (fun d => [tN 1, tN d, tT dstTy, tO .copy, tV [fx]])
-        else if dstTy != .obj || args.size > 16 then none
+        else if dstTy != .obj || args.size > maxApplyArity then none
         else do
           let (pre, xs, c0) ← nArgs c args.toList
           simpleAt c0 pre .obj (fun d => [tN 6, tN d, tT .obj, tS s!"lean_native_rt_apply_{xs.length}", tV (fx :: xs)])

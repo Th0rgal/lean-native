@@ -54,6 +54,10 @@ live `SipRound.lean` ingest:
    reuse with scalar padding, a reset inside a `cases` branch next to `unreach`, and reuse of a
    non-reset slot; a wrong reuse slot, reuse replaced by alloc, `unreachable` replaced by a return and
    a reuse of an out-of-scope reset slot are rejected.
+9c. closure-application arity boundary (`LCNFIngest.maxApplyArity`, shared by ingest and validator):
+   a synthetic 16-argument `LetValue.fvar` application lowers to one `lean_native_rt_apply_16` call
+   and validates; with 17 arguments ingest refuses it, the validator has no normal form, and a forged
+   `lean_native_rt_apply_17` declaration is rejected.
 10. foreign declarations under `--from-olean`: for a module importing a non-`Init` dependency whose
    declaration names share no prefix with either module (one even sits in the target's namespace),
    the imported `impureExt` is empty, every local source is owned by the target module, only the
@@ -660,6 +664,43 @@ run_cmd do
   if (IngestValidate.normDecl escaped "" 16384 []).isSome || (ingest escaped).isSome then
     throwError "reuse of an out-of-scope reset slot must be refused by ingest and validator"
   if valid escaped dSwap then throwError "out-of-scope reset slot: validator admitted a declaration"
+
+  -- (c) closure-application arity boundary: ingest and validator share `LCNFIngest.maxApplyArity`.
+  let applyN (nm : String) (n : Nat) := mkDecl nm ["f", "a"] <|
+    .let (letD "y" (.fvar (fv "f") (Array.replicate n (.fvar (fv "a"))))) (.return (fv "y"))
+  let atMax := applyN "applyAtMax" maxApplyArity
+  let overMax := applyN "applyOverMax" (maxApplyArity + 1)
+  let applySym (n : Nat) : String := s!"lean_native_rt_apply_{n}"
+  let rec callArity : Nat → LNIR0.Code → Option (String × Nat)
+    | 0, _ => none
+    | n + 1, c => match c with
+      | .call _ _ s xs _ => some (s, xs.length)
+      | .letLit _ _ _ k | .letOp _ _ _ _ k | .rcInc _ _ k | .rcDec _ _ k => callArity n k
+      | _ => none
+  let some dAtMax := ingest atMax | throwError s!"ingest refused a {maxApplyArity}-argument closure application"
+  -- The fixture really is the boundary: one call of `lean_native_rt_apply_16` on the closure and 16 arguments.
+  unless callArity 64 dAtMax.body == some (applySym maxApplyArity, maxApplyArity + 1) && maxApplyArity == 16 do
+    throwError s!"apply boundary fixture: expected one {applySym maxApplyArity} call, got {callArity 64 dAtMax.body}"
+  unless valid atMax dAtMax do throwError s!"validator rejects the ingest of a {maxApplyArity}-argument closure application"
+  -- One argument more has no lowering and no normal form, so nothing validates against it.
+  match lowerImpureDecl overMax with
+  | .ok _ => throwError s!"ingest lowered a {maxApplyArity + 1}-argument closure application"
+  | .error e =>
+    unless e == "closure application beyond lean_apply_16 (lean_apply_m)" do
+      throwError s!"{maxApplyArity + 1}-argument closure application refused for another reason: {e}"
+  if (IngestValidate.normDecl overMax "" 16384 []).isSome then
+    throwError s!"validator has a normal form for a {maxApplyArity + 1}-argument closure application"
+  -- A forged `lean_native_rt_apply_17` call (the lowering shape extended by one argument) is rejected
+  -- against both sources, under either name.
+  let addArg : LNIR0.Code → Option LNIR0.Code
+    | .call d t _ xs k => some (.call d t (applySym (maxApplyArity + 1)) (xs ++ [xs.getLastD 0]) k)
+    | _ => none
+  let forged := { dAtMax with body := mapCode addArg 64 dAtMax.body }
+  let forgedOver := { forged with name := mangleDeclName "" overMax.name }
+  unless callArity 64 forged.body == some (applySym (maxApplyArity + 1), maxApplyArity + 2) do
+    throwError "apply boundary: the forged fixture is not a 17-argument application"
+  if valid overMax forgedOver || valid overMax forged || valid atMax forged || valid overMax dAtMax then
+    throwError s!"over-arity closure application accepted: forgedOver={valid overMax forgedOver} forged={valid overMax forged} atMaxForged={valid atMax forged} atMaxIngest={valid overMax dAtMax}"
 
 -- 10. Foreign declarations under `--from-olean`: a target module `Tgt` imports a non-`Init`
 --     dependency `Dep`, and no declaration of either shares a prefix with either module name; `Dep`

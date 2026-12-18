@@ -9,8 +9,11 @@ import LeanNative.Tests.IngestCliGateTests
 
 Elaboration-time (`run_cmd`) verification connecting the pure-kernel `sipRoundRawModule`
 specification in `LeanNative.Proofs.Continuity.SipRoundSlice` to live frontend elaboration,
-`LCNFIngest.ingestLocalImpureModule`, `IngestCert.validateDecl`, and `BuildExe.classifyFromIngested`
-without requiring `unsafe`:
+`LCNFIngest.ingestLocalImpureModule`, `IngestCert.validateDecl`, and `BuildExe.classifyFromIngested`.
+This module declares nothing `unsafe`, but the driver route it runs does: `withElaboratedFile`
+calls `unsafe Lean.enableInitializersExecution` before the frontend. The checks below are executed
+by `run_cmd` and are regression evidence outside the kernel boundary, unlike the kernel-checked
+theorems of `SipRoundSlice` and `IngestCert`:
 
 1. **Exact `SipRound.lean` ingest & syntactic certificate check:**
    Elaborates `verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean` on the
