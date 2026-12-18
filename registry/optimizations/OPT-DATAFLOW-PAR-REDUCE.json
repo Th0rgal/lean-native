@@ -40,13 +40,13 @@
     ],
     "main_theorem": "LeanNative.Dataflow.checkedSound",
     "theorem_file": "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
-    "theorem_line": 106,
+    "theorem_line": 131,
     "axiom_basis": [
       "propext",
       "Classical.choice",
       "Quot.sound"
     ],
-    "notes": "Kernel theorem `checkedSound` (`ScheduleSoundness.lean:106`) establishes equality of simulated execution with `evalPlan`. Tree reductions use canonical power-of-two splits for range and fused reductions. One worker evaluates its subtree inline. Ordered chunks support fused reductions and two-phase prefix scans. Reduction and scan worker counts must lie in 1..min(maxWorkers, n) and the operator needs monoid evidence. Task pairs check both children. Range maps admit SIMD widths 2..n and exact GPU grids with nonzero length and block size 1..1024. The tree and range-map simulator equalities also hold independently of these admission checks. They do not prove native execution or performance. The separate `lowerGPU` path checks `gridLegal` on the actual VectorPlan length, profitability and artifact agreement. Metal has all-input agreement and CUDA, SPIR-V and AMDGPU use per-input validation via `validateArtifacts`."
+    "notes": "Kernel theorem `checkedSound` (`ScheduleSoundness.lean:131`) establishes equality of simulated execution with `evalPlan`. Tree reductions use canonical power-of-two splits for range and fused reductions. One worker evaluates its subtree inline. Ordered chunks support fused reductions and two-phase prefix scans. Reduction and scan worker counts must lie in 1..min(maxWorkers, n) and the operator needs monoid evidence. Task pairs check both children. Range maps admit SIMD widths 2..n and exact GPU grids with nonzero length and block size 1..1024. The tree and range-map simulator equalities also hold independently of these admission checks. They do not prove native execution or performance. The separate `lowerGPU` path checks `gridLegal` on the actual VectorPlan length, profitability and artifact agreement. Metal has all-input agreement and CUDA, SPIR-V and AMDGPU use per-input validation via `validateArtifacts`."
   },
   "verification_level": {
     "pass_soundness": "checker_sound",
