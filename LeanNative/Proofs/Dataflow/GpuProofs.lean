@@ -97,6 +97,12 @@ theorem validateKernelSound (v : VectorPlan) (art : GpuArtifact)
 
 /-! ## Admission -/
 
+theorem gpuProfitableStrict (h : HardwareProfile) (n : Nat) (ok : gpuProfitable h n = true) :
+    ((n + h.gpuCores - 1) / h.gpuCores) * h.elemCostNs + h.spawnOverheadNs <
+      n * h.elemCostNs := by
+  simp only [gpuProfitable, Bool.and_eq_true, decide_eq_true_eq] at ok
+  exact ok.2
+
 theorem admitGpuSound (v : VectorPlan) (h : HardwareProfile) (c : GpuChoice)
     (ok : admitGpu v h c = true) :
     wellFormedLaunch v.kernel (v.launch c.block) ∧ gpuProfitable h v.n = true ∧ v.n ≤ 2 ^ 30 ∧
@@ -198,13 +204,21 @@ theorem depStageGpu (p : DataflowPlan) (v : VectorPlan) (block : Nat) :
 
 /-! ## The gate -/
 
+theorem gpuHostScheduleSupported (s : Schedule) :
+    gpuHostSupported (gpuHostSchedule s) = true := by
+  induction s <;> simp [gpuHostSchedule, gpuHostSupported, *]
+
+theorem proposeGpuHostSupported (p : DataflowPlan) (h : HardwareProfile) (t : GpuTarget) :
+    gpuHostSupported (proposeGpuSchedule p h t).host = true :=
+  gpuHostScheduleSupported (proposeSchedule p h)
+
 theorem gpuScheduleSound (p : DataflowPlan) (facts : AlgebraicFacts) (h : HardwareProfile)
     (s : GpuSchedule) (c : GpuChoice) (legal : checkGpuScheduleLegal p facts h s = true)
     (gpu : s.gpu = some c) :
     execute p facts s.host = evalPlan p ∧
     ∃ v, autoVector p = some v ∧ admitGpu v h c = true ∧ gpuStage p v c.block = evalPlan p := by
   simp only [checkGpuScheduleLegal, gpu, Bool.and_eq_true] at legal
-  refine ⟨legalSound p facts s.host legal.1, ?_⟩
+  refine ⟨legalSound p facts s.host legal.1.2, ?_⟩
   cases auto : autoVector p with
   | none => simp [auto] at legal
   | some v =>
@@ -231,7 +245,7 @@ theorem gpuCheckedSound (p : DataflowPlan) (facts : AlgebraicFacts) (h : Hardwar
     constructor
     · have host : checkScheduleLegal p facts s.host = true := by
         simp only [checkGpuScheduleLegal, Bool.and_eq_true] at legal
-        exact legal.1
+        exact legal.1.2
       exact legalSound p facts s.host host
     · intro c gpu
       exact (gpuScheduleSound p facts h s c legal gpu).2
@@ -250,6 +264,22 @@ theorem emitGpuRejected (p : DataflowPlan) (facts : AlgebraicFacts) (h : Hardwar
   · rw [bad] at legal
     contradiction
   · exact ⟨eq, by simp [emitGpu, eq]⟩
+
+/-- Independent of whether a device choice was supplied. -/
+theorem unsupportedGpuHostRejected (p : DataflowPlan) (facts : AlgebraicFacts)
+    (h : HardwareProfile) (s : GpuSchedule) (bad : gpuHostSupported s.host = false) :
+    checkGpuScheduleLegal p facts h s = false ∧ gpuChecked p facts h s = {} ∧
+    (emitGpu p facts h s).isNone = true := by
+  have reject : checkGpuScheduleLegal p facts h s = false := by
+    simp [checkGpuScheduleLegal, bad]
+  exact ⟨reject, emitGpuRejected p facts h s reject⟩
+
+theorem vectorGpuHostRejected (p : DataflowPlan) (facts : AlgebraicFacts)
+    (h : HardwareProfile) (gpu : Option GpuChoice) (k : Nat) :
+    checkGpuScheduleLegal p facts h ⟨.gpuGrid k, gpu⟩ = false ∧
+    checkGpuScheduleLegal p facts h ⟨.simd k, gpu⟩ = false :=
+  ⟨(unsupportedGpuHostRejected p facts h ⟨.gpuGrid k, gpu⟩ rfl).1,
+   (unsupportedGpuHostRejected p facts h ⟨.simd k, gpu⟩ rfl).1⟩
 
 theorem emitGpuSound (p : DataflowPlan) (facts : AlgebraicFacts) (h : HardwareProfile)
     (s : GpuSchedule) (e : GpuEmission) (ok : emitGpu p facts h s = some e) :
