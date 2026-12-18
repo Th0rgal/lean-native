@@ -20,12 +20,12 @@
       {
         "symbol": "checkScheduleLegal",
         "file": "LeanNative/Dataflow/Schedule.lean",
-        "line": 51
+        "line": 53
       },
       {
         "symbol": "checked",
         "file": "LeanNative/Dataflow/Schedule.lean",
-        "line": 66
+        "line": 68
       }
     ]
   },
