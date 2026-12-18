@@ -24,12 +24,15 @@ Formally verified optimizing compiler, automatic parallelization & schedule-synt
 
 Low-level systems languages force humans and AI agents to manually tangle **what** a program computes with **how** it is laid out in memory, vectorized across SIMD lanes, partitioned across CPU threads or GPU warps, and synchronized. Doing so destroys the high-level algebraic structure a compiler needs to transform algorithms safely.
 
-`lean-native` inverts that stack:
+`lean-native` is built around the opposite architectural thesis — separating mathematical meaning from schedule discovery, certificate verification, and target lowering, while keeping demonstrated guarantees on `main` (`58b2d21f`) strictly separated from staged [`Wave v5`](ROADMAP.md#2a-staged-next-wave-critical-path-wave-v5-production-continuity--pure-math-execution-synthesis) integrations:
 
-1. **You write pure mathematics in Lean 4** (with full access to dependent types, `Mathlib`, and user- or AI-proved algebraic laws such as associativity, monoids, homomorphisms, and `@[csimp]` equivalences).
+1. **You write pure mathematics in Lean 4** — using dependent types and user- or AI-proved algebraic laws (`MonoidLaw`, associativity, and `@[csimp]` equivalences). Downstream user projects may depend on libraries such as `Mathlib`, while `lean-native` itself stays lean-core + `lean-sys` only. *(Today on `main`, `Dataflow.extract` recognizes a single syntactic `UInt64` range-`foldl` shape outside `Driver/BuildExe`; general verified pre-erasure `Expr`/`Mono` extraction is open target [`LN-G10-01`](ROADMAP.md) / `TASK-G10-001`.)*
 2. **Untrusted planners and AI search engines propose schedules and rewrites** (chunking, tree reductions, two-phase prefix scans, task DAGs, cache tiling, GPU grid launches, and e-graph/DAG rewrites) outside the Trusted Computing Base.
-3. **Small, kernel-proved Lean 4 checkers verify equivalence** (`0 sorryAx`, `0 bv_decide`, `0 native_decide`, `0 Lean.trustCompiler` across **2,314 pure-kernel theorems** in [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean)), falling back fail-closed (`CertifiedGate.withFallback`) whenever a candidate is illegal or unprofitable.
-4. **Verified lowering and binary/ISA translation validation** carry semantic guarantees across `LLVMAst` (`1.161x` `@[csimp]` accumulator-fused emitter), `x86-64` / `Arm64` / `Sail RV32IMAC` ELF binaries, `CUDA PTX` (`Lachesis` weak-memory barrier safety), `AMDGPU` (`.hsaco` ELF64 TV), `Binary SPIR-V 1.5` (`.spv` + exact-int tensor tiles), `Apple Metal`, `StableHLO (TPU)`, and freestanding MCUs.
+3. **Kernel-checked legality gates and separate benchmark profitability gates govern admission**: small, kernel-proved Lean 4 checkers (**2,314 pure-kernel theorems** in [`AxiomAudit.lean`](LeanNative/Proofs/AxiomAudit.lean); `0 sorryAx`, `0 bv_decide`, `0 native_decide`, `0 Lean.trustCompiler`) decide semantic legality and fall back fail-closed (`CertifiedGate.withFallback`) whenever a certificate check returns `false`. Profitability is enforced separately by cost models and reproducible `N >= 11` interleaved A/A + A/B [`benchmarks/lab/`](docs/BENCHMARKING.md) gates (`ab_gain_permille >= 2 * aa_spread_permille`).
+4. **Explicit per-target assurance boundaries across CPU, GPU, and standalone target models** (tracked across `10 targets x 8 distinctions` in [`observatory/REPORT.md`](observatory/REPORT.md)):
+   - **Verified lowering + binary/ISA translation validation (`main`)**: `LLVMAst` (`1.161x` `@[csimp] ppModuleFast` + fail-closed `parseModule` roundtrip), `x86-64` / `Arm64` (`LNSym`) / `Sail RV32IMAC` ELF CFG translation validation, `AMDGPU` (`gfx1036` RDNA2 / `gfx942` CDNA3 `.hsaco` ELF64 TV), and `Binary SPIR-V 1.5` (`.spv` word codec, structured-CFG SIMT validator, and exact-int tensor tiles).
+   - **Evaluator-level / weak-memory formal models (no binary TV on `main`)**: `CUDA PTX` (SIMT evaluator + `Lachesis` 2-lane CTA barrier-safety bridge; PTX-to-SASS binary TV unverified) and `Apple Metal` (MSL AST + universal SIMT evaluator proofs; `.metallib` binary TV unsupported).
+   - **Standalone formal IR / target specifications (not yet wired to `LNIR0` lowering or `AxiomAudit` on `main`)**: `OpenXLA StableHLO (TPU)` standalone parser/evaluator and `LeanNativeEmbedded` freestanding 32-bit MCU target specifications (`thumbv6m`, `thumbv8m.main`, `riscv32imac`).
 
 ## Where `lean-native` Fits (`Lake` vs. `turbo-lean` vs. `lean-native`)
 
@@ -41,7 +44,7 @@ Low-level systems languages force humans and AI agents to manually tangle **what
 
 - **Replaces codegen, not Lake or Lean's elaborator**: `lake` (or `turbo-lean`) and stock `lean` still handle dependencies, type-checking, and elaborating `.lean → LCNF`. `lean-native` replaces Lean's default codegen (`IR → C → clang`) with a verified pipeline (`LCNF → LNIR0 → LLVMAst → clang`) or accelerator/freestanding lowering.
 - **Works with both plain `lake` and `turbo-lean`**: Completely standalone — invoke directly on a Lake project (`--backend=lnir|lake-llvm|hybrid`), or plug optionally into `turbo-lean` as an external worker.
-- **Zero Lake or Lean toolchain at runtime**: Compiled outputs ship as standalone native binaries or freestanding device/accelerator artifacts with no runtime dependency on Lake or Lean.
+- **No `lake` or `lean` compiler required at execution time**: Hosted native CPU executables run standalone without `lake` or the `lean` compiler toolchain (currently linking against Lean's shared runtime `libleanshared`), while freestanding MCU and GPU kernel artifacts (`.hsaco`, `.spv`, `.ptx`, `.metal`) carry zero Lean runtime dependency.
 
 ## Compilation Pipeline: `LCNF` → `LNIR0` → Targets
 
@@ -55,24 +58,25 @@ Low-level systems languages force humans and AI agents to manually tangle **what
 ```mermaid
 flowchart TD
     Src["Lean 4 Mathematics (.lean + user/AI-proved algebraic laws)"]
-    Mono["Elaborated Expr & LCNF (.mono -> PerceusCert -> .impure)"]
+    Mono["Elaborated Expr & LCNF (.mono -> .impure; standalone PerceusCert proofs)"]
     DF["G10 Semantic Dataflow IR (LeanNative.Dataflow: map/reduce/scan/GEMM/DAG)"]
     Gate["Kernel Legality Checkers (checkScheduleLegal, CongruenceDag, AiPcc)"]
     LNIR["LNIR0 Core ANF IR (13 constructors, ~110-LOC OmniEval, 4 static passes)"]
     Par["Multicore CPU Chunks (standalone pthread/OpenMP receipts; BuildExe wiring in Wave v5)"]
+    GPUBridge["Dataflow.GPUBridge VectorPlan (Metal universal proof + per-input CUDA/SPIR-V/AMDGPU TV)"]
     LLVM["Verified LLVMAst (ppModuleFast @[csimp] 1.161x + fail-closed parseModule roundtrip)"]
-    ELF["CPU/MCU Binaries + ELF TV (x86-64, Arm64 LNSym, Sail RV32IMAC, MultiIsaCFGTV)"]
-    GPU["@[gpu_kernel] & Accelerators (CUDA PTX + Lachesis, AMDGPU .hsaco TV, SPIR-V .spv, Metal, TPU)"]
+    ELF["CPU Binaries + ELF TV (x86-64, Arm64 LNSym, Sail RV32IMAC, MultiIsaCFGTV)"]
+    Standalone["Standalone Opt-In Target Specs (OpenXLA StableHLO TPU, Freestanding 32-bit MCUs — no LNIR0 lowering yet)"]
 
     Src --> Mono
-    Src -.->|"Pre-erasure dataflow extraction"| DF
+    Src -.->|"Syntactic UInt64 range-foldl slice today; verified extraction in Wave v5"| DF
     DF --> Gate
-    Gate -->|"Legal parallel schedule"| Par
-    Gate -->|"Legal VectorPlan"| GPU
+    Gate -.->|"Checked CPU schedule (standalone slice)"| Par
+    Gate -.->|"Hand-built VectorPlan today; unified in Wave v5"| GPUBridge
     Gate -->|"Fail-closed fallback"| LNIR
     Mono -->|"1-to-1 LCNFIngest"| LNIR
     LNIR --> Gate
-    LNIR --> LLVM -->|"clang / lld"| ELF
+    LNIR --> LLVM -->|"clang / lld (+ libleanshared on hosted CPU)"| ELF
 ```
 
 Key TCB invariants:
@@ -82,7 +86,7 @@ Key TCB invariants:
 
 ## Modular Lake Targets (`lakefile.lean`)
 
-Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`). Only the core CPU compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 9 libraries are opt-in so a default build stays fast and skips proofs or GPU/MCU backends unless explicitly requested (`turbo-lean build LeanNativeAMDGPU`, etc.):
+Building `lean-native` itself uses `turbo-lean` on top of Lake (or stock `lake`). Only the core compiler (`LeanNative` + `lean-native` CLI) is marked `@[default_target]`; the other 9 libraries are opt-in Lake targets (note: `LeanNative` currently pulls in 9 lightweight `GPU`/`SPIRV`/`CUDA`/`Metal` AST modules via `Dataflow.GPUBridge`, while skipping `LeanNativeProofs`, `LeanNativeTests`, `LeanNativeAMDGPU`, `LeanNativeTPU`, and `LeanNativeEmbedded` unless explicitly requested via `turbo-lean build LeanNativeAMDGPU`, etc.):
 
 | Target | Default | Purpose |
 | :--- | :---: | :--- |
