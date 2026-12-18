@@ -60,4 +60,66 @@ open LeanNative.Semantics.Wave2Specs
 #print axioms wrongVBinXorMutant_not_contract
 #print axioms lanewise_vbin_agrees_unit
 
+/-! ## 5. Scalar instructions and product boundaries -/
+
+private def a0 : Nat := (1 <<< 63) + 1
+private def a2 : Nat := (1 <<< 63) + 2
+private def pairA : Nat := a0 + (7 <<< 64) + (a2 <<< 128) + (11 <<< 192)
+private def pairB : Nat := 3 + (9 <<< 64) + (a2 <<< 128) + (13 <<< 192)
+private def p0 : Nat := (1 <<< 64) + (1 <<< 63) + 3
+private def p2 : Nat := (1 <<< 126) + 4
+
+#guard clmulEvalPrimHi a0 1 = some 0
+#guard clmulEvalPrimLo a0 3 = some ((1 <<< 63) + 3)
+#guard clmulEvalPrimHi a0 3 = some 1
+#guard clmul128EvalRef pairA pairB = some p0
+#guard clmul256EvalRef pairA pairB = some (p0 + (p2 <<< 128))
+#guard clmul256EvenLanes pairA pairB = p0 + (p2 <<< 128)
+#guard clmulEvalPrimHi (getLane 64 pairA 0) (getLane 64 pairA 1) = some 3
+#guard checkF2BilinearBasis 128 128 clmul128LanePair clmul128LanePairRef
+#guard checkF2BilinearBasis 256 256 clmul256EvenLanes clmul256EvenLanesRef
+#guard !checkF2LinearBasis 128 (fun x => clmul128LanePair (swapRef x) 1) (clmul128LanePairRef · 1)
+
+/-! ## 6. Distinct first and last bytes on either side of the lane boundary -/
+
+private def edges : Nat := 0x11 + (0x22 <<< 120) + (0x33 <<< 128) + (0x44 <<< 248)
+private def reversed : Nat := 0x22 + (0x11 <<< 120) + (0x44 <<< 128) + (0x33 <<< 248)
+
+#guard byteRevEvalRef 1 edges = some (0x22 + (0x11 <<< 120))
+#guard byteRevEvalRef 2 edges = some reversed
+#guard byteBroadcastEvalRef 1 edges = some (0x11111111111111111111111111111111)
+#guard byteBroadcastEvalRef 2 edges =
+  some 0x3333333333333333333333333333333311111111111111111111111111111111
+#guard shufbEvalPrimByte edges (15 <<< 120) 15 = some 0x22
+#guard shufbEvalPrimByte edges (15 <<< 128) 16 = some 0x44
+#guard shufbEvalPrimByte edges (0x8F <<< 128) 16 = some 0
+#guard shufbEvalPrimByte edges (0x80 <<< 248) 31 = some 0
+#guard !checkF2LinearBasis 256 (pshufb256 · byteRevCtrl128) (byteRevRef 2)
+#guard checkShuffleCtrl 32 upperSwapCtrl
+#guard !checkF2LinearBasis 256 (pshufb256 · upperSwapCtrl) (byteRevRef 2)
+
+#print axioms clmulEvalPrimLo_spec
+#print axioms clmulEvalPrimHi_spec
+#print axioms clmulEvalPrimSpec_agrees
+#print axioms clmul128_evalPrimOp
+#print axioms clmul256_evalPrimOp
+#print axioms clmul256_product
+#print axioms clmul256_evalPrimOp_lane
+#print axioms pshufb128Checked_evalPrimOp
+#print axioms pshufb256Checked_evalPrimOp
+#print axioms crcGf2Fold128_evalPrimOp
+#print axioms clmul128_bilinear
+#print axioms clmul256_bilinear
+#print axioms clmul_basis_positive
+#print axioms clmul_swapRef_rejected
+#print axioms shufbEvalPrimSpec_agrees
+#print axioms pshufb128_evalPrimOp
+#print axioms pshufb256_evalPrimOp
+#print axioms byteRev128_evalPrimOp
+#print axioms byteRev256_evalPrimOp
+#print axioms byteBroadcast128_evalPrimOp
+#print axioms byteBroadcast256_evalPrimOp
+#print axioms shuffle_permutation_rejected
+#print axioms shuffle_upper_oob_rejected
+
 end LeanNative.Tests.F2SimdKernel

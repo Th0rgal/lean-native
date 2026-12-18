@@ -1,3 +1,5 @@
+import LeanNative.Semantics.HeapAndPrim
+
 /-!
 # F2-Linear & Lane-Basis Wide-SIMD Certificates (`LeanNative.Certs.F2Simd`)
 
@@ -7,9 +9,16 @@ equivalence to small finite evaluations instead of 256/512-bit bit-blasting:
 2. `checkF2LinearBasis`: F2-linear maps are checked on the `inBits` unit vectors `1 <<< k`.
 3. Models: `clmulNat` carryless multiply, `pshufb128` / `pshufb256` (`vpshufb`), and split-nibble
    GF(2^8) constant multiply via two 16-byte lookup tables.
+4. Scalar references `clmulEvalPrimSpec` and `shufbEvalPrimSpec` use
+   `evalPrimOp` (`.bxor`, `.shl`, `.lshr`, `.band`, `.sub`, `.eq`) for scalar arithmetic.
+   Natural numbers encode lane extraction and packing across scalar word boundaries.
 -/
 
 namespace LeanNative.Certs.F2Simd
+
+open LeanNative.IR
+open LeanNative.IR.LNIR0
+open LeanNative.Semantics
 
 /-- All-ones mask of a `w`-bit lane. -/
 def laneMask (w : Nat) : Nat := (1 <<< w) - 1
@@ -225,5 +234,150 @@ def gf256SplitNibble256Mul9 (x : Nat) : Nat := gf256SplitNibbleSimd 32 gfLo9 gfH
 /-- Scalar reference: `evalPrimOp (.bxor .i8)` is byte XOR, so `gfMul c` per byte is the
 polynomial product the SIMD lookup must match. -/
 def gf256ByteRef (c numBytes x : Nat) : Nat := mapLanes 8 numBytes (gfMul c) x
+
+/-! ## Scalar `evalPrimOp` references
+
+`LNIR0` has no carryless-multiply opcode and no 128-bit word. Each product takes
+two scalar inputs and computes both output words. The even-lane schedule reads
+quadwords 0 and 2. Shuffle byte indices are relative to their own 128-bit lane. -/
+
+/-- One scalar word, clamped to `ty`. -/
+def primWord (ty : ScalarTy) (n : Nat) : Val := .word ty (ty.clamp (BitVec.ofNat 64 n))
+
+/-- `evalPrimOp op` on two words of `ty`. `none` unless the op returns a word. -/
+def primBin (op : PrimOp) (ty : ScalarTy) (a b : Nat) : Option Nat :=
+  match evalPrimOp op [primWord ty a, primWord ty b] {} with
+  | some (.word _ r) => some r.toNat
+  | _ => none
+
+/-- `evalPrimOp (.bxor ty) a b`. -/
+def primBxor (ty : ScalarTy) (a b : Nat) : Option Nat := primBin (.bxor ty) ty a b
+
+/-- `evalPrimOp (.band ty) a b`. -/
+def primBand (ty : ScalarTy) (a b : Nat) : Option Nat := primBin (.band ty) ty a b
+
+/-- `evalPrimOp (.shl ty) a k`. Amounts are masked by `evalPrimOp` with `ty.shiftMask64`. -/
+def primShl (ty : ScalarTy) (a k : Nat) : Option Nat := primBin (.shl ty) ty a k
+
+/-- `evalPrimOp (.lshr ty) a k`. -/
+def primLshr (ty : ScalarTy) (a k : Nat) : Option Nat := primBin (.lshr ty) ty a k
+
+/-- `1` when `evalPrimOp (.eq .i64)` holds, `0` otherwise. -/
+def primEq1 (a b : Nat) : Option Nat :=
+  match evalPrimOp (.eq .i64) [primWord .i64 a, primWord .i64 b] {} with
+  | some (.word _ r) => some r.toNat
+  | _ => none
+
+/-- `0 - bit` via `evalPrimOp (.sub .i64)`. For `bit ∈ {0,1}` this is `0` or all-ones. -/
+def primMaskOfBit (bit : Nat) : Option Nat :=
+  match evalPrimOp (.sub .i64) [primWord .i64 0, primWord .i64 bit] {} with
+  | some (.word _ r) => some r.toNat
+  | _ => none
+
+/-- Low word of a shifted multiplicand. -/
+def clmulPlacedLo (src sh : Nat) : Option Nat := primShl .i64 src sh
+
+/-- Shift zero contributes no high bits. Avoid the masked shift by 64. -/
+def clmulPlacedHi (src sh : Nat) : Option Nat := do
+  let isZero ← primEq1 sh 0
+  if isZero = 1 then pure 0 else primLshr .i64 src (64 - sh)
+
+/-- Gate `placed` by bit `b[bitIdx]`, both through `evalPrimOp`. -/
+def clmulGate (placed b bitIdx : Nat) : Option Nat := do
+  let bitOn ← primBand .i64 (← primLshr .i64 b bitIdx) 1
+  let mask ← primMaskOfBit bitOn
+  primBand .i64 placed mask
+
+/-- One low-half bit of a 64×64 carryless product. `bit < 64`. `src` is the
+multiplicand of this product: lane `0`, or lane `1`/`2`/`3` when the caller indexed it. -/
+def clmulEvalStepLo (src b bit acc : Nat) : Option Nat := do
+  primBxor .i64 acc (← clmulGate (← clmulPlacedLo src bit) b bit)
+
+/-- High word contribution of multiplier bit `bit`. -/
+def clmulEvalStepHi (src b bit acc : Nat) : Option Nat := do
+  primBxor .i64 acc (← clmulGate (← clmulPlacedHi src bit) b bit)
+
+/-- Fold the low words for multiplier bits n-1 down to zero. -/
+def clmulEvalGoLo (src b : Nat) : Nat → Nat → Option Nat
+  | 0, acc => some acc
+  | n + 1, acc => do
+    clmulEvalGoLo src b n (← clmulEvalStepLo src b n acc)
+
+/-- Fold the corresponding high words in the same order. -/
+def clmulEvalGoHi (src b : Nat) : Nat → Nat → Option Nat
+  | 0, acc => some acc
+  | n + 1, acc => do
+    clmulEvalGoHi src b n (← clmulEvalStepHi src b n acc)
+
+/-- Scalar `evalPrimOp` spec of one 64×64 carryless product, packed in 128 bits.
+Low half in bits `0..63`, high half in bits `64..127`. -/
+def clmulEvalPrimSpec (a b : Nat) : Option Nat := do
+  let lo ← clmulEvalGoLo a b 64 0
+  let hi ← clmulEvalGoHi a b 64 0
+  pure (lo ^^^ (hi <<< 64))
+
+/-- Low 64 bits of `clmulEvalPrimSpec`. -/
+def clmulEvalPrimLo (a b : Nat) : Option Nat := clmulEvalGoLo a b 64 0
+
+/-- High 64 bits of `clmulEvalPrimSpec`. -/
+def clmulEvalPrimHi (a b : Nat) : Option Nat := clmulEvalGoHi a b 64 0
+
+/-- One `vpshufb` output byte from `evalPrimOp` on output index `i`.
+
+The control byte is lane `i` (`getLane 8 ctrl i`). Bit 7 (`.band 0x80`, `.eq 0`)
+zeroes the output. Otherwise the source is lane `16 * (i / 16) + (ctrl &&& 0x0F)`
+of `data`: the 128-bit lane that contains `i`, not lane `0` of the wide vector. -/
+def shufbEvalPrimByte (data ctrl i : Nat) : Option Nat := do
+  let c := getLane 8 ctrl i
+  let live ← primEq1 (← primBand .i8 c 0x80) 0
+  let idx ← primBand .i8 c 0x0F
+  let src := getLane 8 data (i / 16 * 16 + idx)
+  primBand .i8 src ((← primMaskOfBit live) % 256)
+
+/-- Scalar `evalPrimOp` spec of a `numBytes`-byte `vpshufb` (`16` or `32`).
+With n + 1 bytes left, the next index is numBytes - (n + 1). -/
+def shufbEvalPrimSpec (numBytes data ctrl : Nat) : Option Nat :=
+  go numBytes
+where
+  go : Nat → Option Nat
+    | 0 => some 0
+    | n + 1 => do
+      let i := numBytes - (n + 1)
+      let b ← shufbEvalPrimByte data ctrl i
+      let rest ← go n
+      -- `b` is an `.i8` word from `evalPrimOp (.band .i8)`. Placement at byte `i`
+      -- is the lane shift; `.shl .i8` cannot express it (its amount is masked to 7).
+      pure ((b &&& 0xFF) <<< (8 * i) ^^^ rest)
+
+/-- 128-bit lane-pair product with both output words from input lane `0`.
+Lane `1` is not an input of `pclmulqdq` `0x00`; a kernel that multiplies lane `1`
+disagrees with this spec. -/
+def clmul128EvalRef (a b : Nat) : Option Nat :=
+  clmulEvalPrimSpec (getLane 64 a 0) (getLane 64 b 0)
+
+/-- 256-bit even-quadword product: lane `0` fills bits `0..127` and lane `2` fills
+bits `128..255`. Lanes `1` and `3` are not multiplied. The high half of each product
+is `clmulEvalPrimHi`, so a bridge that keeps only the low 64 bits is not this spec. -/
+def clmul256EvalRef (a b : Nat) : Option Nat := do
+  let p0 ← clmulEvalPrimSpec (getLane 64 a 0) (getLane 64 b 0)
+  let p2 ← clmulEvalPrimSpec (getLane 64 a 2) (getLane 64 b 2)
+  pure ((p0 &&& laneMask 128) ^^^ ((p2 &&& laneMask 128) <<< 128))
+
+/-- 128-bit `pshufb` against `shufbEvalPrimSpec` on all 16 byte indices. -/
+def pshufb128EvalRef (data ctrl : Nat) : Option Nat := shufbEvalPrimSpec 16 data ctrl
+
+/-- 256-bit `vpshufb` against `shufbEvalPrimSpec` on all 32 byte indices.
+Indices `16..31` read the high 128-bit lane (`i / 16 = 1`). -/
+def pshufb256EvalRef (data ctrl : Nat) : Option Nat := shufbEvalPrimSpec 32 data ctrl
+
+/-- Byte-reverse at `numLanes` 128-bit lanes, as `shufbEvalPrimSpec` on the reverse control. -/
+def byteRevEvalRef (numLanes data : Nat) : Option Nat :=
+  shufbEvalPrimSpec (16 * numLanes) data (if numLanes = 1 then byteRevCtrl128 else byteRevCtrl256)
+
+/-- Byte-broadcast at `numLanes` 128-bit lanes, as `shufbEvalPrimSpec` on the zero control.
+The source byte of output `i` is lane `16 * (i / 16)`, the first byte of that 128-bit half. -/
+def byteBroadcastEvalRef (numLanes data : Nat) : Option Nat :=
+  shufbEvalPrimSpec (16 * numLanes) data
+    (if numLanes = 1 then byteBroadcastCtrl128 else byteBroadcastCtrl256)
 
 end LeanNative.Certs.F2Simd
