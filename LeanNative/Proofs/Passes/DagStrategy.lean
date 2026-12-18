@@ -21,7 +21,8 @@ predicate `(· ∈ S)` and admission `pipeOwnAdm` intact:
   `pipeOwnAdm` intact.
 * Two-sided witnesses on `stratWitModule` (with out-of-scope declaration `g`):
   - **Accepted multi-step change**: `optimizeModule` inlines `f` into `main` and fuses Perceus
-    `reuse` while leaving `nestedMask` (`((x &&& 15) &&& 255) &&& 65535`) untouched. In
+    `reuse` while lowering two power-of-two remainders in `nestedMask` to masks. This gives
+    `((x &&& 15) &&& 255) &&& 65535` for the DAG strategy. In
     `witStrategy := [(lowMaskProducer 16, [], true), (lowMaskProducer 8, [], true),
     (lowMaskProducer 4, [], true)]`, Stage 2 cannot fire on the input alone; Stage 1 peels
     `& 65535`, unlocking Stage 2 to peel `& 255` down to `x &&& 15`.
@@ -130,13 +131,15 @@ theorem optimize_then_dagStrategy_modRefinesOn_own {ext : ExtOracle} {extSig : S
 
 /-! ## Witnesses: nontrivial multi-step accepted change and rejected invalid candidate -/
 
-/-- Straight-line `i64` body `((x &&& 15) &&& 255) &&& 65535`: `WordPeephole` leaves all three
-    masks untouched, while sequential `band_lowmask` stages peel `& 65535` and then `& 255`. -/
+/-- Pipeline output for `nestedMaskDecl`. The two strength reductions emit masks without
+    recording `andMask` facts, so the DAG strategy receives all three masks. -/
 def nestedMaskCode : Code :=
-  .letLit 1 (.scalar .i64) (.word .i64 15) <|
-  .letOp 2 (.scalar .i64) (.band .i64) [0, 1] <|
-  .letLit 3 (.scalar .i64) (.word .i64 255) <|
-  .letOp 4 (.scalar .i64) (.band .i64) [2, 3] <|
+  .letLit 1 (.scalar .i64) (.word .i64 16) <|
+  .letLit 7 (.scalar .i64) (.word .i64 15) <|
+  .letOp 2 (.scalar .i64) (.band .i64) [0, 7] <|
+  .letLit 3 (.scalar .i64) (.word .i64 256) <|
+  .letLit 8 (.scalar .i64) (.word .i64 255) <|
+  .letOp 4 (.scalar .i64) (.band .i64) [2, 8] <|
   .letLit 5 (.scalar .i64) (.word .i64 65535) <|
   .letOp 6 (.scalar .i64) (.band .i64) [4, 5] <|
   .ret 6
@@ -145,7 +148,14 @@ def nestedMaskDecl : Decl :=
   { name := "nestedMask"
     params := [{ id := 0, ty := .scalar .i64 }]
     retTy := .scalar .i64
-    body := nestedMaskCode }
+    body :=
+      .letLit 1 (.scalar .i64) (.word .i64 16) <|
+      .letOp 2 (.scalar .i64) (.urem .i64) [0, 1] <|
+      .letLit 3 (.scalar .i64) (.word .i64 256) <|
+      .letOp 4 (.scalar .i64) (.urem .i64) [2, 3] <|
+      .letLit 5 (.scalar .i64) (.word .i64 65535) <|
+      .letOp 6 (.scalar .i64) (.band .i64) [4, 5] <|
+      .ret 6 }
 
 /-- Witness module combining inlining + Perceus reuse (`ownDecl`, `inlMainDecl`), a two-stage
     DAG-reducible scalar kernel (`nestedMaskDecl`), and an out-of-scope unchecked declaration
@@ -197,8 +207,7 @@ theorem stratWit_strategy_then_optimize_refines (extSig : Sig) :
     (fun _ _ _ _ _ hF _ => hF.elim) (fun _ _ _ _ _ _ hF _ => hF.elim)
     (stratWit_pre_pipeOwnOK extSig)
 
-/-- `optimizeModule` leaves `nestedMask` unchanged while inlining `f` into `main` and fusing
-    Perceus `reuse`. -/
+/-- `optimizeModule` retains all three masks in `nestedMask` after strength reduction. -/
 theorem stratWit_opt_keeps_nestedMask :
     ((optimizeModule stratWitModule).1.decls.find? (·.name == "nestedMask")).map (·.body) =
       some nestedMaskCode := by
@@ -212,17 +221,17 @@ theorem stratWit_stage2_alone_noop :
 
 /-- Expected body after Stage 1 (`& 65535` peeled to `(x &&& 15) &&& 255`). -/
 def nestedMaskStage1Code : Code :=
-  .letLit 7 (.scalar .i64) (.word .i64 15) <|
-  .letOp 9 (.scalar .i64) (.band .i64) [0, 7] <|
-  .letLit 10 (.scalar .i64) (.word .i64 255) <|
-  .letOp 11 (.scalar .i64) (.band .i64) [9, 10] <|
-  .ret 11
+  .letLit 10 (.scalar .i64) (.word .i64 15) <|
+  .letOp 12 (.scalar .i64) (.band .i64) [0, 10] <|
+  .letLit 14 (.scalar .i64) (.word .i64 255) <|
+  .letOp 15 (.scalar .i64) (.band .i64) [12, 14] <|
+  .ret 15
 
 /-- Expected final body after Stage 2 (`& 255` peeled to `x &&& 15`) and rejected Stage 3. -/
 def nestedMaskStage2Code : Code :=
-  .letLit 12 (.scalar .i64) (.word .i64 15) <|
-  .letOp 14 (.scalar .i64) (.band .i64) [0, 12] <|
-  .ret 14
+  .letLit 16 (.scalar .i64) (.word .i64 15) <|
+  .letOp 18 (.scalar .i64) (.band .i64) [0, 16] <|
+  .ret 18
 
 /-- Stage 1 (`lowMaskProducer 16`) peels `& 65535`. -/
 theorem stratWit_stage1_accepts :
@@ -237,6 +246,7 @@ theorem stratWit_stage2_accepts :
       some nestedMaskStage2Code := by
   rw [← optimizeModuleCore_eq]; rfl
 
+set_option maxHeartbeats 400000 in
 /-- Full composed output: `f` and `main` are inlined and Perceus-fused into `reuse`, and
     `nestedMask` lands at `x &&& 15` (Stage 3 rejected). -/
 theorem stratWit_composed_bodies :

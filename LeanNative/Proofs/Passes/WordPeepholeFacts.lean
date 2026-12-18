@@ -21,6 +21,7 @@ open LeanNative.IR.LNIR0
 open LeanNative.Semantics
 open LeanNative.Transform.WordPeephole
 open LeanNative.Proofs.Passes.AiPccJoinProofs (lookup_bind)
+open LeanNative.Proofs.Passes.ValNorm (EnvNorm lookup_norm)
 
 theorem lb_ne {env : VarEnv} {x y : VarId} {v : Val} (h : y ≠ x) :
     (env.bind x v).lookup? y = env.lookup? y := by
@@ -34,12 +35,7 @@ theorem mem_eraseFact {wenv : WordEnv} {x : VarId} {p : VarId × WordFact}
   unfold eraseFact at h
   obtain ⟨hm, hp⟩ := List.mem_filter.mp h
   rcases p with ⟨y, f⟩
-  refine ⟨hm, ?_, ?_⟩
-  · intro hy; subst hy; simp at hp
-  · cases f <;> simp_all [factSafeForDst]
-    · exact ⟨Ne.symm hp.2.1, Ne.symm hp.2.2⟩
-    · exact Ne.symm hp.2
-    · exact Ne.symm hp.2
+  simpa only [Bool.and_eq_true, bne_iff_ne] using And.intro hm hp
 
 theorem factHolds_bind_other {env : VarEnv} {x y : VarId} {v : Val} {f : WordFact}
     (hy : y ≠ x) (hs : factSafeForDst x f = true) (h : FactHolds env y f) :
@@ -51,12 +47,7 @@ theorem factHolds_bind_other {env : VarEnv} {x y : VarId} {v : Val} {f : WordFac
     obtain ⟨va, vb, ha, hb, hx⟩ := h
     exact ⟨va, vb, by rw [lb_ne (Ne.symm hs.1)]; exact ha,
       by rw [lb_ne (Ne.symm hs.2)]; exact hb, by rw [lb_ne hy]; exact hx⟩
-  | bitNot s a =>
-    simp only [factSafeForDst, bne_iff_ne, ne_eq] at hs
-    obtain ⟨va, ha, hx⟩ := h
-    exact ⟨va, by rw [lb_ne (Ne.symm hs)]; exact ha,
-      by rw [lb_ne hy]; exact hx⟩
-  | arithNeg s a =>
+  | bitNot s a | arithNeg s a | addConst s a _ | andMask s a _ =>
     simp only [factSafeForDst, bne_iff_ne, ne_eq] at hs
     obtain ⟨va, ha, hx⟩ := h
     exact ⟨va, by rw [lb_ne (Ne.symm hs)]; exact ha,
@@ -107,12 +98,7 @@ theorem factHolds_copy {env : VarEnv} {src dst : VarId} {w : Val} {f : WordFact}
     obtain ⟨va, vb, ha, hb, hx⟩ := hf
     exact ⟨va, vb, by rw [lb_ne (Ne.symm hs.1)]; exact ha,
       by rw [lb_ne (Ne.symm hs.2)]; exact hb, by rw [lb_self, ← hsrc, hx]⟩
-  | bitNot s a =>
-    simp only [factSafeForDst, bne_iff_ne, ne_eq] at hs
-    obtain ⟨va, ha, hx⟩ := hf
-    exact ⟨va, by rw [lb_ne (Ne.symm hs)]; exact ha,
-      by rw [lb_self, ← hsrc, hx]⟩
-  | arithNeg s a =>
+  | bitNot s a | arithNeg s a | addConst s a _ | andMask s a _ =>
     simp only [factSafeForDst, bne_iff_ne, ne_eq] at hs
     obtain ⟨va, ha, hx⟩ := hf
     exact ⟨va, by rw [lb_ne (Ne.symm hs)]; exact ha,
@@ -150,5 +136,33 @@ theorem factHolds_neg {env : VarEnv} {a dst : VarId} {s : ScalarTy} {vs : List V
   obtain ⟨x, rfl⟩ := inv_word1 (s := s) (by simp) hOp
   simp [evalPrimOp] at hOp; subst hOp
   exact ⟨x, by rw [lb_ne (Ne.symm hs)]; exact ha, by rw [lb_self]⟩
+
+theorem factHolds_addConst {w : WordEnv} {env : VarEnv} {a b dst : VarId} {s : ScalarTy}
+    {vs : List Val} {v : Val} {h : Heap} {c : BitVec 64}
+    (hF : FactsSound w env) (hN : EnvNorm env) (hc : lookupConst? w b s = some c)
+    (hA : [a, b].mapM env.lookup? = some vs) (hOp : evalPrimOp (.add s) vs h = some v)
+    (hs : factSafeForDst dst (.addConst s a c) = true) :
+    FactHolds (env.bind dst v) dst (.addConst s a c) := by
+  simp only [factSafeForDst, bne_iff_ne] at hs
+  obtain ⟨va, vb, ha, hb, rfl⟩ := mapM2 hA
+  obtain ⟨x, y, rfl, rfl⟩ := inv_word2 (s := s) (by simp) hOp
+  have hc' := (lookupConst_sound hF hb hc).trans (lookup_norm hN hb)
+  subst c
+  simp [evalPrimOp] at hOp; subst v
+  exact ⟨x, (lb_ne (Ne.symm hs)).trans ha, lb_self⟩
+
+theorem factHolds_andMask {w : WordEnv} {env : VarEnv} {a b dst : VarId} {s : ScalarTy}
+    {vs : List Val} {v : Val} {h : Heap} {m : BitVec 64}
+    (hF : FactsSound w env) (hN : EnvNorm env) (hm : lookupConst? w b s = some m)
+    (hA : [a, b].mapM env.lookup? = some vs) (hOp : evalPrimOp (.band s) vs h = some v)
+    (hs : factSafeForDst dst (.andMask s a m) = true) :
+    FactHolds (env.bind dst v) dst (.andMask s a m) := by
+  simp only [factSafeForDst, bne_iff_ne] at hs
+  obtain ⟨va, vb, ha, hb, rfl⟩ := mapM2 hA
+  obtain ⟨x, y, rfl, rfl⟩ := inv_word2 (s := s) (by simp) hOp
+  have hm' := (lookupConst_sound hF hb hm).trans (lookup_norm hN hb)
+  subst m
+  simp [evalPrimOp] at hOp; subst v
+  exact ⟨x, (lb_ne (Ne.symm hs)).trans ha, lb_self⟩
 
 end LeanNative.Proofs.Passes.WordPeepholeRules
