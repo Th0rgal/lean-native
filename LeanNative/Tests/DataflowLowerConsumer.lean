@@ -74,6 +74,12 @@ def emit (kind : String) (n : UInt64) : Option String := do
     vectorC v
   | _ => none
 
+-- Exercise the consumer boundary when CI builds LeanNativeTests.
+#guard [0,3,4,7].all fun n => (emit "simd" n).isNone
+#guard [8,9,10,11].all fun n => (emit "simd" n).isSome
+#guard (vectorC ⟨9,0,4,identityRoute,lanewiseInstrs .add .i64 4⟩).isNone
+#guard (vectorC ⟨9,0,4,identityRoute ^^^ 1,lanewiseInstrs .mul .i64 4⟩).isNone
+
 end LeanNative.Tests.DataflowLower
 
 open LeanNative.Tests.DataflowLower LeanNative.Driver.Optimize

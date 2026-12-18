@@ -46,14 +46,33 @@ def agrees (n z : UInt64) : Bool := Id.run do
   let .scalar expected := evalPlan p | return false
   let .sequential c := lowerChecked original p {} wide .seq | return false
   let .multicore base seed ds := lowerChecked original p {} wide (.parChunked 4) | return false
-  let .simd scalar v := lowerSimd original p {} wide 4 | return false
-  return c != original && c == base && c == scalar &&
+  let out := lowerSimd original p {} wide 4
+  let v ← match out with
+    | .simd scalar v =>
+      if n < 8 || c != scalar then return false
+      pure v
+    | _ =>
+      if n ≥ 8 || !rejected out then return false
+      -- Continue checking the interpreter independently on short inputs.
+      pure (VectorLoop.mk n z 4 identityRoute (lanewiseInstrs .mul .i64 4))
+  return c != original && c == base &&
     runCode 10000 c [] [] 0 == some (expected,n.toNat) &&
     runWorkers ds seed == some (expected,n.toNat) &&
     v.n == n && v.lanes == 4 && v.eval == some expected
 
 #guard [0,1,2,3,4,5,6,7,8,9,17,65].all fun n => [0,17,0xffffffffffffffff].all (agrees n)
 #guard emitsVector (lowerSimd original (plan 9 5) {} wide 4)
+-- A width-only mutant proposes four as soon as one block fits.
+def widthOnly (n : Nat) : Nat := if 4 ≤ n then 4 else 0
+
+#guard [0,1,2,3].all fun n => rejected (lowerSimd original (plan n 5) {} wide 4)
+#guard [4,5,6,7].all fun n =>
+  checkScheduleLegal (plan n 5) {} .seq && f2LaneCert identityRoute &&
+  widthOnly n.toNat == 4 && chosenWidth wide n.toNat == 0 &&
+  chooseScheduleLanes wide (widthOnly n.toNat) n.toNat == none &&
+  rejected (lowerSimd original (plan n 5) {} wide (widthOnly n.toNat))
+#guard chooseScheduleLanes wide 4 8 == some 4
+#guard emitsVector (lowerSimd original (plan 8 5) {} wide 4)
 #guard chosenWidth wide == 4
 #guard !lanesAgree wide 3 && !lanesAgree wide 5
 #guard rejected (lowerSimd original (plan 9 5) {} wide 3)

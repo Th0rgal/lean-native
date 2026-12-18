@@ -197,21 +197,21 @@ theorem lowerCheckedSound (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts
 theorem scalar_profile_no_vector (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
     (h : HardwareProfile) (requested : Nat) (hscalar : h.simdLanes ≤ 1) :
     emitsVector (lowerSimd df p facts h requested) = false := by
-  have no : lanesAgree h requested = false := by
+  have no : lanesAgree h requested (squareSize p) = false := by
     simp [lanesAgree]
     omega
   simp [lowerSimd, specialize, no, emitsVector]
 
-theorem mutant_lane_rejected (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
+theorem mutant_lane_rejected_at_size (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
     (h : HardwareProfile) (s : Schedule) (requested route : Nat)
-    (hdisagree : lanesAgree h requested = false) :
+    (hdisagree : lanesAgree h requested (squareSize p) = false) :
     specialize df p facts h s requested route = .sequential (reify df (some p)) := by
   simp [specialize, hdisagree]
 
-theorem specializeSound (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
+theorem specializeSoundAtSize (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
     (h : HardwareProfile) (s : Schedule) (requested route : Nat) :
     specialize df p facts h s requested route = .sequential (reify df (some p)) ∨
-    (checkScheduleLegal p facts s = true ∧ lanesAgree h requested = true ∧
+    (checkScheduleLegal p facts s = true ∧ lanesAgree h requested (squareSize p) = true ∧
       Preserves p (specialize df p facts h s requested route)) := by
   unfold specialize
   dsimp only
@@ -234,13 +234,92 @@ theorem specializeSound (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
 
 open LeanNative.Backend.SimdChoose
 
+theorem lanesAgreeAtSize_iff (h : HardwareProfile) (requested : Nat) (n : Nat) :
+    lanesAgree h requested n = true ↔
+      requested = chosenWidth h n ∧
+      payoffThreshold ≤ expectedPayoff (n / 4) requested ∧
+      requested = 4 ∧ requested ≤ h.simdLanes := by
+  simp [lanesAgree, and_assoc]
+
+theorem payoffPrefix_eq (n : Nat) : payoffPrefix n = min (n / 4 + 1) 2 := by
+  unfold payoffPrefix
+  cases n / 4 with
+  | zero => rw [chooseLanes]; rfl
+  | succ k =>
+    rw [chooseLanes, ite_eq_right (by omega), ite_eq_right (by decide), chooseLanes]
+    split
+    · omega
+    · rw [ite_eq_left (by decide)]
+      omega
+
+theorem chosenWidth_iff (h : HardwareProfile) (n : Nat) :
+    chosenWidth h n = 4 ↔
+      4 ≤ h.simdLanes ∧ payoffThreshold ≤ expectedPayoff (n / 4) 4 := by
+  simp [chosenWidth, payoffPrefix_eq, payoffThreshold, expectedPayoff]
+  omega
+
+/-- A profitable shape also passes the profile-only query. -/
+theorem lanesAgree_profile (h : HardwareProfile) (requested n : Nat)
+    (ok : lanesAgree h requested n = true) : lanesAgree h requested = true := by
+  obtain ⟨_, _, rfl, wide⟩ := (lanesAgreeAtSize_iff h requested n).mp ok
+  exact (lanesAgreeAtSize_iff h 4 8).mpr
+    ⟨((chosenWidth_iff h 8).mpr ⟨wide, by decide⟩).symm, by decide, rfl, wide⟩
+
 theorem lanesAgree_iff (h : HardwareProfile) (requested : Nat) :
     lanesAgree h requested = true ↔
       requested = chosenWidth h ∧
       expectedPayoff (min h.simdLanes 4) requested =
         expectedPayoff (min h.simdLanes 4) (min h.simdLanes 4) ∧
       requested = 4 ∧ requested ≤ h.simdLanes := by
-  simp [lanesAgree, and_assoc]
+  rw [lanesAgreeAtSize_iff]
+  constructor
+  · rintro ⟨eq, _, rfl, wide⟩
+    exact ⟨eq, by rw [Nat.min_eq_right wide], rfl, wide⟩
+  · rintro ⟨eq, _, rfl, wide⟩
+    exact ⟨eq, by decide, rfl, wide⟩
+
+theorem mutant_lane_rejected (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
+    (h : HardwareProfile) (s : Schedule) (requested route : Nat)
+    (hdisagree : lanesAgree h requested = false) :
+    specialize df p facts h s requested route = .sequential (reify df (some p)) := by
+  apply mutant_lane_rejected_at_size
+  cases ok : lanesAgree h requested (squareSize p) with
+  | false => rfl
+  | true =>
+    have yes := lanesAgree_profile h requested _ ok
+    rw [hdisagree] at yes
+    contradiction
+
+theorem specializeSound (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
+    (h : HardwareProfile) (s : Schedule) (requested route : Nat) :
+    specialize df p facts h s requested route = .sequential (reify df (some p)) ∨
+    (checkScheduleLegal p facts s = true ∧ lanesAgree h requested = true ∧
+      Preserves p (specialize df p facts h s requested route)) := by
+  exact (specializeSoundAtSize df p facts h s requested route).imp_right fun ok =>
+    ⟨ok.1, lanesAgree_profile h requested _ ok.2.1, ok.2.2⟩
+
+theorem chosenPayoff (h : HardwareProfile) (n : Nat) (ok : chosenWidth h n = 4) :
+    payoffPrefix n ≤ n / 4 ∧ payoffThreshold ≤ expectedPayoff (payoffPrefix n) 4 ∧
+    ∀ k < payoffPrefix n, expectedPayoff k 4 < payoffThreshold := by
+  rw [chosenWidth_iff] at ok
+  simp only [payoffPrefix_eq, payoffThreshold, expectedPayoff] at *
+  refine ⟨by omega, by omega, fun k hk => by omega⟩
+
+theorem wrongWidth_rejected (df : Code) (p : DataflowPlan) (facts : AlgebraicFacts)
+    (h : HardwareProfile) (s : Schedule) (requested route : Nat)
+    (bad : requested ≠ chosenWidth h (squareSize p)) :
+    specialize df p facts h s requested route = .sequential (reify df (some p)) := by
+  apply mutant_lane_rejected_at_size
+  simp [lanesAgree, bad]
+
+/-- Even a legal four-lane proposal with a valid route cannot override payoff. -/
+theorem unprofitable_rejected (df : Code) (facts : AlgebraicFacts) (h : HardwareProfile)
+    (n z : UInt64) (bad : expectedPayoff (n.toNat / 4) 4 < payoffThreshold) :
+    let p := DataflowPlan.fusedMapReduce n z .square .u64Add
+    lowerSimd df p facts h 4 = .sequential (reify df (some p)) := by
+  intro p
+  apply mutant_lane_rejected_at_size
+  simp [lanesAgree, p, squareSize, Nat.not_le.mpr bad]
 
 theorem chooseLanes_at_cap (thr lanes : Nat) :
     chooseLanes lanes thr lanes lanes = lanes := by
@@ -256,20 +335,21 @@ theorem specialize_illegal (df : Code) (p : DataflowPlan) (facts : AlgebraicFact
     specialize df p facts h s requested route = .sequential (reify df (some p)) := by
   simp [specialize, bad]
 
-/-- The vector case is reachable on every profile supporting four i64 lanes. -/
+/-- The vector case is reachable when full blocks cover the payoff threshold. -/
 theorem lowerSimd_preserves (df : Code) (facts : AlgebraicFacts)
-    (h : HardwareProfile) (wide : 4 ≤ h.simdLanes) (n z : UInt64) :
+    (h : HardwareProfile) (wide : 4 ≤ h.simdLanes) (n z : UInt64)
+    (paid : payoffThreshold ≤ expectedPayoff (n.toNat / 4) 4) :
     let p := DataflowPlan.fusedMapReduce n z .square .u64Add
     emitsVector (lowerSimd df p facts h 4) = true ∧ Preserves p (lowerSimd df p facts h 4) := by
   intro p
-  have lanes : lanesAgree h 4 = true := by
-    simp only [lanesAgree, chosenWidth, Nat.min_eq_right wide, decide_eq_true wide]
-    decide +kernel
+  have lanes : lanesAgree h 4 (squareSize p) = true := by
+    exact (lanesAgreeAtSize_iff h 4 (squareSize p)).mpr
+      ⟨((chosenWidth_iff h _).mpr ⟨wide, paid⟩).symm, paid, rfl, wide⟩
   have emit : emitsVector (lowerSimd df p facts h 4) = true := by
     simp only [lowerSimd, specialize, p, checkScheduleLegal, lanes]
     rfl
   refine ⟨emit, ?_⟩
-  rcases specializeSound df p facts h .seq 4 identityRoute with fallback | ok
+  rcases specializeSoundAtSize df p facts h .seq 4 identityRoute with fallback | ok
   · unfold lowerSimd at emit
     rw [fallback] at emit
     contradiction
