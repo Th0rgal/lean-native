@@ -162,7 +162,7 @@ def optDecls : List Decl :=
 #guard checkedTriples.length == corpus.length
 #guard checkedTriples.all fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
 
--- Exercise lnir_xor_left_comm on three distinct operands even after optimization.
+-- Preserve three distinct operands so simp must consider the permutation ordering guard.
 #guard optDecls.any fun d =>
   d.name == "xor_right_nested" &&
     match d.body with
