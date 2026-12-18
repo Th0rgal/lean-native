@@ -21,14 +21,21 @@ WORKLOAD_IDS = ('WL-NUM-HOTPOLY', 'WL-HASH-XXH64', 'WL-CODEC-JSONTAPE', 'WL-UI-S
 CLASSES = ('kernel_checked_theorem', 'passed_executable_check', 'external_assumption', 'open_obligation')
 CLASS_RULES = types.MappingProxyType({
     'kernel_checked_theorem': 'audit-registered pure-kernel theorem covering the cone contract, with discharged premises and an explicit scope',
-    'passed_executable_check': 'committed executable record with matching observations and recomputed timing gate. csimp-stock measures stock Lean with vs without @[csimp] only. backend-hybrid measures lean-native vs lake-llvm',
+    'passed_executable_check': (
+        'Matching observations and a passed timing gate for the named declaration in the workload. '
+        'For csimp-stock, count entries to a replaced declaration or a replacement-only block '
+        'against stock Lean without @[csimp]. Shared helpers receive no executable credit. '
+        'A separately counted shared declaration remains open without independent evidence. '
+        'inner_declarations is an unweighted inventory and never inherits the enclosing class. '
+        'backend-hybrid compares lean-native against lake-llvm.'),
     'external_assumption': 'no in-repo contract for the cone; behaviour delegated to named continuity TCB classes',
     'open_obligation': 'no audit theorem or passed executable comparison establishing this specific obligation; obligation recorded as a continuity gap or boundary',
 })
 WEIGHT_SEMANTICS = ('hot_path_weight_permille is the largest-remainder share of declaration entries per measured run; '
                     'hot_path_weight_rational is the exact entry share and hot_path_weight is permille/1000; weights '
                     'are an execution model, never stage percentages, and are never combined across workloads. '
-                    'Class totals describe scoped evidence, not continuous proof of a benchmark binary. '
+                    'Class totals count entries to the named declarations only. They measure neither time spent in helpers '
+                    'nor continuous proof of the benchmark binary. '
                     'Historical timings apply only to the recorded revision.')
 CLOSURE_SEMANTICS = 'whole_module_closure reports committed backend receipt counts only. Missing receipts give unknown closure. Closure is never mixed into hot_cone_weights_by_class'
 LEDGER_KEYS = ('id', 'boundaries', 'severity', 'current_level', 'target_level', 'blocking_tcb')
@@ -71,7 +78,8 @@ RECEIPT_SHA256 = types.MappingProxyType({
     SIP: '6d080630a68505b722fd5cca4f8f1de245bf99aed45134eaf566d01dee90ca63',
 })
 ENTRY = 'stock EmitC entrypoint printing work_units, error_count and digest'
-JSON_INNER = ('indexJsonObjectOpt', 'indexJsonObjectWith', 'scanJsonQuoteWordStrided', 'byteAt', 'readWord64LEOpt', 'swarZeroByte', 'swarHit', 'skipWs', 'scanRawValue')
+JSON_INNER = ('indexJsonObjectOpt', 'indexJsonObjectWith', 'scanJsonQuoteWordStrided', 'byteAt', 'readWord64LEOpt', 'swarZeroByte', 'swarHit', 'skipWs', 'scanRawValue',
+              'ByteSlice.getByteD', 'verifyJsonlTape')
 SDF_INNER = ('sdfRoundedRect16Opt', 'outLenFast', 'outLenShipped', 'isqrt')
 
 def cone(decl, entries, cls, refs, scope, residual=(), inner=(), src='workload_source', premises=()):
@@ -111,15 +119,21 @@ WORKLOADS = (
              'slice (block words, tail words, partial reads and finalizers), 12,288 in the sweep and 8,192 in '
              'payload generation. The replacement equality preserves the slice result. The shared mixer has '
              'identical implementations on both sides, so this gate cannot check a shared mixer error.')]),
-    workload('WL-CODEC-JSONTAPE', 'benchmarks/Wave3Dogfood/JsonTape.lean', JSONT, 'declaration entries per measured run of the pinned harness (256 documents; sweep over 40 rounds = 10,240 indexer entries); data-dependent inner declarations are attributed to the entering cone', [
+    workload('WL-CODEC-JSONTAPE', 'benchmarks/Wave3Dogfood/JsonTape.lean', JSONT, 'declaration entries per measured run of the pinned harness (256 documents; sweep over 40 rounds = 10,240 indexer entries); inner declarations have no separate count or evidence credit', [
         cone('main', 1, 'external_assumption', STD_TCB, ENTRY, STOCK),
         cone('document', 256, 'external_assumption', SRC_TCB, '256 deterministic JSON-RPC style documents built once per run; no in-repo statement of its contract', FRONT),
         cone('sweep', 1, 'external_assumption', SRC_TCB, 'driver over 40 rounds x 256 documents folding 81,920 indexed entries; no in-repo statement of its contract', FRONT),
-        cone('indexJsonObjectRef', 10240, 'passed_executable_check', [JSONT], 'shipped indexer entered once per document per round and csimp-replaced by indexJsonObjectOpt (indexJsonObjectRef_eq_opt, indexJsonObject_csimp); passed csimp-stock gate (ab_gain_permille 221 >= 2 * aa_spread_permille 3)', FRONT + CLANG, JSON_INNER)]),
-    workload('WL-UI-SDF', 'benchmarks/Wave3Dogfood/SdfLayout.lean', SDF, 'declaration entries per measured run of the pinned harness (rasterDigest over 4 frames x 8 scene rectangles = 976,096 pixel evaluations + 1 centre-pixel check in main = 976,097 sdfRoundedRect16Ref entries); data-dependent inner declarations are attributed to the entering cone', [
+        cone('indexJsonObjectRef', 10240, 'passed_executable_check', [JSONT], 'Only the indexer replacement is compared, once per document per round. '
+             'indexJsonObjectOpt changes the quote scanner. Shared code including indexJsonObjectWith, '
+             'skipWs, scanRawValue, byteAt and verifyJsonlTape remains unchecked by this comparison '
+             ' (indexJsonObjectRef_eq_opt, indexJsonObject_csimp); passed csimp-stock gate (ab_gain_permille 221 >= 2 * aa_spread_permille 3)', FRONT + CLANG, JSON_INNER)]),
+    workload('WL-UI-SDF', 'benchmarks/Wave3Dogfood/SdfLayout.lean', SDF, 'declaration entries per measured run of the pinned harness (rasterDigest over 4 frames x 8 scene rectangles = 976,096 pixel evaluations + 1 centre-pixel check in main = 976,097 sdfRoundedRect16Ref entries); inner declarations have no separate count or evidence credit', [
         cone('main', 1, 'external_assumption', STD_TCB, ENTRY, STOCK),
         cone('rasterDigest', 1, 'external_assumption', SRC_TCB, 'driver over 4 frames x 8 scene rectangles folding 976,096 pixel evaluations; no in-repo statement of its contract', FRONT, ('scene',)),
-        cone('sdfRoundedRect16Ref', 976097, 'passed_executable_check', [SDF], 'shipped SDF entered once per raster pixel plus the main centre-pixel check (976,097 entries) and csimp-replaced by sdfRoundedRect16Opt (sdfRoundedRect16Ref_eq_opt, sdfRoundedRect16_csimp); passed csimp-stock gate (ab_gain_permille 409 >= 2 * aa_spread_permille 0); replacement equivalence holds for all pixels including corners. isqrt_mul_self establishes the square-root property for m * m when m < 2^32', FRONT + CLANG, SDF_INNER)]),
+        cone('sdfRoundedRect16Ref', 976097, 'passed_executable_check', [SDF], 'Only the sdfRoundedRect16Opt replacement is compared at 976,097 entries, including the centre check. '
+             'The outLenFast shortcut changes axis-aligned cases. Shared isqrt and common geometry '
+             'remain unchecked by this comparison '
+             ' (sdfRoundedRect16Ref_eq_opt, sdfRoundedRect16_csimp); passed csimp-stock gate (ab_gain_permille 409 >= 2 * aa_spread_permille 0); replacement equivalence holds for all pixels including corners. isqrt_mul_self establishes the square-root property for m * m when m < 2^32', FRONT + CLANG, SDF_INNER)]),
     workload('WL-CRYPTO-SIPROUND', 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean', SIP, 'declaration entries per measured run of the pinned harness appended by benchmarks/lab/run_bench.py (runSipLoop over 2,000,000 iterations: 2 sipRoundV0 and 2 sipRoundV1 entries, 10 rotl64Sip and 4 rotl32Chacha entries per iteration); recursive base cases are not counted', [
         cone('main', 1, 'external_assumption', STD_TCB, ENTRY, STOCK, src='pinned_harness'),
         cone('runSipLoop', 2000000, 'open_obligation', SIP_OPEN, 'pinned harness loop; the committed backend-hybrid record matches digest 3886207224923293643 and work_units 2000000 but its gate failed (ab_gain_permille = 0) and --backend=lnir fails closed on l_rotl32Chacha___boxed', src='pinned_harness'),

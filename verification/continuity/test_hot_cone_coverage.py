@@ -146,6 +146,21 @@ class HotConeCoverageTest(unittest.TestCase):
         self.assertNotIn('newtonBody', sdf['inner_declarations'])
         self.assertIn('all pixels', sdf['scope'])
 
+    def test_csimp_credit_excludes_inner_helpers(self):
+        rule = self.report['evidence_classes']['passed_executable_check']
+        self.assertIn('Shared helpers receive no executable credit', rule)
+        for i, helpers in [(2, {'ByteSlice.getByteD', 'verifyJsonlTape', 'indexJsonObjectWith'}),
+                           (3, {'isqrt', 'outLenShipped'})]:
+            w = self.report['workloads'][i]
+            compared = w['hot_cones'][-1]
+            self.assertTrue(helpers.issubset(compared['inner_declarations']))
+            self.assertIn('unchecked by this comparison', compared['scope'])
+            self.assertFalse(helpers.intersection(c['declaration'] for c in w['hot_cones']))
+            self.assert_rejected(lambda r: r['workloads'][i]['hot_cones'][-1].update(
+                scope='Every helper is covered by the workload comparison'))
+            for name in helpers:
+                self.assert_rejected(lambda r: r['workloads'][i]['hot_cones'][-1]['inner_declarations'].remove(name))
+
     def test_shared_mixer_is_not_checked_by_csimp_comparison(self):
         xxh = self.report['workloads'][1]
         self.assertTrue(xxh['executable_record']['gate_passed'])
