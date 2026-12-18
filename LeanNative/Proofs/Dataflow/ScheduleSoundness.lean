@@ -74,7 +74,9 @@ def execute (p : DataflowPlan) (facts : AlgebraicFacts) (s : Schedule) : Result 
   | .rangeReduce n z op, .treeReduce w => runTree facts n z .index op w
   | .fusedMapReduce n z f op, .treeReduce w => runTree facts n z f op w
   | .rangeMap n f, .simd k | .rangeMap n f, .gpuGrid k =>
-    .vector (mappedChunks n.toNat (max 1 ((n.toNat + k - 1) / k))
+    -- Coalesce logical lanes/blocks into contiguous simulator batches.
+    -- chunkBounds recurses once per batch, so bound its depth independently of n.
+    .vector (mappedChunks n.toNat (max 1 (min maxWorkers ((n.toNat + k - 1) / k)))
       (f.eval ∘ UInt64.ofNat)).flatten
   | .prefixScan n z op, .parChunked w =>
     match facts.lookup op with
