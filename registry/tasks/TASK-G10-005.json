@@ -2,8 +2,8 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G10-005",
   "title": "Automatic @[gpu_kernel] dispatch gated by the schedule legality certificate",
-  "status": "blocked",
-  "goal": "Extend the verified dataflow/schedule path so an untrusted schedule may select a GPU target (`@[gpu_kernel]` lowering) only after passing `checkScheduleLegal` and the same `CertifiedGate.withFallback` gate; reuse the merged opt-in CUDA/AMDGPU/SPIR-V lowering and translation-validation anchors without requiring hand-written `@[gpu_kernel]` maps for admitted pure kernels. Explicitly separate pure-kernel `L2` schedule legality and lowered kernel correspondence from the untrusted GPU host-runtime/driver TCB (host/device buffer allocation, H2D/D2H DMA transfers, launch grid/block marshaling, driver/API invocation, device synchronization, and physical GPU execution, evidenced by `L1` differential or hardware execution receipts). Blocked behind `TASK-G10-001` (`LeanNative/Dataflow/**` reservation); claim after the extraction slice lands and the reservation is released.",
+  "status": "open",
+  "goal": "Extend the verified dataflow/schedule path so an untrusted schedule may select a GPU target (`@[gpu_kernel]` lowering) only after passing `checkScheduleLegal` and the same `CertifiedGate.withFallback` gate; reuse the merged opt-in CUDA/AMDGPU/SPIR-V lowering and translation-validation anchors without requiring hand-written `@[gpu_kernel]` maps for admitted pure kernels. Explicitly separate pure-kernel `L2` schedule legality and lowered kernel correspondence from the untrusted GPU host-runtime/driver TCB (host/device buffer allocation, H2D/D2H DMA transfers, launch grid/block marshaling, driver/API invocation, device synchronization, and physical GPU execution, evidenced by `L1` differential or hardware execution receipts).",
   "contract": {
     "statement": "A schedule that selects a GPU target is accepted only when `checkScheduleLegal` proves its chunking and algebraic laws legal and the target's lowering certificate agrees with `Dataflow.evalPlan`; otherwise compilation falls back to sequential `LNIR0` with no GPU artifact emitted. Pure-kernel `L2` theorems cover schedule legality and lowered `@[gpu_kernel]` artifact correspondence (`CUDA` PTX, `Metal` MSL, binary `SPIR-V` `.spv`, `AMDGPU` LLVM/`.hsaco`) only; host/device buffer lifetime, H2D/D2H copies, driver launch (`cuLaunchKernel`/`hipModuleLaunchKernel`/`vkCmdDispatch`/Metal), device synchronization, and physical GPU execution remain outside the pure-kernel theorem in the runtime/driver/hardware TCB and require `L1` differential or hardware execution evidence.",
     "frozen_revision": "e6feb61443199e0270ec257e7d761e482050bf81",
@@ -27,7 +27,9 @@
   "allowed_paths": [
     "LeanNative/Dataflow/Gpu*.lean",
     "LeanNative/Proofs/Dataflow/GpuProofs.lean",
-    "LeanNative/Tests/DataflowGpu*"
+    "LeanNative/Tests/DataflowGpu*",
+    "LeanNative/Dataflow/GPUBridge.lean",
+    "LeanNative/Proofs/Dataflow/GPUBridgeSoundness.lean"
   ],
   "prohibited_paths": [
     "LeanNative/IR/LNIR0.lean",
@@ -60,7 +62,10 @@
       "GPU target selection is gated by `checkScheduleLegal` and `CertifiedGate.withFallback`",
       "pure-kernel `L2` claims are restricted to schedule legality and lowered kernel correspondence, while GPU host buffer management, H2D/D2H transfers, driver launch, and device synchronization are documented as external runtime/driver TCB evidenced by `L1` differential or physical hardware receipts",
       "no hand-written `@[gpu_kernel]` map is required for admitted pure kernels",
-      "rejected and unprofitable schedules emit no GPU artifact"
+      "rejected and unprofitable schedules emit no GPU artifact",
+      "Audit the Dataflow core import closure, including the existing GPUBridge dependency on Semantics.HeapAndPrim. Keep the extraction path independent of Proofs and Semantics. Track extension of TrustedGate.isCoreModulePath to Dataflow with the Stage C2 trust review.",
+      "Preserve all theorem names registered in AxiomAudit until the Stage v5-C2 integration.",
+      "Validate CUDA, SPIR-V, AMDGPU and Metal kernels in time linear in the kernel AST, independent of input length. Host transfers, driver launch and synchronization remain external."
     ],
     "benchmark_protocol": "on `WL-PAR-SUMSQ`, `N >= 11` interleaved A/A and A/B pairs comparing GPU, multicore CPU, and sequential outputs, `error_count = 0`, matching work_units/digest, `ab_gain_permille > 0` and `>= 2 * aa_spread_permille`; report compile time, runtime, memory, and target separately"
   }

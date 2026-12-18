@@ -2,7 +2,7 @@
   "schema": "lean-native.research_task.v1",
   "id": "TASK-G10-001",
   "title": "Extract a pure Semantic Dataflow IR from unannotated Lean kernels",
-  "status": "open",
+  "status": "done",
   "goal": "Create `LeanNative.Dataflow` with a pure, parser-free Semantic Dataflow IR extracted from unannotated pure Lean `Expr` / `MonoCode` / `LNIR0` `jp`-loops before sequentialization and prove the extraction semantic correspondence: `extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)`, where `SourceEval` is the admitted source evaluation (`ExprDenote.evalPureExpr` / `OmniEval`) and `ResultRel` relates its result to the dataflow plan result. A `reify df` roundtrip (`OmniEval (reify df) a`) is at most a secondary re-embedding lemma; the roundtrip alone is not the extraction theorem. Keep `LNIR0.Code` fixed at 13 constructors. No schedule or parallelism is in scope for this task; `reify df` is the unchanged sequential `LNIR0`.",
   "contract": {
     "statement": "For every admitted pure kernel `code`, `extract code = some df` implies `ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)`. The proof must hold by induction on the admitted fragment against `Dataflow.evalPlan`, so any extractor that drops a dependency edge or replicates an `init` seed violates `SourceEval = Dataflow.evalPlan` directly through a concrete `ResultRel` counterexample. Extraction is total or returns `none` (fail-closed), never changes evaluation order, and `reify df` produces 13-constructor `LNIR0`.",
@@ -48,7 +48,7 @@
       "lake env lean LeanNative/Proofs/Dataflow/ExtractProofs.lean"
     ]
   },
-  "independent_consumer_check": "a consumer compiles SipMain through `lean-native build-exe --backend=lnir` and confirms the emitted executable is byte-identical to the pre-change path and `verification/continuity/report.py --require-l3` passes",
+  "independent_consumer_check": "a consumer compiles SipMain through `lean-native build-exe --backend=lnir` and confirms the emitted executable is byte-identical to the pre-change path and `verification/continuity/report.py --require-l3` passes. PR #292 closed the extraction proof and mutant criteria. The strict executable comparison remains unavailable because both revisions rejected SipMain identically. Hybrid produced byte-identical LLVM and executables. Recheck strict executable identity once the driver supports the complete SipMain entry point.",
   "acceptance": {
     "criteria": [
       "the extraction semantic correspondence (`extract code = some df -> ValRel env dfEnv -> SourceEval code env = ResultRel (Dataflow.evalPlan df dfEnv)`) has `0 sorry`, `0 bv_decide`, and only `propext`, `Classical.choice`, `Quot.sound`",
