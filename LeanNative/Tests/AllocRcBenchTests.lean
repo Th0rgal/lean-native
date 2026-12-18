@@ -17,11 +17,12 @@ Build-time checks cover:
    on `LNIR0` allocation/RC cones: `PerceusReuse` fuses `rcDec slot 1 + alloc` into `.reuse`;
    `UnboxScalarTuple` removes a `box -> unbox` roundtrip and folds a local scalar tuple projection
    into a `copy`; `WordPeephole` reduces a straight-line `i64` cone and `fastCheckDeclPair` agrees.
-3. Gate rejection contracts: a source mutant changes the digest and reports an error,
+3. Gate rejection contracts: seed and digest-order mutants each report a digest error,
    a run reporting `error_count > 0` fails the gate, and a candidate that is only faster to
    compile while its runtime median is not better (`abGainPermille = 0`) is rejected.
 4. Static allocation and RC counts on the actual ingested `LNIR0` of
-   `benchmarks/workloads/AllocRcBench.lean`, before and after `optimizeModule`.
+   `benchmarks/workloads/AllocRcBench.lean`, before and after `optimizeModule`. The same allocation
+   budget rejects a boxed Cell loop even though its output is unchanged.
 
 Each site counts once regardless of loop frequency or RC operand magnitude.
 The static counts include boxed entry points that direct calls may bypass.
@@ -206,29 +207,41 @@ run_cmd do
   unless ref == parseBenchStdout referenceLine do
     throwError "unexpected workload output {repr ref}"
   let src ← IO.FS.readFile workload
-  let mutant := src.replace "mixN (mixN a b) c" "mixN (mixN b a) c"
-  unless mutant != src do throwError "mutation no longer applies"
-  let result ← IO.FS.withTempDir fun dir => do
-    let path := dir / "Mutant.lean"
-    IO.FS.writeFile path mutant
-    runSource path
-  let gate := benchmarkGate { yesInput with
-    workUnitsMatched := ref.1 == result.1,
-    digestsMatched := ref.2.2 == result.2.2, errorCount := result.2.1 }
-  unless result.1 == ref.1 && result.2.1 == 1 && result.2.2 != ref.2.2 && !gate.passed do
-    throwError "mutant must fail the digest check and gate, got {repr result}"
+  for (target, replacement) in [
+      ("mixN (mixN a b) c", "mixN (mixN b a) c"),
+      ("stageFlag flagIters 1 0", "stageFlag flagIters 2 0")] do
+    let mutant := src.replace target replacement
+    unless mutant != src do throwError "mutation no longer applies: {target}"
+    let result ← IO.FS.withTempDir fun dir => do
+      let path := dir / "Mutant.lean"
+      IO.FS.writeFile path mutant
+      runSource path
+    let gate := benchmarkGate { yesInput with
+      workUnitsMatched := ref.1 == result.1,
+      digestsMatched := ref.2.2 == result.2.2, errorCount := result.2.1 }
+    unless result.1 == ref.1 && result.2.1 == 1 && result.2.2 != ref.2.2 && !gate.passed do
+      throwError "mutating {target} must fail the digest check and gate, got {repr result}"
 
 /-! ## 4. Static LNIR0 counts on the workload -/
 
-run_cmd do
-  let (raw, fbs) ← withElaboratedFile workload `Main do
-    LCNFIngest.ingestLocalImpureModule workload ""
-  unless fbs.isEmpty do throwError "ingestion failed: {repr fbs}"
+private def workloadCounts (path : String) : IO (String → IO (Counts × Counts)) := do
+  let (raw, fbs) ← withElaboratedFile path `Main do
+    LCNFIngest.ingestLocalImpureModule path ""
+  unless fbs.isEmpty do throw <| IO.userError s!"ingestion failed for {path}: {repr fbs}"
   let opt := (optimizeModule raw).1
-  let check (name : String) (before after : Counts) : IO Unit := do
+  return fun name => do
     let some d := raw.findDecl? name | throw <| IO.userError s!"missing input {name}"
     let some o := opt.findDecl? name | throw <| IO.userError s!"missing output {name}"
-    let observed := (staticCounts d.body, staticCounts o.body)
+    return (staticCounts d.body, staticCounts o.body)
+
+-- Only count allocations here so an unrelated RC change cannot reject the mutant.
+private def withinCellBudget (sites : Counts × Counts) : Bool :=
+  sites.1.alloc == 0 && sites.2.alloc ≤ 1
+
+run_cmd do
+  let counts ← workloadCounts workload
+  let check (name : String) (before after : Counts) : IO Unit := do
+    let observed ← counts name
     unless observed == (before, after) do
       throw <| IO.userError s!"unexpected allocation/RC counts for {name}: {repr observed}"
   -- Reuse occurs in boxed entry points, not necessarily on the direct call path.
@@ -237,5 +250,23 @@ run_cmd do
   -- Inlining moves constructor sites into the loop bodies. Flag has two branches.
   for (kind, sites) in [("Flag", 2), ("Pair", 3), ("Cell", 1)] do
     check s!"l_stage{kind}" { dec := 3 } { alloc := sites, dec := 3 }
+
+  -- Passing (v, 0) to the noinline sumPair boxes v while preserving v + 0.
+  let src ← IO.FS.readFile workload
+  let boxed := src.replace "(sumCell c)" "(sumPair (sumCell c, 0))"
+  unless boxed != src do throwError "boxing mutation no longer applies"
+  let original ← counts "l_stageCell"
+  unless withinCellBudget original do throwError "original exceeds Cell budget: {repr original}"
+  let mutant ← IO.FS.withTempDir fun dir => do
+    let path := dir / "Boxed.lean"
+    IO.FS.writeFile path boxed
+    let result ← runSource path
+    unless result == parseBenchStdout referenceLine do
+      throwError "boxing changed workload output: {repr result}"
+    let boxedCounts ← workloadCounts path.toString
+    boxedCounts "l_stageCell"
+  unless !withinCellBudget mutant && mutant.1.alloc > original.1.alloc &&
+      mutant.2.alloc > original.2.alloc do
+    throwError "expected extra Cell allocations before and after optimization: {repr original} vs {repr mutant}"
 
 end LeanNative.Tests.AllocRcBench
