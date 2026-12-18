@@ -68,9 +68,13 @@ unless:
   sources were byte-identical to that commit when measured (a stale receipt is refused, including
   one whose `base_commit` is an ancestor of the task head);
 - `source_hash64` matches the kernel source being built;
+- the `targets` array is exactly the contract target set (`Xxh64Slice`, `JsonTape`, `SdfLayout`),
+  each once and in any order: a malformed row, a row for an unknown target, a second row for a
+  target (wherever it sits relative to the valid one) and a missing target are refused;
 - the receipt's `csimp` list is exactly the audited registry for `M`;
-- medians, spread and gain recomputed from the raw `aa_pairs_ns` / `ab_pairs_ns` samples equal the
-  recorded ones;
+- every raw `aa_pairs_ns` / `ab_pairs_ns` sample is positive, and medians, spread and gain
+  recomputed from them equal the recorded ones;
+- `runs` equals the number of A/A pairs and of A/B pairs recorded;
 - `work_units` and `digest` equal the contract values, and `benchmarkGate`
   (`LeanNative/Driver/Optimize.lean`, the real function, not a copy) passes.
 
@@ -82,8 +86,10 @@ the unfinished-proof constant; a forged `@[csimp]` theorem reaching a native-eva
 through an auxiliary lemma; untagged, missing, non-theorem and duplicate roots; an unregistered
 `@[csimp]` theorem; a module that is not imported or not registered; a forged digest, forged
 `work_units`, cleared `digests_matched`, non-zero `error_count`, `runs < 11`, forged median, forged
-gain and forged `csimp` list; a stale `base_commit`; a receipt for a different kernel text; and a
-widened axiom list. The forged theorems are kernel terms added inside `withoutModifyingEnv` and the
+gain and forged `csimp` list; a stale `base_commit`; a receipt for a different kernel text; a
+widened axiom list; a forged duplicate target row after (and before) the valid one, a missing
+target, an unknown target and malformed rows, with the reversed and rotated receipt accepted; `runs`
+that disagrees with the sample counts; and a zero timing sample. The forged theorems are kernel terms added inside `withoutModifyingEnv` and the
 last probe checks that none of them is left in the module.
 
 ## Reproduce

@@ -26,6 +26,13 @@ Compile-time probes for `LeanNative.Proofs.csimpRootViolations` and
    receipt checked against a different kernel source; forged medians and a forged `csimp` list are
    rejected. The unmodified receipt is accepted, so none of these is vacuous.
 
+8. Receipt target set (`ReceiptGate.checkTargetSet`): the recorded rows in reversed and rotated
+   order are accepted; a forged second `SdfLayout` row placed after the valid one (and before it,
+   and an identical copy), a second row for a target other than the audited one, a missing contract
+   target, a row for an unknown target, and malformed rows (no `target`, non-string `target`, a
+   non-object row, a non-array or absent `targets`) are rejected. `runs` that disagrees with the
+   recorded sample counts and a zero timing sample that leaves every median unchanged are rejected.
+
 The forged declarations of (2) and (3) are built as kernel terms and added inside
 `withoutModifyingEnv`, so this module's compiled environment contains neither of them: no proof
 escape hatch, no extra axiom, and no native evaluation is ever written in source or persisted. The
@@ -207,5 +214,100 @@ run_cmd do
     (run doc (src ++ "\n"))
   expect "a widened axiom list" "is not the audited pure-kernel set"
     (run (doc.setObjVal! "axioms" (toJson ["propext", "Classical.choice", "Quot.sound", "extra"])))
+
+-- 8. Receipt target set: exact contract targets, once each, in any order; sample consistency.
+def mapTargets (doc : Json) (f : Array Json → Array Json) : Json :=
+  match doc.getObjValAs? (Array Json) "targets" with
+  | .ok ts => doc.setObjVal! "targets" (.arr (f ts))
+  | .error _ => doc
+
+run_cmd do
+  let receipt ← ReceiptGate.readSibling "receipts.json"
+  let src ← ReceiptGate.readSibling "SdfLayout.lean"
+  let doc ← match Json.parse receipt with
+    | .ok d => pure d
+    | .error e => throwError "target set: receipts.json does not parse: {e}"
+  let run (d : Json) := ReceiptGate.checkReceipt "SdfLayout" src d.compress [realCsimp]
+  let accept (label : String) (d : Json) : Elab.Command.CommandElabM Unit :=
+    match run d with
+    | .ok gate => unless gate.passed do throwError "target set: {label} did not pass the gate"
+    | .error e => throwError "target set: {label} should be accepted: {e}"
+  let expect (label needle : String) (d : Json) : Elab.Command.CommandElabM Unit :=
+    match run d with
+    | .ok _ => throwError "target set: {label} was accepted"
+    | .error e =>
+      unless hasNeedle [e] needle do
+        throwError "target set: {label} should fail with `{needle}`, got: {e}"
+  let rows ← match doc.getObjValAs? (Array Json) "targets" with
+    | .ok ts => pure ts
+    | .error e => throwError "target set: {e}"
+  let rowOf (target : String) : Elab.Command.CommandElabM Json :=
+    match rows.find? fun t => (t.getObjValAs? String "target").toOption == some target with
+    | some t => pure t
+    | none => throwError "target set: the recorded receipt has no {target} row"
+  let sdf ← rowOf "SdfLayout"
+  let xxh ← rowOf "Xxh64Slice"
+  let notTarget (target : String) (t : Json) : Bool :=
+    (t.getObjValAs? String "target").toOption != some target
+  -- The pins are pairwise distinct and the recorded receipt has exactly one row per pin.
+  unless ReceiptGate.contractTargets == ["Xxh64Slice", "JsonTape", "SdfLayout"] do
+    throwError "target set: unexpected contract targets {ReceiptGate.contractTargets}"
+  unless rows.size == 3 do
+    throwError "target set: the recorded receipt should have 3 rows, found {rows.size}"
+  -- Positive controls: order is irrelevant.
+  accept "the recorded receipt" doc
+  accept "the reversed receipt" (mapTargets doc (·.reverse))
+  accept "the rotated receipt" (mapTargets doc fun ts => ts.extract 1 ts.size ++ ts.extract 0 1)
+  -- Duplicates. The first one is the forgery a first-match lookup lets through: the valid row
+  -- comes first and a second `SdfLayout` row with a forged digest and gain follows it.
+  let forgedSdf := (sdf.setObjVal! "digest" (toJson (1 : Nat))).setObjVal! "ab_gain_permille"
+    (toJson (999 : Nat))
+  expect "a forged duplicate row after the valid row" "duplicate receipt row for target SdfLayout"
+    (mapTargets doc (·.push forgedSdf))
+  expect "a forged duplicate row before the valid row" "duplicate receipt row for target SdfLayout"
+    (mapTargets doc (#[forgedSdf] ++ ·))
+  expect "an identical duplicate row" "duplicate receipt row for target SdfLayout"
+    (mapTargets doc (·.push sdf))
+  expect "a duplicate row of another target" "duplicate receipt row for target Xxh64Slice"
+    (mapTargets doc (·.push (xxh.setObjVal! "digest" (toJson (1 : Nat)))))
+  -- Missing contract targets, including one that this module does not audit itself.
+  expect "a missing audited target" "missing receipt row for contract target SdfLayout"
+    (mapTargets doc (·.filter (notTarget "SdfLayout")))
+  expect "a missing sibling target" "missing receipt row for contract target Xxh64Slice"
+    (mapTargets doc (·.filter (notTarget "Xxh64Slice")))
+  expect "an empty target list" "missing receipt row for contract target Xxh64Slice"
+    (mapTargets doc fun _ => #[])
+  -- Unknown targets: an extra row, and a contract row renamed (unknown is reported first).
+  expect "an extra row for an unknown target" "unknown receipt target Forged"
+    (mapTargets doc (·.push (sdf.setObjVal! "target" (toJson "Forged"))))
+  expect "a contract row renamed to an unknown target" "unknown receipt target sdflayout"
+    (mapTargets doc (·.map fun t =>
+      if notTarget "Xxh64Slice" t then t else t.setObjVal! "target" (toJson "sdflayout")))
+  -- Malformed rows and a malformed `targets` field.
+  expect "a row without a target" "malformed receipt row 3"
+    (mapTargets doc (·.push (Json.mkObj [("digest", toJson (1 : Nat))])))
+  expect "a row with a non-string target" "malformed receipt row 3"
+    (mapTargets doc (·.push (sdf.setObjVal! "target" (toJson (7 : Nat)))))
+  expect "a non-object row" "malformed receipt row 0: not an object"
+    (mapTargets doc (#[toJson "SdfLayout"] ++ ·))
+  match run (doc.setObjVal! "targets" (toJson "SdfLayout")) with
+  | .ok _ => throwError "target set: a non-array targets field was accepted"
+  | .error _ => pure ()
+  match run (doc.setObjVal! "targets" Json.null) with
+  | .ok _ => throwError "target set: a null targets field was accepted"
+  | .error _ => pure ()
+  -- `runs` against the recorded sample counts (the gate itself only needs `runs >= 11`).
+  expect "runs above the sample counts" "runs 12 does not match the sample counts (aa 11, ab 11)"
+    (mapTarget doc "SdfLayout" (·.setObjVal! "runs" (toJson (12 : Nat))))
+  -- A zero sample below the median leaves every recomputed statistic unchanged.
+  let ab ← match sdf.getObjValAs? (List (Nat × Nat)) "ab_pairs_ns",
+      sdf.getObjValAs? Nat "ab_opt_median_ns" with
+    | .ok ab, .ok med =>
+      match ab.findIdx? (·.2 < med) with
+      | some i => pure (ab.mapIdx fun j p => if j == i then (p.1, 0) else p)
+      | none => throwError "target set: no A/B sample below the median"
+    | _, _ => throwError "target set: the SdfLayout samples do not parse"
+  expect "a zero timing sample" "a raw timing sample is not positive"
+    (mapTarget doc "SdfLayout" (·.setObjVal! "ab_pairs_ns" (toJson ab)))
 
 end Wave3Dogfood.AuditRejection

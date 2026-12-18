@@ -11,11 +11,15 @@ import LeanNative.Proofs.AxiomAudit
   is stale;
 * `source_hash64` is the hash of the kernel source that is being built, so a receipt measured on a
   different kernel text is stale;
+* the `targets` array is exactly the contract target set (`contractPins`), each target once, in
+  any order: a malformed row, a row for an unknown target, a second row for a target and a missing
+  contract target are all refused (`checkTargetSet`), so no row of the receipt is left unread;
 * the receipt's `csimp` list is exactly the set audited by `#verify_lean_native_axioms for M`;
-* medians, spread and gain are recomputed from the raw samples with `Optimize.medianNat` and must
-  equal the recorded ones;
+* every raw timing sample is positive; medians, spread and gain are recomputed from the raw samples
+  with `Optimize.medianNat` and must equal the recorded ones;
 * `work_units` and `digest` equal the contract values (`contractPins`), and the real
-  `Optimize.benchmarkGate` passes on the recomputed statistics.
+  `Optimize.benchmarkGate` passes on the recomputed statistics;
+* `runs` equals the number of A/A pairs and of A/B pairs actually recorded.
 
 The lakefile declares `receipts.json` as an `input_file` that the library `needs`, so editing the
 receipt rebuilds these checks. `source_hash64` is Lean's 64-bit `String` hash: it binds the receipt
@@ -49,14 +53,41 @@ def checkEnvelope (doc : Json) : Except String Unit := do
   unless axioms == LeanNative.Proofs.allowedPureAxioms.map toString do
     throw s!"axiom list {axioms} is not the audited pure-kernel set"
 
+/-- Names of the contract targets, in contract order. -/
+def contractTargets : List String := contractPins.map (·.1)
+
+/-- The `targets` array must be exactly the contract target set: every row is an object with a
+string `target`, that target is a contract target, no target has two rows, and no contract target
+is missing. Row order is irrelevant. Returns the rows keyed by target, each key unique. -/
+def checkTargetSet (doc : Json) : Except String (List (String × Json)) := do
+  let ts ← doc.getObjValAs? (Array Json) "targets"
+  let mut rows : List (String × Json) := []
+  for t in ts do
+    let i := rows.length
+    let name ← match t with
+      | .obj _ =>
+        match t.getObjValAs? String "target" with
+        | .ok n => pure n
+        | .error e => throw s!"malformed receipt row {i}: {e}"
+      | _ => throw s!"malformed receipt row {i}: not an object"
+    unless contractTargets.contains name do
+      throw s!"unknown receipt target {name} (row {i}): not a contract target"
+    if rows.any (·.1 == name) then
+      throw s!"duplicate receipt row for target {name} (row {i})"
+    rows := rows ++ [(name, t)]
+  for c in contractTargets do
+    unless rows.any (·.1 == c) do
+      throw s!"missing receipt row for contract target {c}"
+  return rows
+
 /-- Per-target checks; returns the decision of the real `benchmarkGate` on recomputed statistics. -/
 def checkTarget (target kernelSrc : String) (registered : List Name) (doc : Json) :
     Except String BenchGateDecision := do
-  let some (_, wu, dig) := contractPins.find? (·.1 == target)
-    | throw s!"no contract pin for target {target}"
-  let ts ← doc.getObjValAs? (Array Json) "targets"
-  let some t := ts.find? fun t => (t.getObjValAs? String "target").toOption == some target
-    | throw s!"no receipt for target {target}"
+  let [(_, wu, dig)] := contractPins.filter (·.1 == target)
+    | throw s!"no unique contract pin for target {target}"
+  let rows ← checkTargetSet doc
+  let [(_, t)] := rows.filter (·.1 == target)
+    | throw s!"no unique receipt row for target {target}"
   let nat (k : String) : Except String Nat := t.getObjValAs? Nat k
   let csimp ← t.getObjValAs? (List String) "csimp"
   let reg := registered.map toString
@@ -66,6 +97,8 @@ def checkTarget (target kernelSrc : String) (registered : List Name) (doc : Json
     throw s!"stale receipt: {target}.lean differs from the source that was measured"
   let aa ← t.getObjValAs? (List (Nat × Nat)) "aa_pairs_ns"
   let ab ← t.getObjValAs? (List (Nat × Nat)) "ab_pairs_ns"
+  unless (aa ++ ab).all fun (a, b) => a > 0 && b > 0 do
+    throw s!"{target}: a raw timing sample is not positive"
   let aa1 := medianNat (aa.map Prod.fst)
   let aa2 := medianNat (aa.map Prod.snd)
   let spread := absDiffNat aa1 aa2 * 1000 / max 1 (min aa1 aa2)
@@ -85,6 +118,9 @@ def checkTarget (target kernelSrc : String) (registered : List Name) (doc : Json
     abGainPermille := gain, aaSpreadPermille := spread }
   unless gate.passed do
     throw s!"{target}: benchmarkGate rejected the receipt: {gate.reason}"
+  let runs ← nat "runs"
+  unless runs == aa.length && runs == ab.length do
+    throw s!"{target}: runs {runs} does not match the sample counts (aa {aa.length}, ab {ab.length})"
   unless (← t.getObjValAs? Bool "gate_passed") do
     throw s!"{target}: the receipt records gate_passed = false"
   return gate
