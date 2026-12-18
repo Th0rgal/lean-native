@@ -18,7 +18,7 @@
 - **Hybrid Graduation, `VeIR` Leaf LLVM Validator & Offline `optimize` Loop**:
   - `LeanNative/IR/LCNFIngest.lean` (`matchRuntimeShimFap?` graduating `Nat`/`Array` `p5_lane4_coverage_and_lto.json` cones through `--backend=hybrid`)
   - `LeanNative/Backend/VeIRValidator.lean` + `LeanNative/Proofs/VeIRValidatorProofs.lean` (`evalVeIRLeafFn`, `VeIRLeafRefines2`, `veir64_add_agrees_llvmAst`, `veir_xorDirect_refines_xorViaArith`, `veir_unmaskedShiftMutant_not_refines`)
-  - `LeanNative/Driver/Optimize.lean` (`lean-native optimize`: hot-cone profiler -> `<1 ms` `FastCheck` filter -> Stage-1 `@[csimp]` pure-Lean replacement module + Stage-2/3 `certs/` Lake target with `private theorem` `bv_decide` certificates + 11-run interleaved A/B + A/A control `certs/receipts.json`)
+  - `LeanNative/Driver/Optimize.lean` (`lean-native optimize`: hot-cone profiler -> `<1 ms` `FastCheck` filter -> Stage-1 `@[csimp]` pure-Lean replacement module + Stage-2/3 `certs/` Lake target with `private theorem` certificates proved by `simp only` over kernel-checked `BitVec` lemmas + 11-run interleaved A/B + A/A control `certs/receipts.json`)
 
 ## 2. Plain-Lean Domain Requirements
 
@@ -49,7 +49,7 @@
 - `veir_unmaskedShiftMutant_not_refines`: proves `¬ VeIRLeafRefines2 llvmMaskedShiftFn llvmUnmaskedShiftMutantFn` on `(a = 1, b = 64)` where unmasked `shl i64` yields LLVM `poison`.
 
 ### Unchecked (Caller Obligations & TCB — listed in [`TRUSTED.md`](../TRUSTED.md))
-- Whole-pass universal quantified soundness over arbitrary cyclic `jp`/`jmp` CFGs in `InlineCases.runModule` / `UnboxScalarTuple.runModule` / `PerceusReuse.runModule` / `WordPeephole.runModule`: per-transformation soundness theorems and concrete multi-pass `RefinesOn.trans` witnesses are kernel-proved, while arbitrary optimized cones emitted by `lean-native optimize` generate per-cone Stage-1 `@[csimp]` and Stage-2/3 `private theorem` `bv_decide` certificates checked independently by Lean!
+- Whole-pass universal quantified soundness over arbitrary cyclic `jp`/`jmp` CFGs in `InlineCases.runModule` / `UnboxScalarTuple.runModule` / `PerceusReuse.runModule` / `WordPeephole.runModule`: per-transformation soundness theorems and concrete multi-pass `RefinesOn.trans` witnesses are kernel-proved, while `lean-native optimize` emits per-cone Stage-1 `@[csimp]` and Stage-2/3 `private theorem` proofs for eligible scalar cones that pass the timing gate. Lean checks the generated `simp only` proofs independently. A cone whose proof fails to elaborate remains uncertified.
 - Host OS scheduling jitter during the 11-run interleaved A/B + A/A benchmark (mitigated by rejecting any speedup below `2 ×` the measured A/A control spread).
 
 ### Outside Scope
