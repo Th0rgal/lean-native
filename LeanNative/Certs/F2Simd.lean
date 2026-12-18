@@ -9,7 +9,7 @@ equivalence to small finite evaluations instead of 256/512-bit bit-blasting:
 2. `checkF2LinearBasis`: F2-linear maps are checked on the `inBits` unit vectors `1 <<< k`.
 3. Models: `clmulNat` carryless multiply, `pshufb128` / `pshufb256` (`vpshufb`), and split-nibble
    GF(2^8) constant multiply via two 16-byte lookup tables.
-4. Scalar references `clmulEvalPrimSpec` and `shufbEvalPrimSpec` use
+4. Scalar references `clmulEvalPrimSpec`, `shufbEvalPrimSpec` and `gf256EvalRef` use
    `evalPrimOp` (`.bxor`, `.shl`, `.lshr`, `.band`, `.sub`, `.eq`) for scalar arithmetic.
    Natural numbers encode lane extraction and packing across scalar word boundaries.
 -/
@@ -231,8 +231,7 @@ def gf256SplitNibble256Mul3 (x : Nat) : Nat := gf256SplitNibbleSimd 32 gfLo3 gfH
 /-- 32-byte split-nibble multiply by `0x09` (the 256-bit kernel). -/
 def gf256SplitNibble256Mul9 (x : Nat) : Nat := gf256SplitNibbleSimd 32 gfLo9 gfHi9 x
 
-/-- Scalar reference: `evalPrimOp (.bxor .i8)` is byte XOR, so `gfMul c` per byte is the
-polynomial product the SIMD lookup must match. -/
+/-- Arithmetic intermediate for the split-nibble table certificates. -/
 def gf256ByteRef (c numBytes x : Nat) : Nat := mapLanes 8 numBytes (gfMul c) x
 
 /-! ## Scalar `evalPrimOp` references
@@ -261,6 +260,32 @@ def primShl (ty : ScalarTy) (a k : Nat) : Option Nat := primBin (.shl ty) ty a k
 
 /-- `evalPrimOp (.lshr ty) a k`. -/
 def primLshr (ty : ScalarTy) (a k : Nat) : Option Nat := primBin (.lshr ty) ty a k
+
+/-- The i8 shift discards bit 8, leaving just the low byte of the AES
+polynomial to XOR in when the original high bit was set. -/
+def gf256EvalXtime (x : Nat) : Option Nat := do
+  let high ← primBand .i8 x 0x80
+  let shifted ← primShl .i8 x 1
+  primBxor .i8 shifted (if high = 0 then 0 else 0x1b)
+
+/-- Scalar addition chains for 3 = 2 + 1 and 9 = 8 + 1 in the polynomial basis. -/
+def gf256EvalPrimByte (c x : Nat) : Option Nat := do
+  let twice ← gf256EvalXtime x
+  match c with
+  | 3 => primBxor .i8 x twice
+  | 9 => primBxor .i8 x (← gf256EvalXtime (← gf256EvalXtime twice))
+  | _ => none
+
+/-- Pack scalar results low byte first, propagating failure from any lane. -/
+def gf256EvalRef (c numBytes x : Nat) : Option Nat :=
+  go numBytes 0
+where
+  go : Nat → Nat → Option Nat
+    | 0, _ => some 0
+    | n + 1, i => do
+      let byte ← gf256EvalPrimByte c (getLane 8 x i)
+      let rest ← go n (i + 1)
+      pure (byte ^^^ (rest <<< 8))
 
 /-- `1` when `evalPrimOp (.eq .i64)` holds, `0` otherwise. -/
 def primEq1 (a b : Nat) : Option Nat :=

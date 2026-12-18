@@ -122,4 +122,35 @@ private def reversed : Nat := 0x22 + (0x11 <<< 120) + (0x44 <<< 128) + (0x33 <<<
 #print axioms shuffle_permutation_rejected
 #print axioms shuffle_upper_oob_rejected
 
+/-! ## 7. Nibble transition, AES reduction and the 128-bit lane boundary -/
+
+private def gfEdges : Nat := 0x0f + (0x80 <<< 120) + (0xff <<< 128) + (0x10 <<< 248)
+
+#guard gf256EvalXtime 0x7f = some 0xfe
+#guard gf256EvalXtime 0x80 = some 0x1b
+#guard gf256EvalRef 5 16 gfEdges = none
+
+private def expected128Mul3 : Nat := 0x11 + (0x9b <<< 120)
+#guard gf256EvalRef 3 16 gfEdges = some expected128Mul3
+#guard gf256SplitNibble128Mul3 gfEdges = expected128Mul3
+
+private def expected128Mul9 : Nat := 0x77 + (0xec <<< 120)
+#guard gf256EvalRef 9 16 gfEdges = some expected128Mul9
+#guard gf256SplitNibble128Mul9 gfEdges = expected128Mul9
+
+private def expected256Mul3 : Nat := 0x11 + (0x9b <<< 120) + (0x1a <<< 128) + (0x30 <<< 248)
+#guard gf256EvalRef 3 32 gfEdges = some expected256Mul3
+#guard gf256SplitNibble256Mul3 gfEdges = expected256Mul3
+
+private def expected256Mul9 : Nat := 0x77 + (0xec <<< 120) + (0x46 <<< 128) + (0x90 <<< 248)
+#guard gf256EvalRef 9 32 gfEdges = some expected256Mul9
+#guard gf256SplitNibble256Mul9 gfEdges = expected256Mul9
+
+#print axioms gf256EvalPrimByte_spec
+#print axioms gf256EvalRef_agrees
+#print axioms gf256SplitNibble128Mul3_evalPrimOp
+#print axioms gf256SplitNibble128Mul9_evalPrimOp
+#print axioms gf256SplitNibble256Mul3_evalPrimOp
+#print axioms gf256SplitNibble256Mul9_evalPrimOp
+
 end LeanNative.Tests.F2SimdKernel

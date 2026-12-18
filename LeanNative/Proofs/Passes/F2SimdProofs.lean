@@ -12,8 +12,8 @@ import LeanNative.Semantics.Wave2Specs
 3. Refuted mutants: carry arithmetic, cross-lane `vpshufb`, corrupted split-nibble table entry.
 4. Scalar bridges: `LeanNative.IR.clmul64` and `evalPrimOp (.bxor .i8)` (via `laneRef`) agree
    with the `Certs.F2Simd` lane operations the 128/256-bit kernels are checked against.
-5. TASK-G3-006 checks both 64-bit words of each product and every shuffle byte against
-   scalar instructions. The proofs cover packed values, excluding code generation and timing.
+5. TASK-G3-006 checks both words of each carryless product, shuffle bytes and split-nibble
+   GF products against scalar instructions. The proofs cover packed values, excluding code generation and timing.
 -/
 
 namespace LeanNative.Proofs.Passes.F2Simd
@@ -682,6 +682,45 @@ theorem byteBroadcast128_evalPrimOp (d : Nat) :
 theorem byteBroadcast256_evalPrimOp (d : Nat) :
     byteBroadcastEvalRef 2 d = some (byteBroadcast256 d) :=
   pshufb256_evalPrimOp d byteBroadcastCtrl256
+
+/-! ## Scalar GF(2^8) agreement -/
+
+/-- Check the scalar instruction sequence on all 256 inputs for each coefficient. -/
+theorem gf256EvalPrimByte_spec (c x : Nat) (hc : c = 3 ∨ c = 9) (hx : x < 256) :
+    gf256EvalPrimByte c x = some (gfMul c x) := by
+  have check : (List.range 256).all (fun b =>
+      gf256EvalPrimByte c b == some (gfMul c b)) = true := by
+    rcases hc with rfl | rfl <;> decide +kernel
+  simp at check
+  exact check x hx
+
+/-- Lift the exhaustive scalar check to all packed inputs, including leading zero bytes. -/
+theorem gf256EvalRef_agrees (c n x : Nat) (hc : c = 3 ∨ c = 9) :
+    gf256EvalRef c n x = some (gf256ByteRef c n x) := by
+  have go (k i : Nat) : gf256EvalRef.go c x k i =
+      some (packLanes 8 k fun j => gfMul c (getLane 8 x (i + j))) := by
+    induction k generalizing i with
+    | zero => rfl
+    | succ k ih =>
+      simp [gf256EvalRef.go, gf256EvalPrimByte_spec c _ hc (getLane_lt 8 x i),
+        ih, packLanes, Nat.add_assoc, Nat.add_comm 1]
+  simpa [gf256EvalRef, gf256ByteRef, mapLanes] using go n 0
+
+theorem gf256SplitNibble128Mul3_evalPrimOp (x : Nat) :
+    gf256EvalRef 3 16 x = some (gf256SplitNibble128Mul3 x) := by
+  rw [gf256SplitNibble128Mul3_eq_ref, gf256EvalRef_agrees 3 16 x (by decide)]
+
+theorem gf256SplitNibble128Mul9_evalPrimOp (x : Nat) :
+    gf256EvalRef 9 16 x = some (gf256SplitNibble128Mul9 x) := by
+  rw [gf256SplitNibble128Mul9_eq_ref, gf256EvalRef_agrees 9 16 x (by decide)]
+
+theorem gf256SplitNibble256Mul3_evalPrimOp (x : Nat) :
+    gf256EvalRef 3 32 x = some (gf256SplitNibble256Mul3 x) := by
+  rw [gf256SplitNibble256Mul3_eq_ref, gf256EvalRef_agrees 3 32 x (by decide)]
+
+theorem gf256SplitNibble256Mul9_evalPrimOp (x : Nat) :
+    gf256EvalRef 9 32 x = some (gf256SplitNibble256Mul9 x) := by
+  rw [gf256SplitNibble256Mul9_eq_ref, gf256EvalRef_agrees 9 32 x (by decide)]
 
 /-! ## Bilinearity of the packed kernels -/
 
