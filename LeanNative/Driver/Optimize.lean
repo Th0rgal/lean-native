@@ -31,8 +31,9 @@ Deterministic offline optimization & split-certificate pipeline (zero LLMs durin
      `0` `@[extern]`, verifiable directly by stock `lake build`).
    - **Stage-2/3 (`<OutDir>/certs/`)**:
      Optional standalone `certs/` Lake package (`certs/lakefile.lean`, `certs/lean-toolchain`,
-     `certs/Certs/<Stem>Cert.lean`) holding `private theorem` `LNIR0` / `VeIR` (`bv_decide`)
-     equivalence certificates + **11-run interleaved A/B + A/A control benchmark**
+     `certs/Certs/<Stem>Cert.lean`) holding `private theorem` `LNIR0` / `VeIR` equivalence
+     certificates (`simp only` over general kernel-checked `BitVec` lemmas) + **11-run interleaved
+     A/B + A/A control benchmark**
      `certs/receipts.json` (accepting performance gains strictly when `error_count == 0`,
      `work_units` and `digest` match across all runs, `ab_gain_permille > 0`, and
      `ab_gain_permille >= 2 * aa_spread_permille`).
@@ -381,7 +382,7 @@ def renderPureLeanBody? (c : Code) (decls : List Decl := []) : Option (List Stri
   let (steps, retV) ← renderPureLeanSteps? decls 64 "" c
   some (steps ++ [s!"  {retV}"])
 
-/-- Render `BitVec 64` `let` bindings + final return variable for Stage-2/3 `private theorem` `bv_decide` emission. -/
+/-- Render `BitVec 64` `let` bindings + final return variable for Stage-2/3 `private theorem` emission. -/
 def renderBitVecCertSteps? (decls : List Decl) : Nat → String → Code → Option (List String × String)
   | 0, _, _ => none
   | _ + 1, pfx, .ret v => some ([], s!"v_{pfx}{v}")
@@ -423,6 +424,94 @@ def renderBitVecCertBody? (c : Code) (decls : List Decl := []) : Option (List St
   let (steps, retV) ← renderBitVecCertSteps? decls 64 "" c
   some (steps ++ [s!"  {retV}"])
 
+/-- General `BitVec 64` lemmas emitted once at the top of every Stage-1/2 file, each proved from
+core `BitVec` / `Nat` lemmas and checked by the kernel. They cover the `WordPeephole` / `DagLand`
+identities core states only for `allOnes`, for arbitrary associativity, or not at all: literal
+reassociation (`(x + c1) + c2`, `(x &&& m1) &&& m2`), the all-ones literal, xor left-commutation and
+cancellation, constant shifts as the multiplication / division by `2^k` they strength-reduce from,
+and `x % 2^k → x &&& (2^k - 1)`; `simp` discharges their side conditions on literals with the `Nat`
+simprocs. -/
+def certHelperLemmas : List String := [
+  "private theorem lnir_add_lit_assoc (x : BitVec 64) (a b : Nat) :",
+  "    x + BitVec.ofNat 64 a + BitVec.ofNat 64 b = x + (BitVec.ofNat 64 a + BitVec.ofNat 64 b) :=",
+  "  BitVec.add_assoc _ _ _",
+  "",
+  "private theorem lnir_and_lit_assoc (x : BitVec 64) (a b : Nat) :",
+  "    x &&& BitVec.ofNat 64 a &&& BitVec.ofNat 64 b = x &&& (BitVec.ofNat 64 a &&& BitVec.ofNat 64 b) :=",
+  "  BitVec.and_assoc _ _ _",
+  "",
+  "private theorem lnir_and_ones (x : BitVec 64) : x &&& 18446744073709551615#64 = x :=",
+  "  BitVec.and_allOnes",
+  "",
+  "private theorem lnir_ones_and (x : BitVec 64) : 18446744073709551615#64 &&& x = x :=",
+  "  BitVec.allOnes_and",
+  "",
+  "private theorem lnir_or_ones (x : BitVec 64) :",
+  "    x ||| 18446744073709551615#64 = 18446744073709551615#64 :=",
+  "  BitVec.or_allOnes",
+  "",
+  "private theorem lnir_ones_or (x : BitVec 64) :",
+  "    18446744073709551615#64 ||| x = 18446744073709551615#64 :=",
+  "  BitVec.allOnes_or",
+  "",
+  "private theorem lnir_xor_left_comm (x y z : BitVec 64) : x ^^^ (y ^^^ z) = y ^^^ (x ^^^ z) := by",
+  "  rw [← BitVec.xor_assoc, BitVec.xor_comm x y, BitVec.xor_assoc]",
+  "",
+  "private theorem lnir_xor_cancel_left (x y : BitVec 64) : x ^^^ (x ^^^ y) = y := by",
+  "  rw [← BitVec.xor_assoc, BitVec.xor_self, BitVec.zero_xor]",
+  "",
+  "private theorem lnir_shiftLeft_lit (x : BitVec 64) (k : Nat) :",
+  "    x <<< k = x * BitVec.ofNat 64 (2 ^ k) := by",
+  "  rw [BitVec.shiftLeft_eq_mul_twoPow]",
+  "  congr 1",
+  "  apply BitVec.eq_of_toNat_eq",
+  "  rw [BitVec.toNat_twoPow, BitVec.toNat_ofNat]",
+  "",
+  "private theorem lnir_ushiftRight_lit (x : BitVec 64) (k : Nat) (hk : k < 64) :",
+  "    x >>> k = x / BitVec.ofNat 64 (2 ^ k) := by",
+  "  rw [← BitVec.udiv_twoPow_eq_of_lt hk]",
+  "  congr 1",
+  "  apply BitVec.eq_of_toNat_eq",
+  "  rw [BitVec.toNat_twoPow, BitVec.toNat_ofNat]",
+  "",
+  "private theorem lnir_umod_pow2 (x : BitVec 64) (c : Nat) (h : c &&& (c - 1) = 0) (h0 : 0 < c)",
+  "    (hc : c < 2 ^ 64) : x % BitVec.ofNat 64 c = x &&& BitVec.ofNat 64 (c - 1) := by",
+  "  obtain ⟨k, rfl⟩ := (Nat.and_sub_one_eq_zero_iff_isPowerOfTwo (Nat.ne_of_gt h0)).mp h",
+  "  apply BitVec.eq_of_toNat_eq",
+  "  have hc1 : 2 ^ k - 1 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.sub_le _ 1) hc",
+  "  rw [BitVec.toNat_umod, BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_ofNat,",
+  "    Nat.mod_eq_of_lt hc, Nat.mod_eq_of_lt hc1, Nat.and_two_pow_sub_one_eq_mod]",
+  ""
+]
+
+/-- `simp only` set that normalizes both `let`-inlined `BitVec 64` endpoints of a cone to a common
+form: the `WordPeephole` / `DagLand` identities, literal folding (`BitVec` / `Nat` simprocs), constant
+shifts turned into the multiplication / division they strength-reduce from, and xor / mul
+commutation. -/
+def certBitVecSimpLemmas : String :=
+  "BitVec.add_zero, BitVec.zero_add, BitVec.sub_zero, BitVec.sub_self, BitVec.add_sub_cancel, " ++
+  "BitVec.mul_one, BitVec.one_mul, BitVec.mul_zero, BitVec.zero_mul, BitVec.mul_comm, " ++
+  "BitVec.udiv_one, BitVec.umod_one, " ++
+  "BitVec.and_self, BitVec.and_zero, BitVec.zero_and, BitVec.or_self, BitVec.or_zero, BitVec.zero_or, " ++
+  "BitVec.xor_self, BitVec.xor_zero, BitVec.zero_xor, BitVec.xor_assoc, BitVec.xor_comm, " ++
+  "BitVec.not_not, BitVec.neg_neg, " ++
+  "BitVec.shiftLeft_eq', BitVec.ushiftRight_eq', BitVec.shiftLeft_zero, BitVec.ushiftRight_zero, " ++
+  "lnir_shiftLeft_lit, lnir_ushiftRight_lit, lnir_add_lit_assoc, lnir_and_lit_assoc, " ++
+  "lnir_and_ones, lnir_ones_and, lnir_or_ones, lnir_ones_or, " ++
+  "lnir_xor_left_comm, lnir_xor_cancel_left, lnir_umod_pow2, " ++
+  "BitVec.reduceAdd, BitVec.reduceSub, BitVec.reduceMul, BitVec.reduceDiv, BitVec.reduceMod, " ++
+  "BitVec.reduceAnd, BitVec.reduceOr, BitVec.reduceXOr, BitVec.reduceNot, BitVec.reduceNeg, " ++
+  "BitVec.reduceHShiftLeft, BitVec.reduceHShiftLeft', BitVec.reduceHShiftRight, BitVec.reduceHShiftRight', " ++
+  "BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceToNat, BitVec.reduceOfNat, " ++
+  "Nat.reduceAdd, Nat.reduceSub, Nat.reducePow, Nat.reduceAnd, Nat.reduceLT, Nat.reduceEqDiff"
+
+/-- `UInt64` → `BitVec 64` transport lemmas for the Stage-1 `@[csimp]` proof. -/
+def certUInt64SimpLemmas : String :=
+  "UInt64.toBitVec_add, UInt64.toBitVec_sub, UInt64.toBitVec_mul, UInt64.toBitVec_div, " ++
+  "UInt64.toBitVec_mod, UInt64.toBitVec_and, UInt64.toBitVec_or, UInt64.toBitVec_xor, " ++
+  "UInt64.toBitVec_not, UInt64.toBitVec_neg, UInt64.toBitVec_shiftLeft, UInt64.toBitVec_shiftRight, " ++
+  "UInt64.toBitVec_ofNat"
+
 /-- Lowercase hex rendering of a structural fingerprint. -/
 def hexOfUInt64 (n : UInt64) : String :=
   String.mk (Nat.toDigits 16 n.toNat)
@@ -459,8 +548,7 @@ def renderCertEndpoints (dRef dOpt : Decl) (refDecls optDecls : List Decl) :
     s!"private theorem {cleanName}_lnir_veir_cert {bvDecls} :",
     s!"    {cleanName}_lnir_ref {pArgs} =",
     s!"    {cleanName}_lnir_opt {pArgs} := by",
-    s!"  dsimp only [{cleanName}_lnir_ref, {cleanName}_lnir_opt]",
-    "  bv_decide",
+    s!"  simp only [{cleanName}_lnir_ref, {cleanName}_lnir_opt, {certBitVecSimpLemmas}]",
     ""
   ]
 
@@ -518,7 +606,7 @@ def certPrecheckMismatches (existing : String) (sections : List (String × Strin
     if onDisk.any (fun (n, fp) => n == cleanName && fp != some fpLine) then some cleanName else none
 
 /-- Emit Stage-1 pure-Lean C-FFI-free `@[csimp]` module (`0` compiler deps, verifiable by stock `lake build`)
-    and Stage-2/3 `certs/` Lake package with `private theorem` `bv_decide` certificates, returning
+    and Stage-2/3 `certs/` Lake package with `private theorem` `simp only` certificates, returning
     `(stage1Path, stage2Path, certifiedDeclNames)`. -/
 def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
     (refDecls optDecls : List Decl) (checkedTriples : List (Decl × Decl × FastCheckResult String)) :
@@ -532,29 +620,28 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
   let stage2CertPath := certsSrcDir / s!"{stem}Cert.lean"
 
   let mut stage1Blocks : List String := [
-    "import Std.Tactic.BVDecide",
-    "",
     "/-!",
     s!"# Stage-1 Pure-Lean `@[csimp]` Replacements for `{stem}`",
     "Generated by `lean-native optimize` (`0` compiler dependencies, `0` C FFI, verified by stock `lake build`).",
     "-/",
     "set_option linter.unusedVariables false",
+    "set_option linter.unusedSimpArgs false",
     "",
     s!"namespace {stem}Optimized",
     ""
-  ]
+  ] ++ certHelperLemmas
   let mut stage2Blocks : List String := [
-    "import Std.Tactic.BVDecide",
-    "",
     "/-!",
     s!"# Stage-2/3 Private `LNIR0`/`VeIR` Certificates for `{stem}`",
-    "Optional `certs/` Lake target: every equivalence proof is a `private theorem` closed by `bv_decide`.",
+    "Optional `certs/` Lake target: every equivalence proof is a `private theorem` closed by `simp only`",
+    "over general kernel-checked `BitVec` lemmas.",
     "-/",
     "set_option linter.unusedVariables false",
+    "set_option linter.unusedSimpArgs false",
     "",
     s!"namespace {stem}Certs",
     ""
-  ]
+  ] ++ certHelperLemmas
   let mut certifiedNames : List String := []
 
   let mut certSections : List (String × String) := []
@@ -580,7 +667,8 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
             "  rfl"
           else
             let extVars := String.intercalate " " (dRef.params.map fun p => s!"x_{p.id}")
-            s!"  funext {extVars}\n  dsimp only [{cleanName}_ref, {cleanName}_opt]\n  bv_decide",
+            s!"  funext {extVars}\n  apply UInt64.toBitVec_inj.mp\n" ++
+            s!"  simp only [{cleanName}_ref, {cleanName}_opt, {certUInt64SimpLemmas}, {certBitVecSimpLemmas}]",
           ""
         ]
         stage2Blocks := stage2Blocks ++ certSection
