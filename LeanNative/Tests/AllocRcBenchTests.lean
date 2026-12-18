@@ -1,6 +1,7 @@
 import LeanNative
 import LeanNative.Driver.Optimize
 import LeanNative.Driver.BuildExe
+import LeanNative.IR.LCNFIngest
 import LeanNative.Transform.InlineCases
 import LeanNative.Transform.UnboxScalarTuple
 import LeanNative.Transform.PerceusReuse
@@ -9,21 +10,26 @@ import LeanNative.Transform.WordPeephole
 /-!
 # Allocation and RC stress workload suite (`LeanNative.Tests.AllocRcBenchTests`)
 
-Compile-time `#guard` checks for:
+Build-time checks cover:
 1. The deterministic `<work_units> <error_count> <digest>` contract of the workload via
-   `parseBenchStdout` and the reference digest.
+   `parseBenchStdout` and the reference digest (`1500000 0 8005872901762873048`).
 2. The default four-pass pipeline (`InlineCases`, `UnboxScalarTuple`, `PerceusReuse`, `WordPeephole`)
-   on `LNIR0` allocation/RC cones: `PerceusReuse` fuses `rcDec slot 1 + alloc` into `.reuse` and
-   cancels a read-only borrow pair; `UnboxScalarTuple` removes a `box -> unbox` roundtrip and folds
-   a local scalar tuple projection into a `copy`; a workload-style `i64` cone is reduced by the
-   pipeline and `fastCheckDeclPair` agrees.
-3. Gate rejection contracts: a mutated workload with a different digest and `error_count > 0`,
-   a run reporting `error_count > 0`, and a candidate that is only faster to compile while its
-   runtime median is not better (`abGainPermille = 0`) are all rejected.
+   on `LNIR0` allocation/RC cones: `PerceusReuse` fuses `rcDec slot 1 + alloc` into `.reuse`;
+   `UnboxScalarTuple` removes a `box -> unbox` roundtrip and folds a local scalar tuple projection
+   into a `copy`; `WordPeephole` reduces a straight-line `i64` cone and `fastCheckDeclPair` agrees.
+3. Gate rejection contracts: a source mutant changes the digest and reports an error,
+   a run reporting `error_count > 0` fails the gate, and a candidate that is only faster to
+   compile while its runtime median is not better (`abGainPermille = 0`) is rejected.
+4. Static allocation and RC counts on the actual ingested `LNIR0` of
+   `benchmarks/workloads/AllocRcBench.lean`, before and after `optimizeModule`.
+
+Each site counts once regardless of loop frequency or RC operand magnitude.
+The static counts include boxed entry points that direct calls may bypass.
 -/
 
 namespace LeanNative.Tests.AllocRcBench
 
+open Lean
 open LeanNative.IR
 open LeanNative.IR.LNIR0
 open LeanNative.Transform
@@ -35,60 +41,52 @@ open LeanNative.Backend.FastCheck
 /-! ## 1. Printed output contract -/
 
 /-- Deterministic reference digest printed by `benchmarks/workloads/AllocRcBench.lean`. -/
-def referenceDigest : UInt64 := 16837391766592355134
+def referenceDigest : UInt64 := 8005872901762873048
 
-def referenceLine : String := "16012800 0 16837391766592355134\n"
+def referenceLine : String := "1500000 0 8005872901762873048\n"
 
-def mutatedLine : String := "16012800 1 12040937274653705842\n"
+def workload := "benchmarks/workloads/AllocRcBench.lean"
 
-def parsedReference : UInt64 × Nat × UInt64 := parseBenchStdout referenceLine
-
-def parsedMutant : UInt64 × Nat × UInt64 := parseBenchStdout mutatedLine
-
-#guard parsedReference = (16012800, 0, referenceDigest)
-#guard parsedReference.2.1 == 0
-#guard parsedReference.2.2 == referenceDigest
--- A mutated workload that silently boxes a value reports `error_count = 1` and a different digest.
-#guard parsedMutant.2.1 == 1
-#guard parsedMutant.2.2 != referenceDigest
-#guard parsedMutant != parsedReference
+#guard parseBenchStdout referenceLine = (1500000, 0, referenceDigest)
 -- Garbage stdout fails closed (`errorCount + 1`).
 #guard (parseBenchStdout "not a digest\n").2.1 == 1
 
 /-! ## 2. Default four-pass pipeline on allocation / RC cones -/
 
+/-- Static instruction sites across all branches, irrespective of execution frequency. -/
+structure Counts where
+  alloc : Nat := 0
+  reuse : Nat := 0
+  inc : Nat := 0
+  dec : Nat := 0
+  deriving BEq, Repr, Lean.ToJson
+
+instance : Add Counts where
+  add a b := ⟨a.alloc + b.alloc, a.reuse + b.reuse, a.inc + b.inc, a.dec + b.dec⟩
+
 mutual
+def countAlt (acc : Counts) : Alt Code → Counts
+  | .ctorAlt _ _ _ b | .litAlt _ b => acc + staticCounts b
 
-/-- Number of `.reuse` nodes in one alternative body. -/
-def reuseCountAlt (n : Nat) : Alt Code → Nat
-  | .ctorAlt _ _ _ b => n + reuseCount b
-  | .litAlt _ b => n + reuseCount b
-
-/-- Number of `.reuse` nodes in `c`. -/
-def reuseCount : Code → Nat
-  | .letLit _ _ _ k => reuseCount k
-  | .letOp _ _ _ _ k => reuseCount k
-  | .alloc _ _ _ _ k => reuseCount k
-  | .reuse _ _ _ _ _ k => reuseCount k + 1
-  | .rcInc _ _ k => reuseCount k
-  | .rcDec _ _ k => reuseCount k
-  | .call _ _ _ _ k => reuseCount k
+def staticCounts : Code → Counts
+  | .letLit _ _ _ k | .letOp _ _ _ _ k | .call _ _ _ _ k => staticCounts k
+  | .alloc _ _ _ _ k => { alloc := 1 } + staticCounts k
+  | .reuse _ _ _ _ _ k => { reuse := 1 } + staticCounts k
+  | .rcInc _ _ k => { inc := 1 } + staticCounts k
+  | .rcDec _ _ k => { dec := 1 } + staticCounts k
   | .cases _ alts def? =>
-    alts.foldl (init := 0) reuseCountAlt +
-      (match def? with | some d => reuseCount d | none => 0)
-  | .jp _ _ body k => reuseCount body + reuseCount k
-  | .jmp .. | .ret _ | .unreachable => 0
-  | .guard _ x y => reuseCount x + reuseCount y
-
+    alts.foldl countAlt (match def? with | some d => staticCounts d | none => {})
+  | .jp _ _ x y | .guard _ x y => staticCounts x + staticCounts y
+  | .jmp .. | .ret _ | .unreachable => {}
 end
 
 def rcReuseBody : Code :=
   .rcDec 1 1 (.alloc 2 0 [] [(0, .i64)] (.ret 2))
 
-#guard reuseCount rcReuseBody == 0
+#guard (staticCounts rcReuseBody).reuse == 0
 #guard
   let c' := PerceusReuse.perceusCode [0, 1, 2] rcReuseBody
-  Code.exactEq c' (.reuse 2 1 0 [] [(0, .i64)] (.ret 2)) && reuseCount c' == 1
+  Code.exactEq c' (.reuse 2 1 0 [] [(0, .i64)] (.ret 2)) && (staticCounts c').reuse == 1
 
 -- Without the `.obj` type fact the slot is scalar and must NOT fuse into `.reuse`.
 #guard
@@ -134,8 +132,8 @@ def tupleProjDecl : Decl := {
   Code.exactEq (UnboxScalarTuple.runDecl tupleProjDecl).body
     (.letOp 2 (.scalar .i64) .copy [0] (.ret 2))
 
--- A `i64` cone with the workload's straight-line arithmetic roundtrip: `WordPeephole` removes
--- the `+ 0`, and `fastCheckDeclPair` agrees.
+-- A `i64` cone with a straight-line arithmetic roundtrip: `WordPeephole` removes the `+ 0`, and
+-- `fastCheckDeclPair` agrees.
 def hotConeDecl : Decl := {
   name := "alloc_rc_cone"
   params := [
@@ -163,6 +161,7 @@ def hotConeFc : FastCheckResult String :=
 
 /-! ## 3. Gate rejection contracts -/
 
+/-- Synthetic boundary fixture for gate unit tests only. -/
 def yesInput : BenchGateInput :=
   { runs := 11, aaPairCount := 11, abSampleCount := 11, errorCount := 0,
     workUnitsMatched := true, digestsMatched := true, abGainPermille := 60,
@@ -191,5 +190,52 @@ def yesInput : BenchGateInput :=
 
 -- Fewer than 11 pairs is rejected regardless of the measured gain.
 #guard !(benchmarkGate { yesInput with runs := 10 }).passed
+
+/-- Run actual source through the interpreter, including its own digest check. -/
+def runSource (path : System.FilePath) : IO (UInt64 × Nat × UInt64) := do
+  let out ← IO.Process.output { cmd := "lean", args := #["--run", path.toString] }
+  unless out.exitCode == 0 do
+    throw <| IO.userError s!"workload failed: {out.stderr} {out.stdout}"
+  let parsed := parseBenchStdout out.stdout
+  unless out.stdout == s!"{parsed.1} {parsed.2.1} {parsed.2.2}\n" do
+    throw <| IO.userError s!"malformed output: {repr out.stdout}"
+  return parsed
+
+run_cmd do
+  let ref ← runSource workload
+  unless ref == parseBenchStdout referenceLine do
+    throwError "unexpected workload output {repr ref}"
+  let src ← IO.FS.readFile workload
+  let mutant := src.replace "mixN (mixN a b) c" "mixN (mixN b a) c"
+  unless mutant != src do throwError "mutation no longer applies"
+  let result ← IO.FS.withTempDir fun dir => do
+    let path := dir / "Mutant.lean"
+    IO.FS.writeFile path mutant
+    runSource path
+  let gate := benchmarkGate { yesInput with
+    workUnitsMatched := ref.1 == result.1,
+    digestsMatched := ref.2.2 == result.2.2, errorCount := result.2.1 }
+  unless result.1 == ref.1 && result.2.1 == 1 && result.2.2 != ref.2.2 && !gate.passed do
+    throwError "mutant must fail the digest check and gate, got {repr result}"
+
+/-! ## 4. Static LNIR0 counts on the workload -/
+
+run_cmd do
+  let (raw, fbs) ← withElaboratedFile workload `Main do
+    LCNFIngest.ingestLocalImpureModule workload ""
+  unless fbs.isEmpty do throwError "ingestion failed: {repr fbs}"
+  let opt := (optimizeModule raw).1
+  let check (name : String) (before after : Counts) : IO Unit := do
+    let some d := raw.findDecl? name | throw <| IO.userError s!"missing input {name}"
+    let some o := opt.findDecl? name | throw <| IO.userError s!"missing output {name}"
+    let observed := (staticCounts d.body, staticCounts o.body)
+    unless observed == (before, after) do
+      throw <| IO.userError s!"unexpected allocation/RC counts for {name}: {repr observed}"
+  -- Reuse occurs in boxed entry points, not necessarily on the direct call path.
+  for kind in ["Flag", "Pair", "Cell"] do
+    check s!"l_sum{kind}___boxed" { alloc := 1, dec := 1 } { reuse := 1 }
+  -- Inlining moves constructor sites into the loop bodies. Flag has two branches.
+  for (kind, sites) in [("Flag", 2), ("Pair", 3), ("Cell", 1)] do
+    check s!"l_stage{kind}" { dec := 3 } { alloc := sites, dec := 3 }
 
 end LeanNative.Tests.AllocRcBench
