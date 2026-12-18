@@ -24,6 +24,9 @@ live `SipRound.lean` ingest:
 6. CLI entry points, corrupted: with the built-in duplicate-binder mutant the single-pass adapters
    refuse `census` / `backend-plan` / `backend-plan --program`, and the strict `classifyAndEmitSource`
    that `build-exe` and `emit-llvm` run throws for both `hybrid` and `lnir`;
+6b. real CLI dispatch: a child `lean --run` of `LeanNative.Driver.Main`'s `main` (no prebuilt
+   executable) runs `ingest-check` on `SipRound.lean`, exits 0 validating all 8 declarations, and
+   exits non-zero rejecting `l_sipRoundV1` under `LEAN_NATIVE_INGEST_MUTANT=l_sipRoundV1`;
 7. one input per command: with a `--from-olean` module whose `.olean` and source diverge, census and
    plan lower the module that was validated (the fresh `.olean`, or the source when the `.olean` is
    stale), a mutant on the other copy's declaration changes nothing, and a corrupted `.olean` falls
@@ -147,6 +150,43 @@ run_cmd do
     throwError s!"CLI corrupted: rejected={mutRej} census={censusRej} plan={planRej} program={rowRej} (all must refuse)"
   unless hybThrows && lnirThrows do
     throwError s!"CLI corrupted: strict build-exe/emit-llvm route must fail closed: hybrid={hybThrows} lnir={lnirThrows}"
+
+-- 6b. Real CLI dispatch and process exit status (not the library adapters of 5./6.): a child
+--     `lean --run` of a stub that only imports `LeanNative.Driver.Main` executes that module's
+--     top-level `main` (= `runMain`, the `lean-native` executable's entry point) from the `.olean`s
+--     this test module was just built against, so the check needs no prebuilt
+--     `.lake/build/bin/lean-native` and can never run a stale one. `ingest-check SipRound.lean` must
+--     exit 0 validating all 8 declarations; with `LEAN_NATIVE_INGEST_MUTANT=l_sipRoundV1` it must
+--     exit non-zero rejecting exactly that declaration.
+run_cmd do
+  let r ← (do
+    let (expected, _) ← ingestValidateInput sipRoundPath none `Main
+    let nonce ← IO.monoNanosNow
+    let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
+    let dir := System.FilePath.mk s!"{tmpBase}/lean-native-cli-dispatch-{nonce}"
+    IO.FS.createDirAll dir
+    let stub := dir / "CliDispatch.lean"
+    let lean := ((← resolveLeanSysroot) / "bin" / "lean").toString
+    let runCli (mutant : Option String) : IO IO.Process.Output :=
+      IO.Process.output { cmd := lean, args := #["--run", stub.toString, "ingest-check", sipRoundPath],
+                          env := #[("LEAN_NATIVE_INGEST_MUTANT", mutant)] }
+    try
+      IO.FS.writeFile stub "import LeanNative.Driver.Main\n"
+      return (expected, ← runCli none, ← runCli (some "l_sipRoundV1"))
+    finally
+      try IO.FS.removeDirAll dir catch _ => pure ()
+    : IO _)
+  let (expected, pos, neg) := r
+  let fields (out : IO.Process.Output) : Option (List String × List String) := do
+    let j ← (Json.parse out.stdout.trimAscii.toString).toOption
+    return (← (j.getObjValAs? (List String) "validated").toOption, ← (j.getObjValAs? (List String) "rejected").toOption)
+  let describe (out : IO.Process.Output) := s!"exit={out.exitCode} stdout={out.stdout} stderr={out.stderr}"
+  let some (posOk, posRej) := fields pos | throwError s!"CLI dispatch positive: no ingest-check JSON: {describe pos}"
+  unless pos.exitCode == 0 && posRej.isEmpty && posOk.length == 8 && posOk == expected do
+    throwError s!"CLI dispatch positive: expected exit 0 with all 8 of {expected} validated: {describe pos}"
+  let some (negOk, negRej) := fields neg | throwError s!"CLI dispatch mutant: no ingest-check JSON: {describe neg}"
+  unless neg.exitCode != 0 && negRej == ["l_sipRoundV1"] && negOk == expected.erase "l_sipRoundV1" do
+    throwError s!"CLI dispatch mutant: LEAN_NATIVE_INGEST_MUTANT=l_sipRoundV1 must exit non-zero rejecting it: {describe neg}"
 
 -- 7. Divergent `.olean` and source for one `--from-olean` module: census and plan lower exactly the
 --    validated copy. The `.olean` goes to `.lake/build/lib/lean` (an `oleanSearchDirs` entry) and is
