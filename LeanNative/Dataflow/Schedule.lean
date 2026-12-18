@@ -26,7 +26,7 @@ private def planSize : DataflowPlan → Nat
 private def vectorSchedule (h : HardwareProfile) (n : Nat) : Schedule :=
   let work := n * h.elemCostNs
   if n > 256 && n % 64 == 0 && h.gpuCores > 1 &&
-      h.spawnOverheadNs + work / h.gpuCores < work then .gpuGrid 64
+      gpuCostNs h n < work then .gpuGrid 64
   else if 1 < h.simdLanes && h.simdLanes ≤ n && work > 0 then .simd h.simdLanes
   else .seq
 
@@ -38,7 +38,9 @@ def proposeSchedule (p : DataflowPlan) (h : HardwareProfile) : Schedule :=
     if forkTree h n.toNat w then .treeReduce w
     else if w == 1 && n.toNat > 4096 && h.elemCostNs > 0 then .treeReduce 1
     else .seq
-  | .fusedMapReduce n .. | .prefixScan n .. =>
+  | .prefixScan n .. =>
+    if forkScan h n.toNat w then .parChunked w else .seq
+  | .fusedMapReduce n .. =>
     if forkChunks h n.toNat w then .parChunked w else .seq
   | .taskPair a b =>
     let q := min (planSize a) (planSize b)

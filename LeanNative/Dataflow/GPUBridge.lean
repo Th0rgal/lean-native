@@ -26,7 +26,7 @@ instance (n b : Nat) : Decidable (gridLegal n b) := by unfold gridLegal; infer_i
 
 def gpuProfitable (h : HardwareProfile) (n : Nat) : Bool :=
   h.gpuCores > 0 && n > 256 &&
-    h.spawnOverheadNs + n * h.elemCostNs / h.gpuCores < n * h.elemCostNs
+    gpuCostNs h n < n * h.elemCostNs
 
 /-- Translation validation for backends without a universal artifact theorem. -/
 def validateArtifacts (k : GPUKernelDecl) (l : LaunchDesc) (a : Int) : Bool :=

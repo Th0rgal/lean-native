@@ -1,3 +1,4 @@
+import LeanNative.Dataflow.Gpu
 import LeanNative.Proofs.Dataflow.ScheduleProofs
 import LeanNative.Dataflow.Lower
 
@@ -16,7 +17,20 @@ private def red (n : UInt64) := DataflowPlan.fusedMapReduce n 17 .square .u64Add
 #guard synthesize (red 60000) {hw with elemCostNs := 0} == .seq
 #guard synthesize (red 60000) {hw with cpuCores := 3} == .seq
 #guard checked (red 2) {} (.parChunked 3) == .seq
-#guard synthesize (.prefixScan 60000 11 .u64Add) hw == .parChunked 2
+-- Two passes alone consume the serial budget on two workers.
+#guard synthesize (.prefixScan 60000 11 .u64Add) hw == .seq
+private def scan3 (n : UInt64) (overhead : Nat) (cost := 1) :=
+  synthesize (.prefixScan n 11 .u64Add)
+    {cpuCores := 3, spawnOverheadNs := overhead, elemCostNs := cost}
+#guard scan3 89999 0 == .seq
+#guard scan3 90000 0 == .parChunked 3
+-- Two phases of 30004 elements and two spawns each, plus three carries.
+-- For 90010..90012 the critical path is 90011 ns.
+#guard scan3 90010 7500 == .seq
+#guard scan3 90011 7500 == .seq
+#guard scan3 90012 7500 == .parChunked 3
+#guard scan3 90011 15000 2 == .seq
+#guard scan3 90012 15000 2 == .parChunked 3
 #guard synthesize (.taskPair (red 60000) (red 60000)) hw == .parTasks .seq .seq
 #guard synthesize (.taskPair (red 2) (red 60000)) hw == .seq
 -- Flat chunks have 30000 elements each, but the canonical right job has 27232.
@@ -72,6 +86,20 @@ private def bracket (a b : String) := "(" ++ a ++ b ++ ")"
 #guard synthesize (tree 131072) {hw with cpuCores := 3} == .treeReduce 3
 #guard synthesize (tree 262144) {hw with cpuCores := 8} == .treeReduce 8
 #guard treeQuantum 64 8 327681 == 0
+-- 512 elements on three cores require 171 waves, even at 4 ns per element.
+private def gpuBoundary (cost overhead : Nat) (win : Bool) : Bool :=
+  let h := {hw with gpuCores := 3, elemCostNs := cost, spawnOverheadNs := overhead}
+  let p := DataflowPlan.rangeMap 512 .index
+  gpuProfitable h 512 == win &&
+    synthesize p h == (if win then .gpuGrid 64 else .seq) &&
+    [GpuTarget.cuda, .spirv, .amdgpu, .metal].all fun t =>
+      (synthesizeGpu p h t).gpu.isSome == win &&
+      (emitGpu p {} h ⟨.seq, some ⟨t, 512⟩⟩).isSome == win
+
+#guard gpuBoundary 1 341 false
+#guard gpuBoundary 1 340 true
+#guard gpuBoundary 4 1364 false
+#guard gpuBoundary 4 1363 true
 #guard synthesize (.rangeMap 512 .index) {hw with gpuCores := 64} == .gpuGrid 64
 #guard synthesize (.rangeMap 513 .square) {hw with gpuCores := 64, simdLanes := 8} == .simd 8
 #guard checked (.rangeMap 513 .square) {} (.gpuGrid 64) == .seq
@@ -86,6 +114,7 @@ private def floatAdd := ReduceOp.custom ⟨fun a b => (Float.ofBits a + Float.of
 #guard !checkScheduleLegal sub {} (.treeReduce 2)
 #guard !checkScheduleLegal (.fusedMapReduce 60000 0 .index floatAdd) {} (.parChunked 2)
 #guard synthesize (.prefixScan 60000 0 floatAdd) hw == .seq
+#guard synthesize (.prefixScan 90000 0 floatAdd) {hw with cpuCores := 3} == .seq
 #guard checked (.seqLoopFallback 60000 0 (fun acc i => acc + (i + acc))) {}
   (.parChunked 2) == .seq
 private def original := "  ret %0\n"

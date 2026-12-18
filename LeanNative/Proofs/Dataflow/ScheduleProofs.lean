@@ -169,4 +169,15 @@ theorem forkChunksStrict (h : HardwareProfile) (n w : Nat) (ok : forkChunks h n 
     ((n + w - 1) / w) * h.elemCostNs + (w - 1) * h.spawnOverheadNs < n * h.elemCostNs := by
   exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).2
 
+theorem forkScanFloor (h : HardwareProfile) (n w : Nat) (ok : forkScan h n w = true) :
+    30000 ≤ n / w * h.elemCostNs := by
+  simp only [forkScan, Bool.and_eq_true] at ok
+  exact admittedQuantum h w 0 n _ (Nat.zero_le _) ok.1.1
+
+theorem forkScanStrict (h : HardwareProfile) (n w : Nat) (ok : forkScan h n w = true) :
+    2 * (((n + w - 1) / w) * h.elemCostNs + (w - 1) * h.spawnOverheadNs) +
+      w * h.elemCostNs < n * h.elemCostNs := by
+  simp only [forkScan, Bool.and_eq_true, decide_eq_true_eq] at ok
+  exact ok.2
+
 end LeanNative.Dataflow

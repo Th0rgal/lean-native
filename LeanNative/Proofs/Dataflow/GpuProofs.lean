@@ -97,6 +97,12 @@ theorem validateKernelSound (v : VectorPlan) (art : GpuArtifact)
 
 /-! ## Admission -/
 
+theorem gpuProfitableStrict (h : HardwareProfile) (n : Nat) (ok : gpuProfitable h n = true) :
+    ((n + h.gpuCores - 1) / h.gpuCores) * h.elemCostNs + h.spawnOverheadNs <
+      n * h.elemCostNs := by
+  simp only [gpuProfitable, Bool.and_eq_true, decide_eq_true_eq] at ok
+  exact ok.2
+
 theorem admitGpuSound (v : VectorPlan) (h : HardwareProfile) (c : GpuChoice)
     (ok : admitGpu v h c = true) :
     wellFormedLaunch v.kernel (v.launch c.block) ∧ gpuProfitable h v.n = true ∧ v.n ≤ 2 ^ 30 ∧

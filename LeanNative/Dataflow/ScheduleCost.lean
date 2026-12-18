@@ -33,6 +33,18 @@ private def profitable (h : HardwareProfile) (n w largest : Nat) : Bool :=
 def forkChunks (h : HardwareProfile) (n w : Nat) : Bool :=
   (forkPolicy h w 0 n).allows h (n / w) && profitable h n w ((n + w - 1) / w)
 
+/-- Each phase dispatches all but the caller's chunk. Between the totals
+and local scans, twoPhaseScan scans one total per worker in order. -/
+def forkScan (h : HardwareProfile) (n w : Nat) : Bool :=
+  let largest := (n + w - 1) / w
+  let phase := largest * h.elemCostNs + (w - 1) * h.spawnOverheadNs
+  (forkPolicy h w 0 n).allows h (n / w) && n > 4096 &&
+    2 * phase + w * h.elemCostNs < n * h.elemCostNs
+
+/-- A core processes whole elements, including the last partial wave. -/
+def gpuCostNs (h : HardwareProfile) (n : Nat) : Nat :=
+  ((n + h.gpuCores - 1) / h.gpuCores) * h.elemCostNs + h.spawnOverheadNs
+
 /-- Largest power of two strictly below n, for n ≥ 2. -/
 def canonicalSplit (n : Nat) := 2 ^ (n - 1).log2
 
