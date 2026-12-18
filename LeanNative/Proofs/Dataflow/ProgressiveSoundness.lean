@@ -1,4 +1,6 @@
 import LeanNative.Dataflow.Progressive
+import LeanNative.Proofs.Dataflow.ExtractProofs
+import LeanNative.Proofs.Dataflow.StreamFuseProofs
 
 namespace LeanNative.Dataflow
 variable {α : Type}
