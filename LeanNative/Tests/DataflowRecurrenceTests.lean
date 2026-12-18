@@ -38,6 +38,33 @@ private def tribRev : LinRec Int := ⟨[3, -1, 2], [1, 4, -2]⟩
 #guard execRec fibRec (checkedRec fibRec (some fibCoeffMutant)) 40 == fibRec.seqTerm 40
 #guard fibCoeffMutant.term 40 != fibRec.seqTerm 40
 
+/-! ## Witness budgets -/
+
+-- The budget is `(L + 1) ^ 2` list cells, exactly the shape of a good proposal.
+#guard recBudget fibRec == 9 && recBudget tribRec == 16
+#guard recWitnessSize (recBudget fibRec) fibP == 9 && recWitnessSize (recBudget tribRec) tribP == 16
+#guard checkedRec tribRec (some tribP) == some tribP
+-- Oversize matrices, rows and windows are rejected by the budget, before `checkRec` runs.
+private def tallMatrix : RecProposal Nat := ⟨2, List.replicate 20000 [1, 1], [0, 1]⟩
+private def wideRow : RecProposal Nat := ⟨2, [[1, 1] ++ List.replicate 20000 0, [1, 0]], [0, 1]⟩
+private def longWindow : RecProposal Nat := ⟨2, companion [1, 1], [0, 1] ++ List.replicate 20000 0⟩
+private def extraRow : RecProposal Nat := ⟨2, companion [1, 1] ++ [[]], [0, 1]⟩
+#guard [tallMatrix, wideRow, longWindow, extraRow].all fun p =>
+  recWitnessSize (recBudget fibRec) p == recBudget fibRec + 1 &&
+  ((recGate fibRec).evalGate none (some p) (some p)).isNone && checkedRec fibRec (some p) == none
+#guard recReject? fibRec tallMatrix == some .shapeMismatch
+#guard recReject? fibRec longWindow == some .windowMismatch
+-- The capped scan visits at most `budget + 1` rows and entries (operation count, not timing).
+#guard cellsCapVisits (recBudget fibRec) (longWindow.window :: longWindow.matrix) == 10
+#guard cellsCapVisits (recBudget fibRec) (tallMatrix.window :: tallMatrix.matrix) == 10
+#guard cellsCapVisits (recBudget fibRec) (wideRow.window :: wideRow.matrix) == 10
+#guard cellsCapVisits (recBudget fibRec) (fibP.window :: fibP.matrix) == 9
+-- A small witness cannot vouch for a different, oversize candidate.
+#guard (recGate fibRec).withFallback none (some fibP) (some tallMatrix) == none
+#guard (recGate fibRec).withAdmission true none (some fibP) (some fibCoeffMutant) == none
+-- Wrong order within budget is still rejected by the checker.
+#guard checkedRec fibRec (some ⟨2, [[1], [1]], [0, 1]⟩) == none
+
 /-! ## Operation counts -/
 
 private def popcount (k : Nat) : Nat := (Nat.toDigits 2 k).count '1'
@@ -67,7 +94,7 @@ private def opsGate (p : RecProposal Int) (r : LinRec Int) (n : Nat) :
 #guard !(opsGate tribP tribRec 20).passed
 #guard (opsGate tribP tribRec 20).reason == "ab_gain_permille = 0"
 private def gateChoice (n : Nat) :=
-  (recGate tribRec).withAdmission (opsGate tribP tribRec n).passed none () (some tribP)
+  (recGate tribRec).withAdmission (opsGate tribP tribRec n).passed none (some tribP) (some tribP)
 #guard gateChoice 100000 == some tribP && gateChoice 20 == none
 
 /-! ## Wavefronts -/
@@ -117,5 +144,37 @@ private def dropNorth : WaveProposal := ⟨[[0, 1], [1, 0]], [(0, 1)]⟩
 #guard !agree nw dropNorth && !agree nw ⟨[[1, -1], [0, 1]], nw.deps⟩
 #guard checkedWave nw (some dropNorth) == none
 #guard execWave nw (checkedWave nw (some dropNorth)) 3 6 == nw.val 3 6
+
+/-! ## Wavefront witness budgets -/
+
+-- The budget is the `2 × 2` skew (6 cells) plus the source dependences.
+#guard waveBudget nw == 8 && waveBudget tall == 9
+#guard waveWitnessSize (waveBudget nw) antiPos == 8 && waveWitnessSize (waveBudget tall) steep == 9
+#guard [antiPos, antiNeg].all fun p => checkedWave nw (some p) == some p
+#guard checkedWave tall (some steep) == some steep
+-- Scheduled dependences in another order are kept.
+private def swapped : WaveProposal := ⟨[[1, 1], [0, 1]], [(0, 1), (1, 0)]⟩
+#guard checkedWave nw (some swapped) == some swapped
+-- Oversize skews (extra rows, long rows) and dependence sets are rejected before `checkWave` runs.
+private def manyRows : WaveProposal := ⟨[[1, 1], [0, 1]] ++ List.replicate 20000 [], nw.deps⟩
+private def longSkewRow : WaveProposal := ⟨[[1, 1] ++ List.replicate 20000 0, [0, 1]], nw.deps⟩
+private def manyDeps : WaveProposal := ⟨[[1, 1], [0, 1]], nw.deps ++ List.replicate 20000 (1, 0)⟩
+private def oneExtraDep : WaveProposal := ⟨[[1, 1], [0, 1]], nw.deps ++ [(1, 1)]⟩
+#guard [manyRows, longSkewRow, manyDeps, oneExtraDep].all fun p =>
+  waveWitnessSize (waveBudget nw) p > waveBudget nw &&
+  ((waveGate nw).evalGate none (some p) (some p)).isNone && checkedWave nw (some p) == none
+-- `reject?` alone accepts the duplicated and extra advancing dependences: the budget catches them.
+#guard manyDeps.reject? nw.deps == none && oneExtraDep.reject? nw.deps == none
+#guard manyRows.reject? nw.deps == some .shape && longSkewRow.reject? nw.deps == some .shape
+#guard waveWitnessSize (waveBudget nw) manyDeps == 2 * waveBudget nw - 1
+#guard [manyRows, longSkewRow].all fun p => cellsCapVisits (waveBudget nw) p.skew == 9
+-- A small witness cannot vouch for a different candidate.
+#guard (waveGate nw).withFallback none (some antiPos) (some manyDeps) == none
+#guard (waveGate nw).withFallback none (some antiPos) (some dropNorth) == none
+-- Within budget, the checker still rejects unimodularity and dependence failures.
+#guard checkedWave nw (some ⟨[[1, 1], [1, 1]], nw.deps⟩) == none
+#guard checkedWave nw (some ⟨[[1, -1], [0, 1]], nw.deps⟩) == none
+#guard (List.range 4).all fun i => (List.range 7).all fun j =>
+  execWave nw (checkedWave nw (some manyDeps)) i j == nw.val i j
 
 end LeanNative.Tests.DataflowRecurrence

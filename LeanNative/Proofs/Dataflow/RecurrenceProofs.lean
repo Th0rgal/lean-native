@@ -6,6 +6,9 @@ import LeanNative.Dataflow.Recurrence
 Accepted companion proposals compute `LinRec.seqTerm`, hence every solution of the source
 recurrence, with `O(L³ log n)` semiring operations beyond the initial window. Accepted skews
 compute `GridDP.val` on every grid cell. Rejected proposals fall back to the sequential definition.
+Both gates reject a proposal whose list shape exceeds the source budget before the checker runs,
+after scanning at most `budget + 1` list cells, and otherwise accept exactly what the checker
+accepts (for wavefronts: with no more scheduled dependences than the source has).
 -/
 
 namespace LeanNative.Dataflow
@@ -30,6 +33,69 @@ theorem tabulate_succ {β : Type} (n : Nat) (f : Nat → β) :
 
 theorem tabulate_getD_self {β : Type} (l : List β) (d : β) : tabulate l.length (l.getD · d) = l :=
   List.ext_getElem (length_tabulate _ _) fun i _ h => by simp [tabulate, List.getElem?_eq_getElem h]
+
+/-! ## Witness budgets -/
+
+theorem cells_cons {β : Type} (row : List β) (rest : List (List β)) :
+    cells (row :: rest) = row.length + 1 + cells rest := by
+  simp [cells]
+
+theorem cells_tabulate {β : Type} (n m : Nat) (f : Nat → List β) (h : ∀ i, (f i).length = m) :
+    cells (tabulate n f) = n * (m + 1) := by
+  induction n generalizing f with
+  | zero => simp [tabulate, cells]
+  | succ n ih => rw [tabulate_succ, cells_cons, ih _ fun i => h _, h]; grind
+
+/-- The scan returns the capped cell count after visiting at most `cap + 1` rows and entries,
+whatever the size of `m`. -/
+theorem cellsCapScan_spec {β : Type} (cap : Nat) (m : List (List β)) :
+    (cellsCapScan cap m).1 = min (cells m) (cap + 1) ∧ (cellsCapScan cap m).2 ≤ cap + 1 := by
+  induction m generalizing cap with
+  | nil => simp [cellsCapScan, cells]
+  | cons row rest ih =>
+    rw [cellsCapScan, cells_cons]
+    have := List.length_take (l := row) (i := cap)
+    split
+    · have := ih (cap - ((row.take cap).length + 1)); dsimp only; omega
+    · dsimp only; omega
+
+theorem cellsCap_eq {β : Type} (cap : Nat) (m : List (List β)) :
+    cellsCap cap m = min (cells m) (cap + 1) := (cellsCapScan_spec cap m).1
+
+theorem cellsCapVisits_le {β : Type} (cap : Nat) (m : List (List β)) :
+    cellsCapVisits cap m ≤ cap + 1 := (cellsCapScan_spec cap m).2
+
+/-- Once `cellsCap` has hit its cap, rows appended afterwards are never inspected. -/
+theorem cellsCap_append_of_full {β : Type} {cap : Nat} {m : List (List β)}
+    (h : cellsCap cap m = cap + 1) (rest : List (List β)) : cellsCap cap (m ++ rest) = cap + 1 := by
+  rw [cellsCap_eq] at h ⊢
+  have : cells (m ++ rest) = cells m + cells rest := by simp [cells]
+  omega
+
+section Gate
+open Transform.CertifiedGate
+variable {β ω : Type}
+
+theorem gate_evalGate_oversize (g : Transform.CertifiedGate β ω) (input : β) {w : ω} (cand : β)
+    (h : g.maxWitnessSize < g.witnessSize w) : g.evalGate input w cand = none := by
+  simp [evalGate, h]
+
+theorem gate_withFallback_cases (g : Transform.CertifiedGate β ω) (input : β) (w : ω) (cand : β) :
+    g.withFallback input w cand = input ∨ (g.witnessSize w ≤ g.maxWitnessSize ∧
+      g.check input w cand = true ∧ g.withFallback input w cand = cand) := by
+  unfold withFallback evalGate
+  split
+  · simp
+  · split
+    · exact .inr ⟨by omega, by assumption, rfl⟩
+    · simp
+
+theorem gate_withFallback_accept (g : Transform.CertifiedGate β ω) (input : β) {w : ω} {cand : β}
+    (hw : g.witnessSize w ≤ g.maxWitnessSize) (hc : g.check input w cand = true) :
+    g.withFallback input w cand = cand := by
+  simp [withFallback, evalGate, Nat.not_lt.2 hw, hc]
+
+end Gate
 
 section Semiring
 variable [Semiring α]
@@ -264,18 +330,53 @@ theorem term_eq_source {r : LinRec α} {p : RecProposal α} {f : Nat → α} (h 
 /-- The gate keeps the sequential term on rejection and agrees with it on acceptance. -/
 theorem checkedRec_sound (r : LinRec α) (cand : Option (RecProposal α)) (n : Nat) :
     execRec r (checkedRec r cand) n = r.seqTerm n := by
-  cases cand with
-  | none => rfl
-  | some p =>
-    by_cases h : checkRec r p = true
-    · have : checkedRec r (some p) = some p := by
-        simp [checkedRec, Transform.CertifiedGate.withFallback, Transform.CertifiedGate.evalGate,
-          recGate, h]
-      rw [this, execRec, recTerm_sound h]
-    · have : checkedRec r (some p) = none := by
-        simp [checkedRec, Transform.CertifiedGate.withFallback, Transform.CertifiedGate.evalGate,
-          recGate, h]
-      rw [this, execRec]
+  rcases gate_withFallback_cases (recGate r) none cand cand with h | ⟨-, hc, h⟩
+  · rw [checkedRec, h]; rfl
+  · rw [checkedRec, h]
+    cases cand with
+    | none => rfl
+    | some p =>
+      simp only [recGate, beq_self_eq_true, Option.all_some, Bool.true_and] at hc
+      rw [execRec, recTerm_sound hc]
+
+/-- The checker only passes the witness whose shape the budget measured. -/
+theorem recGate_check_witness (r : LinRec α) {input w cand : Option (RecProposal α)}
+    (h : (recGate r).check input w cand = true) : cand = w := by
+  simp only [recGate, Bool.and_eq_true, beq_iff_eq] at h; exact h.1
+
+/-- An oversize proposal is rejected on its shape alone, before `checkRec` runs. -/
+theorem recGate_oversize (r : LinRec α) {p : RecProposal α}
+    (h : recBudget r < cells (p.window :: p.matrix)) (input cand : Option (RecProposal α)) :
+    (recGate r).evalGate input (some p) cand = none :=
+  gate_evalGate_oversize _ _ _ <| by
+    simp only [recGate, Option.elim, recWitnessSize, cellsCap_eq]; omega
+
+/-- The budget loses no accepted proposal: the gate accepts exactly what `checkRec` accepts. -/
+theorem checkedRec_some_iff (r : LinRec α) (p : RecProposal α) :
+    checkedRec r (some p) = some p ↔ checkRec r p = true := by
+  constructor
+  · intro h
+    rcases gate_withFallback_cases (recGate r) none (some p) (some p)
+      with h' | ⟨-, hc, -⟩
+    · rw [checkedRec, h'] at h; cases h
+    · simpa [recGate] using hc
+  · intro hc
+    obtain ⟨-, -, hi, hw, hm⟩ := checkRec_spec hc
+    refine gate_withFallback_accept _ _ ?_ (by simp [recGate, hc])
+    have : cells (p.window :: p.matrix) = (r.order + 1) ^ 2 := by
+      rw [cells_cons, hw, hm, hi, companion,
+        cells_tabulate _ r.coeffs.length _ fun _ => length_tabulate _ _]
+      simp only [LinRec.order]; grind
+    simp only [recGate, Option.elim, recWitnessSize, cellsCap_eq, recBudget]; omega
+
+/-- The untrusted solver's companion proposal fits the budget and is accepted. -/
+theorem checkedRec_solveRec {r : LinRec α} (hL : 0 < r.order) (hi : r.init.length = r.order) :
+    checkedRec r (some (solveRec r)) = some (solveRec r) := by
+  rw [checkedRec_some_iff]
+  have hrows : ∀ row ∈ companion r.coeffs, row.length = r.order := by
+    simp [companion, tabulate, LinRec.order]
+  have : (companion r.coeffs).length = r.order := length_tabulate _ _
+  simpa [checkRec, recReject?, solveRec, hi, this, Nat.pos_iff_ne_zero.1 hL] using hrows
 
 end Checked
 end Semiring
@@ -424,18 +525,62 @@ end WaveProposal
 
 theorem checkedWave_sound (g : GridDP α) (cand : Option WaveProposal) {i j : Nat}
     (hi : i < g.rows) (hj : j < g.cols) : execWave g (checkedWave g cand) i j = g.val i j := by
-  cases cand with
-  | none => rfl
-  | some p =>
-    by_cases h : checkWave g p = true
-    · have : checkedWave g (some p) = some p := by
-        simp [checkedWave, Transform.CertifiedGate.withFallback, Transform.CertifiedGate.evalGate,
-          waveGate, h]
-      rw [this, execWave, p.run_sound h hi hj]
-    · have : checkedWave g (some p) = none := by
-        simp [checkedWave, Transform.CertifiedGate.withFallback, Transform.CertifiedGate.evalGate,
-          waveGate, h]
-      rw [this, execWave]
+  rcases gate_withFallback_cases (waveGate g) none cand cand with h | ⟨-, hc, h⟩
+  · rw [checkedWave, h]; rfl
+  · rw [checkedWave, h]
+    cases cand with
+    | none => rfl
+    | some p =>
+      simp only [waveGate, beq_self_eq_true, Option.all_some, Bool.true_and] at hc
+      rw [execWave, p.run_sound hc hi hj]
+
+theorem waveWitnessSize_eq (cap : Nat) (p : WaveProposal) :
+    waveWitnessSize cap p = min (cells p.skew) (cap + 1) + min p.deps.length (cap + 1) := by
+  simp [waveWitnessSize, cellsCap_eq, Nat.min_comm]
+
+/-- The checker only passes the witness whose shape the budget measured. -/
+theorem waveGate_check_witness (g : GridDP α) {input w cand : Option WaveProposal}
+    (h : (waveGate g).check input w cand = true) : cand = w := by
+  simp only [waveGate, Bool.and_eq_true, beq_iff_eq] at h; exact h.1
+
+/-- An oversize skew or dependence list is rejected on its shape alone, before `checkWave` runs. -/
+theorem waveGate_oversize (g : GridDP α) {p : WaveProposal}
+    (h : waveBudget g < cells p.skew + p.deps.length) (input cand : Option WaveProposal) :
+    (waveGate g).evalGate input (some p) cand = none :=
+  gate_evalGate_oversize _ _ _ <| by
+    simp only [waveGate, Option.elim, waveWitnessSize_eq]; omega
+
+theorem checkWave_shape {g : GridDP α} {p : WaveProposal} (h : checkWave g p = true) :
+    cells p.skew = 6 := by
+  unfold checkWave WaveProposal.reject? at h
+  split at h
+  · simp at h
+  rename_i hs
+  simp only [_root_.not_or, Decidable.not_not, List.any_eq_true, bne_iff_ne, _root_.not_exists,
+    _root_.not_and,
+    Decidable.not_not] at hs
+  obtain ⟨h2, hr⟩ := hs
+  match hp : p.skew, h2 with
+  | [a, b], _ =>
+    rw [hp] at hr
+    simp [cells, hr a (by simp), hr b (by simp)]
+
+/-- The budget loses only proposals that schedule more dependences than the source has. -/
+theorem checkedWave_some_iff (g : GridDP α) (p : WaveProposal) :
+    checkedWave g (some p) = some p ↔ checkWave g p = true ∧ p.deps.length ≤ g.deps.length := by
+  constructor
+  · intro h
+    rcases gate_withFallback_cases (waveGate g) none (some p) (some p)
+      with h' | ⟨hw, hc, -⟩
+    · rw [checkedWave, h'] at h; cases h
+    · simp only [waveGate, beq_self_eq_true, Option.all_some, Bool.true_and] at hc
+      have := checkWave_shape hc
+      simp only [waveGate, Option.elim, waveWitnessSize_eq, waveBudget] at hw
+      exact ⟨hc, by omega⟩
+  · rintro ⟨hc, hd⟩
+    have := checkWave_shape hc
+    refine gate_withFallback_accept _ _ ?_ (by simp [waveGate, hc])
+    simp only [waveGate, Option.elim, waveWitnessSize_eq, waveBudget]; omega
 
 /-! ## Consumers and mutants -/
 

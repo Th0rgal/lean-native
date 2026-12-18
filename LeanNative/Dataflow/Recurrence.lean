@@ -7,6 +7,11 @@ An untrusted solver proposes either a companion matrix for an order `L` linear r
 semiring or an integer skew `U = [[a, b], [c, e]]` for a rectangular dynamic program. The
 checkers compare the proposal against the source recurrence and its complete dependency set;
 `CertifiedGate.withFallback` keeps the sequential definition whenever a check fails.
+
+Each gate takes the proposal itself as its witness and bounds its list shape against a budget
+derived from the source (`recBudget`, `waveBudget`) before any check runs. The size is measured
+by `cellsCap`, which stops scanning once the budget is exceeded, so an oversize proposal costs
+`O(budget)` list steps to reject.
 -/
 
 namespace LeanNative.Dataflow
@@ -22,6 +27,22 @@ def sumN [Semiring α] (f : Nat → α) : Nat → α
 def tabulate {β : Type} (n : Nat) (f : Nat → β) : List β := (List.range n).map f
 
 abbrev Mat (α : Type) := List (List α)
+
+/-- List cells of a list of rows: one per row plus one per entry. -/
+def cells {β : Type} (m : List (List β)) : Nat := (m.map (·.length + 1)).sum
+
+/-- `(min (cells m) (cap + 1), visits)`, scanning at most `cap` entries of each row and stopping
+once the running total exceeds `cap`; `visits` counts the rows and entries read (an operation
+count, not a timing). -/
+def cellsCapScan {β : Type} : Nat → List (List β) → Nat × Nat
+  | _, [] => (0, 0)
+  | cap, row :: rest =>
+    let k := (row.take cap).length + 1
+    if k ≤ cap then let r := cellsCapScan (cap - k) rest; (k + r.1, k + r.2) else (cap + 1, k)
+
+def cellsCap {β : Type} (cap : Nat) (m : List (List β)) : Nat := (cellsCapScan cap m).1
+
+def cellsCapVisits {β : Type} (cap : Nat) (m : List (List β)) : Nat := (cellsCapScan cap m).2
 
 namespace Mat
 variable [Semiring α]
@@ -130,11 +151,21 @@ def RecProposal.term [Semiring α] (p : RecProposal α) (n : Nat) : α := (p.ter
 section
 variable [Semiring α] [DecidableEq α]
 
-def recGate (r : LinRec α) : Transform.CertifiedGate (Option (RecProposal α)) Unit :=
-  ⟨0, fun _ => 0, fun _ _ cand => cand.all (checkRec r)⟩
+/-- Witness budget: the window and `L` matrix rows of `L` entries, `(L + 1) ^ 2` list cells. -/
+def recBudget (r : LinRec α) : Nat := (r.order + 1) ^ 2
+
+/-- Capped list cells of the window and the matrix rows. -/
+def recWitnessSize (cap : Nat) (p : RecProposal α) : Nat := cellsCap cap (p.window :: p.matrix)
+
+/-- The proposal is its own witness: its shape is bounded by `recBudget r` before `checkRec` runs,
+and the candidate must be that witness. -/
+def recGate (r : LinRec α) :
+    Transform.CertifiedGate (Option (RecProposal α)) (Option (RecProposal α)) :=
+  ⟨recBudget r, fun w => w.elim 0 (recWitnessSize (recBudget r)),
+   fun _ w cand => cand == w && cand.all (checkRec r)⟩
 
 def checkedRec (r : LinRec α) (cand : Option (RecProposal α)) : Option (RecProposal α) :=
-  (recGate r).withFallback none () cand
+  (recGate r).withFallback none cand cand
 
 end
 
@@ -243,11 +274,22 @@ end WaveProposal
 
 def checkWave (g : GridDP α) (p : WaveProposal) : Bool := (p.reject? g.deps).isNone
 
-def waveGate (g : GridDP α) : Transform.CertifiedGate (Option WaveProposal) Unit :=
-  ⟨0, fun _ => 0, fun _ _ cand => cand.all (checkWave g)⟩
+/-- Witness budget: the `2 × 2` skew (6 list cells) and at most as many scheduled dependences as
+the source has. -/
+def waveBudget (g : GridDP α) : Nat := 6 + g.deps.length
+
+/-- Capped list cells of the skew plus the capped length of the scheduled dependences. -/
+def waveWitnessSize (cap : Nat) (p : WaveProposal) : Nat :=
+  cellsCap cap p.skew + (p.deps.take (cap + 1)).length
+
+/-- The proposal is its own witness: its shape is bounded by `waveBudget g` before `checkWave`
+runs, and the candidate must be that witness. -/
+def waveGate (g : GridDP α) : Transform.CertifiedGate (Option WaveProposal) (Option WaveProposal) :=
+  ⟨waveBudget g, fun w => w.elim 0 (waveWitnessSize (waveBudget g)),
+   fun _ w cand => cand == w && cand.all (checkWave g)⟩
 
 def checkedWave (g : GridDP α) (cand : Option WaveProposal) : Option WaveProposal :=
-  (waveGate g).withFallback none () cand
+  (waveGate g).withFallback none cand cand
 
 def execWave (g : GridDP α) : Option WaveProposal → Nat → Nat → α
   | none => g.val
