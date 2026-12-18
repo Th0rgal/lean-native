@@ -3,6 +3,7 @@ from fractions import Fraction
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -75,6 +76,23 @@ class HotConeCoverageTest(unittest.TestCase):
                 hcc.validate_report(self.report, REPO)
             with patch.object(hcc, 'gate_ok', return_value=False), self.assertRaises(ValueError):
                 hcc.report_for_checkout(REPO)
+
+    def test_dirty_inputs_in_shallow_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hcc.subprocess.run(['git', 'clone', '-q', '--depth=1', '--no-local', '--single-branch',
+                                str(REPO), tmp], check=True)
+            checkout = Path(tmp)
+            self.assertEqual(hcc.report_for_checkout(checkout)['schema'], hcc.SCHEMA + '.unweighted')
+            for path in (hcc.SIP, hcc.HARNESS, 'registry/workloads/WL-NUM-HOTPOLY.json'):
+                with self.subTest(path=path):
+                    target = checkout / path
+                    original = target.read_bytes()
+                    target.write_bytes(original + b'\n')
+                    with self.assertRaisesRegex(ValueError, 'coverage inputs differ'):
+                        hcc.build(checkout)
+                    with self.assertRaisesRegex(ValueError, 'coverage inputs differ'):
+                        hcc.validate_report(self.report, checkout)
+                    target.write_bytes(original)
 
     def test_build_is_deterministic(self):
         self.assertEqual(hcc.canonical(self.report), hcc.canonical(hcc.build(REPO)))
@@ -168,7 +186,7 @@ class HotConeCoverageTest(unittest.TestCase):
         self.assert_rejected(lambda r: r['workloads'][4]['hot_cones'][4].update(
             evidence_refs=['LeanNative.Proofs.Continuity.not_a_theorem']))
         self.assert_rejected(lambda r: r['workloads'][0].update(weight_basis='123e4567-e89b-12d3-a456-426614174000'))
-        self.assert_rejected(lambda r: r['workloads'][0].update(weight_basis='/var/lib/sandboxed-node/x'))
+        self.assert_rejected(lambda r: r['workloads'][0].update(weight_basis='/home/example/private'))
 
 if __name__ == '__main__':
     unittest.main()

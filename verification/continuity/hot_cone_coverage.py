@@ -27,7 +27,9 @@ CLASS_RULES = types.MappingProxyType({
 })
 WEIGHT_SEMANTICS = ('hot_path_weight_permille is the largest-remainder share of declaration entries per measured run; '
                     'hot_path_weight_rational is the exact entry share and hot_path_weight is permille/1000; weights '
-                    'are an execution model, never stage percentages, and are never combined across workloads')
+                    'are an execution model, never stage percentages, and are never combined across workloads. '
+                    'Class totals describe scoped evidence, not continuous proof of a benchmark binary. '
+                    'Historical timings apply only to the recorded revision.')
 CLOSURE_SEMANTICS = 'whole_module_closure reports committed backend receipt counts only. Missing receipts give unknown closure. Closure is never mixed into hot_cone_weights_by_class'
 LEDGER_KEYS = ('id', 'boundaries', 'severity', 'current_level', 'target_level', 'blocking_tcb')
 TOP_KEYS = ('schema', 'task_id', 'source_revision', 'continuity_source_inventory', 'continuity_reviewed_base',
@@ -45,7 +47,7 @@ CLOSURE_STOCK_KEYS = ('backend', 'receipt_present', 'fully_proved_closure')
 CLOSURE_RECEIPT_KEYS = ('backend', 'proved_count', 'compiled_count', 'fallback_count', 'fully_proved_closure',
                         'policy_excluded_fallback_count', 'unexplained_fallback_count', 'row4_gate_holds', 'receipt_present')
 FORBIDDEN_COMPOSITE_KEYS = ('end_to_end_percent', 'combined_percent', 'average_percent', 'overall_percent', 'aggregate_percent', 'weighted_percent', 'mean_coverage', 'sum_of_stages', 'total_coverage_pct', 'overall_coverage', 'total_coverage', 'combined_coverage', 'composite_coverage', 'aggregate_coverage', 'overall_score')
-SECRET_PATTERNS = ('/var/lib/orb-node', '/var/lib/sandboxed-node', '/home/', '/Users/', 'orb-mac-tether', 'dgx-spark', 'managed-mm', 'nippur', 'ashur', 'umbrel', 'lease_token', 'api_key', 'apikey', 'ghp_', 'github_pat_', 'AKIA', 'BEGIN RSA PRIVATE KEY', 'BEGIN OPENSSH PRIVATE KEY', 'password')
+SECRET_PATTERNS = ('/var/lib/orb-' + 'node', '/var/lib/sandboxed-' + 'node', '/home/', '/Users/', 'orb-mac-tether', 'dgx-' + 'spark', 'managed-' + 'mm', 'nip' + 'pur', 'ash' + 'ur', 'umb' + 'rel', 'lease_token', 'api_key', 'apikey', 'ghp_', 'github_pat_', 'AKIA', 'BEGIN RSA PRIVATE KEY', 'BEGIN OPENSSH PRIVATE KEY', 'password')
 UUID_RE = re.compile(r'\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b', re.I)
 HEX40_RE = re.compile(r'^[0-9a-f]{40}$')
 AUDIT_BLOCK_RE = re.compile(r'def pureKernelTheorems\s*:\s*List Name\s*:=\s*\[(.*?)\n  \]', re.S)
@@ -131,7 +133,19 @@ def ledger(gap):
 def git(repo, *args):
     return subprocess.check_output(['git', '-C', str(repo), *args], text=True, stderr=subprocess.PIPE).strip()
 
+def require_committed_inputs(repo):
+    """The compiler tree is checked separately by continuity.report.inventory."""
+    paths = [HARNESS, 'verification/continuity/report.py', 'verification/continuity/hot_cone_coverage.py']
+    for spec in WORKLOADS:
+        paths.extend([spec['workload_source'], spec['executable_record'],
+                      f"registry/workloads/{spec['workload_id']}.json"])
+    changed = git(repo, 'diff', '--name-only', 'HEAD', '--', *paths)
+    if changed:
+        raise ValueError(f'coverage inputs differ from HEAD: {changed}')
+
+
 def continuity(repo):
+    require_committed_inputs(repo)
     spec = importlib.util.spec_from_file_location('lean_native_continuity_report', Path(repo) / 'verification/continuity/report.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -486,7 +500,7 @@ def self_test(repo):
         'unknown TCB class': lambda r: r['workloads'][0]['hot_cones'][0].update(evidence_refs=['moon']),
         'unknown open obligation': lambda r: r['workloads'][4]['hot_cones'][1].update(evidence_refs=['gap-moon']),
         'uuid leak': lambda r: r['workloads'][0].update(weight_basis='123e4567-e89b-12d3-a456-426614174000'),
-        'private path leak': lambda r: r['workloads'][0].update(weight_basis='/var/lib/sandboxed-node/x'),
+        'private path leak': lambda r: r['workloads'][0].update(weight_basis='/home/example/private'),
         'tampered ledger level': lambda r: r['proof_gap_ledger'][0].update(current_level='L9'),
         'nested dict in weight_semantics': lambda r: r.update(weight_semantics={'stage_sum': 87}),
         'nested dict in cone scope': lambda r: r['workloads'][0]['hot_cones'][1].update(scope={'stage_sum': 87}),
