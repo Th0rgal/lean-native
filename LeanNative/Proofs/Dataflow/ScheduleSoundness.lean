@@ -25,24 +25,49 @@ theorem chunkedSound (n z : UInt64) (f : ScalarFn1) (op : ReduceOp) (e : UInt64)
   rw [chunkFold law, ← foldSeed law, evalPlan, ← MapReduceFusionLaw, ← chunkCoverage n.toNat w hw]
   simp [List.flatMap_def, List.map_flatten, Function.comp_def]
 
+/-- Arithmetic within one job. There is no worker budget or fork here.
+Keep the canonical parentheses even for a nonassociative operation. -/
+def canonicalInline {α : Type} (op : α → α → α) (e : α) : Nat → List α → α
+  | 0, xs => xs.foldl op e
+  | d+1, xs =>
+    if xs.length ≤ 1 then xs.foldl op e else
+    let k := canonicalSplit xs.length
+    op (canonicalInline op e d (xs.take k)) (canonicalInline op e d (xs.drop k))
+
 /-- A UInt64 range takes at most 64 splits along any branch. The worker
 budget only determines which subtrees can run concurrently. -/
 def canonicalFold {α : Type} (op : α → α → α) (e : α) : Nat → Nat → List α → α
   | 0, _, xs => xs.foldl op e
   | d+1, w, xs =>
+    if w = 1 then canonicalInline op e (d+1) xs else
     if xs.length ≤ 1 then xs.foldl op e else
     let k := canonicalSplit xs.length
     let left := canonicalFold op e d (max 1 (w / 2)) (xs.take k)
     let right := canonicalFold op e d (max 1 (w - w / 2)) (xs.drop k)
     op left right
 
-theorem canonicalSound {α : Type} {op : α → α → α} {e : α}
-    (law : MonoidLaw op e) (d w : Nat) (xs : List α) :
-    canonicalFold op e d w xs = xs.foldl op e := by
+theorem canonicalFoldInline {α : Type} (op : α → α → α) (e : α) (d w : Nat) (xs : List α) :
+    canonicalFold op e d w xs = canonicalInline op e d xs := by
   induction d generalizing w xs with
   | zero => rfl
   | succ d ih =>
     rw [canonicalFold]
+    split
+    · rfl
+    · rw [canonicalInline]
+      split
+      · rfl
+      · dsimp only
+        rw [ih, ih]
+
+theorem canonicalSound {α : Type} {op : α → α → α} {e : α}
+    (law : MonoidLaw op e) (d w : Nat) (xs : List α) :
+    canonicalFold op e d w xs = xs.foldl op e := by
+  rw [canonicalFoldInline]
+  induction d generalizing xs with
+  | zero => rfl
+  | succ d ih =>
+    rw [canonicalInline]
     split
     · rfl
     · dsimp only

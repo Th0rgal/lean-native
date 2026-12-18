@@ -25,12 +25,20 @@ private def units (jobs : List (List Nat)) := (jobs.map List.length).sum
 private def checkJobs : IO Unit := do
   let hw : HardwareProfile := {cpuCores := 4, spawnOverheadNs := 0}
   let tree := fun n => DataflowPlan.rangeReduce n 17 .u64Add
+  for (n, expected) in [(115536, Schedule.seq), (115537, .treeReduce 2)] do
+    let input := List.range n
+    let sizes := (treeJobs 64 2 input).map List.length
+    let chosen := synthesize (tree (UInt64.ofNat n)) {cpuCores := 2}
+    unless sizes == [65536, n - 65536] && sizes.max? == some (treeLargest 64 2 n) &&
+        sizes.min? == some (treeQuantum 64 2 n) && chosen == expected do
+      throw (IO.userError "canonical job cost mismatch")
+    IO.println s!"n={n} jobs={sizes} schedule={repr chosen}"
   let xs := List.range 300000
   let jobs := treeJobs 64 4 xs
   let root := treeJobs 64 2 xs
   unless jobs.flatten == xs && jobs.map List.length == [131072,131072,32768,5088] &&
       root.all (fun job => job.length ≥ crossElements hw) &&
-      treeQuantum 64 4 xs.length == 5088 && !forkTree hw xs.length 4 &&
+      treeQuantum 64 4 xs.length == 5088 && treeLargest 64 4 xs.length == 131072 && !forkTree hw xs.length 4 &&
       synthesize (tree 300000) hw == .seq do
     throw (IO.userError "missed short descendant")
   IO.println s!"root-only mutant accepts {root.map List.length}, rejected {jobs.map List.length}"

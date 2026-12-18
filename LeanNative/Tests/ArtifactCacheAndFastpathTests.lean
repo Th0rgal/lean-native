@@ -379,8 +379,14 @@ run_cmd liftTermElabM do
     let shortChunk := DataflowPlan.fusedMapReduce 59999 17 .square .u64Add
     let shortTree := DataflowPlan.rangeReduce 65537 17 .u64Add
     let shortDescendant := DataflowPlan.rangeReduce 300000 17 .u64Add
+    -- These meet the minimum quantum but tie sequential work at the largest job.
+    let default2 : HardwareProfile := {cpuCores := 2}
+    let doubleCost := {default2 with elemCostNs := 2}
+    let tiedTree := DataflowPlan.rangeReduce 115536 17 .u64Add
+    let tiedChunk := DataflowPlan.fusedMapReduce 50001 17 .square .u64Add
     for (plan, candidate, hw) in [(shortChunk, Schedule.parChunked 2, hw2),
-        (shortTree, .treeReduce 2, hw2), (shortDescendant, .treeReduce 4, {hw2 with cpuCores := 4})] do
+        (shortTree, .treeReduce 2, hw2), (tiedTree, .treeReduce 2, default2),
+        (tiedChunk, .parChunked 2, doubleCost), (shortDescendant, .treeReduce 4, {hw2 with cpuCores := 4})] do
       unless checkScheduleLegal plan {} candidate do
         throwError "expected a legal schedule below the fork threshold"
       writeFileAtomic (certCachePath unitCas (scheduleCertKey plan hw)) (encodeScheduleCertEnvelope candidate)
@@ -388,7 +394,15 @@ run_cmd liftTermElabM do
       unless actual == .seq && !hit do
         throwError s!"unprofitable cached schedule accepted: {repr actual}/{hit}"
 
-      logInfo m!"rejected stale {repr candidate} on {hw.cpuCores} cores: {repr actual}, hit={hit}"
+      logInfo m!"rejected stale {repr candidate} on {hw.cpuCores} cores (spawn={hw.spawnOverheadNs}, cost={hw.elemCostNs}): {repr actual}, hit={hit}"
+
+    for (plan, candidate, hw) in [(DataflowPlan.rangeReduce 115537 17 .u64Add, Schedule.treeReduce 2, default2),
+        (.fusedMapReduce 50002 17 .square .u64Add, .parChunked 2, doubleCost)] do
+      writeFileAtomic (certCachePath unitCas (scheduleCertKey plan hw)) (encodeScheduleCertEnvelope candidate)
+      let (actual, hit) ← resolveCachedSchedule plan hw {} (some unitCas)
+      unless actual == candidate && hit do
+        throwError s!"profitable cached schedule missed: {repr actual}/{hit}"
+      logInfo m!"accepted profitable {repr actual}, hit={hit}"
 
     -- Tamper cached schedule certificate for `nonAssocPlan` (`u64Sub`) to claim illegal `.parChunked 8`:
     -- `checkScheduleLegal` MUST reject it and fall back fail-closed to `.seq`!

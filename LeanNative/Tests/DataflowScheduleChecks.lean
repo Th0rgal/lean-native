@@ -25,6 +25,34 @@ private def red (n : UInt64) := DataflowPlan.fusedMapReduce n 17 .square .u64Add
 #guard synthesize (.fusedMapReduce 60000 5 .index .u64Add) hw == .seq
 
 private def tree (n : UInt64) := DataflowPlan.rangeReduce n 5 .u64Mul
+-- Both jobs meet the floor. The larger one plus one spawn ties at 115536.
+private def default2 : HardwareProfile := {cpuCores := 2}
+#guard treeQuantum 64 2 115536 == 50000 && treeLargest 64 2 115536 == 65536
+#guard synthesize (tree 115536) default2 == .seq
+#guard synthesize (tree 115537) default2 == .treeReduce 2
+#guard synthesize (.fusedMapReduce 115536 5 .index .u64Add) default2 == .seq
+#guard scheduleText (tree 115536) default2 "original" (fun _ => some "changed") == "original"
+
+-- With three workers the left subtree stays inline and two spawns are charged.
+private def three : HardwareProfile := {cpuCores := 3, spawnOverheadNs := 32768}
+#guard treeLargest 64 3 196608 == 131072 && treeQuantum 64 3 196608 == 32768
+#guard synthesize (tree 196608) three == .seq
+#guard synthesize (tree 229376) three == .treeReduce 3
+#guard treeLargest 64 4 262144 == 65536
+
+-- The first chunk costs 50002 ns, even though half the total is 50001 ns.
+private def doubleCost := {default2 with elemCostNs := 2}
+#guard chunkBounds 50001 2 == [(0,25001),(25001,50001)]
+#guard synthesize (red 50001) doubleCost == .seq
+#guard synthesize (red 50002) doubleCost == .parChunked 2
+#guard synthesize (.prefixScan 50001 0 .u64Add) doubleCost == .seq
+#guard synthesize (red 50001) {doubleCost with spawnOverheadNs := 49999} == .parChunked 2
+
+-- One job still computes the entire arithmetic tree, including singleton seeds.
+private def bracket (a b : String) := "(" ++ a ++ b ++ ")"
+#guard canonicalFold bracket "" 64 1 ["a","b","c"] == "(((a)(b))(c))"
+#guard canonicalInline bracket "" 64 ["a","b","c"] == "(((a)(b))(c))"
+
 #guard canonicalSplit 65537 == 65536 && treeQuantum 64 2 65537 == 1
 #guard forkChunks hw 65537 2 && !forkTree hw 65537 2
 #guard synthesize (tree 65537) hw == .seq

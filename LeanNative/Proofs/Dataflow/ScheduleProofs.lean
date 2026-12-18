@@ -9,14 +9,7 @@ variable {α : Type} {op : α → α → α}
 that could mask a change of parentheses. -/
 theorem canonicalWorkers (d w v : Nat) (xs : List α) (z : α) :
     canonicalFold op z d w xs = canonicalFold op z d v xs := by
-  induction d generalizing w v xs with
-  | zero => rfl
-  | succ d ih =>
-    rw [canonicalFold, canonicalFold]
-    split
-    · rfl
-    · dsimp only
-      congr 1 <;> apply ih
+  rw [canonicalFoldInline, canonicalFoldInline]
 
 theorem forkFloor (h : HardwareProfile) : 30000 ≤ tauForkNs h := Nat.le_max_left ..
 
@@ -97,18 +90,30 @@ theorem canonicalSplitBounds (n : Nat) (hn : 2 ≤ n) :
   unfold canonicalSplit
   omega
 
+/-- At one worker the evaluator switches directly to arithmetic recursion. -/
+theorem canonicalOne (op : α → α → α) (z : α) (d : Nat) (xs : List α) :
+    canonicalFold op z d 1 xs = canonicalInline op z d xs := by
+  cases d <;> rfl
+
 /-- On the actual input lists, each parallel node unfolds to the two
-recursive calls below, and every single-worker job meets the bound. -/
+recursive calls below. The bound applies to each entire inline job,
+not to the arithmetic leaves evaluated within it. -/
 def treeJobsBounded (op : α → α → α) (z : α) (q : Nat) :
     Nat → Nat → List α → Prop
-  | 0, w, xs => w = 1 ∧ q ≤ xs.length
+  | 0, w, xs => w = 1 ∧ q ≤ xs.length ∧ treeLargest 0 w xs.length = xs.length ∧
+      canonicalFold op z 0 w xs = canonicalInline op z 0 xs
   | d+1, w, xs =>
-    if w = 1 then q ≤ xs.length else
+    if w = 1 then
+      q ≤ xs.length ∧ treeLargest (d+1) w xs.length = xs.length ∧
+        canonicalFold op z (d+1) w xs = canonicalInline op z (d+1) xs
+    else
     let k := canonicalSplit xs.length
     let l := max 1 (w / 2)
     let r := max 1 (w - w / 2)
     canonicalFold op z (d+1) w xs =
       op (canonicalFold op z d l (xs.take k)) (canonicalFold op z d r (xs.drop k)) ∧
+    treeLargest (d+1) w xs.length =
+      max (treeLargest d l (xs.take k).length) (treeLargest d r (xs.drop k).length) ∧
     treeJobsBounded op z q d l (xs.take k) ∧ treeJobsBounded op z q d r (xs.drop k)
 
 theorem treeQuantumBound (op : α → α → α) (z : α) (q d w : Nat) (xs : List α)
@@ -118,12 +123,16 @@ theorem treeQuantumBound (op : α → α → α) (z : α) (q d w : Nat) (xs : Li
   | zero =>
     simp only [treeQuantum] at bound
     rw [treeJobsBounded]
-    split at bound <;> omega
+    split at bound
+    · exact ⟨by assumption, bound, rfl, rfl⟩
+    · omega
   | succ d ih =>
     rw [treeQuantum] at bound
     rw [treeJobsBounded]
     split
-    · simp_all
+    · rename_i hw
+      subst w
+      exact ⟨by simpa using bound, rfl, canonicalOne ..⟩
     · rename_i hw
       rw [ite_eq_right hw] at bound
       split at bound
@@ -133,8 +142,11 @@ theorem treeQuantumBound (op : α → α → α) (z : α) (q d w : Nat) (xs : Li
         have hk := (canonicalSplitBounds xs.length (by omega)).1
         dsimp only at bound ⊢
         obtain ⟨hl, hr⟩ := Nat.le_min.mp bound
-        refine ⟨?_, ih _ _ ?_, ih _ _ ?_⟩
-        · rw [canonicalFold, ite_eq_right (by omega)]
+        refine ⟨?_, ?_, ih _ _ ?_, ih _ _ ?_⟩
+        · rw [canonicalFold, ite_eq_right hw, ite_eq_right (by omega)]
+        · rw [treeLargest, ite_eq_right (by simp [valid.1, valid.2]), List.length_take,
+            Nat.min_eq_left (Nat.le_of_lt hk), List.length_drop,
+            Nat.max_eq_right (by omega : 1 ≤ w / 2), Nat.max_eq_right (by omega : 1 ≤ w - w / 2)]
         · rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt hk), Nat.max_eq_right (by omega)]
           exact hl
         · rw [List.length_drop, Nat.max_eq_right (by omega)]
@@ -148,5 +160,13 @@ theorem forkTreeBound (h : HardwareProfile) (w : Nat) (op : α → α → α) (z
   have floor := admittedQuantum h w _ _ _ (Nat.le_refl _) ok.1
   refine ⟨floor, treeQuantumBound op z _ _ _ xs ?_ (Nat.le_refl _)⟩
   exact Nat.pos_of_mul_pos_right (by omega : 0 < treeQuantum 64 w xs.length * h.elemCostNs)
+
+theorem forkTreeStrict (h : HardwareProfile) (n w : Nat) (ok : forkTree h n w = true) :
+    treeLargest 64 w n * h.elemCostNs + (w - 1) * h.spawnOverheadNs < n * h.elemCostNs := by
+  exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).2
+
+theorem forkChunksStrict (h : HardwareProfile) (n w : Nat) (ok : forkChunks h n w = true) :
+    ((n + w - 1) / w) * h.elemCostNs + (w - 1) * h.spawnOverheadNs < n * h.elemCostNs := by
+  exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).2
 
 end LeanNative.Dataflow
