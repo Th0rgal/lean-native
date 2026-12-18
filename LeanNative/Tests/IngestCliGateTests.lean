@@ -98,7 +98,8 @@ open LeanNative.Proofs.Continuity
 -- Run before any local `def` so `impureExt.getState baseEnv` is empty. Checks 1 to 4b stay in the
 -- parent elaboration; a shard child (see `runsHere` below) skips them.
 run_cmd do
-  if (← (IO.getEnv "LEAN_NATIVE_INGEST_GATE_SHARD" : IO _)).isSome then return
+  let file := (System.FilePath.mk (← getFileName)).fileName.getD ""
+  if file.startsWith "IngestCliGateChild_" then return
   let baseEnv ← getEnv
   let sipSrc ← IO.FS.readFile sipRoundPath
   let mutantSym := "l_sipRoundV1"
@@ -182,22 +183,23 @@ run_cmd do
     a second load of an `.olean` cannot be mapped at its base address, so it is copied to the heap
     (about 0.4 GiB per load) and is not released while the process lives. Run in one elaboration,
     checks 5 to 11 held about 13 GiB. Each of them is therefore a shard: the parent elaboration
-    starts a child `lean` on this same file with `LEAN_NATIVE_INGEST_GATE_SHARD=<k>`, one at a time,
-    and fails unless the child printed the shard's start marker and exited 0 (any error in the shard
-    is the child's error, relayed here). In a child only the named shard runs. The checks themselves
-    are unchanged. -/
+    starts one child at a time on a temporary copy named for the check. The original source
+    always runs the full suite, regardless of inherited environment variables. A missing child
+    marker or nonzero exit fails the parent. -/
 private def runsHere (k : String) : Elab.Command.CommandElabM Bool := do
-  let var := "LEAN_NATIVE_INGEST_GATE_SHARD"
   let marker := s!"[IngestCliGateTests] shard {k} start"
-  match ← (IO.getEnv var : IO _) with
-  | some s =>
-    if s == k then logInfo marker
-    return s == k
-  | none =>
-    let file ← getFileName
-    let lean := ((← (resolveLeanSysroot : IO _)) / "bin" / "lean").toString
-    let out ← (IO.Process.output { cmd := lean, args := #["-DautoImplicit=false", file],
-                                   env := #[(var, some k)] } : IO _)
+  let file := System.FilePath.mk (← getFileName)
+  let name := file.fileName.getD ""
+  let target := "IngestCliGateChild_" ++ k.replace "-" "_" ++ ".lean"
+  if name.startsWith "IngestCliGateChild_" then
+    if name == target then logInfo marker
+    return name == target
+  else
+    let out ← IO.FS.withTempDir fun dir => do
+      let child := dir / target
+      IO.FS.writeFile child (← IO.FS.readFile file)
+      let lean := ((← resolveLeanSysroot) / "bin" / "lean").toString
+      IO.Process.output { cmd := lean, args := #[s!"--root={dir}", "-DautoImplicit=false", child.toString] }
     unless out.exitCode == 0 && (out.stdout.splitOn marker).length > 1 do
       throwError s!"shard {k} failed in the child elaboration: exit={out.exitCode}\n{out.stdout}\n{out.stderr}"
     return false
