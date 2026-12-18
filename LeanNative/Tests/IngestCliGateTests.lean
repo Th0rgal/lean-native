@@ -673,9 +673,9 @@ run_cmd do
 --         non-zero rejecting `l_Omega_tgtMix` under that mutant, and exits 0 unchanged under a `Dep`
 --         mutant; `backend-plan --from-olean Tgt` plans no `Dep` symbol as proved, compiled or fallback.
 run_cmd do
-  let root := "LeanNativeForeignFixture"
+  let nonce ← IO.monoNanosNow
+  let root := s!"LeanNativeForeignFixture{nonce}"
   let r ← (do
-    let nonce ← IO.monoNanosNow
     let depMod := Name.mkStr (Name.mkStr .anonymous root) s!"Dep{nonce}"
     let tgtMod := Name.mkStr (Name.mkStr .anonymous root) s!"Tgt{nonce}"
     let oleanDir := System.FilePath.mk ".lake/build/lib/lean" / root
@@ -742,7 +742,7 @@ run_cmd do
       return (tgtMod, depIdx.toNat, tgtIdx.toNat, importedImpure, depMono, postponed, owners, ok, localMut,
         depMut, depAsTarget, cliPos, cliLocal, cliDep, cliPlan)
     finally
-      try IO.FS.removeDirAll (System.FilePath.mk ".lake/build/lib/lean" / root) catch _ => pure ()
+      try IO.FS.removeDirAll oleanDir catch _ => pure ()
       try IO.FS.removeDirAll dir catch _ => pure ()
     : IO _)
   let (tgtMod, depIdx, tgtIdx, importedImpure, depMono, postponed, owners, ok, localMut, depMut,
@@ -753,7 +753,7 @@ run_cmd do
   let isDep (s : String) : Bool := depSyms.any fun d => s == d || s == d ++ "___boxed"
   -- Non-vacuity: no declaration name starts with either module name or the fixture root.
   let srcNames := owners.map (·.1)
-  if (srcNames ++ depMono).any fun n => (`LeanNativeForeignFixture).isPrefixOf n || tgtMod.isPrefixOf n then
+  if (srcNames ++ depMono).any fun n => (Name.mkStr .anonymous root).isPrefixOf n || tgtMod.isPrefixOf n then
     throwError s!"fixture names must not share a module prefix: {srcNames ++ depMono}"
   -- (a)
   unless importedImpure.isEmpty && depMono.length == 4 && postponed == 0 do
