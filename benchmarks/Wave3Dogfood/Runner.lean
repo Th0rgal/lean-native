@@ -6,34 +6,61 @@ For each target `T ∈ {Xxh64Slice, JsonTape, SdfLayout}`:
 1. `ref`: `T.lean` with its `@[csimp]` attributes removed (the stock compiler keeps the reference
    kernel); `opt`: `T.lean` unchanged (the compiler substitutes the certified kernel).
 2. Both are compiled with identical flags: `lean T.lean -c T.c` then
-   `leanc -O3 -mbranches-within-32B-boundaries T.c -o T`.
+   `leanc -O3 -mbranches-within-32B-boundaries T.c -o T`. Compile times and binary sizes are
+   recorded separately from the runtime measurement.
 3. The `lean-native optimize` protocol (`LeanNative/Driver/Optimize.lean`): 1 warmup pair,
    `N = 11` A/A pairs (`ref`, `ref`), `N = 11` alternating A/B pairs; medians via `medianNat`;
    `aa_spread_permille`, `ab_gain_permille`, and `benchmarkGate`.
+4. Peak resident memory of one extra execution of each binary, outside the timed runs.
 
 Run from the repository root (`lean`, `leanc` on `PATH`):
 
-    lean --run benchmarks/Wave3Dogfood/Runner.lean [workDir] [runs]
+    lean --run benchmarks/Wave3Dogfood/Runner.lean [workDir] [runs] [baseCommit]
 
-It prints one JSON receipt per target and exits non-zero unless every target passes the gate.
+It prints one JSON receipt per target, writes `<workDir>/receipts.jsonl` (one line per target) and
+`<workDir>/receipts.json` (the full document recorded as `benchmarks/Wave3Dogfood/receipts.json`),
+and exits non-zero unless every target passes the gate. `baseCommit` defaults to `git rev-parse
+HEAD`; the receipt records whether the three kernel sources are byte-identical to that commit.
+
+The recorded document is re-checked at build time by `Wave3Dogfood.ReceiptGate`
+(`lake build Wave3Dogfood`), which recomputes the medians from the raw samples and applies the
+real `benchmarkGate`.
 -/
 
 namespace Wave3Dogfood.Runner
 
-def targets : List String := ["Xxh64Slice", "JsonTape", "SdfLayout"]
+/-- One dogfood target: file stem, theorem namespace, provenance and kernel labels. -/
+structure Target where
+  name : String
+  ns : String
+  kernel : String
+  upstream : String
+  refKernel : String
+  optKernel : String
+  plain : List String
 
-/-- What each side of the A/B runs: `(target, ref kernel, opt kernel)`. -/
-def kernels : List (String × String × String) :=
-  [("Xxh64Slice", "xxh64Slice (verbatim shipped LeanSys.Hash.xxh64Slice)", "xxh64SliceFast"),
-   ("JsonTape", "indexJsonObjectRef (shipped indexJsonObject over the byte-wise quote scan)",
-    "indexJsonObjectOpt"),
-   ("SdfLayout", "sdfRoundedRect16Ref (verbatim shipped LeanUI.Vulkan.sdfRoundedRect16)",
-    "sdfRoundedRect16Opt")]
+def targetTable : List Target :=
+  [{ name := "Xxh64Slice", ns := "Wave3Dogfood.Xxh64"
+     kernel := "LeanSys.Hash.xxh64Slice"
+     upstream := "Th0rgal/lean-sys@661b5c7097b1cab7c5683a7329e7e49c6e886dc2 LeanSys/Hash.lean:51-82 (mixWords, xxh64Slice), LeanSys/Spec.lean:568 (mix64Word)"
+     refKernel := "xxh64Slice (verbatim shipped LeanSys.Hash.xxh64Slice)"
+     optKernel := "xxh64SliceFast"
+     plain := ["mixBlocksU_eq", "mixWordsFast_eq", "readWord64U_eq", "xxh64Slice_eq_fast",
+               "xxh64SliceRef_eq_shipped"] },
+   { name := "JsonTape", ns := "Wave3Dogfood.Json"
+     kernel := "LeanSys.Codec.JsonTape.indexJsonObject parameterized over the quoted-string scanner (indexJsonObjectWith) + scanQuotedString"
+     upstream := "Th0rgal/lean-sys@661b5c7097b1cab7c5683a7329e7e49c6e886dc2 LeanSys/Codec.lean:63-190, LeanSys/Wave3.lean:562-1257"
+     refKernel := "indexJsonObjectRef (shipped indexJsonObject over the byte-wise quote scan)"
+     optKernel := "indexJsonObjectOpt"
+     plain := [] },
+   { name := "SdfLayout", ns := "Wave3Dogfood.Sdf"
+     kernel := "LeanUI.Vulkan.sdfRoundedRect16"
+     upstream := "Th0rgal/lean-ui@f86c2c485d174fb69772fc7d06fc739d33449954 lean/LeanUI/Vulkan.lean:220-330, lean/LeanUI/Defs.lean:16"
+     refKernel := "sdfRoundedRect16Ref (verbatim shipped LeanUI.Vulkan.sdfRoundedRect16)"
+     optKernel := "sdfRoundedRect16Opt"
+     plain := ["isqrt_mul_self", "outLenFast_eq"] }]
 
-def kernelLabels (target : String) : String × String :=
-  match kernels.find? (·.1 == target) with
-  | some (_, r, o) => (r, o)
-  | none => ("", "")
+def targets : List String := targetTable.map (·.name)
 
 def leancFlags : Array String := #["-O3", "-mbranches-within-32B-boundaries"]
 
@@ -58,6 +85,21 @@ def run (cmd : String) (args : Array String) (cwd : Option String := none) : IO 
   if out.exitCode != 0 then
     throw <| IO.userError s!"{cmd} {args}: exit {out.exitCode}\n{out.stderr}"
 
+/-- Run a build step and return its wall-clock time in milliseconds. -/
+def runMs (cmd : String) (args : Array String) (cwd : String) : IO Nat := do
+  let t0 ← IO.monoNanosNow
+  run cmd args (some cwd)
+  let t1 ← IO.monoNanosNow
+  return (t1 - t0) / 1000000
+
+/-- First line of a tool's stdout, or `""` when the tool is missing or fails. -/
+def probe (cmd : String) (args : Array String) : IO String := do
+  try
+    let out ← IO.Process.output { cmd := cmd, args := args }
+    if out.exitCode != 0 then return ""
+    return ((out.stdout.splitOn "\n").headD "").trimAscii.toString
+  catch _ => return ""
+
 /-- Time one execution, returning `(elapsedNs, workUnits, errorCount, digest)`. -/
 def timed (bin : String) : IO (Nat × Nat × Nat × Nat) := do
   let t0 ← IO.monoNanosNow
@@ -66,47 +108,89 @@ def timed (bin : String) : IO (Nat × Nat × Nat × Nat) := do
   let (w, e, d) := parseBenchStdout out.stdout
   return (t1 - t0, w, if out.exitCode == 0 then e else e + 1, d)
 
+/-- Peak resident set size (KiB) of one execution, read from the child's `rusage` through
+`python3`. `none` when `python3` is unavailable: memory is reported, never gated. -/
+def peakRssKb (bin : String) : IO (Option Nat) := do
+  let script := "import resource,subprocess,sys\n" ++
+    "r=subprocess.run([sys.argv[1]],stdout=subprocess.DEVNULL)\n" ++
+    "print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss if r.returncode==0 else '')"
+  return (← probe "python3" #["-c", script, bin]).toNat?
+
 def stripCsimp (src : String) : String :=
   "\n".intercalate ((src.splitOn "\n").map fun l =>
     if l.startsWith "@[csimp] theorem" then (l.drop 9).toString else l)
 
-/-- Build `ref` and `opt` executables for `target` under `work`. -/
-def build (srcDir work target : String) : IO (String × String) := do
-  let src ← IO.FS.readFile s!"{srcDir}/{target}.lean"
-  for (v, body) in [("Ref", stripCsimp src), ("Opt", src)] do
-    IO.FS.writeFile s!"{work}/{target}{v}.lean" body
-    run "lean" #[s!"{target}{v}.lean", "-c", s!"{target}{v}.c"] work
-    run "leanc" (leancFlags ++ #[s!"{target}{v}.c", "-o", s!"{target}{v}"]) work
-  return (s!"{work}/{target}Ref", s!"{work}/{target}Opt")
+/-- Fully qualified names of the `@[csimp]` theorems of a target, in source order. -/
+def csimpNames (ns src : String) : List String :=
+  (src.splitOn "\n").filterMap fun l =>
+    if l.startsWith "@[csimp] theorem " then
+      (((l.drop 17).toString.splitOn " ").head?).map fun n => s!"{ns}.{n}"
+    else none
 
-structure Receipt where
-  target : String
-  aa1 : Nat
-  aa2 : Nat
-  aaSpread : Nat
-  abRef : Nat
-  abOpt : Nat
-  abGain : Nat
-  workUnits : Nat
-  digest : Nat
-  errors : Nat
-  wuMatched : Bool
-  digMatched : Bool
-  passed : Bool
+/-- Compile statistics of one variant. -/
+structure Built where
+  bin : String
+  leanMs : Nat
+  leancMs : Nat
+  bytes : Nat
 
-def Receipt.json (r : Receipt) (runs : Nat) : String :=
-  let (refK, optK) := kernelLabels r.target
-  s!"\{\"target\":\"{r.target}\",\"ref_kernel\":\"{refK}\",\"opt_kernel\":\"{optK}\"," ++
-  s!"\"runs\":{runs},\"aa_pairs\":{runs},\"ab_samples\":{runs}," ++
-  s!"\"aa_ref1_median_ns\":{r.aa1},\"aa_ref2_median_ns\":{r.aa2}," ++
-  s!"\"aa_spread_permille\":{r.aaSpread},\"ab_ref_median_ns\":{r.abRef}," ++
-  s!"\"ab_opt_median_ns\":{r.abOpt},\"ab_gain_permille\":{r.abGain}," ++
-  s!"\"work_units\":{r.workUnits},\"digest\":{r.digest},\"error_count\":{r.errors}," ++
-  s!"\"work_units_matched\":{r.wuMatched},\"digests_matched\":{r.digMatched}," ++
-  s!"\"gate_passed\":{r.passed}}"
+/-- Build one variant of `target` under `work`. -/
+def buildOne (work stem body : String) : IO Built := do
+  IO.FS.writeFile s!"{work}/{stem}.lean" body
+  let leanMs ← runMs "lean" #[s!"{stem}.lean", "-c", s!"{stem}.c"] work
+  let leancMs ← runMs "leanc" (leancFlags ++ #[s!"{stem}.c", "-o", stem]) work
+  let md ← System.FilePath.metadata s!"{work}/{stem}"
+  return { bin := s!"{work}/{stem}", leanMs, leancMs, bytes := md.byteSize.toNat }
 
-/-- 1 warmup pair, `runs` A/A pairs, `runs` alternating A/B pairs, then `benchmarkGate`. -/
-def bench (target refBin optBin : String) (runs : Nat) : IO Receipt := do
+/-- Minimal JSON document, rendered by `J.render`. -/
+inductive J where
+  | num (n : Nat)
+  | str (s : String)
+  | bool (b : Bool)
+  | null
+  | arr (xs : List J)
+  | obj (kvs : List (String × J))
+
+def jsonEscape (s : String) : String :=
+  s.foldl (fun acc c =>
+    if c == '"' then acc ++ "\\\"" else if c == '\\' then acc ++ "\\\\"
+    else if c == '\n' then acc ++ "\\n" else acc.push c) ""
+
+def optNum : Option Nat → J
+  | some n => .num n
+  | none => .null
+
+/-- Arrays of numbers (and arrays of such arrays) stay on one line. -/
+partial def J.numeric : J → Bool
+  | .num _ => true
+  | .arr xs => xs.all J.numeric
+  | _ => false
+
+/-- Render with two-space indentation when `pretty`, on one line otherwise. -/
+partial def J.render (pretty : Bool) (depth : Nat := 0) : J → String
+  | .num n => toString n
+  | .str s => "\"" ++ jsonEscape s ++ "\""
+  | .bool b => toString b
+  | .null => "null"
+  | .arr xs =>
+    if !pretty || xs.all J.numeric then
+      "[" ++ (if pretty then ", " else ",").intercalate (xs.map (J.render false depth)) ++ "]"
+    else
+      let pad := "".pushn ' ' (2 * (depth + 1))
+      "[\n" ++ ",\n".intercalate (xs.map fun x => pad ++ x.render pretty (depth + 1)) ++
+        "\n" ++ "".pushn ' ' (2 * depth) ++ "]"
+  | .obj kvs =>
+    if !pretty then
+      "{" ++ ",".intercalate (kvs.map fun (k, v) => s!"\"{jsonEscape k}\":{v.render false depth}") ++ "}"
+    else
+      let pad := "".pushn ' ' (2 * (depth + 1))
+      "{\n" ++ ",\n".intercalate (kvs.map fun (k, v) =>
+        pad ++ s!"\"{jsonEscape k}\": {v.render pretty (depth + 1)}") ++
+        "\n" ++ "".pushn ' ' (2 * depth) ++ "}"
+
+/-- 1 warmup pair, `runs` A/A pairs, `runs` alternating A/B pairs, then `benchmarkGate`. Returns
+the receipt fields of the measurement (raw samples included) and whether the gate passed. -/
+def bench (refBin optBin : String) (runs : Nat) : IO (List (String × J) × Bool) := do
   let _ ← timed refBin
   let _ ← timed optBin
   let mut aa : List (Nat × Nat) := []
@@ -143,8 +227,55 @@ def bench (target refBin optBin : String) (runs : Nat) : IO Receipt := do
   let abGain := if abRef > abOpt then (abRef - abOpt) * 1000 / max 1 abRef else 0
   let passed := runs ≥ 11 && aa.length ≥ 11 && ab.length ≥ 11 && errs == 0 &&
     wuMatched && digMatched && abGain > 0 && abGain ≥ 2 * aaSpread
-  return { target, aa1, aa2, aaSpread, abRef, abOpt, abGain, workUnits := w0, digest := d0,
-           errors := errs, wuMatched, digMatched, passed }
+  let pairs (ps : List (Nat × Nat)) : J := .arr (ps.map fun (a, b) => .arr [.num a, .num b])
+  return ([("runs", .num runs), ("aa_pairs", .num aa.length), ("ab_samples", .num ab.length),
+    ("aa_ref1_median_ns", .num aa1), ("aa_ref2_median_ns", .num aa2),
+    ("aa_spread_permille", .num aaSpread), ("ab_ref_median_ns", .num abRef),
+    ("ab_opt_median_ns", .num abOpt), ("ab_gain_permille", .num abGain),
+    ("speedup_x1000", .num (abRef * 1000 / max 1 abOpt)),
+    ("work_units", .num w0), ("digest", .num d0), ("error_count", .num errs),
+    ("work_units_matched", .bool wuMatched), ("digests_matched", .bool digMatched),
+    ("gate_passed", .bool passed),
+    ("aa_pairs_ns", pairs aa), ("ab_pairs_ns", pairs ab)], passed)
+
+/-- Build, measure and describe one target. -/
+def measure (srcDir work : String) (t : Target) (runs : Nat) : IO (J × Bool) := do
+  let path := s!"{srcDir}/{t.name}.lean"
+  let src ← IO.FS.readFile path
+  let ref ← buildOne work s!"{t.name}Ref" (stripCsimp src)
+  let opt ← buildOne work s!"{t.name}Opt" src
+  let (fields, passed) ← bench ref.bin opt.bin runs
+  let rssRef ← peakRssKb ref.bin
+  let rssOpt ← peakRssKb opt.bin
+  let sha := ((← probe "sha256sum" #[path]).splitOn " ").headD ""
+  let strs (xs : List String) : J := .arr (xs.map .str)
+  return (.obj ([("target", .str t.name), ("kernel", .str t.kernel), ("upstream", .str t.upstream),
+    ("csimp", strs (csimpNames t.ns src)), ("plain", strs (t.plain.map fun n => s!"{t.ns}.{n}")),
+    ("ref_kernel", .str t.refKernel), ("opt_kernel", .str t.optKernel),
+    ("source_sha256", if sha == "" then .null else .str sha),
+    ("source_hash64", .num (hash src).toNat)] ++ fields ++
+    [("compile", .obj [("ref_lean_ms", .num ref.leanMs), ("ref_leanc_ms", .num ref.leancMs),
+       ("opt_lean_ms", .num opt.leanMs), ("opt_leanc_ms", .num opt.leancMs),
+       ("ref_binary_bytes", .num ref.bytes), ("opt_binary_bytes", .num opt.bytes)]),
+     ("memory", .obj [("ref_peak_rss_kb", optNum rssRef), ("opt_peak_rss_kb", optNum rssOpt)])]),
+    passed)
+
+/-- CPU model from `/proc/cpuinfo`, or `""`. -/
+def cpuModel : IO String := do
+  try
+    let txt ← IO.FS.readFile "/proc/cpuinfo"
+    match (txt.splitOn "\n").find? (·.startsWith "model name") with
+    | some l => return ((l.splitOn ":").drop 1 |> ":".intercalate).trimAscii.toString
+    | none => return ""
+  catch _ => return ""
+
+/-- `true` iff the kernel sources in the working tree are byte-identical to `base`. -/
+def sourcesMatch (base : String) : IO Bool := do
+  try
+    let out ← IO.Process.output { cmd := "git", args := #["diff", "--quiet", base, "--"] ++
+      (targets.map fun t => s!"benchmarks/Wave3Dogfood/{t}.lean").toArray }
+    return out.exitCode == 0
+  catch _ => return false
 
 end Wave3Dogfood.Runner
 
@@ -154,13 +285,37 @@ def main (args : List String) : IO UInt32 := do
   let runs := ((args.drop 1).headD "11").toNat?.getD 11
   IO.FS.createDirAll work
   let srcDir ← IO.FS.realPath "benchmarks/Wave3Dogfood"
+  let base ← match args.drop 2 with
+    | b :: _ => pure b
+    | [] => probe "git" #["rev-parse", "HEAD"]
   let mut ok := true
   let mut lines : List String := []
-  for t in targets do
-    let (refBin, optBin) ← build srcDir.toString work t
-    let r ← bench t refBin optBin runs
-    IO.println (r.json runs)
-    lines := lines ++ [r.json runs]
-    ok := ok && r.passed
+  let mut docs : List J := []
+  for t in targetTable do
+    let (doc, passed) ← measure srcDir.toString work t runs
+    IO.println (doc.render false)
+    lines := lines ++ [doc.render false]
+    docs := docs ++ [doc]
+    ok := ok && passed
   IO.FS.writeFile s!"{work}/receipts.jsonl" ("\n".intercalate lines ++ "\n")
+  let runnerSha := ((← probe "sha256sum" #[s!"{srcDir}/Runner.lean"]).splitOn " ").headD ""
+  let doc : J := .obj [
+    ("protocol", .obj [("warmup_pairs", .num 1), ("aa_pairs", .num runs), ("ab_pairs", .num runs),
+      ("ab_order", .str "alternating (even rounds ref first)"), ("median", .str "medianNat"),
+      ("gate", .str "runs>=11, error_count=0, work_units/digest matched, ab_gain_permille>0, ab_gain_permille>=2*aa_spread_permille (LeanNative/Driver/Optimize.lean benchmarkGate)"),
+      ("ref", .str "<target>.lean with @[csimp] attributes removed (Xxh64Slice: verbatim shipped xxh64Slice; JsonTape: indexJsonObjectRef; SdfLayout: verbatim shipped sdfRoundedRect16)"),
+      ("opt", .str "<target>.lean unchanged"),
+      ("compile", .str "lean T.lean -c T.c && leanc -O3 -mbranches-within-32B-boundaries T.c -o T"),
+      ("memory", .str "peak RSS (KiB) of one extra execution per binary, outside the timed runs; reported, not gated"),
+      ("command", .str s!"lean --run benchmarks/Wave3Dogfood/Runner.lean {work} {runs} {base}")]),
+    ("environment", .obj [("lean", .str (← probe "lean" #["--version"])),
+      ("leanc", .str (← probe "leanc" #["--version"])), ("cpu", .str (← cpuModel)),
+      ("kernel", .str (← probe "uname" #["-sr"])), ("base_commit", .str base),
+      ("kernel_sources_match_base_commit", .bool (← sourcesMatch base)),
+      ("runner_sha256", if runnerSha == "" then .null else .str runnerSha)]),
+    ("axioms", .arr [.str "propext", .str "Classical.choice", .str "Quot.sound"]),
+    ("supersedes", .obj [("base_commit", .str "95f5ca9608d0d9904e58d7c761e6820519228bcc"),
+      ("note", .str "previous receipt (Intel Core i7-7700, no raw samples); kept in git history only")]),
+    ("targets", .arr docs)]
+  IO.FS.writeFile s!"{work}/receipts.json" (doc.render true ++ "\n")
   return if ok then 0 else 1

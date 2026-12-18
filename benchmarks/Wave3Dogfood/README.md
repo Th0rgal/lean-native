@@ -27,7 +27,64 @@ Proof notes:
   scanner.
 - `isqrt_mul_self` proves Newton convergence of the shipped 64-step `isqrt` on `m * m` for every
   `m < 2 ^ 32`, which is what makes the SDF axis fast path exact.
-- Every `@[csimp]` theorem depends only on `[propext, Classical.choice, Quot.sound]`.
+- Every `@[csimp]` theorem depends only on `[propext, Classical.choice, Quot.sound]`. This is
+  checked by the build, see the next section.
+
+## Axiom audit and receipt gate (`lake build Wave3Dogfood`)
+
+The three kernel files are standalone benchmark sources: each has a root `main`, so no single
+environment can import two of them, and `LeanNative.Proofs.AxiomAudit` imports none of them. They
+are audited through an opt-in lake library instead:
+
+```sh
+lake build Wave3Dogfood        # kernels + axiom audit + receipt gate
+lake build Wave3DogfoodTests   # rejection tests
+```
+
+Neither library is a default target and no `LeanNative` module imports them, so the default
+`LeanNative` library and the `lean-native` executable are unchanged.
+
+| Module | Role |
+|---|---|
+| `AuditXxh64Slice.lean`, `AuditJsonTape.lean`, `AuditSdfLayout.lean` | import one kernel file unchanged, then run `#verify_lean_native_axioms for <module>` and `#verify_wave3_receipt <module>` |
+| `ReceiptGate.lean` | `#verify_wave3_receipt`: re-checks `receipts.json` at build time |
+| `AuditRejectionTests.lean` | compile-time rejection probes for both commands |
+
+`#verify_lean_native_axioms for M` (defined in `LeanNative/Proofs/AxiomAudit.lean`) audits the
+theorems registered for `M` in `LeanNative.Proofs.dogfoodCsimpTheorems`. It fails the build when a
+registered theorem is missing, is not a theorem, is not tagged `@[csimp]`, is defined in another
+module, depends on anything outside `[propext, Classical.choice, Quot.sound]`, or reaches an
+unsafe, partial or axiom-grade constant in the executable cone walk. It also fails when `M`
+defines a `@[csimp]` theorem that is not registered. Seven theorems are registered: the four
+headline ones (`xxh64Slice_csimp`, `scanJsonQuote_csimp`, `indexJsonObject_csimp`,
+`sdfRoundedRect16_csimp`) and the three other `@[csimp]` theorems of `Xxh64Slice.lean`
+(`xxh64SliceShipped_csimp`, `xxh64SliceRef_csimp`, `readWord64LE_csimp`), which feed the compiler
+just the same.
+
+`#verify_wave3_receipt M` reads `receipts.json` and the kernel source and rejects the receipt
+unless:
+
+- `environment.base_commit` is the task head pinned in `ReceiptGate.taskHead`, and the kernel
+  sources were byte-identical to that commit when measured (a stale receipt is refused, including
+  one whose `base_commit` is an ancestor of the task head);
+- `source_hash64` matches the kernel source being built;
+- the receipt's `csimp` list is exactly the audited registry for `M`;
+- medians, spread and gain recomputed from the raw `aa_pairs_ns` / `ab_pairs_ns` samples equal the
+  recorded ones;
+- `work_units` and `digest` equal the contract values, and `benchmarkGate`
+  (`LeanNative/Driver/Optimize.lean`, the real function, not a copy) passes.
+
+`receipts.json` is declared as a lake `input_file` that both libraries need, so editing it
+re-runs these checks.
+
+Rejection tests (`AuditRejectionTests.lean`) cover: a forged `@[csimp]` theorem whose proof is
+the unfinished-proof constant; a forged `@[csimp]` theorem reaching a native-evaluation axiom
+through an auxiliary lemma; untagged, missing, non-theorem and duplicate roots; an unregistered
+`@[csimp]` theorem; a module that is not imported or not registered; a forged digest, forged
+`work_units`, cleared `digests_matched`, non-zero `error_count`, `runs < 11`, forged median, forged
+gain and forged `csimp` list; a stale `base_commit`; a receipt for a different kernel text; and a
+widened axiom list. The forged theorems are kernel terms added inside `withoutModifyingEnv` and the
+last probe checks that none of them is left in the module.
 
 ## Reproduce
 
@@ -35,6 +92,14 @@ From the repository root, with Lean 4.36.0 (`lean`, `leanc`) on `PATH`:
 
 ```sh
 lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11
+```
+
+The third argument is the commit recorded as `base_commit` (default: `git rev-parse HEAD`):
+
+```sh
+lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11 <commit>
+cp /tmp/wave3-dogfood/receipts.json benchmarks/Wave3Dogfood/receipts.json
+lake build Wave3Dogfood
 ```
 
 For each target the runner builds `ref` (the file with its `@[csimp]` attributes removed, so the
@@ -48,25 +113,42 @@ pair, 11 A/A pairs (`ref`, `ref`) and 11 alternating A/B pairs, takes medians, a
 - `ab_gain_permille > 0`
 - `ab_gain_permille ≥ 2 * aa_spread_permille`
 
-It exits non-zero if any target fails the gate. `receipts.json` holds the recorded run.
+It exits non-zero if any target fails the gate. It writes `<workDir>/receipts.json`, the document
+recorded here as `receipts.json`, with the raw per-pair samples, the compile times and binary sizes
+of both variants, and the peak resident memory of one extra execution of each binary (outside the
+timed runs). Compile time and memory are reported and not gated.
 
-## Measured (Intel i7-7700, Linux 6.8, Lean 4.36.0, clang 23.1.1)
+## Measured at `cc03c41` (AMD Ryzen 9 9950X3D, Linux 7.3.7, Lean 4.36.0, clang 23.1.1)
+
+Recorded run: `lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/opencode/wave3-dogfood 11
+cc03c414cec0312346b60649b23f394e28ae5af3`, N = 11 A/A pairs and N = 11 alternating A/B pairs per
+target, on a shared 16 vCPU virtual machine without CPU pinning.
 
 | Target | Ref kernel → opt kernel | A/A ref₁ median | A/A ref₂ median | A/A spread ‰ | A/B ref median | A/B opt median | A/B gain ‰ | Speedup | Gate |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 59.48 ms | 59.79 ms | 5 | 60.28 ms | 30.41 ms | 495 | 1.98× | pass |
-| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 177.16 ms | 178.42 ms | 7 | 168.24 ms | 121.63 ms | 277 | 1.38× | pass |
-| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 167.25 ms | 167.43 ms | 1 | 168.18 ms | 104.19 ms | 380 | 1.61× | pass |
+| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 25.79 ms | 26.22 ms | 17 | 27.79 ms | 16.47 ms | 407 | 1.69× | pass |
+| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 80.54 ms | 81.77 ms | 15 | 81.80 ms | 63.26 ms | 226 | 1.29× | pass |
+| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 61.22 ms | 61.12 ms | 1 | 58.84 ms | 37.26 ms | 366 | 1.58× | pass |
 
-Row 1 now measures the verbatim shipped `LeanSys.Hash.xxh64Slice` (`Hash.lean:51-82`, `mixWords`
-strided core) as `ref`. The previous revision of this PR measured the `List.range` reference
-`xxh64SliceRef` (≈149 ms) against `xxh64SliceOpt` (≈75 ms). That pair never beat the shipped kernel
-(≈59.4 ms), so it is no longer reported as a shipped-kernel speedup.
+`work_units` / digest on every run: `12288` / `14426894524807665714`, `81920` /
+`13948681426310292037`, `976096` / `16670035283432416697`; `error_count = 0`.
 
-JsonTape against the verbatim shipped `indexJsonObject` (the `while`-loop `scanQuotedString`
-pasted unchanged from `LeanSys/Codec.lean`, same workload and flags, 11 A/A + 11 A/B): shipped
-170.41 ms vs `indexJsonObjectOpt` 115.76 ms, A/A spread 1 ‰, gain 320 ‰, **1.47×**, identical
-digest. This is a side measurement and is not part of `Runner.lean`.
+Recorded separately from the runtime gate:
+
+| Target | `lean` + `leanc` ref | `lean` + `leanc` opt | Binary ref | Binary opt | Peak RSS ref | Peak RSS opt |
+|---|---:|---:|---:|---:|---:|---:|
+| `xxh64Slice` | 1043 + 672 ms | 1015 + 663 ms | 5507872 B | 5519744 B | 11984 KiB | 12048 KiB |
+| `JsonTape` | 850 + 604 ms | 859 + 552 ms | 5488200 B | 5494024 B | 12024 KiB | 11948 KiB |
+| `sdfRoundedRect16` | 389 + 553 ms | 400 + 546 ms | 5507208 B | 5507912 B | 11996 KiB | 11984 KiB |
+
+These numbers replace the previous receipt (base commit `95f5ca9`, Intel i7-7700: 1.98×, 1.38×,
+1.61×), which is kept in git history only. Absolute times and speedups differ because the machine
+differs; the two receipts are not an A/B of each other. The earlier side measurement of JsonTape
+against the verbatim `while`-loop `scanQuotedString` (1.47× on the i7-7700) was not part of
+`Runner.lean` and was not re-run.
+
+In row 1 `ref` is the verbatim shipped `LeanSys.Hash.xxh64Slice` (`Hash.lean:51-82`, `mixWords`
+strided core), not the slower `List.range` reference `xxh64SliceRef`.
 
 Workloads:
 
