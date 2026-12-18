@@ -2,14 +2,18 @@ import LeanNative
 import LeanNative.Driver.BuildExe
 import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Continuity.SipRoundSlice
+import LeanNative.Tests.IngestCliGateTests
 
 /-!
 # Live Frontend & Hybrid Slice Continuity Regression (`LeanNative.Tests.ContinuitySliceTests`)
 
 Elaboration-time (`run_cmd`) verification connecting the pure-kernel `sipRoundRawModule`
-specification in `LeanNative.Proofs.Continuity.SipRoundSlice` to live `Lean.Elab.process`,
-`LCNFIngest.ingestLocalImpureModule`, `IngestCert.validateDecl`, and `BuildExe.classifyFromIngested`
-without requiring `unsafe`:
+specification in `LeanNative.Proofs.Continuity.SipRoundSlice` to live frontend elaboration,
+`LCNFIngest.ingestLocalImpureModule`, `IngestCert.validateDecl`, and `BuildExe.classifyFromIngested`.
+This module declares nothing `unsafe`, but the driver route it runs does: `withElaboratedFile`
+calls `unsafe Lean.enableInitializersExecution` before the frontend. The checks below are executed
+by `run_cmd` and are regression evidence outside the kernel boundary, unlike the kernel-checked
+theorems of `SipRoundSlice` and `IngestCert`:
 
 1. **Exact `SipRound.lean` ingest & syntactic certificate check:**
    Elaborates `verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean` on the
@@ -19,8 +23,12 @@ without requiring `unsafe`:
    `IngestCert.validateDecl = true` on all 8 `.impure` LCNF declarations.
 2. **Exact `SipMain.lean` (`slice.py` stdin harness) hybrid classification & emission check:**
    Elaborates `SipRound.lean ++ HARNESS` (matching `verification/continuity/report.py`), asserts:
-   - all 8 `SipRound` declarations in `SipMain.lean` ingest identically to `sipRoundRawModule` and
-     pass `IngestCert.validateDecl = true`,
+   - production strict `BuildExe.ingestValidatedForMode` admits all 13 ingested declarations
+     unchanged (with `_lean_main` as the sole ingest fallback) before `classifyFromIngested` or
+     `pipeEmitFnOK` sees the module, and every one passes `IngestCert.validateDecl = true`,
+   - corrupting any of the 5 harness-only declarations (including `l_main___boxed`) makes strict
+     ingest throw before classification is reached,
+   - all 8 `SipRound` declarations in the validated module are identical to `sipRoundRawModule`,
    - `classifyFromIngested` (`.hybrid`, `.x86_64`, `"off"`) retains all 13 non-entry declarations
      with `_lean_main` as the sole `stock_entry` fallback,
    - `selected` on `SipMain.lean` produces identical optimized `l_rotl64Sip`, `l_sipRoundV0`,
@@ -28,6 +36,12 @@ without requiring `unsafe`:
    - `pipeEmitFnOK = true` holds directly on the full `SipMain.lean` ingested module for
      `"l_rotl64Sip"` and `"l_sipRoundV1"`, while dropping `"l_rotl64Sip"` from `decls` into
      `externSigs`-only fallback flips `pipeEmitFnOK` to `false`.
+3. **Fail-closed CLI ingest validation** (`IngestCliGateTests`, imported): the duplicate-binder
+   mutant is rejected and never enters `proved_decls`; bypassing `validateDecl` fails the gate;
+   `census` / `backend-plan` / `optimize` validate and lower one input in one pass.
+
+Sections 1 and 2 elaborate each source on a fresh `Init`-only environment (`withElaboratedFile`),
+as the standalone harness does.
 -/
 
 namespace LeanNative.Tests.ContinuitySlice
@@ -40,9 +54,11 @@ open LeanNative.Driver.BuildExe
 open LeanNative.Proofs.Ingest
 open LeanNative.Proofs.Continuity
 
--- Run before any local `def` so `impureExt.getState baseEnv` is completely empty!
+-- Each source is elaborated by `withElaboratedFile` on a fresh environment that imports only `Init`
+-- (what the standalone `report.py` harness sees), so its `impureExt` state holds only the source's
+-- declarations and the harness `main` cannot clash with the root `main` that the imported
+-- `IngestCliGateTests` brings in through `LeanNative.Driver.Main`.
 run_cmd do
-  let baseEnv ← getEnv
   let sipMainHarness : String :=
     "\ndef main : IO Unit := do\n" ++
     "  let input ← IO.getStdin\n" ++
@@ -81,13 +97,15 @@ run_cmd do
         callees := callees ++ [(n, info)]
     return (impureDecls, callees)
   let runOnSource {α : Type} (fileName : String) (src : String) (act : CoreM α) : IO α := do
-    let opts : Options := {}
-    let (env, msgs) ← Elab.process src baseEnv opts (some fileName)
-    if msgs.hasErrors then
-      let errs ← (msgs.toList.filter (·.severity == .error)).mapM (·.toString)
-      throw <| IO.userError s!"Elab.process failed on {fileName}: {String.intercalate "; " errs}"
-    let ctx : Core.Context := { fileName := fileName, fileMap := src.toFileMap, options := opts }
-    Prod.fst <$> act.toIO ctx { env := env }
+    let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
+    let dir := System.FilePath.mk s!"{tmpBase}/lean-native-continuity-{← IO.monoNanosNow}"
+    IO.FS.createDirAll dir
+    try
+      let path := dir / ((System.FilePath.mk fileName).fileName.getD "Input.lean")
+      IO.FS.writeFile path src
+      withElaboratedFile path.toString `Main act
+    finally
+      try IO.FS.removeDirAll dir catch _ => pure ()
 
   let sipSrc ← IO.FS.readFile sipRoundPath
   -- 1. Live elaboration & ingest of standalone `SipRound.lean`
@@ -109,30 +127,63 @@ run_cmd do
     unless validateDecl srcDecl lnDecl "" 16384 calleesSip do
       throwError s!"IngestCert.validateDecl failed on {sym}"
 
-  -- 2. Live elaboration, ingest, hybrid cone selection & `pipeEmitFnOK` on `SipMain.lean`
+  -- 2. Live elaboration, strict validated ingest, hybrid cone selection & `pipeEmitFnOK` on
+  --    `SipMain.lean`. Every declaration (SipRound and harness) passes the production strict
+  --    `ingestValidatedForMode` before `classifyFromIngested` or `pipeEmitFnOK` sees the module.
   let mainSrc := sipSrc ++ sipMainHarness
   let mainLabel := "SipMain.lean"
-  let (rawMain, fbMain, closedMain, recMain, impureMain, calleesMain) ←
+  let corruptDecl (sym : String) (m : LNIR0.Module) : LNIR0.Module :=
+    { m with decls := m.decls.map fun d => if d.name == sym then { d with recursive := !d.recursive } else d }
+  let (rawUnchecked, fbUnchecked, rawMain, fbMain, closedMain, recMain, impureMain, calleesMain,
+      harnessSyms, harnessRejects) ←
     Lean.Elab.Command.liftTermElabM <|
       (runOnSource mainLabel mainSrc do
-        let (m, fbs) ← ingestLocalImpureModule mainLabel ""
+        let (u, ufbs) ← ingestLocalImpureModule mainLabel ""
+        let (m, fbs) ← ingestValidatedForMode mainLabel .hybrid (strict := true)
         let (closed, recp) ← classifyFromIngested mainLabel m fbs .hybrid .x86_64 "off"
         let (imp, cs) ← collectImpureAndCallees
-        return (m, fbs, closed, recp, imp, cs) : IO _)
+        -- Harness-only corruption: strict ingest must throw before classification is reached
+        let certNames := sipRoundRawModule.decls.map (·.name)
+        let hSyms := (u.decls.map (·.name)).filter (!certNames.contains ·)
+        let mut rejects : List (String × Bool) := []
+        for sym in hSyms do
+          let classified ← IO.mkRef false
+          let rejectedFirst ← try
+              let (cm, cfbs) ← ingestValidatedForMode mainLabel .hybrid (strict := true) (mutate := corruptDecl sym)
+              classified.set true
+              discard <| classifyFromIngested mainLabel cm cfbs .hybrid .x86_64 "off"
+              pure false
+            catch e =>
+              pure ((← e.toMessageData.toString) ==
+                s!"[lean-native] fail-closed: ingest validation rejected {[sym]}")
+          rejects := rejects ++ [(sym, rejectedFirst && !(← classified.get))]
+        return (u, ufbs, m, fbs, closed, recp, imp, cs, hSyms, rejects) : IO _)
+  -- Strict validation admitted the whole module unchanged: no declaration was dropped or rejected
+  unless fbMain == fbUnchecked && moduleExactEq rawMain rawUnchecked do
+    throwError s!"SipMain.lean strict validated ingest diverged from raw ingest: fallbacks={fbMain}"
+  -- `_lean_main` is an ingest fallback, never an ingested declaration, so 13 declarations validate
+  unless rawMain.decls.length == 13 && fbMain.map (·.1) == ["_lean_main"] do
+    throwError s!"SipMain.lean expected 13 validated declarations and the _lean_main ingest fallback, got {rawMain.decls.map (·.name)} fallbacks={fbMain}"
+  unless harnessSyms.length == 5 && harnessSyms.contains "l_main___boxed" do
+    throwError s!"SipMain.lean expected 5 harness-only declarations including l_main___boxed, got {harnessSyms}"
+  for (sym, ok) in harnessRejects do
+    unless ok do
+      throwError s!"SipMain.lean harness corruption of {sym} was not rejected before classification"
   unless recMain.fallbackDecls == ["_lean_main"] do
     throwError s!"SipMain.lean expected sole _lean_main fallback, got {recMain.fallbackDecls}"
   unless recMain.unexplainedFallbacks.isEmpty do
     throwError s!"SipMain.lean unexpected unexplained fallbacks: {recMain.unexplainedFallbacks}"
-  -- Every SipRound declaration in SipMain.lean matches sipRoundRawModule and validates
+  -- Every declaration in SipMain.lean validates; every SipRound declaration matches sipRoundRawModule
+  for mainDecl in rawMain.decls do
+    let some srcDecl := impureMain.find? (fun d => mangleDeclName "" d.name == mainDecl.name)
+      | throwError s!"SipMain.lean missing impure LCNF declaration for {mainDecl.name}"
+    unless validateDecl srcDecl mainDecl "" 16384 calleesMain do
+      throwError s!"SipMain.lean IngestCert.validateDecl failed on {mainDecl.name}"
   for certDecl in sipRoundRawModule.decls do
     let some mainDecl := rawMain.findDecl? certDecl.name
-      | throwError s!"SipMain.lean missing {certDecl.name} in raw ingested module"
+      | throwError s!"SipMain.lean missing {certDecl.name} in validated ingested module"
     unless declExactEq mainDecl certDecl do
-      throwError s!"SipMain.lean raw declaration {certDecl.name} diverged from SipRoundSlice"
-    let some srcDecl := impureMain.find? (fun d => mangleDeclName "" d.name == certDecl.name)
-      | throwError s!"SipMain.lean missing impure LCNF declaration for {certDecl.name}"
-    unless validateDecl srcDecl mainDecl "" 16384 calleesMain do
-      throwError s!"SipMain.lean IngestCert.validateDecl failed on {certDecl.name}"
+      throwError s!"SipMain.lean validated declaration {certDecl.name} diverged from SipRoundSlice"
   -- Optimized selected scalar declarations in SipMain.lean match SipRound.lean's selected module
   let selSip := selected sipRoundPath sipRoundRawModule [] .x86_64
   for fnName in sipRoundScalarNames do
