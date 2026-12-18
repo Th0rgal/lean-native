@@ -145,11 +145,17 @@ class HotConeCoverageTest(unittest.TestCase):
         sdf = cones['sdfRoundedRect16Ref']
         self.assertNotIn('newtonBody', sdf['inner_declarations'])
         self.assertIn('all pixels', sdf['scope'])
-        mixer = cones['mix64Word']
+
+    def test_shared_mixer_is_not_checked_by_csimp_comparison(self):
+        xxh = self.report['workloads'][1]
+        self.assertTrue(xxh['executable_record']['gate_passed'])
+        mixer = next(c for c in xxh['hot_cones'] if c['declaration'] == 'mix64Word')
         self.assertEqual(mixer['entries_per_run'], 3121152 + 18432 + 10752 + 12288 + 12288 + 8192)
-        self.assertEqual(mixer['evidence_class'], 'passed_executable_check')
-        self.assertEqual(mixer['evidence_refs'], [hcc.XXH])
-        self.assertTrue(mixer['residual_open_obligations'])
+        self.assertEqual(mixer['evidence_class'], 'open_obligation')
+        self.assertEqual(mixer['evidence_refs'], list(hcc.FRONT + hcc.CLANG))
+        self.assert_rejected(lambda r: r['workloads'][1]['hot_cones'][-1].update(
+            evidence_class='passed_executable_check', evidence_refs=[hcc.XXH],
+            residual_open_obligations=list(hcc.FRONT + hcc.CLANG)))
 
     def test_pinned_execution_denominators(self):
         by_id = {w['workload_id']: w for w in self.report['workloads']}

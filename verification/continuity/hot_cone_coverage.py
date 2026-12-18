@@ -23,7 +23,7 @@ CLASS_RULES = types.MappingProxyType({
     'kernel_checked_theorem': 'audit-registered pure-kernel theorem covering the cone contract, with discharged premises and an explicit scope',
     'passed_executable_check': 'committed executable record with matching observations and recomputed timing gate. csimp-stock measures stock Lean with vs without @[csimp] only. backend-hybrid measures lean-native vs lake-llvm',
     'external_assumption': 'no in-repo contract for the cone; behaviour delegated to named continuity TCB classes',
-    'open_obligation': 'no audit theorem and no passed executable gate; obligation recorded as a continuity gap or boundary',
+    'open_obligation': 'no audit theorem or passed executable comparison establishing this specific obligation; obligation recorded as a continuity gap or boundary',
 })
 WEIGHT_SEMANTICS = ('hot_path_weight_permille is the largest-remainder share of declaration entries per measured run; '
                     'hot_path_weight_rational is the exact entry share and hot_path_weight is permille/1000; weights '
@@ -102,11 +102,11 @@ WORKLOADS = (
         cone('readWord64U', 3121152, 'passed_executable_check', [XXH], 'four proof-indexed ByteArray.uget word loads per block step (readWord64U_eq); passed csimp-stock gate', FRONT + CLANG),
         cone('mixWords', 18432, 'passed_executable_check', [XXH], 'tail single-word steps after the block phase (mixWords_eq); passed csimp-stock gate', FRONT + CLANG),
         cone('readWord64LE', 29184, 'passed_executable_check', [XXH], 'tail-word and partial-word reads (18,432 full tail words in mixWords + 10,752 partial-word reads; readWord64LE_eq_opt); passed csimp-stock gate', FRONT + CLANG),
-        cone('mix64Word', 3183104, 'passed_executable_check', [XXH],
+        cone('mix64Word', 3183104, 'open_obligation', FRONT + CLANG,
              'Stock csimp comparison covers the workload digest. Of the mixer calls, 3,162,624 occur in the '
              'slice (block words, tail words, partial reads and finalizers), 12,288 in the sweep and 8,192 in '
              'payload generation. The replacement equality preserves the slice result. The shared mixer has '
-             'no independent correctness certificate here.', FRONT + CLANG)]),
+             'identical implementations on both sides, so this gate cannot check a shared mixer error.')]),
     workload('WL-CODEC-JSONTAPE', 'benchmarks/Wave3Dogfood/JsonTape.lean', JSONT, 'declaration entries per measured run of the pinned harness (256 documents; sweep over 40 rounds = 10,240 indexer entries); data-dependent inner declarations are attributed to the entering cone', [
         cone('main', 1, 'external_assumption', STD_TCB, ENTRY, STOCK),
         cone('document', 256, 'external_assumption', SRC_TCB, '256 deterministic JSON-RPC style documents built once per run; no in-repo statement of its contract', FRONT),
@@ -373,6 +373,8 @@ def workload_problems(w, ctx):
     check(out, valid_pair(rec, rec_path), f'{wid}: wrong benchmark pair or inconsistent backend closure')
     check(out, rec.get('workload_id') == wid and rec.get('source_path') == source, f'{wid}: executable record identity mismatch')
     check(out, rec.get('source_sha256') == hashlib.sha256((repo / source).read_bytes()).hexdigest(), f'{wid}: executable record source_sha256 mismatch')
+    # git_head identifies the measured workload. The lab runner landed later,
+    # so the receipt binds its bytes separately by SHA-256, not by git_head.
     check(out, rec.get('harness_sha256') == hashlib.sha256((repo / HARNESS).read_bytes()).hexdigest(), f'{wid}: executable record harness_sha256 mismatch')
     check(out, is_exact_bool(exec_meta.get('gate_passed')), f'{wid}: executable record gate_passed must be a boolean')
     for meta_key in ('pair_id', 'git_head', 'gate_passed', 'evidence_quality'):
