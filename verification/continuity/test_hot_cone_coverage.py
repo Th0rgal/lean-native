@@ -157,6 +157,19 @@ class HotConeCoverageTest(unittest.TestCase):
             evidence_class='passed_executable_check', evidence_refs=[hcc.XXH],
             residual_open_obligations=list(hcc.FRONT + hcc.CLANG)))
 
+    def test_shared_tail_is_distinct_from_replaced_blocks(self):
+        cones = self.report['workloads'][1]['hot_cones']
+        by_name = {c['declaration']: c for c in cones}
+        for name in ('mixBlocksU', 'readWord64U'):
+            self.assertEqual(by_name[name]['evidence_class'], 'passed_executable_check')
+        for name in ('mixWords', 'readWord64LE'):
+            with self.subTest(name=name):
+                self.assertEqual(by_name[name]['evidence_class'], 'open_obligation')
+                i = cones.index(by_name[name])
+                self.assert_rejected(lambda r: r['workloads'][1]['hot_cones'][i].update(
+                    evidence_class='passed_executable_check', evidence_refs=[hcc.XXH],
+                    residual_open_obligations=list(hcc.FRONT + hcc.CLANG)))
+
     def test_pinned_execution_denominators(self):
         by_id = {w['workload_id']: w for w in self.report['workloads']}
         xxh_cones = {c['declaration']: c['entries_per_run'] for c in by_id['WL-HASH-XXH64']['hot_cones']}

@@ -100,8 +100,12 @@ WORKLOADS = (
         cone('xxh64Slice', 12288, 'passed_executable_check', [XXH], 'shipped kernel entered once per slice and csimp-replaced by xxh64SliceFast (xxh64Slice_csimp, xxh64Slice_eq_fast); passed csimp-stock gate (ab_gain_permille 427 >= 2 * aa_spread_permille 14)', FRONT + CLANG, ('xxh64SliceFast', 'mixWordsFast')),
         cone('mixBlocksU', 780288, 'passed_executable_check', [XXH], '32-byte block steps of the USize block loop (mixBlocksU_eq, mixWordsFast_eq); passed csimp-stock gate', FRONT + CLANG),
         cone('readWord64U', 3121152, 'passed_executable_check', [XXH], 'four proof-indexed ByteArray.uget word loads per block step (readWord64U_eq); passed csimp-stock gate', FRONT + CLANG),
-        cone('mixWords', 18432, 'passed_executable_check', [XXH], 'tail single-word steps after the block phase (mixWords_eq); passed csimp-stock gate', FRONT + CLANG),
-        cone('readWord64LE', 29184, 'passed_executable_check', [XXH], 'tail-word and partial-word reads (18,432 full tail words in mixWords + 10,752 partial-word reads; readWord64LE_eq_opt); passed csimp-stock gate', FRONT + CLANG),
+        cone('mixWords', 18432, 'open_obligation', FRONT + CLANG,
+             'Both variants use the same single-word tail loop after their respective block phases. '
+             'The differential gate cannot detect shared tail errors.'),
+        cone('readWord64LE', 29184, 'open_obligation', FRONT + CLANG,
+             '18,432 full tail words and 10,752 partial reads share the same loader in both variants. '
+             'The csimp replacement for readWord64LERef does not replace readWord64LE.'),
         cone('mix64Word', 3183104, 'open_obligation', FRONT + CLANG,
              'Stock csimp comparison covers the workload digest. Of the mixer calls, 3,162,624 occur in the '
              'slice (block words, tail words, partial reads and finalizers), 12,288 in the sweep and 8,192 in '
