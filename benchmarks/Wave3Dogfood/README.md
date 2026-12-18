@@ -103,6 +103,19 @@ widened axiom list; a forged duplicate target row after (and before) the valid o
 target, an unknown target and malformed rows, with the reversed and rotated receipt accepted; `runs`
 that disagrees with the sample counts; and a zero timing sample.
 
+The last two are not tied to the recorded receipt having 11 pairs or to where a sample sits
+relative to a median. The test reads the A/A and A/B sample counts from the raw arrays of the row
+under test and derives the expected diagnostic from them (`runsDiagnostic`: fewer than 11 runs or
+pairs is refused by `benchmarkGate`, any other `runs` that differs from either count is refused as
+a mismatch, and `runs` equal to both counts is accepted). It does so for the recorded row and for
+synthetic rows of 11, 12, 13 and 16 unsorted pairs whose statistics are re-derived from their
+samples (`withSamples`, which reproduces the recorded row from its own samples). The synthetic
+rows are accepted unmodified; a 10-pair row and rows with unequal A/A and A/B counts (12/11,
+11/12, 13/12, 10/11, 11/10) are refused for every `runs` tried. The zero sample is tried at every
+position and in both components of both arrays of each of these rows, once with the recorded
+statistics kept and once with every statistic re-derived from the forged samples; all are refused
+with `a raw timing sample is not positive`.
+
 The test module declares no theorem and no axiom, and adds nothing to the environment: the names
 it feeds to the screen are plain `Name` values under `Wave3Dogfood.AuditRejection.Hypothetical`.
 `lean-native lint` passes on the whole directory with no entry in `TRUSTED.md`; `Runner.lean`
@@ -173,44 +186,77 @@ recorded here as `receipts.json`, with the raw per-pair samples, the compile tim
 of both variants, and the peak resident memory of one extra execution of each binary (outside the
 timed runs). Compile time and memory are reported and not gated.
 
+Peak resident memory is read by GNU `time`: `/usr/bin/time -f %M -o <temporary file> -- <binary>`
+(`Runner.peakRssKb`). The report goes to the temporary file, apart from the binary's stdout and
+stderr. The value is recorded only when `time` exits `0` (it exits with the binary's status) and
+the file holds exactly one positive number; a missing or different `time`, a failing binary or
+any other report gives `null`. `time` forks and executes the binary from its own image, so the
+smallest value it can report is about 1.2 MiB (`/bin/true`: 1260 KiB on the measurement machine).
+The helper it replaces read `RUSAGE_CHILDREN` from a `python3` launcher, whose own resident size
+is charged to the child between `fork` and `exec`: it reported 11584 KiB for `/bin/true` on the
+same machine, so the 11476 to 11644 KiB recorded in the previous receipt were that floor and not
+the kernels' memory. The helper can be run alone, without building or timing anything:
+
+```sh
+lean --run benchmarks/Wave3Dogfood/Runner.lean --peak-rss /usr/bin/time <cmd> [args...]
+```
+
+It prints the peak RSS in KiB, or `null`. Checked on the measurement machine with this runner:
+`/bin/true` gives 1260; a C program that allocates and writes 64, 256 and 512 MiB gives 67172,
+263784 and 525928 (direct `/usr/bin/time -f %M` on the 256 MiB run: 263784); a script that prints
+large numbers on stdout and stderr gives 1748; `/bin/false`, the 256 MiB program exiting `7`, a
+script that kills itself with `SIGKILL`, a missing command, a missing `time`, and stand-in `time`
+programs that write nothing, write only to stdout, write `n/a`, write `0` or write two lines all
+give `null`.
+
 ## Measured at `cc03c41` (AMD EPYC, Linux 7.0.0-44, Lean 4.36.0, clang 23.1.1)
 
 Recorded run: `lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11
 cc03c414cec0312346b60649b23f394e28ae5af3`, N = 11 A/A pairs and N = 11 alternating A/B pairs per
-target, on a 16 vCPU KVM virtual machine without CPU pinning. `cc03c41` is the frozen kernel
-baseline, not the commit the runner was started from: the working tree was a later commit with the
-three kernel sources byte-identical to it (`kernel_sources_match_base_commit = true`). It is the
-only run made with this runner (`runner_sha256`
-`f3778b873348ba20aae740ad8200ebfd10e9de7d0fe5a71330048618ea732d77`); no run was discarded and none
-was repeated for timing.
+target, on a 16 vCPU KVM virtual machine without CPU pinning, on 2026-12-18. `cc03c41` is the
+frozen kernel baseline, not the commit the runner was started from: the working tree was a later
+commit with the three kernel sources byte-identical to it
+(`kernel_sources_match_base_commit = true`). It is the only measurement run made with this runner
+(`runner_sha256` `b6fbd9edc7cf3a5be3f4fecdf60aaf4fcb94ab610a8840f0825ad63a9a24f21c`), started in
+a new work directory; no run was discarded and none was repeated for timing. The `--peak-rss`
+checks listed above were made with the same runner before it and build and time no kernel.
 
 | Target | Ref kernel → opt kernel | A/A ref₁ median | A/A ref₂ median | A/A spread ‰ | A/B ref median | A/B opt median | A/B gain ‰ | Speedup | Gate |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 46.04 ms | 46.49 ms | 9 | 40.99 ms | 26.20 ms | 360 | 1.56× | pass |
-| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 121.30 ms | 117.91 ms | 28 | 112.96 ms | 93.82 ms | 169 | 1.20× | pass |
-| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 96.82 ms | 94.75 ms | 21 | 94.09 ms | 58.20 ms | 381 | 1.62× | pass |
+| `xxh64Slice` | verbatim shipped `xxh64Slice` → `xxh64SliceFast` | 40.55 ms | 38.95 ms | 41 | 37.68 ms | 23.77 ms | 369 | 1.585× | pass |
+| `JsonTape` | `indexJsonObjectRef` → `indexJsonObjectOpt` | 104.93 ms | 109.06 ms | 39 | 110.46 ms | 87.14 ms | 211 | 1.267× | pass |
+| `sdfRoundedRect16` | verbatim shipped `sdfRoundedRect16` → fast path | 96.45 ms | 103.82 ms | 76 | 95.97 ms | 59.98 ms | 375 | 1.600× | pass |
 
 `work_units` / digest on every run: `12288` / `14426894524807665714`, `81920` /
-`13948681426310292037`, `976096` / `16670035283432416697`; `error_count = 0`.
+`13948681426310292037`, `976096` / `16670035283432416697`; `error_count = 0`. All three targets
+pass the unchanged gate. The A/A spread is wider than in the previous receipt (41, 39 and 76 ‰
+against 9, 28 and 21 ‰); the gain is at least 4.9 times the spread on every target, against the
+required 2 times.
 
 Recorded separately from the runtime gate:
 
 | Target | `lean` + `leanc` ref | `lean` + `leanc` opt | Binary ref | Binary opt | Peak RSS ref | Peak RSS opt |
 |---|---:|---:|---:|---:|---:|---:|
-| `xxh64Slice` | 1568 + 855 ms | 1861 + 1158 ms | 5507872 B | 5519744 B | 11476 KiB | 11540 KiB |
-| `JsonTape` | 1285 + 934 ms | 1343 + 829 ms | 5488264 B | 5494088 B | 11516 KiB | 11540 KiB |
-| `sdfRoundedRect16` | 549 + 762 ms | 527 + 769 ms | 5507208 B | 5507912 B | 11644 KiB | 11508 KiB |
+| `xxh64Slice` | 1375 + 880 ms | 1395 + 845 ms | 5507872 B | 5519744 B | 9276 KiB | 9344 KiB |
+| `JsonTape` | 1149 + 714 ms | 1190 + 713 ms | 5488264 B | 5494088 B | 11400 KiB | 11392 KiB |
+| `sdfRoundedRect16` | 528 + 696 ms | 456 + 764 ms | 5507208 B | 5507912 B | 9192 KiB | 9496 KiB |
 
-These numbers replace three earlier receipts, all kept in git history only:
+Peak RSS is one execution per binary under GNU `time`, as described under Reproduce. One sample
+per binary is not a distribution: differences of a few hundred KiB between `ref` and `opt` are
+not a measured effect of the kernels.
+
+These numbers replace four earlier receipts, all kept in git history only:
 
 | Base commit | `runner_sha256` | Machine | Speedups |
 |---|---|---|---|
+| `cc03c41` | `f3778b87…` | AMD EPYC | 1.56×, 1.20×, 1.62× |
 | `cc03c41` | `f0038068…` | AMD EPYC | 1.43×, 1.23×, 1.59× |
 | `cc03c41` | `796054f7…` | AMD Ryzen 9 9950X3D | 1.69×, 1.29×, 1.58× |
 | `95f5ca9` | not recorded | Intel i7-7700 | 1.98×, 1.38×, 1.61× |
 
-The receipt was re-measured because the runner changed, so that it carries the SHA of the runner
-in the tree. The runner no longer writes a `supersedes` field: the earlier runner hardcoded it to
+The receipt was re-measured because the runner changed (the peak RSS helper), so that it carries
+the SHA of the runner in the tree and memory read by that helper. The peak RSS values of the
+`f3778b87…` receipt came from the `python3` launcher and are not comparable with the ones above. The runner no longer writes a `supersedes` field: the earlier runner hardcoded it to
 the `95f5ca9` receipt, which was not the receipt being replaced, and the receipt now names no
 earlier receipt at all. Absolute times and speedups differ between receipts because the machine
 and its load differ; the receipts are not an A/B of each other. The earlier side measurement of

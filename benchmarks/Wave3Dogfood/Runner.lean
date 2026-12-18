@@ -11,7 +11,8 @@ For each target `T ∈ {Xxh64Slice, JsonTape, SdfLayout}`:
 3. The `lean-native optimize` protocol (`LeanNative/Driver/Optimize.lean`): 1 warmup pair,
    `N = 11` A/A pairs (`ref`, `ref`), `N = 11` alternating A/B pairs; medians via `medianNat`;
    `aa_spread_permille`, `ab_gain_permille`, and `benchmarkGate`.
-4. Peak resident memory of one extra execution of each binary, outside the timed runs.
+4. Peak resident memory of one extra execution of each binary, outside the timed runs, measured
+   by GNU `time` (`/usr/bin/time -f %M -o <file>`); `null` when that measurement is unavailable.
 
 Run from the repository root (`lean`, `leanc` on `PATH`):
 
@@ -24,6 +25,10 @@ HEAD`; the receipt records whether the three kernel sources are byte-identical t
 `baseCommit` is the frozen baseline of the measured kernels (`ReceiptGate.taskHead`), not the head
 of the branch the runner is started from. The receipt names no earlier receipt: earlier ones are
 kept in git history only.
+
+`lean --run benchmarks/Wave3Dogfood/Runner.lean --peak-rss <time> <cmd> [args...]` runs only the
+memory probe `peakRssKb` on `<cmd>` with `<time>` as the GNU `time` binary and prints the result
+(KiB, or `null`); it builds and measures nothing.
 
 The recorded document is re-checked at build time by `Wave3Dogfood.ReceiptGate`
 (`lake build Wave3Dogfood`), which recomputes the medians from the raw samples and applies the
@@ -111,13 +116,38 @@ def timed (bin : String) : IO (Nat × Nat × Nat × Nat) := do
   let (w, e, d) := parseBenchStdout out.stdout
   return (t1 - t0, w, if out.exitCode == 0 then e else e + 1, d)
 
-/-- Peak resident set size (KiB) of one execution, read from the child's `rusage` through
-`python3`. `none` when `python3` is unavailable: memory is reported, never gated. -/
-def peakRssKb (bin : String) : IO (Option Nat) := do
-  let script := "import resource,subprocess,sys\n" ++
-    "r=subprocess.run([sys.argv[1]],stdout=subprocess.DEVNULL)\n" ++
-    "print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss if r.returncode==0 else '')"
-  return (← probe "python3" #["-c", script, bin]).toNat?
+/-- GNU `time`, by absolute path: the shell keyword `time` has no `-f`. -/
+def gnuTime : String := "/usr/bin/time"
+
+/-- Parse the report file of `time -f %M -o <file>`: exactly one line holding a positive decimal
+number. GNU `time` adds a `Command exited with non-zero status` or `Command terminated by signal`
+line when the command fails, and prints `0` where the kernel reports no resident set size. -/
+def parsePeakRss (report : String) : Option Nat :=
+  match (report.splitOn "\n").filter (· != "") with
+  | [l] =>
+    match l.toNat? with
+    | some n => if n > 0 then some n else none
+    | none => none
+  | _ => none
+
+/-- Peak resident set size (KiB) of one execution of `bin`, as GNU `time` reads it from the
+`rusage` of the command it waited for (`%M`). `time` forks and executes the command from its own
+small image, so the value is not raised to the resident size of a larger launcher. The report goes
+to a temporary file (`-o`), apart from the command's stdout and stderr, which are discarded.
+`none` when `time` is missing, cannot run the command, exits non-zero (it exits with the command's
+status) or leaves anything but one positive number: memory is reported, never gated. -/
+def peakRssKb (bin : String) (args : Array String := #[]) (time : String := gnuTime) :
+    IO (Option Nat) := do
+  try
+    let (_, report) ← IO.FS.createTempFile
+    try
+      let out ← IO.Process.output
+        { cmd := time, args := #["-f", "%M", "-o", report.toString, "--", bin] ++ args }
+      if out.exitCode != 0 then return none
+      return parsePeakRss (← IO.FS.readFile report)
+    finally
+      IO.FS.removeFile report
+  catch _ => return none
 
 def stripCsimp (src : String) : String :=
   "\n".intercalate ((src.splitOn "\n").map fun l =>
@@ -304,6 +334,9 @@ end Wave3Dogfood.Runner
 
 open Wave3Dogfood.Runner in
 def main (args : List String) : IO UInt32 := do
+  if let "--peak-rss" :: time :: cmd :: rest := args then
+    IO.println ((optNum (← peakRssKb cmd rest.toArray time)).render false)
+    return 0
   let work := args.headD "/tmp/wave3-dogfood"
   let runs := ((args.drop 1).headD "11").toNat?.getD 11
   IO.FS.createDirAll work
@@ -329,7 +362,7 @@ def main (args : List String) : IO UInt32 := do
       ("ref", .str "<target>.lean with @[csimp] attributes removed (Xxh64Slice: verbatim shipped xxh64Slice; JsonTape: indexJsonObjectRef; SdfLayout: verbatim shipped sdfRoundedRect16)"),
       ("opt", .str "<target>.lean unchanged"),
       ("compile", .str "lean T.lean -c T.c && leanc -O3 -mbranches-within-32B-boundaries T.c -o T"),
-      ("memory", .str "peak RSS (KiB) of one extra execution per binary, outside the timed runs; reported, not gated"),
+      ("memory", .str "peak RSS (KiB) of one extra execution per binary under GNU time (/usr/bin/time -f %M -o <file>), outside the timed runs; null when unavailable; reported, not gated"),
       ("command", .str s!"lean --run benchmarks/Wave3Dogfood/Runner.lean {work} {runs} {base}")]),
     ("environment", .obj [("lean", .str (← probe "lean" #["--version"])),
       ("leanc", .str (← probe "leanc" #["--version"])), ("cpu", .str (← cpuModel)),

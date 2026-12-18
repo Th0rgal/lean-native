@@ -9,7 +9,7 @@
     "ref": "<target>.lean with @[csimp] attributes removed (Xxh64Slice: verbatim shipped xxh64Slice; JsonTape: indexJsonObjectRef; SdfLayout: verbatim shipped sdfRoundedRect16)",
     "opt": "<target>.lean unchanged",
     "compile": "lean T.lean -c T.c && leanc -O3 -mbranches-within-32B-boundaries T.c -o T",
-    "memory": "peak RSS (KiB) of one extra execution per binary, outside the timed runs; reported, not gated",
+    "memory": "peak RSS (KiB) of one extra execution per binary under GNU time (/usr/bin/time -f %M -o <file>), outside the timed runs; null when unavailable; reported, not gated",
     "command": "lean --run benchmarks/Wave3Dogfood/Runner.lean /tmp/wave3-dogfood 11 cc03c414cec0312346b60649b23f394e28ae5af3"
   },
   "environment": {
@@ -19,7 +19,7 @@
     "kernel": "Linux 7.0.0-44-generic",
     "base_commit": "cc03c414cec0312346b60649b23f394e28ae5af3",
     "kernel_sources_match_base_commit": true,
-    "runner_sha256": "f3778b873348ba20aae740ad8200ebfd10e9de7d0fe5a71330048618ea732d77"
+    "runner_sha256": "b6fbd9edc7cf3a5be3f4fecdf60aaf4fcb94ab610a8840f0825ad63a9a24f21c"
   },
   "axioms": [
     "propext",
@@ -51,32 +51,32 @@
       "runs": 11,
       "aa_pairs": 11,
       "ab_samples": 11,
-      "aa_ref1_median_ns": 46042452,
-      "aa_ref2_median_ns": 46489102,
-      "aa_spread_permille": 9,
-      "ab_ref_median_ns": 40986400,
-      "ab_opt_median_ns": 26204213,
-      "ab_gain_permille": 360,
-      "speedup_x1000": 1564,
+      "aa_ref1_median_ns": 40552877,
+      "aa_ref2_median_ns": 38950998,
+      "aa_spread_permille": 41,
+      "ab_ref_median_ns": 37679749,
+      "ab_opt_median_ns": 23769517,
+      "ab_gain_permille": 369,
+      "speedup_x1000": 1585,
       "work_units": 12288,
       "digest": 14426894524807665714,
       "error_count": 0,
       "work_units_matched": true,
       "digests_matched": true,
       "gate_passed": true,
-      "aa_pairs_ns": [[55220986,47131272], [52121114,55182467], [40682379,46489102], [51668624,46395932], [44265511,53854296], [49692264,52359055], [46042452,47729823], [45412842,43827341], [46581372,43126361], [43295521,46238052], [42953971,40286930]],
-      "ab_pairs_ns": [[40747339,26535613], [40986400,27030343], [49574675,23108532], [39720700,27757363], [45858943,27556614], [38756879,22772241], [42846482,23640272], [38826950,26996883], [49989724,25903023], [42550322,26204213], [40732290,24078592]],
+      "aa_pairs_ns": [[34990590,34585170], [36409369,45860764], [41963506,41040146], [43111685,36737168], [46175514,38070518], [35566229,36117329], [42449545,40099768], [35415249,35531350], [40552877,38950998], [36876529,39108458], [42813225,43479676]],
+      "ab_pairs_ns": [[36437779,27879284], [36652229,24146317], [43452736,23453047], [39353858,23211037], [41892366,27504494], [37031799,23769517], [38134279,23264547], [37441329,23752106], [38506769,23370996], [37679749,23813957], [35434010,27988074]],
       "compile": {
-        "ref_lean_ms": 1568,
-        "ref_leanc_ms": 855,
-        "opt_lean_ms": 1861,
-        "opt_leanc_ms": 1158,
+        "ref_lean_ms": 1375,
+        "ref_leanc_ms": 880,
+        "opt_lean_ms": 1395,
+        "opt_leanc_ms": 845,
         "ref_binary_bytes": 5507872,
         "opt_binary_bytes": 5519744
       },
       "memory": {
-        "ref_peak_rss_kb": 11476,
-        "opt_peak_rss_kb": 11540
+        "ref_peak_rss_kb": 9276,
+        "opt_peak_rss_kb": 9344
       }
     },
     {
@@ -95,32 +95,32 @@
       "runs": 11,
       "aa_pairs": 11,
       "ab_samples": 11,
-      "aa_ref1_median_ns": 121296638,
-      "aa_ref2_median_ns": 117905571,
-      "aa_spread_permille": 28,
-      "ab_ref_median_ns": 112963373,
-      "ab_opt_median_ns": 93820381,
-      "ab_gain_permille": 169,
-      "speedup_x1000": 1204,
+      "aa_ref1_median_ns": 104931838,
+      "aa_ref2_median_ns": 109055867,
+      "aa_spread_permille": 39,
+      "ab_ref_median_ns": 110457898,
+      "ab_opt_median_ns": 87143750,
+      "ab_gain_permille": 211,
+      "speedup_x1000": 1267,
       "work_units": 81920,
       "digest": 13948681426310292037,
       "error_count": 0,
       "work_units_matched": true,
       "digests_matched": true,
       "gate_passed": true,
-      "aa_pairs_ns": [[128337751,112927961], [121296638,117634201], [129330122,113226455], [109855227,129183154], [121728702,119683281], [110534614,120067097], [134796568,117905571], [114378480,126712426], [119880620,120802800], [112556040,116343886], [128918684,115690858]],
-      "ab_pairs_ns": [[106891136,94263774], [112924931,97475400], [116151086,85796388], [111124619,85644982], [119633664,102360509], [127568926,93820381], [145917801,105721122], [109957947,93513161], [103919770,113479735], [112963373,89542055], [123915909,85477036]],
+      "aa_pairs_ns": [[137538799,132654873], [109551945,140771039], [104931838,106240587], [102513879,137309201], [103158089,102511879], [106322938,104349860], [102099250,103927939], [103499430,109055867], [105678559,131868966], [119994891,106018539], [101350612,118824654]],
+      "ab_pairs_ns": [[108437268,88094859], [106498069,85881960], [102667901,84943730], [108101860,85373899], [132346869,94856326], [104662552,99566594], [115361856,82000922], [110457898,94392706], [125209603,86754251], [119058396,87143750], [119204117,87329170]],
       "compile": {
-        "ref_lean_ms": 1285,
-        "ref_leanc_ms": 934,
-        "opt_lean_ms": 1343,
-        "opt_leanc_ms": 829,
+        "ref_lean_ms": 1149,
+        "ref_leanc_ms": 714,
+        "opt_lean_ms": 1190,
+        "opt_leanc_ms": 713,
         "ref_binary_bytes": 5488264,
         "opt_binary_bytes": 5494088
       },
       "memory": {
-        "ref_peak_rss_kb": 11516,
-        "opt_peak_rss_kb": 11540
+        "ref_peak_rss_kb": 11400,
+        "opt_peak_rss_kb": 11392
       }
     },
     {
@@ -141,32 +141,32 @@
       "runs": 11,
       "aa_pairs": 11,
       "ab_samples": 11,
-      "aa_ref1_median_ns": 96817997,
-      "aa_ref2_median_ns": 94745628,
-      "aa_spread_permille": 21,
-      "ab_ref_median_ns": 94086117,
-      "ab_opt_median_ns": 58202507,
-      "ab_gain_permille": 381,
-      "speedup_x1000": 1616,
+      "aa_ref1_median_ns": 96452171,
+      "aa_ref2_median_ns": 103821297,
+      "aa_spread_permille": 76,
+      "ab_ref_median_ns": 95972372,
+      "ab_opt_median_ns": 59982517,
+      "ab_gain_permille": 375,
+      "speedup_x1000": 1600,
       "work_units": 976096,
       "digest": 16670035283432416697,
       "error_count": 0,
       "work_units_matched": true,
       "digests_matched": true,
       "gate_passed": true,
-      "aa_pairs_ns": [[129683578,142087714], [93306092,104775057], [113947221,95027941], [110692846,91681149], [96817997,88046118], [86558242,82862301], [88490685,83955569], [86028447,91504926], [101405924,94745628], [114018135,121400529], [92821054,97484337]],
-      "ab_pairs_ns": [[95541515,56519796], [122691991,58202507], [99739886,61485397], [92434834,53941675], [90270956,58164303], [105214685,67740606], [94086117,62724031], [88187766,77890634], [85528873,55082861], [93890960,55708735], [98643615,58601243]],
+      "aa_pairs_ns": [[99005709,114775492], [103475337,103821297], [92575761,135339604], [119091632,120118872], [101223869,103882278], [95466202,92773493], [97226441,99212230], [96452171,104191648], [89707855,101269391], [85426567,87257636], [85651246,91383675]],
+      "ab_pairs_ns": [[88237416,58010597], [89346805,57412808], [95972372,59982517], [97304003,55415219], [97009213,57146708], [96825973,77314151], [97956543,71312433], [93093354,66381805], [90622146,72879582], [102109382,54514360], [85822999,64075696]],
       "compile": {
-        "ref_lean_ms": 549,
-        "ref_leanc_ms": 762,
-        "opt_lean_ms": 527,
-        "opt_leanc_ms": 769,
+        "ref_lean_ms": 528,
+        "ref_leanc_ms": 696,
+        "opt_lean_ms": 456,
+        "opt_leanc_ms": 764,
         "ref_binary_bytes": 5507208,
         "opt_binary_bytes": 5507912
       },
       "memory": {
-        "ref_peak_rss_kb": 11644,
-        "opt_peak_rss_kb": 11508
+        "ref_peak_rss_kb": 9192,
+        "opt_peak_rss_kb": 9496
       }
     }
   ]

@@ -31,7 +31,11 @@ Compile-time probes for `LeanNative.Proofs.csimpRootViolations` and
    and an identical copy), a second row for a target other than the audited one, a missing contract
    target, a row for an unknown target, and malformed rows (no `target`, non-string `target`, a
    non-object row, a non-array or absent `targets`) are rejected. `runs` that disagrees with the
-   recorded sample counts and a zero timing sample that leaves every median unchanged are rejected.
+   sample counts and a zero timing sample are rejected on the recorded row and on synthetic rows of
+   11, 12, 13 and 16 pairs: the sample counts and the expected diagnostic are derived from the raw
+   arrays, and the zero is tried at every sample position, with the recorded statistics kept and
+   with the statistics re-derived. The synthetic rows are accepted unmodified, a 10-pair row and
+   rows with unequal A/A and A/B counts are rejected.
 
 Every name in (2) is a plain `Name` value handed to the screen: this module declares nothing
 beyond its own test helpers and proves nothing. Rejection of a real kernel file whose `@[csimp]`
@@ -219,6 +223,43 @@ def mapTargets (doc : Json) (f : Array Json → Array Json) : Json :=
   | .ok ts => doc.setObjVal! "targets" (.arr (f ts))
   | .error _ => doc
 
+/-- `n` synthetic timing pairs `(a + k * step, b + k * step)`, `k` a permutation of `0 .. n - 1`
+when `n` is coprime to 7, so the samples are not sorted. -/
+def synthPairs (n a b step : Nat) : List (Nat × Nat) :=
+  (List.range n).map fun i => (a + i * 7 % n * step, b + i * 7 % n * step)
+
+/-- `row` with its raw samples replaced by `aa` and `ab`, and `runs`, the sample counts and every
+statistic the gate recomputes re-derived from them. -/
+def withSamples (row : Json) (aa ab : List (Nat × Nat)) : Json :=
+  open LeanNative.Driver.Optimize in
+  let aa1 := medianNat (aa.map Prod.fst)
+  let aa2 := medianNat (aa.map Prod.snd)
+  let abRef := medianNat (ab.map Prod.fst)
+  let abOpt := medianNat (ab.map Prod.snd)
+  [("runs", aa.length), ("aa_pairs", aa.length), ("ab_samples", ab.length),
+    ("aa_ref1_median_ns", aa1), ("aa_ref2_median_ns", aa2),
+    ("aa_spread_permille", absDiffNat aa1 aa2 * 1000 / max 1 (min aa1 aa2)),
+    ("ab_ref_median_ns", abRef), ("ab_opt_median_ns", abOpt),
+    ("ab_gain_permille", if abRef > abOpt then (abRef - abOpt) * 1000 / max 1 abRef else 0),
+    ("speedup_x1000", abRef * 1000 / max 1 abOpt)].foldl
+    (fun r (k, v) => r.setObjVal! k (toJson v))
+    ((row.setObjVal! "aa_pairs_ns" (toJson aa)).setObjVal! "ab_pairs_ns" (toJson ab))
+
+/-- The diagnostic `checkTarget` gives a row that is sound except for its `runs`: `benchmarkGate`
+refuses fewer than `minBenchmarkRuns` runs or pairs first, then `runs` must equal both counts. -/
+def runsDiagnostic (runs aaN abN : Nat) : Option String :=
+  let min := LeanNative.Driver.Optimize.minBenchmarkRuns
+  if runs < min || aaN < min || abN < min then
+    some s!"benchmarkGate rejected the receipt: runs {runs} < {min}"
+  else if runs == aaN && runs == abN then none
+  else some s!"runs {runs} does not match the sample counts (aa {aaN}, ab {abN})"
+
+/-- Every copy of `ps` with one component of one pair set to zero. -/
+def zeroedCopies (ps : List (Nat × Nat)) : List (List (Nat × Nat)) :=
+  (List.range ps.length).flatMap fun i =>
+    [ps.mapIdx fun j p => if j == i then (0, p.2) else p,
+     ps.mapIdx fun j p => if j == i then (p.1, 0) else p]
+
 run_cmd do
   let receipt ← ReceiptGate.readSibling "receipts.json"
   let src ← ReceiptGate.readSibling "SdfLayout.lean"
@@ -294,18 +335,59 @@ run_cmd do
   match run (doc.setObjVal! "targets" Json.null) with
   | .ok _ => throwError "target set: a null targets field was accepted"
   | .error _ => pure ()
-  -- `runs` against the recorded sample counts (the gate itself only needs `runs >= 11`).
-  expect "runs above the sample counts" "runs 12 does not match the sample counts (aa 11, ab 11)"
-    (mapTarget doc "SdfLayout" (·.setObjVal! "runs" (toJson (12 : Nat))))
-  -- A zero sample below the median leaves every recomputed statistic unchanged.
-  let ab ← match sdf.getObjValAs? (List (Nat × Nat)) "ab_pairs_ns",
-      sdf.getObjValAs? Nat "ab_opt_median_ns" with
-    | .ok ab, .ok med =>
-      match ab.findIdx? (·.2 < med) with
-      | some i => pure (ab.mapIdx fun j p => if j == i then (p.1, 0) else p)
-      | none => throwError "target set: no A/B sample below the median"
-    | _, _ => throwError "target set: the SdfLayout samples do not parse"
-  expect "a zero timing sample" "a raw timing sample is not positive"
-    (mapTarget doc "SdfLayout" (·.setObjVal! "ab_pairs_ns" (toJson ab)))
+  -- `runs` and zero samples. Counts and expected diagnostics come from the raw arrays of the row
+  -- under test, never from a recorded count or from where a sample sits relative to a median.
+  let samples (label : String) (row : Json) :
+      Elab.Command.CommandElabM (List (Nat × Nat) × List (Nat × Nat)) :=
+    match row.getObjValAs? (List (Nat × Nat)) "aa_pairs_ns",
+        row.getObjValAs? (List (Nat × Nat)) "ab_pairs_ns" with
+    | .ok aa, .ok ab => pure (aa, ab)
+    | _, _ => throwError "target set: the samples of {label} do not parse"
+  let withRow (row : Json) : Json := mapTarget doc "SdfLayout" fun _ => row
+  let checkRuns (label : String) (row : Json) : Elab.Command.CommandElabM Unit := do
+    let (aa, ab) ← samples label row
+    for runs in [0, 10, 11, aa.length - 1, aa.length, aa.length + 1, ab.length - 1, ab.length,
+        ab.length + 1, 2 * aa.length] do
+      let d := withRow (row.setObjVal! "runs" (toJson runs))
+      match runsDiagnostic runs aa.length ab.length with
+      | none => accept s!"{label} with runs {runs}" d
+      | some needle => expect s!"{label} with runs {runs}" needle d
+  let checkZeros (label : String) (row : Json) : Elab.Command.CommandElabM Unit := do
+    let (aa, ab) ← samples label row
+    let forged := (zeroedCopies aa).map (·, ab) ++ (zeroedCopies ab).map (aa, ·)
+    unless forged.length == 2 * (aa.length + ab.length) do
+      throwError "target set: {label}: expected one zeroed copy per sample"
+    for (aa', ab') in forged do
+      -- The recorded statistics kept, then every statistic re-derived from the forged samples.
+      expect s!"{label} with a zero timing sample" "a raw timing sample is not positive"
+        (withRow ((row.setObjVal! "aa_pairs_ns" (toJson aa')).setObjVal! "ab_pairs_ns" (toJson ab')))
+      expect s!"{label} with a zero timing sample and re-derived statistics"
+        "a raw timing sample is not positive" (withRow (withSamples row aa' ab'))
+  -- The recorded row: re-deriving its statistics from its own samples changes nothing.
+  let (sdfAa, sdfAb) ← samples "the recorded row" sdf
+  unless (withSamples sdf sdfAa sdfAb).compress == sdf.compress do
+    throwError "target set: withSamples does not reproduce the recorded SdfLayout row"
+  unless runsDiagnostic sdfAa.length sdfAa.length sdfAb.length == none do
+    throwError "target set: the recorded row has aa {sdfAa.length}, ab {sdfAb.length} samples"
+  checkRuns "the recorded row" sdf
+  checkZeros "the recorded row" sdf
+  -- Synthetic rows: 11 pairs and valid larger counts are accepted, so the rejections above do
+  -- not depend on the recorded count.
+  let synth (aaN abN : Nat) : Json :=
+    withSamples sdf (synthPairs aaN 1000000 1010000 1000) (synthPairs abN 1000000 600000 1000)
+  for n in [11, 12, 13, 16] do
+    let row := synth n n
+    let (aa, ab) ← samples s!"the synthetic {n}-pair row" row
+    unless aa.length == n && ab.length == n &&
+        LeanNative.Driver.Optimize.medianNat (ab.map Prod.snd) == 600000 + n / 2 * 1000 do
+      throwError "target set: the synthetic {n}-pair row is not the intended permutation"
+    accept s!"the synthetic {n}-pair row" (withRow row)
+    checkRuns s!"the synthetic {n}-pair row" row
+    checkZeros s!"the synthetic {n}-pair row" row
+  -- Too few pairs, and unequal A/A and A/B counts whatever `runs` says.
+  expect "the synthetic 10-pair row" "benchmarkGate rejected the receipt: runs 10 < 11"
+    (withRow (synth 10 10))
+  for (aaN, abN) in [(12, 11), (11, 12), (13, 12), (10, 11), (11, 10)] do
+    checkRuns s!"the synthetic row with {aaN} A/A and {abN} A/B pairs" (synth aaN abN)
 
 end Wave3Dogfood.AuditRejection
