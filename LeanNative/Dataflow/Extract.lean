@@ -165,13 +165,41 @@ def producer : ScalarFn1 → Producer
   | .index => .range
   | f => .map f
 
-/-- User reducers. `UserMonoid` carries the algebraic laws; the callback's meaning is the
-proof obligation `Reducers.Sound` in `LeanNative.Proofs.Dataflow.SourceEval`, so the core
-never interprets source expressions. -/
+/-- The meaning of a two-binder reducer callback, built only from the core recognizers above
+(`.bvar 1` is the accumulator, `.bvar 0` the element). Unknown heads, noncanonical instances
+and effects such as `dbgTrace` have no meaning. `ExtractProofs.callback_sound` relates it to
+the ExprDenote source interpreter, so the core imports no semantics. -/
+def callback : Nat → Expr → Option (UInt64 → UInt64 → UInt64)
+  | 0, _ => none
+  | fuel+1, e => match e with
+    | .bvar 1 => some fun a _ => a
+    | .bvar 0 => some fun _ b => b
+    | _ => match binary? e with
+      | some (k, x, y) => do
+        let l ← callback fuel x
+        let r ← callback fuel y
+        match k with
+        | .u64Add => return fun a b => l a b + r a b
+        | .u64Sub => return fun a b => l a b - r a b
+        | .u64Xor => return fun a b => l a b ^^^ r a b
+      | none => do
+        let (x, y) ← mulArgs? e
+        let l ← callback fuel x
+        let r ← callback fuel y
+        return fun a b => l a b * r a b
+
+/-- A lookup is certified when every reducer it returns is the meaning of the callback. -/
+def Certified (lookup : Expr → Option (UserMonoid UInt64)) : Prop :=
+  ∀ e m, lookup e = some m → callback 8 e = some m.apply
+
+/-- User reducers. `UserMonoid` carries the algebraic laws and `certified` ties each returned
+reducer to the callback it replaces, so the public extractor cannot be handed an unsound
+extension. -/
 structure Reducers where
   lookup : Expr → Option (UserMonoid UInt64)
+  certified : Certified lookup
 
-def noExtensions : Reducers := ⟨fun _ => none⟩
+def noExtensions : Reducers := ⟨fun _ => none, fun _ _ h => nomatch h⟩
 
 def reducer (ext : Reducers) (e : Expr) : Option ReduceOp :=
   match ext.lookup e with
@@ -223,7 +251,8 @@ def extractExpr? (body : Expr) (n : UInt64) (ext := noExtensions) : Option Dataf
 
 end Extract
 
-/-- Original entry point used by G10 and the native demonstrator. -/
+/-- Original entry point used by G10 and the native demonstrator. User reducers must be
+`Extract.Reducers`, which carry their `Certified` proof. -/
 def extract (body : Expr) (n : UInt64) (ext := Extract.noExtensions) :=
   Extract.extractExpr? body n ext
 

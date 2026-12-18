@@ -150,19 +150,19 @@ private def reverseLookup (e : Lean.Expr) : Option (UserMonoid UInt64) :=
   | some (.u64Add, .bvar 0, .bvar 1) => some reverseAdd
   | _ => none
 
-private def extended : Reducers := ⟨reverseLookup⟩
+private theorem reverseLookup_certified : Certified reverseLookup := by
+  intro e m h
+  unfold reverseLookup at h
+  split at h <;> try contradiction
+  cases h
+  rename_i eq
+  rw [callback]
+  · simp [eq, callback, reverseAdd]
+  all_goals intro he; subst e; contradiction
 
-private theorem extended_sound : extended.Sound := by
-    intro e m h
-    change reverseLookup e = _ at h
-    unfold reverseLookup at h
-    split at h <;> try contradiction
-    cases h
-    rename_i eq
-    have eq := binary_sound eq
-    rw [scalar]
-    · simp [eq, scalar, reverseAdd, WordBin.kind]
-    all_goals intro he; subst e; contradiction
+private def extended : Reducers := ⟨reverseLookup, reverseLookup_certified⟩
+
+private theorem extended_sound : extended.Sound := extended.sound
 
 def tracedMap (n : UInt64) : UInt64 :=
   ((List.range n.toNat).map (fun i => dbgTrace "effect" fun _ => UInt64.ofNat i)).foldl
@@ -187,6 +187,97 @@ def wrongZip (n : UInt64) : UInt64 :=
   (List.zipWith (fun x y => @HAdd.hAdd UInt64 UInt64 UInt64 wrongAddition x y)
     ((List.range n.toNat).map (fun i => UInt64.ofNat i))
     ((List.range n.toNat).map (fun i => UInt64.ofNat i))).foldl (fun a x => a + x) 7
+
+/-! Adversarial lookups. The public extractor only takes `Reducers`, so each of these must be
+impossible to certify. `acceptAll` is the reported exploit: it returns `reverseAdd` for every
+callback, including the effectful `tracedFold` step and the noncanonical `wrongInstance` step,
+where it would turn the source result `1` into `13`. -/
+
+private def acceptAll : Lean.Expr → Option (UserMonoid UInt64) := fun _ => some reverseAdd
+
+/-- Ignores the instance argument: matches any `HAdd.hAdd` head. -/
+private def acceptAnyAdd (e : Lean.Expr) : Option (UserMonoid UInt64) :=
+  match spine e [] with
+  | (.const `HAdd.hAdd _, _) => some reverseAdd
+  | _ => none
+
+/-- Canonical syntax, wrong meaning: claims `a - x` is `x + a`. -/
+private def subAsAdd (e : Lean.Expr) : Option (UserMonoid UInt64) :=
+  match binary? e with
+  | some (.u64Sub, .bvar 1, .bvar 0) => some reverseAdd
+  | _ => none
+
+/-- The step callbacks of `tracedFold` and `wrongInstance`, as elaborated. -/
+private def stepOf (name : Lean.Name) : Lean.MetaM Lean.Expr := do
+  let some (.defnInfo d) := (← Lean.getEnv).find? name | throwError "missing {name}"
+  let .lam _ _ body _ := d.value | throwError "shape {name}"
+  match spine body [] with
+  | (.const `List.foldl _, [_, _, .lam _ _ (.lam _ _ rhs _) _, _, _]) => return rhs
+  | _ => throwError "shape {name}"
+
+private def canonicalAdd (a x : Lean.Expr) := Lean.mkApp6
+  (Lean.mkConst ``HAdd.hAdd [.zero, .zero, .zero])
+  (Lean.mkConst ``UInt64) (Lean.mkConst ``UInt64) (Lean.mkConst ``UInt64)
+  (Lean.mkApp2 (Lean.mkConst ``instHAdd [.zero]) (Lean.mkConst ``UInt64)
+    (Lean.mkConst ``instAddUInt64)) a x
+
+private def tracedStep := Lean.mkApp3 (Lean.mkConst ``dbgTrace [.zero]) (Lean.mkConst ``UInt64)
+  (Lean.mkStrLit "effect")
+  (Lean.mkLambda `x .default (Lean.mkConst ``Unit) (canonicalAdd (Lean.mkBVar 2) (Lean.mkBVar 1)))
+
+private def wrongStep := Lean.mkApp6 (Lean.mkConst ``HAdd.hAdd [.zero, .zero, .zero])
+  (Lean.mkConst ``UInt64) (Lean.mkConst ``UInt64) (Lean.mkConst ``UInt64)
+  (Lean.mkConst ``wrongAddition) (Lean.mkBVar 1) (Lean.mkBVar 0)
+
+private def canonicalSub := Lean.mkApp6 (Lean.mkConst ``HSub.hSub [.zero, .zero, .zero])
+  (Lean.mkConst ``UInt64) (Lean.mkConst ``UInt64) (Lean.mkConst ``UInt64)
+  (Lean.mkApp2 (Lean.mkConst ``instHSub [.zero]) (Lean.mkConst ``UInt64)
+    (Lean.mkConst ``instSubUInt64)) (Lean.mkBVar 1) (Lean.mkBVar 0)
+
+example : callback 8 tracedStep = none := rfl
+example : callback 8 wrongStep = none := rfl
+
+theorem acceptAll_uncertified : ¬ Certified acceptAll := fun h => by
+  have := h tracedStep reverseAdd rfl
+  rw [show callback 8 tracedStep = none from rfl] at this
+  contradiction
+
+theorem acceptAnyAdd_uncertified : ¬ Certified acceptAnyAdd := fun h => by
+  have := h wrongStep reverseAdd rfl
+  rw [show callback 8 wrongStep = none from rfl] at this
+  contradiction
+
+theorem subAsAdd_uncertified : ¬ Certified subAsAdd := fun h => by
+  have := congrFun (congrFun (Option.some.inj ((h canonicalSub reverseAdd rfl).symm.trans
+    (show callback 8 canonicalSub = some fun a b => a - b by rfl))) 0) 1
+  simp [reverseAdd] at this
+  exact absurd this (by decide)
+
+/-! The hand-built steps are exactly the elaborated callbacks, the core gives them no meaning,
+and the plan the uncertified `acceptAll` would have produced diverges from the source (13 vs 1). -/
+
+open Lean in
+run_cmd Lean.Elab.Command.liftTermElabM do
+  for (name, step) in [(``tracedFold, tracedStep), (``wrongInstance, wrongStep)] do
+    let rhs ← stepOf name
+    unless rhs.eqv step do throwError "step drift in {name}: {rhs}"
+    unless (callback 8 rhs).isNone do throwError "core gave {name} a meaning"
+    unless (acceptAll rhs).isSome do throwError "acceptAll must accept {name}"
+  let forged := DataflowPlan.fusedMapReduce 4 7 .index (.custom reverseAdd.toCustomOp)
+  unless wrongInstance 4 == 1 && runFused forged == some 13 &&
+      ResultRel (evalPlan forged) == some (.scalar 13) do
+    throwError "exploit witness changed"
+  for name in [``tracedFold, ``wrongInstance] do
+    let some (.defnInfo d) := (← getEnv).find? name | throwError "missing {name}"
+    for ext in [noExtensions, extended] do
+      unless (LeanNative.Dataflow.extract d.value 4 ext).isNone do throwError "accepted {name}"
+
+/-- No `Reducers` value can expose any of these lookups. -/
+theorem no_unsound_reducers (ext : Reducers) :
+    ext.lookup ≠ acceptAll ∧ ext.lookup ≠ acceptAnyAdd ∧ ext.lookup ≠ subAsAdd :=
+  ⟨fun h => acceptAll_uncertified (h ▸ ext.certified),
+   fun h => acceptAnyAdd_uncertified (h ▸ ext.certified),
+   fun h => subAsAdd_uncertified (h ▸ ext.certified)⟩
 
 open Lean in
 run_cmd do
@@ -251,5 +342,18 @@ example : reify (sequentialLoop (.sub .i64)) none ≠
 /-- info: 'LeanNative.Dataflow.runFused_sound' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms LeanNative.Dataflow.runFused_sound
+
+/-- info: 'LeanNative.Dataflow.Extract.callback_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms LeanNative.Dataflow.Extract.callback_sound
+/-- info: 'LeanNative.Dataflow.Extract.Reducers.sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms LeanNative.Dataflow.Extract.Reducers.sound
+/-- info: 'LeanNative.Dataflow.Extract.extractExpr_certified_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms LeanNative.Dataflow.Extract.extractExpr_certified_sound
+/-- info: 'LeanNative.Tests.DataflowExtract.no_unsound_reducers' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms no_unsound_reducers
 
 end LeanNative.Tests.DataflowExtract

@@ -53,21 +53,27 @@ private def reverseAdd : UserMonoid UInt64 :=
   ⟨⟨fun a b => b + a⟩, 0,
     ⟨fun a b c => (UInt64.add_assoc c b a).symm, fun a => by simp, fun a => by simp⟩⟩
 
-def extended : Reducers where
-  lookup e := match binary? e with
-    | some (.u64Add, .bvar 0, .bvar 1) => some reverseAdd
-    | _ => none
+private def reverseLookup (e : Lean.Expr) : Option (UserMonoid UInt64) :=
+  match binary? e with
+  | some (.u64Add, .bvar 0, .bvar 1) => some reverseAdd
+  | _ => none
 
-theorem extended_sound : extended.Sound := by
-    intro e m h
-    simp only [extended] at h
-    split at h <;> try contradiction
-    cases h
-    rename_i eq
-    have eq := binary_sound eq
-    rw [scalar]
-    · simp [eq, scalar, reverseAdd, WordBin.kind]
-    all_goals intro he; subst e; contradiction
+/-- The extension must certify its reducer against the core callback meaning. -/
+theorem reverseLookup_certified : Certified reverseLookup := by
+  intro e m h
+  unfold reverseLookup at h
+  split at h <;> try contradiction
+  cases h
+  rename_i eq
+  rw [callback]
+  · simp [eq, callback, reverseAdd]
+  all_goals intro he; subst e; contradiction
+
+def extended : Reducers where
+  lookup := reverseLookup
+  certified := reverseLookup_certified
+
+theorem extended_sound : extended.Sound := extended.sound
 
 #dataflow_bridge reverseSum using extended, extended_sound
 

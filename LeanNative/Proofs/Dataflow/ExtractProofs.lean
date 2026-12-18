@@ -147,6 +147,37 @@ private theorem range_sound {xs : Lean.Expr} (h : isRange xs = true) (env : Env)
   unfold isRange at h
   split at h <;> first | contradiction | rfl
 
+/-- The core callback meaning agrees with the ExprDenote-backed source interpreter `scalar`. -/
+theorem callback_sound : ∀ (fuel : Nat) (e : Lean.Expr) (f : UInt64 → UInt64 → UInt64),
+    callback fuel e = some f → scalar fuel e = some f
+  | 0, _, _, h => nomatch h
+  | fuel+1, e, f, h => by
+    by_cases h1 : e = .bvar 1
+    · subst h1; simpa [callback, scalar] using h
+    by_cases h0 : e = .bvar 0
+    · subst h0; simpa [callback, scalar] using h
+    rw [callback] at h <;> try first | exact h1 | exact h0
+    rw [scalar] <;> try first | exact h1 | exact h0
+    split at h
+    · rename_i k x y hb
+      rw [binary_sound hb]
+      simp only [bind, Option.bind_eq_some_iff] at h
+      obtain ⟨l, hl, r, hr, h⟩ := h
+      simp only [bind, Option.bind_eq_some_iff]
+      refine ⟨l, callback_sound fuel x l hl, r, callback_sound fuel y r hr, ?_⟩
+      cases k <;> exact h
+    · rename_i hb
+      simp only [bind, Option.bind_eq_some_iff] at h
+      obtain ⟨⟨x, y⟩, hm, l, hl, r, hr, h⟩ := h
+      rw [mul_bin hm]
+      simp only [bind, Option.bind_eq_some_iff]
+      exact ⟨(x, y), by rw [mul_eq]; exact hm, l, callback_sound fuel x l hl, r,
+        callback_sound fuel y r hr, h⟩
+
+/-- Every public reducer extension is sound: `Reducers` carries its `Certified` proof. -/
+theorem Reducers.sound (ext : Reducers) : ext.Sound :=
+  fun e m h => callback_sound 8 e m.apply (ext.certified e m h)
+
 variable {ext : Reducers}
 
 private theorem reducer_sound (hext : ext.Sound) {e : Lean.Expr} {op : ReduceOp}
@@ -289,6 +320,12 @@ theorem extractExpr_sound (hext : ext.Sound) {e : Lean.Expr} {n : UInt64} {env :
   simp only [extractExpr?, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
   obtain ⟨code, hc, df, hd, rfl⟩ := h
   exact (recognize_sound hext hc v).trans (extract_sound hd v)
+
+/-- The public boundary needs no separate soundness premise: any `Reducers` value is certified. -/
+theorem extractExpr_certified_sound (ext : Reducers) {e : Lean.Expr} {n : UInt64} {env : Env}
+    {df : DataflowPlan} (h : LeanNative.Dataflow.extract e n ext = some df) (v : ValRel env n) :
+    evalRecognizedExpr e env = ResultRel (evalPlan df) :=
+  extractExpr_sound ext.sound h v
 
 end LeanNative.Dataflow.Extract
 
