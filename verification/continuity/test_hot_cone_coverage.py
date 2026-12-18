@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -19,6 +20,45 @@ class HotConeCoverageTest(unittest.TestCase):
     def assert_rejected(self, mutate):
         with self.assertRaises(ValueError):
             hcc.validate_report(hcc.mutate(self.report, mutate), REPO)
+
+    def test_gate_replays_raw_samples(self):
+        record = json.loads((REPO / hcc.HOTPOLY).read_text())
+        self.assertTrue(hcc.gate_ok(record))
+        for mutate in (lambda r: r['raw_samples']['ab_pairs_ns'].pop(),
+                       lambda r: r['raw_samples']['aa_pairs_ns'][0].__setitem__(0, True),
+                       lambda r: r.update(ab_gain_permille=0),
+                       lambda r: r['raw_samples'].update(ab_pairs_ns=[[100, 100]] * 11),
+                       lambda r: r['gate'].update(passed=False)):
+            self.assertFalse(hcc.gate_ok(hcc.mutate(record, mutate)))
+
+    def test_pairs_and_closure(self):
+        stock = json.loads((REPO / hcc.XXH).read_text())
+        self.assertTrue(hcc.valid_pair(stock, hcc.XXH))
+        self.assertIsNone(hcc.closure(stock)['backend'])
+        self.assertIsNone(hcc.closure(stock)['fully_proved_closure'])
+        stock['ref']['variant'] = 'source'
+        self.assertFalse(hcc.valid_pair(stock, hcc.XXH))
+        hybrid = json.loads((REPO / hcc.HOTPOLY).read_text())
+        hybrid['opt_backend_receipt']['proved_count'] += 1
+        self.assertFalse(hcc.valid_pair(hybrid, hcc.HOTPOLY))
+
+    def test_shallow_history_only_allows_unweighted_output(self):
+        git = hcc.git
+        def shallow(repo, *args):
+            if args[0] == 'cat-file' or (args[0] == 'rev-parse' and ':' in args[1] and not args[1].startswith('HEAD:')):
+                raise hcc.subprocess.CalledProcessError(128, args)
+            return git(repo, *args)
+        with patch.object(hcc, 'git', shallow):
+            fallback = hcc.report_for_checkout(REPO)
+            self.assertEqual(fallback['schema'], hcc.SCHEMA + '.unweighted')
+            self.assertEqual(fallback['proof_gap_ledger'], self.report['proof_gap_ledger'])
+            for row, full in zip(fallback['workloads'], self.report['workloads']):
+                self.assertEqual(set(row), {'workload_id', 'whole_module_closure'})
+                self.assertEqual(row['whole_module_closure'], full['whole_module_closure'])
+            with self.assertRaises(ValueError):
+                hcc.validate_report(self.report, REPO)
+            with patch.object(hcc, 'gate_ok', return_value=False), self.assertRaises(ValueError):
+                hcc.report_for_checkout(REPO)
 
     def test_build_is_deterministic(self):
         self.assertEqual(hcc.canonical(self.report), hcc.canonical(hcc.build(REPO)))

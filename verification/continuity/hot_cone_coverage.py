@@ -21,14 +21,14 @@ WORKLOAD_IDS = ('WL-NUM-HOTPOLY', 'WL-HASH-XXH64', 'WL-CODEC-JSONTAPE', 'WL-UI-S
 CLASSES = ('kernel_checked_theorem', 'passed_executable_check', 'external_assumption', 'open_obligation')
 CLASS_RULES = types.MappingProxyType({
     'kernel_checked_theorem': 'audit-registered pure-kernel theorem covering the cone contract, with discharged premises and an explicit scope',
-    'passed_executable_check': 'committed executable record whose benchmark gate passed and whose correctness observations matched',
+    'passed_executable_check': 'committed executable record with matching observations and recomputed timing gate. csimp-stock measures stock Lean with vs without @[csimp] only. backend-hybrid measures lean-native vs lake-llvm',
     'external_assumption': 'no in-repo contract for the cone; behaviour delegated to named continuity TCB classes',
     'open_obligation': 'no audit theorem and no passed executable gate; obligation recorded as a continuity gap or boundary',
 })
 WEIGHT_SEMANTICS = ('hot_path_weight_permille is the largest-remainder share of declaration entries per measured run; '
                     'hot_path_weight_rational is the exact entry share and hot_path_weight is permille/1000; weights '
                     'are an execution model, never stage percentages, and are never combined across workloads')
-CLOSURE_SEMANTICS = 'whole_module_closure reports committed backend receipt counts only and is never mixed into hot_cone_weights_by_class'
+CLOSURE_SEMANTICS = 'whole_module_closure reports committed backend receipt counts only. Missing receipts give unknown closure. Closure is never mixed into hot_cone_weights_by_class'
 LEDGER_KEYS = ('id', 'boundaries', 'severity', 'current_level', 'target_level', 'blocking_tcb')
 TOP_KEYS = ('schema', 'task_id', 'source_revision', 'continuity_source_inventory', 'continuity_reviewed_base',
             'continuity_certified_paths', 'proof_gap_ledger', 'evidence_classes', 'weight_semantics',
@@ -152,12 +152,64 @@ def canonical(report):
 def closure(rec):
     receipt = rec.get('opt_backend_receipt')
     if not receipt:
-        return {'backend': 'stock_emitc', 'receipt_present': False, 'fully_proved_closure': False}
+        return {'backend': None, 'receipt_present': False, 'fully_proved_closure': None}
     return {**{k: receipt[k] for k in ('backend', 'proved_count', 'compiled_count', 'fallback_count', 'fully_proved_closure', 'policy_excluded_fallback_count', 'unexplained_fallback_count', 'row4_gate_holds')}, 'receipt_present': True}
+
+def timing_gate(rec):
+    """Replay the upper medians and integer arithmetic in benchmarks/lab/run_bench.py."""
+    n, samples = rec.get('runs'), rec.get('raw_samples')
+    if type(n) is not int or n < 11 or not isinstance(samples, dict):
+        return False
+    medians = []
+    for arm in ('aa_pairs_ns', 'ab_pairs_ns'):
+        pairs = samples.get(arm)
+        if not isinstance(pairs, list) or len(pairs) != n:
+            return False
+        if not all(isinstance(pair, list) and len(pair) == 2 and
+                   all(type(t) is int and t > 0 for t in pair) for pair in pairs):
+            return False
+        medians.extend(sorted(col)[n // 2] for col in zip(*pairs))
+    a, b, ref, opt = medians
+    spread = abs(a - b) * 1000 // min(a, b)
+    gain = max(0, ref - opt) * 1000 // ref
+    expected = dict(aa_ref1_median_ns=a, aa_ref2_median_ns=b, aa_spread_permille=spread,
+                    ab_ref_median_ns=ref, ab_opt_median_ns=opt, ab_gain_permille=gain)
+    return (gain > 0 and gain >= 2 * spread and
+            all(type(rec.get(k)) is int and rec[k] == v for k, v in expected.items()))
+
 
 def gate_ok(rec):
     c = rec.get('correctness') or {}
-    return rec.get('gate_passed') is True and c.get('error_count') == 0 and c.get('work_units_matched') is True and c.get('digests_matched') is True and rec.get('validator_smoke_passed') is True
+    gate = rec.get('gate')
+    return (timing_gate(rec) and isinstance(gate, dict) and isinstance(c, dict)
+            and all(gate.get(k) is True for k in ('passed', 'runs_ok', 'beats_control_2x'))
+            and rec.get('gate_passed') is True and rec.get('validator_smoke_passed') is True
+            and type(c.get('error_count')) is int and c['error_count'] == 0
+            and c.get('observation_count') == 4 * rec['runs'] + 2
+            and c.get('work_units_matched') is True and c.get('digests_matched') is True)
+
+
+def valid_pair(rec, path):
+    ref, opt = rec.get('ref'), rec.get('opt')
+    if not isinstance(ref, dict) or not isinstance(opt, dict):
+        return False
+    receipt = rec.get('opt_backend_receipt')
+    if path.endswith('.csimp-stock.json'):
+        return (rec.get('pair_id') == 'csimp-stock' and receipt is None
+                and ref.get('variant') == 'strip_csimp' and opt.get('variant') == 'source')
+    if (rec.get('pair_id') != 'backend-hybrid' or ref.get('backend') != 'lake-llvm'
+            or opt.get('backend') != 'hybrid' or not isinstance(receipt, dict)
+            or receipt.get('backend') != 'hybrid'):
+        return False
+    for name in ('proved', 'compiled', 'fallback', 'policy_excluded_fallback', 'unexplained_fallback'):
+        items = receipt.get(name + ('_decls' if name in ('proved', 'compiled', 'fallback') else 's'))
+        count = receipt.get(name + '_count')
+        if not isinstance(items, list) or type(count) is not int or count != len(items):
+            return False
+    return (receipt['fallback_count'] == receipt['policy_excluded_fallback_count'] + receipt['unexplained_fallback_count']
+            and receipt.get('row4_gate_holds') is (receipt['proved_count'] > 0 and receipt['unexplained_fallback_count'] == 0)
+            and receipt.get('fully_proved_closure') is (receipt['compiled_count'] > 0 and receipt['fallback_count'] == 0 and
+                 receipt['proved_count'] == receipt['compiled_count']))
 
 def build(repo):
     repo, cont = Path(repo), continuity(repo).report()
@@ -263,6 +315,8 @@ def workload_problems(w, ctx):
     out = []
     check(out, set(w.keys()) == set(WORKLOAD_KEYS), f'{wid}: workload has unexpected or missing keys')
     spec = ctx['specs'].get(wid)
+    if spec is None:
+        return out + [f'{wid}: unknown workload identity']
     try:
         reg = json.loads((repo / 'registry/workloads' / f'{wid}.json').read_text(encoding='utf-8'))
     except OSError:
@@ -285,16 +339,25 @@ def workload_problems(w, ctx):
         rec = json.loads((repo / rec_path).read_text(encoding='utf-8'))
     except (OSError, TypeError):
         return out + [f'{wid}: missing committed executable record']
+    check(out, valid_pair(rec, rec_path), f'{wid}: wrong benchmark pair or inconsistent backend closure')
     check(out, rec.get('workload_id') == wid and rec.get('source_path') == source, f'{wid}: executable record identity mismatch')
     check(out, rec.get('source_sha256') == hashlib.sha256((repo / source).read_bytes()).hexdigest(), f'{wid}: executable record source_sha256 mismatch')
     check(out, rec.get('harness_sha256') == hashlib.sha256((repo / HARNESS).read_bytes()).hexdigest(), f'{wid}: executable record harness_sha256 mismatch')
     check(out, is_exact_bool(exec_meta.get('gate_passed')), f'{wid}: executable record gate_passed must be a boolean')
     for meta_key in ('pair_id', 'git_head', 'gate_passed', 'evidence_quality'):
         check(out, type(exec_meta.get(meta_key)) is type(rec.get(meta_key)) and exec_meta.get(meta_key) == rec.get(meta_key), f'{wid}: executable record {meta_key} mismatch against committed receipt')
+    if not isinstance(rec.get('git_head'), str) or not HEX40_RE.fullmatch(rec['git_head']):
+        return out + [f'{wid}: invalid receipt revision']
     try:
         check(out, git(repo, 'rev-parse', f"{rec['git_head']}:{source}") == w.get('workload_source_blob'), f'{wid}: executable evidence revision does not match the live source bytes')
     except subprocess.CalledProcessError:
-        out.append(f'{wid}: executable evidence revision unavailable')
+        # Distinguish an unavailable commit from a known commit missing the cited file.
+        try:
+            git(repo, 'cat-file', '-e', rec['git_head'] + '^{commit}')
+        except subprocess.CalledProcessError:
+            out.append(f'{wid}: executable evidence revision unavailable')
+        else:
+            out.append(f'{wid}: historical source missing')
     placeholder = (rec['correctness']['work_units'] != reg['correctness']['work_units'] or rec['correctness']['digest_u64'] != reg['correctness']['digest'])
     check(out, is_exact_bool(w.get('registry_correctness_placeholder')) and w.get('registry_correctness_placeholder') is placeholder, f'{wid}: registry correctness placeholder flag is wrong')
     check(out, reg['status'] != 'active' or not placeholder, f'{wid}: active workload evidence disagrees with the registry correctness pin')
@@ -430,6 +493,21 @@ def self_test(repo):
         print(f"{'ok  ' if not found else 'FAIL'} {name}{'' if not found else ': ' + '; '.join(found[:3])}")
     return all(not found for _, found in results)
 
+def report_for_checkout(repo):
+    """Only unavailable historical evidence permits an unweighted report."""
+    report = build(repo)
+    errors = problems(report, repo)
+    if not errors:
+        return report
+    if not all(e.endswith(': executable evidence revision unavailable') for e in errors):
+        raise ValueError('; '.join(errors))
+    return {'schema': SCHEMA + '.unweighted', 'task_id': TASK_ID,
+            'source_revision': report['source_revision'], 'unavailable_evidence': errors,
+            'proof_gap_ledger': report['proof_gap_ledger'],
+            'workloads': [{k: w[k] for k in ('workload_id', 'whole_module_closure')}
+                          for w in report['workloads']]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-test', action='store_true', help='run determinism, cross-check and rejection probes')
@@ -437,9 +515,7 @@ def main():
     args = parser.parse_args()
     if args.self_test:
         raise SystemExit(0 if self_test(args.repo) else 1)
-    report = build(args.repo)
-    validate_report(report, args.repo)
-    print(canonical(report))
+    print(canonical(report_for_checkout(args.repo)))
 
 if __name__ == '__main__':
     main()
