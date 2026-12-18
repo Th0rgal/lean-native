@@ -20,15 +20,17 @@ theorem runFused_sound (s : Stream) : runFused (streamFuse s) = some (evalStream
 
 open Extract
 
+variable {ext : Reducers}
+
 /-- All successful public pipeline extractions execute by a single Nat.fold.
 The input range and both mapped inputs exist only on the specification side. -/
-theorem extract_pipeline_sound {e xs rhs z : Lean.Expr} {env : Env} {n : UInt64}
-    {df : DataflowPlan} {ext : Reducers}
+theorem extract_pipeline_sound (hext : ext.Sound) {e xs rhs z : Lean.Expr} {env : Env} {n : UInt64}
+    {df : DataflowPlan}
     (shape : view e = .pipeline xs rhs z)
     (h : LeanNative.Dataflow.extract e n ext = some df) (v : ValRel env n) :
     ∃ x, runFused df = some x ∧ evalRecognizedExpr e env = some (.scalar x) ∧
       evalPlan df = .scalar x := by
-  have source := extractExpr_sound h v
+  have source := extractExpr_sound hext h v
   simp only [LeanNative.Dataflow.extract, extractExpr?, recognize?, shape, recognizeBody,
     bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
   obtain ⟨_, ⟨p, hp, op, _, seed, hz, rfl⟩, _, hd, rfl⟩ := h

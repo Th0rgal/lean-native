@@ -61,7 +61,7 @@ example : evalRecognizedExpr rawPair env = some (.pair (.scalar 21) (.scalar 13)
 private theorem raw_recognized : recognize? rawSquares = some squares := by rfl
 
 private theorem raw_eval : evalRecognizedExpr rawSquares env = SourceEval squares env :=
-  recognize_sound raw_recognized (n := 4) (fun _ => rfl)
+  recognize_sound noExtensions_sound raw_recognized (n := 4) (fun _ => rfl)
 
 theorem dropDep_counterexample : ∃ df, extractDropDepMutant squares = some df ∧
     SourceEval squares env ≠ ResultRel (evalPlan (df 4)) ∧
@@ -150,17 +150,18 @@ private def reverseLookup (e : Lean.Expr) : Option (UserMonoid UInt64) :=
   | some (.u64Add, .bvar 0, .bvar 1) => some reverseAdd
   | _ => none
 
-private def extended : Reducers where
-  lookup := reverseLookup
-  sound := by
+private def extended : Reducers := ⟨reverseLookup⟩
+
+private theorem extended_sound : extended.Sound := by
     intro e m h
+    change reverseLookup e = _ at h
     unfold reverseLookup at h
     split at h <;> try contradiction
     cases h
     rename_i eq
-    change sourceBin e = _ at eq
+    have eq := binary_sound eq
     rw [scalar]
-    · simp [eq, scalar, reverseAdd]
+    · simp [eq, scalar, reverseAdd, WordBin.kind]
     all_goals intro he; subst e; contradiction
 
 def tracedMap (n : UInt64) : UInt64 :=

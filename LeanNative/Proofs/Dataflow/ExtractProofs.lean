@@ -1,4 +1,4 @@
-import LeanNative.Dataflow.Extract
+import LeanNative.Proofs.Dataflow.SourceEval
 import LeanNative.Semantics.DataflowEval
 import LeanNative.Semantics.ExprDenote
 
@@ -52,11 +52,55 @@ theorem extract_sound {code : Kernel} {df : UInt64 → DataflowPlan} {env : Env}
     obtain ⟨a, ha, b, hb, rfl⟩ := h
     simp [SourceEval, il ha, ir hb, evalPlan, ResultRel]
 
+/-! Core primitive recognition against ExprDenote. The core extractor carries its own
+application spine and canonical-instance matcher so that it never imports `Semantics`; these
+theorems are the only link between the two. -/
+
+theorem spine_eq : ∀ e acc, spine e acc = unfoldApps e acc
+  | .app f a, acc => spine_eq f (a :: acc)
+  | .bvar _, _ | .fvar _, _ | .mvar _, _ | .sort _, _ | .const .., _ | .lam .., _
+  | .forallE .., _ | .letE .., _ | .lit _, _ | .mdata .., _ | .proj .., _ => rfl
+
+def WordBin.kind : WordBin → HBinKind
+  | .u64Add => .u64Add
+  | .u64Sub => .u64Sub
+  | .u64Xor => .u64Xor
+
+theorem canonicalBin_sound {name : Lean.Name} {us : List Lean.Level} {args : List Lean.Expr}
+    {k : WordBin} {x y : Lean.Expr} (h : canonicalBin name us args = some (k, x, y)) :
+    matchCanonicalHBin name us args = some (k.kind, x, y) := by
+  unfold canonicalBin at h
+  split at h <;> cases h <;> rfl
+
+theorem binary_sound {e x y : Lean.Expr} {k : WordBin} (h : binary? e = some (k, x, y)) :
+    sourceBin e = some (k.kind, x, y) := by
+  unfold binary? at h
+  unfold sourceBin
+  rw [← spine_eq]
+  split at h <;> try contradiction
+  rename_i heq
+  rw [heq]
+  exact canonicalBin_sound h
+
+theorem mul_eq : sourceMul = mulArgs? := by
+  funext e
+  unfold sourceMul mulArgs?
+  rw [spine_eq]
+  split <;> split <;> simp_all
+
+theorem mul_bin {e : Lean.Expr} {p : Lean.Expr × Lean.Expr} (h : mulArgs? e = some p) :
+    sourceBin e = none := by
+  unfold mulArgs? at h
+  unfold sourceBin
+  rw [← spine_eq]
+  split at h <;> try contradiction
+  rename_i heq
+  rw [heq]
+  rfl
+
 -- Keep the source interpreter independent of the recognizer. These
 -- equations must be re-established if either primitive decoder changes.
 private theorem index_eq : sourceIndex = isIndex := rfl
-private theorem mul_eq : sourceMul = mulArgs? := rfl
-private theorem bin_eq : sourceBin = binary? := rfl
 private theorem strip_eq : ∀ t, sourceStrip t = stripMeta t := by
     intro t
     induction t using stripMeta.induct with
@@ -64,19 +108,20 @@ private theorem strip_eq : ∀ t, sourceStrip t = stripMeta t := by
     | case2 => rw [sourceStrip, stripMeta] <;> assumption
 private theorem word_eq : sourceWord = isWord := by
   funext e
-  simp [sourceWord, isWord, strip_eq]
+  simp only [sourceWord, isWord, strip_eq]
+  split <;> split <;> simp_all
 
 private theorem evalMul_eq (e : Lean.Expr) :
     evalMul e = if isSquare e then some (fun i => i * i) else none := by
   unfold evalMul isSquare
   rw [mul_eq, index_eq]
-  split <;> rfl
+  split <;> rename_i h <;> simp [h]
 
 private theorem term_sound {e : Lean.Expr} {f : ScalarFn1} {env : Env} {n : UInt64}
     (h : recognizeTerm e = some f) (v : ValRel env n) : evalTerm e env = some f.eval := by
   unfold recognizeTerm at h
   unfold evalTerm
-  rw [index_eq, bin_eq, evalMul_eq]
+  rw [index_eq, evalMul_eq]
   split at h
   · cases h; rw [ite_eq_left ‹_›]; rfl
   rw [ite_eq_right ‹_›]
@@ -87,16 +132,15 @@ private theorem term_sound {e : Lean.Expr} {f : ScalarFn1} {env : Env} {n : UInt
   rename_i x c hb
   split at h <;> try contradiction
   obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
-  simp [evalMul_eq, ‹isSquare x = true›, literal_sound hk v]
+  simp [binary_sound hb, WordBin.kind, evalMul_eq, ‹isSquare x = true›, literal_sound hk v]
   rfl
 
 private theorem step_sound {e t : Lean.Expr} {op : ReduceOp}
     (h : recognizeStep e = some (op, t)) : evalStep e = some (op.eval, t) := by
   unfold recognizeStep at h
   unfold evalStep
-  rw [bin_eq]
   split at h <;> try contradiction
-  all_goals cases h; rfl
+  all_goals rename_i hb; cases h; rw [binary_sound hb]; rfl
 
 private theorem range_sound {xs : Lean.Expr} (h : isRange xs = true) (env : Env) :
     evalRange xs env = (do return List.range (← env (.bvar 0)).toNat) := by
@@ -105,12 +149,12 @@ private theorem range_sound {xs : Lean.Expr} (h : isRange xs = true) (env : Env)
 
 variable {ext : Reducers}
 
-private theorem reducer_sound {e : Lean.Expr} {op : ReduceOp}
+private theorem reducer_sound (hext : ext.Sound) {e : Lean.Expr} {op : ReduceOp}
     (h : reducer ext e = some op) : scalar 8 e = some op.eval := by
   unfold reducer at h
   split at h
   · cases h
-    exact ext.sound _ _ ‹_›
+    exact hext _ _ ‹_›
   have hb : ∀ i, e ≠ .bvar i := by
     intro i he
     subst e
@@ -120,7 +164,10 @@ private theorem reducer_sound {e : Lean.Expr} {op : ReduceOp}
   split at h <;> try contradiction
   all_goals try split at h
   all_goals try contradiction
-  all_goals cases h; simp [*, scalar, bin_eq, mul_eq, ReduceOp.eval]
+  all_goals cases h
+  all_goals first
+    | simp [binary_sound ‹binary? e = _›, scalar, WordBin.kind, ReduceOp.eval]
+    | simp [mul_bin ‹mulArgs? e = _›, scalar, mul_eq, *, ReduceOp.eval]
 
 private theorem map_sound {e : Lean.Expr} {f : ScalarFn1} {env : Env} {n : UInt64}
     (h : recognizeMap e = some f) (v : ValRel env n) :
@@ -128,28 +175,30 @@ private theorem map_sound {e : Lean.Expr} {f : ScalarFn1} {env : Env} {n : UInt6
   have bound : env (.bvar 0) = some n := v _
   unfold recognizeMap at h
   unfold evalMap
+  rw [← spine_eq]
   split at h <;> try contradiction
   split at h <;> try contradiction
   rename_i ok
   have hr := range_sound (Bool.and_eq_true_iff.mp ok).2 env
   simp [*, term_sound h v, words, Function.comp_def]
 
-private theorem producer_sound {e : Lean.Expr} {p : Producer} {env : Env} {n : UInt64}
+private theorem producer_sound (hext : ext.Sound) {e : Lean.Expr} {p : Producer} {env : Env} {n : UInt64}
     (h : recognizeProducer ext e = some p) (v : ValRel env n) :
     evalProducer e env = some (p.values (words n)) := by
   unfold recognizeProducer at h
   unfold evalProducer
+  rw [← spine_eq]
   split at h
   · simp only [bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨l, hl, r, hr, op, ho, rfl⟩ := h
-    simp [*, reducer_sound ho, map_sound hl v, map_sound hr v, Producer.values]
+    simp [*, reducer_sound hext ho, map_sound hl v, map_sound hr v, Producer.values]
   · obtain ⟨f, hf, rfl⟩ := Option.map_eq_some_iff.mp h
     have hm := map_sound hf v
     unfold recognizeMap at hf
     split at hf <;> try contradiction
     simp [*, Producer.values]
 
-private theorem body_sound {b : Body} {k : Kernel} {env : Env} {n : UInt64}
+private theorem body_sound (hext : ext.Sound) {b : Body} {k : Kernel} {env : Env} {n : UInt64}
     (h : recognizeBody ext b = some k) (v : ValRel env n) : evalBody b env = SourceEval k env := by
   have bound : env (.bvar 0) = some n := v _
   induction b generalizing k with
@@ -157,7 +206,7 @@ private theorem body_sound {b : Body} {k : Kernel} {env : Env} {n : UInt64}
   | pipeline xs rhs z =>
     simp only [recognizeBody, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨p, hp, op, ho, seed, hz, rfl⟩ := h
-    simp [evalBody, evalPipeline, producer_sound hp v, reducer_sound ho, SourceEval,
+    simp [evalBody, evalPipeline, producer_sound hext hp v, reducer_sound hext ho, SourceEval,
       bound, literal_sound hz v]
   | map t =>
     obtain ⟨f, hf, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -179,13 +228,14 @@ private theorem body_sound {b : Body} {k : Kernel} {env : Env} {n : UInt64}
     obtain ⟨a, ha, b, hb, rfl⟩ := h
     simp [evalBody, SourceEval, il ha, ir hb]
 
-private theorem list_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
+private theorem list_sound (hext : ext.Sound) {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
     (h : recognizeBody ext (viewList e) = some k) (v : ValRel env n) :
     evalList e env = SourceEval k env := by
   have bound : env (.bvar 0) = some n := v _
-  refine Eq.trans ?_ (body_sound h v)
+  refine Eq.trans ?_ (body_sound hext h v)
   unfold viewList at *
   unfold evalList
+  rw [← spine_eq]
   rw [word_eq]
   split at h <;> try contradiction
   · split at h <;> try contradiction
@@ -202,7 +252,7 @@ private theorem list_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
     split at h <;> try contradiction
     all_goals simp [*, evalBody]
 
-private theorem raw_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
+private theorem raw_sound (hext : ext.Sound) {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
     (h : recognizeBody ext (viewBody e) = some k) (v : ValRel env n) :
     evalRaw env e = SourceEval k env := by
   induction e using viewBody.induct generalizing k with
@@ -215,25 +265,30 @@ private theorem raw_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
   | case3 e h₁ h₂ =>
     rw [viewBody] at h
     rw [evalRaw]
-    exact list_sound h v
+    exact list_sound hext h v
     all_goals assumption
 
-theorem recognize_sound {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
+theorem recognize_sound (hext : ext.Sound) {e : Lean.Expr} {k : Kernel} {env : Env} {n : UInt64}
     (h : recognize? e ext = some k) (v : ValRel env n) : evalRecognizedExpr e env = SourceEval k env :=
   by
     unfold recognize? view at h
     unfold evalRecognizedExpr
     rw [strip_eq]
     split at h <;> try contradiction
-    exact raw_sound h v
+    rename_i heq
+    rw [heq]
+    exact raw_sound hext h v
 
-theorem extractExpr_sound {e : Lean.Expr} {n : UInt64} {env : Env} {df : DataflowPlan}
+/-- Soundness against the `Expr` interpreter `evalRecognizedExpr`. The statement against actual
+Lean denotation is `Source.extract_denote_sound` in `SourceBridge`, and `#dataflow_bridge`
+instantiates it for elaborated definitions. -/
+theorem extractExpr_sound (hext : ext.Sound) {e : Lean.Expr} {n : UInt64} {env : Env} {df : DataflowPlan}
     (h : LeanNative.Dataflow.extract e n ext = some df) (v : ValRel env n) :
     evalRecognizedExpr e env = ResultRel (evalPlan df) := by
   unfold LeanNative.Dataflow.extract at h
   simp only [extractExpr?, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
   obtain ⟨code, hc, df, hd, rfl⟩ := h
-  exact (recognize_sound hc v).trans (extract_sound hd v)
+  exact (recognize_sound hext hc v).trans (extract_sound hd v)
 
 end LeanNative.Dataflow.Extract
 
