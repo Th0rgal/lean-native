@@ -31,6 +31,10 @@ def FactHolds (env : VarEnv) (x : VarId) : WordFact → Prop
       env.lookup? x = some (.word s (s.clamp (~~~va)))
   | .arithNeg s a => ∃ va, env.lookup? a = some (.word s va) ∧
       env.lookup? x = some (.word s (s.clamp (-va)))
+  | .addConst s a c => ∃ va, env.lookup? a = some (.word s va) ∧
+      env.lookup? x = some (.word s (s.clamp (va + c)))
+  | .andMask s a m => ∃ va, env.lookup? a = some (.word s va) ∧
+      env.lookup? x = some (.word s (s.clamp (va &&& m)))
 
 /-- Every fact of the pass environment holds in the runtime environment. -/
 def FactsSound (wenv : WordEnv) (env : VarEnv) : Prop := ∀ p ∈ wenv, FactHolds env p.1 p.2
@@ -78,7 +82,7 @@ theorem lookupConst_sound {wenv : WordEnv} {env : VarEnv} {x : VarId} {s : Scala
     · cases h
   | xorPair => intro h; cases h
   | bitNot => intro h; cases h
-  | arithNeg => intro h; cases h
+  | arithNeg | addConst | andMask => intro h; cases h
 
 theorem lookupAnyConst_sound {wenv : WordEnv} {env : VarEnv} {x : VarId} {s : ScalarTy}
     {c : BitVec 64} (hF : FactsSound wenv env) (h : lookupAnyConst? wenv x = some (s, c)) :
@@ -99,17 +103,19 @@ theorem lookupAnyConst_sound {wenv : WordEnv} {env : VarEnv} {x : VarId} {s : Sc
     exact ⟨bv, hf, rfl⟩
   | xorPair => intro h; cases h
   | bitNot => intro h; cases h
-  | arithNeg => intro h; cases h
+  | arithNeg | addConst | andMask => intro h; cases h
 
 /-! ## What a rewritten step must compute -/
 
 /-- The rewritten step computes `v` in `env`/`h`: a literal denoting `v`, an operation over
-    `env` evaluating to `v`, or (strength reduction) an operation reading `lhs` and a fresh
+    `env` evaluating to `v`, or an operation reading a source and a fresh
     temporary bound to the literal. -/
 def StepSound (env : VarEnv) (h : Heap) : RewrittenStep → Val → Prop
   | .lit l, v => evalLit l = v
   | .op op args, v => ∃ vs, args.mapM env.lookup? = some vs ∧ evalPrimOp op vs h = some v
   | .litThenOp l op a, v => ∃ va, env.lookup? a = some va ∧ evalPrimOp op [va, evalLit l] h = some v
+  | .litThenFactOp s bv op a, v =>
+    ∃ va, env.lookup? a = some va ∧ evalPrimOp op [va, evalLit (.word s bv)] h = some v
 
 theorem mapM2 {env : VarEnv} {a b : VarId} {vs : List Val}
     (h : [a, b].mapM env.lookup? = some vs) :
@@ -147,6 +153,13 @@ theorem step_same {env : VarEnv} {h : Heap} {op : PrimOp} {args : List VarId} {v
     {v : Val} (hA : args.mapM env.lookup? = some vs) (hOp : evalPrimOp op vs h = some v) :
     StepSound env h (.op op args) v := ⟨vs, hA, hOp⟩
 
+private theorem clamp_add_assoc (s : ScalarTy) (x c y : BitVec 64) :
+    s.clamp (s.clamp (x + c) + y) = s.clamp (x + s.clamp (c + y)) := by
+  calc
+    _ = s.clamp ((x + c) + y) := by rw [← clamp_add, clamp_idem, clamp_add]
+    _ = _ := by
+      rw [BitVec.add_assoc, ← clamp_add s x (s.clamp (c + y)), clamp_idem, clamp_add]
+
 theorem add_sound {wenv : WordEnv} {env : VarEnv} {h : Heap} {s : ScalarTy} {a b : VarId}
     {vs : List Val} {v : Val} (hF : FactsSound wenv env) (hN : EnvNorm env)
     (hA : [a, b].mapM env.lookup? = some vs) (hOp : evalPrimOp (.add s) vs h = some v) :
@@ -165,7 +178,16 @@ theorem add_sound {wenv : WordEnv} {env : VarEnv} {h : Heap} {s : ScalarTy} {a b
     · rename_i hz; simp at hz
       refine step_copy ha ?_
       rw [← clamp_add, hz, BitVec.add_zero, clamp_idem, nx]
-    · exact step_same hA (by simp [evalPrimOp])
+    · split
+      · rename_i t src c hf
+        split
+        · rename_i ht
+          obtain rfl := sty_beq ht
+          obtain ⟨u, hu, hx⟩ := lookupFact_sound hF hf
+          have hx' : x = s.clamp (u + c) := by simpa [ha] using hx
+          exact ⟨_, hu, by simp [evalPrimOp, evalLit, hx', ny, clamp_idem, clamp_add_assoc]⟩
+        · exact step_same hA (by simp [evalPrimOp])
+      · exact step_same hA (by simp [evalPrimOp])
   · rw [lookupConst_sound hF ha hca]
     split
     · rename_i hz; simp at hz
@@ -208,7 +230,21 @@ theorem sub_sound {wenv : WordEnv} {env : VarEnv} {h : Heap} {s : ScalarTy} {a b
       · rename_i hz; simp at hz
         refine step_copy ha ?_
         rw [← clamp_sub, hz, BitVec.sub_zero, clamp_idem, nx]
-      · exact step_same hA (by simp [evalPrimOp])
+      · split
+        · rename_i t src c hf
+          split
+          · rename_i ht
+            simp only [Bool.and_eq_true] at ht
+            obtain ⟨ht, hc⟩ := ht
+            obtain rfl := sty_beq ht
+            have hc' : c = y := by simpa [ny] using hc
+            obtain ⟨u, hu, hx⟩ := lookupFact_sound hF hf
+            have hx' : x = s.clamp (u + c) := by simpa [ha] using hx
+            refine step_copy hu ?_
+            rw [hx', ← hc', ← clamp_sub, clamp_idem, clamp_sub, BitVec.add_sub_cancel,
+              lookup_norm hN hu]
+          · exact step_same hA (by simp [evalPrimOp])
+        · exact step_same hA (by simp [evalPrimOp])
     · exact step_same hA (by simp [evalPrimOp])
     · rw [lookupConst_sound hF ha hca, lookupConst_sound hF hb hcb]
       exact step_lit (by rw [clamp_idem, clamp_sub])

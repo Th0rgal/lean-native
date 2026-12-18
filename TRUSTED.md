@@ -38,9 +38,10 @@ host CPU hardware.
   declares the prototypes of 11 `libleanshared` exports that `lean.h` does not declare
   (`lean_byte_array_copy_slice`, `lean_get_stdout`/`stderr`, `lean_io_getenv`, `lean_io_rename`,
   `lean_io_mono_ms_now`/`nanos_now`, `lean_st_ref_ptr_eq`, `lean_string_to_utf8`,
-  `lean_string_validate_utf8`, `lean_string_from_utf8_unchecked`). `BuildExe` also compiles it to
-  bitcode and links it into `lnir.o` with `-mlink-builtin-bitcode`, so `clang` inlines each shim into
-  the native cone as `EmitC` code inlines `lean.h` (no separate `lean_native_rt.o` is linked).
+  `lean_string_validate_utf8`, `lean_string_from_utf8_unchecked`). `BuildExe` resolves a
+  pre-compiled `lean_native_rt.bc` (for `--lto=thin`) or `lean_native_rt.o` (for `--lto=off`) when
+  installed in the runtime search path, falling back to compiling `runtime/lean_native_rt.c` to
+  bitcode and linking it into `lnir.o` with `-mlink-builtin-bitcode`.
 - **Trusted:**
   - Each `lean_native_rt_*` C function forwards its `<lean/lean.h>` primitive unchanged, so
     ownership is the primitive's own (the `b_lean_obj_arg` / `lean_obj_arg` / `lean_obj_res`
@@ -66,7 +67,7 @@ host CPU hardware.
 
 ### Initializer execution for frontend elaboration
 
-`LeanNative/Driver/Main.lean`, 243 lines
+`LeanNative/Driver/Main.lean`, 288 lines
 
 - **Does:** Parses CLI commands (`lint`, `self-test`, `backend-plan`, `fast-check`, `emit-llvm`,
   `build-exe`, `optimize`, `census`) and invokes `unsafe Lean.enableInitializersExecution`
@@ -82,12 +83,14 @@ host CPU hardware.
 ### Nullary constant reads and project FFI calls
 
 `LeanNative/IR/LCNFIngest.lean`, 823 lines\
-`LeanNative/Driver/BuildExe.lean`, 519 lines
+`LeanNative/Driver/BuildExe.lean`, 854 lines
 
 - **Does:** A call to a nullary non-extern constant becomes a call to `__lnir_const_<sym>`, and
   `BuildExe.constReadWrappers` appends `LEAN_EXPORT <cType> __lnir_const_<sym>(void) { return <expr>; }`
   to `stock.c` for each constant a native declaration reads. An `@[extern]` declared outside the
-  toolchain (`Init`/`Std`/`Lean`/`Lake`) is called directly by its C name.
+  toolchain (`Init`/`Std`/`Lean`/`Lake`) is called directly by its C name. `BuildExe.withImportedOlean`
+  also invokes `unsafe Lean.enableInitializersExecution` before `Lean.importModules` when hydrating
+  impure LCNF from pre-elaborated `.olean` artifacts (`--from-olean` / `LEAN_NATIVE_USE_PREBUILT_OLEAN=1`).
 - **Trusted:**
   - `<expr>` is the expression `EmitC.emitLeanFunReference` emits for the constant: the
     `const lean_object*` of a simple ground value, `lean_<ty>_once(&sym, &sym_once, _init_sym)` for a

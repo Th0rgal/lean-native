@@ -2,12 +2,14 @@ import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 
 /-!
-# Pass 4: `bv_decide`-Backed Word Peepholes (`LeanNative.Transform.WordPeephole`)
+# Pass 4: Word Peepholes (`LeanNative.Transform.WordPeephole`)
 
 Deterministic verified default pass #4:
 1. Constant folding on scalar `.word` literals.
 2. Algebraic, bitwise, and strength-reduction identities across `.i1`, `.i8`, `.i16`, `.i32`, `.i64`, `.usize`:
    - `x + 0 → copy x`, `0 + x → copy x`
+   - `(x + c) - c → copy x`, `(x + c1) + c2 → x + clamp (c1 + c2)`
+   - `(x &&& m1) &&& m2 → x &&& clamp (m1 &&& m2)`
    - `x - 0 → copy x`, `x - x → 0`
    - `x * 1 → copy x`, `1 * x → copy x`, `x * 0 → 0`, `0 * x → 0`
    - `x / 1 → copy x`, `x % 1 → 0`
@@ -32,24 +34,20 @@ inductive WordFact where
   | xorPair (ty : ScalarTy) (lhs rhs : VarId)
   | bitNot (ty : ScalarTy) (src : VarId)
   | arithNeg (ty : ScalarTy) (src : VarId)
+  | addConst (ty : ScalarTy) (src : VarId) (c : BitVec 64)
+  | andMask (ty : ScalarTy) (src : VarId) (m : BitVec 64)
   deriving Repr, DecidableEq, Inhabited
 
 abbrev WordEnv := List (VarId × WordFact)
-
-def eraseFact (wenv : WordEnv) (x : VarId) : WordEnv :=
-  wenv.filter fun (id, f) =>
-    id != x &&
-    match f with
-    | .constWord _ _ => true
-    | .xorPair _ a b => a != x && b != x
-    | .bitNot _ s => s != x
-    | .arithNeg _ s => s != x
 
 def factSafeForDst (dst : VarId) : WordFact → Bool
   | .constWord _ _ => true
   | .xorPair _ a b => dst != a && dst != b
   | .bitNot _ s => dst != s
-  | .arithNeg _ s => dst != s
+  | .arithNeg _ s | .addConst _ s _ | .andMask _ s _ => dst != s
+
+def eraseFact (wenv : WordEnv) (x : VarId) : WordEnv :=
+  wenv.filter fun (id, f) => id != x && factSafeForDst x f
 
 def bindFact (wenv : WordEnv) (x : VarId) (f : WordFact) : WordEnv :=
   let w1 := eraseFact wenv x
@@ -84,6 +82,7 @@ def exactPow2Shift? (s : ScalarTy) (c : BitVec 64) : Option Nat :=
 inductive RewrittenStep where
   | lit (l : Lit)
   | op (newOp : PrimOp) (newArgs : List VarId)
+  | litThenFactOp (ty : ScalarTy) (bits : BitVec 64) (newOp : PrimOp) (src : VarId)
   | litThenOp (tmpLit : Lit) (newOp : PrimOp) (argBeforeTmp : VarId)
   deriving Repr, DecidableEq
 
@@ -93,7 +92,12 @@ def rewriteOp (wenv : WordEnv) (op : PrimOp) (args : List VarId) : RewrittenStep
   | .add s, [a, b] =>
     match lookupConst? wenv a s, lookupConst? wenv b s with
     | some ca, some cb => .lit (.word s (s.clamp (ca + cb)))
-    | _, some cb => if cb == 0#64 then .op .copy [a] else .op op args
+    | _, some cb =>
+      if cb == 0#64 then .op .copy [a]
+      else match lookupFact? wenv a with
+        | some (.addConst t x c) =>
+          if s == t then .litThenFactOp s (s.clamp (c + cb)) (.add s) x else .op op args
+        | _ => .op op args
     | some ca, _ => if ca == 0#64 then .op .copy [b] else .op op args
     | none, none => .op op args
   | .sub s, [a, b] =>
@@ -101,7 +105,12 @@ def rewriteOp (wenv : WordEnv) (op : PrimOp) (args : List VarId) : RewrittenStep
     else
       match lookupConst? wenv a s, lookupConst? wenv b s with
       | some ca, some cb => .lit (.word s (s.clamp (ca - cb)))
-      | _, some cb => if cb == 0#64 then .op .copy [a] else .op op args
+      | _, some cb =>
+        if cb == 0#64 then .op .copy [a]
+        else match lookupFact? wenv a with
+          | some (.addConst t x c) =>
+            if s == t && c == cb then .op .copy [x] else .op op args
+          | _ => .op op args
       | _, _ => .op op args
   | .mul s, [a, b] =>
     match lookupConst? wenv a s, lookupConst? wenv b s with
@@ -149,7 +158,10 @@ def rewriteOp (wenv : WordEnv) (op : PrimOp) (args : List VarId) : RewrittenStep
       | _, some cb =>
         if cb == 0#64 then .lit (.word s 0#64)
         else if cb == s.mask64 then .op .copy [a]
-        else .op op args
+        else match lookupFact? wenv a with
+          | some (.andMask t x m) =>
+            if s == t then .litThenFactOp s (s.clamp (m &&& cb)) (.band s) x else .op op args
+          | _ => .op op args
       | some ca, _ =>
         if ca == 0#64 then .lit (.word s 0#64)
         else if ca == s.mask64 then .op .copy [b]
@@ -216,6 +228,31 @@ def rewriteOp (wenv : WordEnv) (op : PrimOp) (args : List VarId) : RewrittenStep
       | none => .op op args
   | _, _ => .op op args
 
+def opFacts (wenv : WordEnv) (dst : VarId) (op : PrimOp) (args : List VarId) : WordEnv :=
+  match op, args with
+  | .copy, [src] =>
+    if dst == src then wenv
+    else
+      match lookupFact? wenv src with
+      | some f => bindFact wenv dst f
+      | none => eraseFact wenv dst
+  | .bxor s, [a, b] => bindFact wenv dst (.xorPair s a b)
+  | .not s, [a] => bindFact wenv dst (.bitNot s a)
+  | .neg s, [a] => bindFact wenv dst (.arithNeg s a)
+  | _, _ => eraseFact wenv dst
+
+def wordOpFacts (wenv : WordEnv) (dst : VarId) (op : PrimOp) (args : List VarId) : WordEnv :=
+  match op, args with
+  | .add s, [a, b] =>
+    match lookupConst? wenv b s with
+    | some c => bindFact wenv dst (.addConst s a c)
+    | none => eraseFact wenv dst
+  | .band s, [a, b] =>
+    match lookupConst? wenv b s with
+    | some m => bindFact wenv dst (.andMask s a m)
+    | none => eraseFact wenv dst
+  | _, _ => opFacts wenv dst op args
+
 mutual
 
 def peepholeAlt (wenv : WordEnv) (nextVar : Nat) : Alt Code → Alt Code × Nat
@@ -240,7 +277,7 @@ def peepholeOpt (wenv : WordEnv) (nextVar : Nat) : Option Code → Option Code �
     let (d', nv') := peepholeCode wenv nextVar d
     (some d', nv')
 
-/-- Traverse `LNIR0.Code` applying word peepholes, allocating fresh temporaries above `nextVar` for strength reduction. -/
+/-- Traverse `LNIR0.Code` applying word peepholes, allocating fresh temporaries above `nextVar` for strength reduction and reassociation. -/
 def peepholeCode (wenv : WordEnv) (nextVar : Nat) : Code → Code × Nat
   | .letLit dst ty lit k =>
     let wenv' :=
@@ -269,20 +306,16 @@ def peepholeCode (wenv : WordEnv) (nextVar : Nat) : Code → Code × Nat
       let tmp := nextVar
       let (k', nv') := peepholeCode (eraseFact wenv dst) (nextVar + 1) k
       (.letLit tmp ty l (.letOp dst ty newOp [lhs, tmp] k'), nv')
+    | .litThenFactOp s bv newOp src =>
+      -- The fact's source can differ from both original operands.
+      let tmp := max nextVar (src + 1)
+      let wenv1 := bindFact wenv tmp (.constWord s (s.clamp bv))
+      let wenv2 := wordOpFacts wenv1 dst newOp [src, tmp]
+      let (k', nv') := peepholeCode wenv2 (tmp + 1) k
+      (.letLit tmp (.scalar s) (.word s (s.clamp bv))
+        (.letOp dst ty newOp [src, tmp] k'), nv')
     | .op newOp newArgs =>
-      let wenv' :=
-        match newOp, newArgs with
-        | .copy, [src] =>
-          if dst == src then wenv
-          else
-            match lookupFact? wenv src with
-            | some f => bindFact wenv dst f
-            | none => eraseFact wenv dst
-        | .bxor s, [a, b] => bindFact wenv dst (.xorPair s a b)
-        | .not s, [a] => bindFact wenv dst (.bitNot s a)
-        | .neg s, [a] => bindFact wenv dst (.arithNeg s a)
-        | _, _ => eraseFact wenv dst
-      let (k', nv') := peepholeCode wenv' nextVar k
+      let (k', nv') := peepholeCode (wordOpFacts wenv dst newOp newArgs) nextVar k
       (.letOp dst ty newOp newArgs k', nv')
   | .alloc dst tag objs scs k =>
     let (k', nv') := peepholeCode (eraseFact wenv dst) nextVar k
