@@ -460,9 +460,22 @@ def gpuReduceLegal (facts : AlgebraicFacts) : DataflowPlan → Bool
   | .fusedMapReduce _ _ _ op => (facts.lookup op).isSome
   | _ => true
 
+/-- The host slot supports CPU tasks and reductions. Vector dispatch belongs
+to the standalone scheduler or the separate GPU choice. -/
+def gpuHostSupported : Schedule → Bool
+  | .gpuGrid _ | .simd _ => false
+  | .parTasks a b => gpuHostSupported a && gpuHostSupported b
+  | .seq | .parChunked _ | .treeReduce _ => true
+
+/-- Preserve CPU work, including siblings of vector proposals. -/
+def gpuHostSchedule : Schedule → Schedule
+  | .gpuGrid _ | .simd _ => .seq
+  | .parTasks a b => .parTasks (gpuHostSchedule a) (gpuHostSchedule b)
+  | s => s
+
 def checkGpuScheduleLegal (p : DataflowPlan) (facts : AlgebraicFacts) (h : HardwareProfile)
     (s : GpuSchedule) : Bool :=
-  checkScheduleLegal p facts s.host &&
+  gpuHostSupported s.host && checkScheduleLegal p facts s.host &&
     match s.gpu, autoVector p with
     | none, _ => true
     | some c, some v => gpuReduceLegal facts p && admitGpu v h c
@@ -497,11 +510,10 @@ def gpuProposable (t : GpuTarget) (h : HardwareProfile) (n : Nat) : Bool :=
   gpuProfitable h n && n ≤ 2 ^ 30 && (!t.blockLocalIndex || n ≤ 1024)
 
 def proposeGpuSchedule (p : DataflowPlan) (h : HardwareProfile) (t : GpuTarget) : GpuSchedule :=
-  match autoVector p with
-  | some v =>
-    if gpuProposable t h v.n then ⟨proposeSchedule p h, some ⟨t, gpuBlock t v.n⟩⟩
-    else ⟨proposeSchedule p h, none⟩
-  | none => ⟨proposeSchedule p h, none⟩
+  let gpu : Option GpuChoice := match autoVector p with
+    | some v => if gpuProposable t h v.n then some ⟨t, gpuBlock t v.n⟩ else none
+    | none => none
+  ⟨gpuHostSchedule (proposeSchedule p h), gpu⟩
 
 def synthesizeGpu (p : DataflowPlan) (h : HardwareProfile) (t : GpuTarget) :=
   gpuChecked p {} h (proposeGpuSchedule p h t)

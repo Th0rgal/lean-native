@@ -915,7 +915,7 @@ private def planFingerprint : Nat → DataflowPlan → String
   | _ + 1, .seqLoopFallback n z _ => s!"seqLoopFallback({n},{z})"
 
 def scheduleCertKey (plan : DataflowPlan) (hw : HardwareProfile) : String :=
-  blake3Str s!"lean-native.g10-schedule.v1|plan={planFingerprint 32 plan}|cores={hw.cpuCores}|gpu={hw.gpuCores}|simd={hw.simdLanes}|ovh={hw.spawnOverheadNs}|cost={hw.elemCostNs}"
+  blake3Str s!"lean-native.g10-schedule.v2|plan={planFingerprint 32 plan}|cores={hw.cpuCores}|gpu={hw.gpuCores}|simd={hw.simdLanes}|ovh={hw.spawnOverheadNs}|cost={hw.elemCostNs}"
 
 def encodeScheduleCertEnvelope (sched : Schedule) : String :=
   (Json.mkObj [

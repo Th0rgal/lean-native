@@ -374,6 +374,18 @@ run_cmd liftTermElabM do
     unless schedCold == .parChunked 8 && !hit0 && schedWarm == .parChunked 8 && hit1 do
       throwError s!"G10 schedule CAS cold/warm mismatch: cold={repr schedCold}/{hit0}, warm={repr schedWarm}/{hit1}"
 
+    -- Before vector proposals, a range map could cache a perfectly legal sequential witness.
+    let mapPlan := DataflowPlan.rangeMap 512 .index
+    let vectorHw : HardwareProfile := {cpuCores := 2, gpuCores := 64, spawnOverheadNs := 0}
+    let oldKey := blake3Str
+      s!"lean-native.g10-schedule.v1|plan=rangeMap(512,{reprStr ScalarFn1.index})|cores=2|gpu=64|simd=1|ovh=0|cost=1"
+    writeFileAtomic (certCachePath unitCas oldKey) (encodeScheduleCertEnvelope .seq)
+    let cold ← resolveCachedSchedule mapPlan vectorHw {} (some unitCas)
+    let warm ← resolveCachedSchedule mapPlan vectorHw {} (some unitCas)
+    logInfo m!"G10 legacy seq, current cold={repr cold}, warm={repr warm}"
+    unless cold == (Schedule.gpuGrid 64, false) && warm == (Schedule.gpuGrid 64, true) do
+      throwError "legacy schedule certificate blocked current vector policy"
+
     -- These certificates are semantically legal, but their shortest jobs miss 30 us.
     let hw2 : HardwareProfile := { cpuCores := 2, spawnOverheadNs := 0, elemCostNs := 1 }
     let shortChunk := DataflowPlan.fusedMapReduce 59999 17 .square .u64Add
