@@ -44,7 +44,7 @@
     "a forged digest mismatch fails benchmarkGate",
     "a stale receipt (base_commit different from the frozen kernel source revision) is rejected"
   ],
-  "fallback": "the existing receipts (base_commit 95f5ca9608d0d9904e58d7c761e6820519228bcc) remain the only accepted evidence until a fresh receipt passes",
+  "fallback": "If a refresh fails, retain the last passing receipt as evidence only for the kernel sources it measured. Require a matching frozen revision, matching kernel sources and a passing benchmarkGate on all three targets before accepting a replacement.",
   "reproduction": {
     "commands": [
       "lake build LeanNative.Proofs.AxiomAudit Wave3Dogfood Wave3DogfoodTests",
