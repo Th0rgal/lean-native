@@ -2,6 +2,7 @@ import LeanNative
 import LeanNative.Driver.BuildExe
 import LeanNative.Proofs.Ingest.IngestCert
 import LeanNative.Proofs.Continuity.SipRoundSlice
+import LeanNative.Tests.IngestCliGateTests
 
 /-!
 # Live Frontend & Hybrid Slice Continuity Regression (`LeanNative.Tests.ContinuitySliceTests`)
@@ -28,6 +29,8 @@ without requiring `unsafe`:
    - `pipeEmitFnOK = true` holds directly on the full `SipMain.lean` ingested module for
      `"l_rotl64Sip"` and `"l_sipRoundV1"`, while dropping `"l_rotl64Sip"` from `decls` into
      `externSigs`-only fallback flips `pipeEmitFnOK` to `false`.
+3. **Fail-closed CLI ingest validation** (`IngestCliGateTests`, imported): the duplicate-binder
+   mutant is rejected and never enters `proved_decls`; bypassing `validateDecl` fails the gate.
 -/
 
 namespace LeanNative.Tests.ContinuitySlice

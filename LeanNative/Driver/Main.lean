@@ -66,6 +66,13 @@ def runWave1Rows (workDir : System.FilePath) : IO Bool := do
       ok := false
   return ok
 
+/-- Built-in rejected mutant: declaration `sym` with its last binder renamed to its first binder's name. -/
+def dupBinderMutant (sym : String) (m : LNIR0.Module) : LNIR0.Module :=
+  { m with decls := m.decls.map fun d =>
+      match d.params with
+      | p :: _ :: _ => if d.name == sym then { d with params := d.params.dropLast ++ [{ d.params.getLast! with name := p.name }] } else d
+      | _ => d }
+
 def runSelfTest : IO UInt32 := do
   -- 1. LNIR0 -> LLVMAst lowering & roundtrip check
   let some llMod := lowerDeclChecked sampleScalarDecl .x86_64
@@ -126,12 +133,25 @@ def runSelfTest : IO UInt32 := do
         !hybRec.fullyProvedClosure
       if !passed then
         IO.eprintln s!"[self-test] FAIL: hyb={runOut.stdout.quote} sentinel={sentinelOut.stdout.quote} rec={hybRec.toJson}"
+      -- Fail-closed ingest validation on the duplicate-binder mutant of `l_callerNat`.
+      unsafe Lean.enableInitializersExecution
+      let (_, mutRec, _) ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off"
+        (mutate := dupBinderMutant "l_callerNat")
+      unsafe Lean.enableInitializersExecution
+      let strictRejected ← try
+        let _ ← classifyAndEmitSource srcFile .hybrid TargetArch.hostDefault "off" true (dupBinderMutant "l_callerNat")
+        pure false
+      catch e => pure ((toString e).startsWith "[lean-native] fail-closed: ingest validation rejected")
+      let mutantOk := strictRejected && mutRec.fallbackDecls.contains "l_callerNat" &&
+        !mutRec.provedDecls.contains "l_callerNat" && !mutRec.compiledDecls.contains "l_callerNat"
+      if !mutantOk then
+        IO.eprintln s!"[self-test] FAIL: duplicate-binder mutant strictRejected={strictRejected} rec={mutRec.toJson}"
       let rowsOk ← runWave1Rows workDir
-      pure (passed && rowsOk)
+      pure (passed && mutantOk && rowsOk)
   finally
     try IO.FS.removeDirAll workDir catch _ => pure ()
   if !ok then return 1
-  IO.println "[lean-native v2] self-test PASSED (LNIR0 -> LLVMAst roundtrip, FastCheck, BackendMode hybrid ELF link, Wave 1 rows R1-R4)"
+  IO.println "[lean-native v2] self-test PASSED (LNIR0 -> LLVMAst roundtrip, FastCheck, BackendMode hybrid ELF link, ingest validation mutant, Wave 1 rows R1-R4)"
   return 0
 
 def printUsage : IO Unit := do
@@ -142,6 +162,7 @@ def printUsage : IO Unit := do
   IO.println "  optimize <file.lean> [--out-dir <dir>] [--runs <N>] [--json]"
   IO.println "  backend-plan [<file.lean>] [--backend=<mode>] [--lto=off|thin] [--module <M>] [--program <R>]"
   IO.println "  emit-llvm [<file.lean>] [-o <out.ll>] [--arch <target>]"
+  IO.println "  ingest-check <file.lean>   (exit 1 if IngestValidate.validateDecl rejects a declaration)"
   IO.println "  census <file.lean> --module <Mod.Name> [--roundtrip]   (run from the built project's root)"
   IO.println "  lint [--fix] [--json]"
   IO.println "  fast-check [--json]"
@@ -175,6 +196,14 @@ def runMain (args : List String) : IO UInt32 := do
       | none, rowName => IO.println (← Census.planRowProgram rowName mode lto).toJson
       | some _, _ => throw <| IO.userError "[lean-native] --program excludes a positional source file"
       return 0
+    | "ingest-check" :: rest =>
+      let some srcPath := positionalInput? rest
+        | IO.eprintln "[lean-native] ingest-check requires a <file.lean> input"; return 1
+      unsafe Lean.enableInitializersExecution
+      let (m, _, rejected) ← withElaboratedFile srcPath `Main (IngestValidate.ingestValidatedModule srcPath "")
+      let arr (xs : List String) := "[" ++ ",".intercalate (xs.map (·.quote)) ++ "]"
+      IO.println s!"\{\"validated\":{arr (m.decls.map (·.name))},\"rejected\":{arr rejected}}"
+      return if rejected.isEmpty then 0 else 1
     | "census" :: rest =>
       let some srcPath := positionalInput? rest
         | IO.eprintln "[lean-native] census requires a <file.lean> input"; return 1
@@ -189,7 +218,7 @@ def runMain (args : List String) : IO UInt32 := do
       let outPath := findFlagVal rest "-o" ""
       let llText ← match positionalInput? rest with
         | some srcPath =>
-          let (mod, _, _) ← classifyAndEmitSource srcPath .hybrid arch "off"
+          let (mod, _, _) ← classifyAndEmitSource srcPath .hybrid arch "off" (strict := true)
           let some txt := LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr? mod arch
             | throw <| IO.userError "[lean-native] emit-llvm failed: no declarations lowered"
           pure txt

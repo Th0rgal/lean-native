@@ -3,6 +3,7 @@ import Lean.Compiler.LCNF.EmitC
 import LeanNative.IR.Types
 import LeanNative.IR.LNIR0
 import LeanNative.IR.LCNFIngest
+import LeanNative.IR.IngestValidate
 import LeanNative.Transform.Pipeline
 import LeanNative.Backend.LLVMLower
 import LeanNative.Driver.BackendMode
@@ -13,7 +14,8 @@ import LeanNative.Driver.BackendMode
 Implements `--backend=lnir|lake-llvm|hybrid` end-to-end compilation:
 1. Elaborates `.lean` sources via `Lean.Elab.runFrontend`.
 2. Ingests local impure LCNF declarations 1-to-1 into `LNIR0`, applies `Transform.optimizeModule`,
-   computes the transitively closed native call-cone fixed point (any native declaration calling a
+   runs `IngestValidate.validateDecl` on every ingested declaration (a rejected declaration is an
+   `ingest_validate_rejected` fallback and fails `--backend=lnir` closed), computes the transitively closed native call-cone fixed point (any native declaration calling a
    `fallback` declaration that is not an extern runtime shim cascades cleanly to `fallback`),
    and lowers supported cones via `LLVMLower.lowerModuleChecked` (verified `LLVMAst` emission only).
 3. In `--backend=hybrid`, strips overridden `LEAN_EXPORT` function definitions in `stock.c` down to
@@ -273,9 +275,21 @@ def classifyFromIngested (filePath : String) (rawMod : LNIR0.Module)
     let recp ← IO.ofExcept (planBackendDispatch .hybrid filePath (nativeSummaries ++ fbSummaries) ltoMode)
     return (closedMod, recp)
 
+/-- Ingest the elaborated module and run `IngestValidate.validateDecl` on every declaration. A
+    rejected declaration leaves the module as an `ingest_validate_rejected` fallback, so it is never
+    proved or compiled; under `--backend=lnir` (or `strict`) it throws. `mutate` corrupts the ingest
+    output before validation (negative tests only). -/
+def ingestValidatedForMode (filePath : String) (mode : BackendMode) (strict : Bool := false)
+    (mutate : LNIR0.Module → LNIR0.Module := id) : CoreM (LNIR0.Module × List (String × String)) := do
+  let (rawMod, fallbacks, rejected) ← IngestValidate.ingestValidatedModule filePath "" mutate
+  if (strict || mode == .lnir) && !rejected.isEmpty then
+    throwError s!"[lean-native] fail-closed: ingest validation rejected {rejected}"
+  return (rawMod, fallbacks)
+
 /-- Inspect and classify a `.lean` source file under `mode`, returning `(closedModule, receipt, emittedC)`. -/
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
-    (ltoMode : String := "off") : IO (LNIR0.Module × BackendReceipt × String) := do
+    (ltoMode : String := "off") (strict : Bool := false) (mutate : LNIR0.Module → LNIR0.Module := id) :
+    IO (LNIR0.Module × BackendReceipt × String) := do
   withElaboratedFile filePath `Main do
     if mode == .lnir then
       let env ← Lean.getEnv
@@ -283,7 +297,7 @@ def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : Targe
         Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
     -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
     let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
-    let (rawMod, initFallbacks) ← ingestLocalImpureModule filePath ""
+    let (rawMod, initFallbacks) ← ingestValidatedForMode filePath mode strict mutate
     let (closedMod, recp) ← classifyFromIngested filePath rawMod initFallbacks mode arch ltoMode
     return (closedMod, recp, cOut)
 
