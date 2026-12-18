@@ -26,11 +26,27 @@ def positionalInput? (args : List String) : Option String :=
     | [] => none
     | "-o" :: _ :: rest | "--backend" :: _ :: rest | "--backend-receipt" :: _ :: rest
     | "--arch" :: _ :: rest | "--lto" :: _ :: rest | "--opt" :: _ :: rest | "--program" :: _ :: rest
-    | "--module" :: _ :: rest | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest =>
+    | "--module" :: _ :: rest | "--out-dir" :: _ :: rest | "--runs" :: _ :: rest
+    | "--from-olean" :: _ :: rest | "--receipt-out" :: _ :: rest =>
       go rest
     | tok :: rest =>
       if tok.startsWith "-" then go rest else some tok
   go args
+
+def parseFromOleanArg? (args : List String) : Option Lean.Name :=
+  let raw := findFlagVal args "--from-olean" ""
+  if raw.trimAscii.isEmpty then none
+  else
+    let m := parseDottedModuleName raw
+    if m == .anonymous then none else some m
+
+def computeTargetDigest (srcPath : String) (fromOlean? : Option Lean.Name) : IO String := do
+  if !srcPath.isEmpty && (← (System.FilePath.mk srcPath).pathExists) then
+    return ArtifactCache.blake3Hex (← IO.FS.readBinFile (System.FilePath.mk srcPath))
+  if let some modName := fromOlean? then
+    if let some oleanPath ← findFreshOlean? modName none then
+      return ArtifactCache.blake3Hex (← IO.FS.readBinFile oleanPath)
+  return ArtifactCache.blake3Str (srcPath ++ "|" ++ toString (fromOlean?.getD .anonymous))
 
 def sampleScalarDecl : LNIR0.Decl := {
   name := "lnir0_abs_diff_u64"
@@ -138,11 +154,11 @@ def printUsage : IO Unit := do
   IO.println s!"lean-native v{LeanNative.version} — Formally Verified Lean 4 Compiler (LNIR0 / OmniEval / LLVMAst)"
   IO.println "Usage: lean-native <command> [options]"
   IO.println "Commands:"
-  IO.println "  build-exe <file.lean> -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>] [--lto=off|thin]"
+  IO.println "  build-exe [<file.lean>] [--from-olean <M>] -o <bin> [--backend=lnir|lake-llvm|hybrid] [--backend-receipt <json>] [--receipt-out <json>] [--lto=off|thin]"
   IO.println "  optimize <file.lean> [--out-dir <dir>] [--runs <N>] [--json]"
-  IO.println "  backend-plan [<file.lean>] [--backend=<mode>] [--lto=off|thin] [--module <M>] [--program <R>]"
-  IO.println "  emit-llvm [<file.lean>] [-o <out.ll>] [--arch <target>]"
-  IO.println "  census <file.lean> --module <Mod.Name> [--roundtrip]   (run from the built project's root)"
+  IO.println "  backend-plan [<file.lean>] [--from-olean <M>] [--backend=<mode>] [--lto=off|thin] [--module <M>] [--program <R>]"
+  IO.println "  emit-llvm [<file.lean>] [--from-olean <M>] [-o <out.ll>] [--arch <target>]"
+  IO.println "  census [<file.lean>] [--from-olean <M>] --module <Mod.Name> [--roundtrip]"
   IO.println "  lint [--fix] [--json]"
   IO.println "  fast-check [--json]"
   IO.println "  self-test"
@@ -167,48 +183,77 @@ def runMain (args : List String) : IO UInt32 := do
       let mode ← IO.ofExcept (parseBackendModeArgs rest .lnir)
       let lto := findFlagVal rest "--lto" "off"
       let modStr := findFlagVal rest "--module" "Main"
-      match positionalInput? rest, findFlagVal rest "--program" "" with
-      | some srcPath, "" => IO.println (← Census.planSourceFile srcPath modStr mode lto).toJson
-      | none, "" =>
+      let fromOlean? := parseFromOleanArg? rest
+      match positionalInput? rest, findFlagVal rest "--program" "", fromOlean? with
+      | some srcPath, "", _ =>
+        IO.println (← Census.planSourceFile srcPath modStr mode lto fromOlean?).toJson
+      | none, "", some oleanMod =>
+        IO.println (← Census.planSourceFile "" oleanMod.toString mode lto (some oleanMod)).toJson
+      | none, "", none =>
         let summary : BackendDeclSummary := { name := sampleScalarDecl.name, proved := true, compiledNative := true }
         IO.println (← IO.ofExcept (planBackendDispatch mode "LNIR0.Sample" [summary] lto)).toJson
-      | none, rowName => IO.println (← Census.planRowProgram rowName mode lto).toJson
-      | some _, _ => throw <| IO.userError "[lean-native] --program excludes a positional source file"
+      | none, rowName, _ => IO.println (← Census.planRowProgram rowName mode lto).toJson
+      | some _, _, _ => throw <| IO.userError "[lean-native] --program excludes a positional source file"
       return 0
     | "census" :: rest =>
-      let some srcPath := positionalInput? rest
-        | IO.eprintln "[lean-native] census requires a <file.lean> input"; return 1
+      let fromOlean? := parseFromOleanArg? rest
+      let srcPath := (positionalInput? rest).getD ""
+      if srcPath.isEmpty && fromOlean?.isNone then
+        IO.eprintln "[lean-native] census requires a <file.lean> input or --from-olean <Mod>"
+        return 1
       let modStr := findFlagVal rest "--module" "Main"
-      let modName := Census.parseModuleName modStr
+      let modName := fromOlean?.getD (Census.parseModuleName modStr)
       let roundtrip := rest.contains "--roundtrip"
-      IO.println (← LeanNative.Driver.Census.runCensus srcPath modName roundtrip).compress
+      IO.println (← LeanNative.Driver.Census.runCensus srcPath modName roundtrip fromOlean?.isSome).compress
       return 0
     | "emit-llvm" :: rest =>
       let archStr := findFlagVal rest "--arch" ""
       let arch := (TargetArch.parse? archStr).getD TargetArch.hostDefault
       let outPath := findFlagVal rest "-o" ""
-      let llText ← match positionalInput? rest with
-        | some srcPath =>
-          let (mod, _, _) ← classifyAndEmitSource srcPath .hybrid arch "off"
-          let some txt := LeanNative.Backend.ExtAttrs.emitModuleLLVMExtAttr? mod arch
+      let fromOlean? := parseFromOleanArg? rest
+      let llText ← match positionalInput? rest, fromOlean? with
+        | some srcPath, _ =>
+          let (mod, _, _) ← classifyAndEmitSource srcPath .hybrid arch "off" fromOlean?
+          let some (txt, _) ← ArtifactCache.emitCachedModuleLLVMExtAttr? mod arch "off"
             | throw <| IO.userError "[lean-native] emit-llvm failed: no declarations lowered"
           pure txt
-        | none =>
+        | none, some oleanMod =>
+          let (mod, _, _) ← classifyAndEmitSource "" .hybrid arch "off" (some oleanMod)
+          let some (txt, _) ← ArtifactCache.emitCachedModuleLLVMExtAttr? mod arch "off"
+            | throw <| IO.userError "[lean-native] emit-llvm failed: no declarations lowered"
+          pure txt
+        | none, none =>
           let some txt := emitDeclLLVM? sampleScalarDecl arch
             | throw <| IO.userError "[lean-native] sample emitDeclLLVM? failed"
           pure txt
       if outPath.isEmpty then IO.println llText else IO.FS.writeFile outPath llText
       return 0
     | "build-exe" :: rest =>
-      let some srcPath := positionalInput? rest
-        | IO.eprintln "[lean-native] build-exe requires a <file.lean> input"; return 1
+      let fromOlean? := parseFromOleanArg? rest
+      let srcPath := (positionalInput? rest).getD ""
+      if srcPath.isEmpty && fromOlean?.isNone then
+        IO.eprintln "[lean-native] build-exe requires a <file.lean> input or --from-olean <Mod>"
+        return 1
       let mode ← IO.ofExcept (parseBackendModeArgs rest .lnir)
       let outBin := findFlagVal rest "-o" "a.out"
       let optFlag := findFlagVal rest "--opt" "-O3"
       let ltoMode := findFlagVal rest "--lto" "off"
       let recPath := findFlagVal rest "--backend-receipt" ""
+      let stage4Out := findFlagVal rest "--receipt-out" ""
+      let arch := TargetArch.hostDefault
       let start ← IO.monoMsNow
-      let (_, _, recp) ← buildExecutable srcPath outBin mode TargetArch.hostDefault optFlag ltoMode
+      let (nativeMod, recp, stockC) ← classifyAndEmitSource srcPath mode arch ltoMode fromOlean?
+      let (preLL?, cacheStats) ←
+        if nativeMod.decls.isEmpty then
+          pure (none, ({} : ArtifactCache.DeclCacheStats))
+        else
+          match ← ArtifactCache.emitCachedModuleLLVMExtAttr? nativeMod arch ltoMode with
+          | some (txt, st) => pure (some txt, st)
+          | none => throw <| IO.userError "[lean-native] verified LLVMLower failed on closed native cone"
+      let _ ← buildExecutableFromClassified nativeMod recp stockC outBin arch optFlag ltoMode preLL?
+      let targetDigest ← computeTargetDigest srcPath fromOlean?
+      let policyDigest := ArtifactCache.computePolicyBlake3 mode arch ltoMode optFlag
+      let _ ← ArtifactCache.emitStage4Receipt targetDigest policyDigest recp cacheStats stage4Out
       if !recPath.isEmpty then
         IO.FS.writeFile recPath (recp.toJson ++ "\n")
       IO.println recp.toJson
