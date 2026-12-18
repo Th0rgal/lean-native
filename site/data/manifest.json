@@ -53,7 +53,7 @@
     {
       "kind": "observatory",
       "path": "observatory/evidence/verification_observatory.json",
-      "sha256": "04cb7725005ded4638045217e301d3464f9a911862ace7acaa157e9d5a3804c5"
+      "sha256": "4eb6662638a1057291c8f11a078722df13c588e9c3cf46688089e60871ced28b"
     },
     {
       "kind": "registry",
@@ -118,7 +118,7 @@
     {
       "kind": "registry",
       "path": "registry/coverage/COV-G10-SCHEDULE.json",
-      "sha256": "8bfd2d308a56a27627ddeaf2d54b627f174efb8bce244f77c73842d70106d5d9"
+      "sha256": "99bcba18b30a4cd7d2b67f71988d32f9695d538d017493ab539d772252202c88"
     },
     {
       "kind": "registry",
@@ -138,7 +138,7 @@
     {
       "kind": "registry",
       "path": "registry/optimizations/OPT-DATAFLOW-PAR-REDUCE.json",
-      "sha256": "2ec363121d6c24dbfdfe058add4c1f973db9f00f635d2c5325ced40c3cf39cf3"
+      "sha256": "379e8190a59493f50fea2619acce7080c09d03851360ba5eeb74dfdb07c45199"
     },
     {
       "kind": "registry",
@@ -183,7 +183,7 @@
     {
       "kind": "registry",
       "path": "registry/tasks/TASK-G10-002.json",
-      "sha256": "39d56adf0463d92e28e06540cb9af8b1175896697086a6da3e496fdfe075af01"
+      "sha256": "7809a284d546379030a12532d629b8eaeaba8f02f48feb094e2b9e6830265747"
     },
     {
       "kind": "registry",
@@ -294,9 +294,9 @@
     "benchmark_git_head": "15c3f5c5776bd371ad75efde5f1b5142aeaa504d",
     "benchmark_harness_sha256": "6a3e05c1df7f8ba442bcff0760678ee35ac5f6cb2d20f563d3402c22bc479c4b",
     "benchmark_workloads_file": "benchmarks/lab/workloads.json",
-    "continuity_tree_sha256": "8eace54ea3cf6ebca467579213740f848fc81a96e6ed31e199658460fc133f2b",
-    "measured_revision": "09194ed956f87e263a3dd04c3648b31dbf8c4966",
-    "observatory_git_revision": "09194ed956f87e263a3dd04c3648b31dbf8c4966",
+    "continuity_tree_sha256": "4be4231be3a3fa557d0fc6b556a30a95b175e23300f299e9fe7030fd9120d93c",
+    "measured_revision": "cbaae6402ed0ec349ed9fe38f085c47e659d792a",
+    "observatory_git_revision": "cbaae6402ed0ec349ed9fe38f085c47e659d792a",
     "observatory_schema_version": "lean-native.verification_coverage.v1"
   },
   "schema": "lean-native.site_bundle.v1",
