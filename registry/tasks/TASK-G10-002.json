@@ -26,6 +26,8 @@
   },
   "allowed_paths": [
     "LeanNative/Dataflow/Schedule*.lean",
+    "LeanNative/Driver/ArtifactCache.lean",
+    "LeanNative/Tests/ArtifactCacheAndFastpathTests.lean",
     "LeanNative/Proofs/Dataflow/ScheduleProofs.lean",
     "LeanNative/Tests/DataflowSchedule*",
     "LeanNative/Proofs/Dataflow/ScheduleSoundness.lean",
