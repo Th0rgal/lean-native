@@ -27,13 +27,20 @@ live `SipRound.lean` ingest:
 7. one input per command: with a `--from-olean` module whose `.olean` and source diverge, census and
    plan lower the module that was validated (the fresh `.olean`, or the source when the `.olean` is
    stale), a mutant on the other copy's declaration changes nothing, and a corrupted `.olean` falls
-   back to the source before validation;
+   back to the source before validation; through the shared `withIngestInput` choice (used by
+   `classifyAndEmitSource`, `ingestValidateInput` and `withValidatedIngest`), a fresh `.olean` that
+   fails before validation starts falls back to the source, while an exception after validation
+   starts propagates and the source is never tried;
 8. `optimize` (`optimizeValidated` = `Optimize.runOptimizeWith` + validated ingest): a rejection
    leaves none of the pre-existing receipt and certificate artifacts and never benchmarks; the
-   unmutated run completes and writes a fresh `receipts.json`;
-9. production `unreach` (`⊥`, e.g. `Fin.elim0` after `_redArg`) validates and passes the strict
-   `build-exe` route; synthetic impure `reset` / `reuse` declarations (Lean 4.36 expands them before
-   `saveImpure` unless `compiler.reuse` changes, but `LCNFIngest` lowers them) validate, including
+   unmutated run completes and writes a fresh `receipts.json`; cleanup removes only the current
+   stem's `optimizeArtifactPaths`, so other stems' artifacts, unrelated files and an existing
+   `outDir/.bench_bins` survive, and `bench` runs in a private directory that is removed afterwards;
+9. production `unreach` (`⊥`, e.g. `Fin.elim0` after `_redArg`): the elaborated `fin0._redArg` LCNF
+   body is exactly `unreach` and its ingest is exactly a unit binding followed by `unreachable`; it
+   validates and passes the strict `build-exe` route; synthetic impure `reset` / `reuse` declarations
+   (Lean 4.36 expands them before `saveImpure` unless `compiler.reuse` changes, but `LCNFIngest`
+   lowers them) validate, including
    reuse with scalar padding, a reset inside a `cases` branch next to `unreach`, and reuse of a
    non-reset slot; a wrong reuse slot, reuse replaced by alloc, `unreachable` replaced by a return and
    a reuse of an out-of-scope reset slot are rejected.
@@ -183,6 +190,21 @@ run_cmd do
       let freshRejAlpha := rejects (← census (dupBinderMutant "l_alpha")) "l_alpha" &&
         rejects (← plan (dupBinderMutant "l_alpha")) "l_alpha"
       let freshIgnoresBeta := (proved (← census (dupBinderMutant "l_beta"))).contains "l_alpha"
+      -- Shared input choice: failure before validation falls back, failure after it propagates.
+      let sourceTried ← IO.mkRef false
+      let onSource (_ : String) : IO String := do sourceTried.set true; pure "source"
+      let preFallback ← withIngestInput src (some modName)
+        (fun _ _ _ => throw <| IO.userError "import failed before validation") onSource
+      let preSourceTried ← sourceTried.get
+      sourceTried.set false
+      let postOutcome ← try
+          withIngestInput src (some modName)
+            (fun started _ _ => do started.set true; throw <| IO.userError "failed after validation started")
+            onSource
+        catch e => pure s!"threw: {e}"
+      let postSourceTried ← sourceTried.get
+      let helperOk := preFallback == "source" && preSourceTried &&
+        postOutcome == "threw: failed after validation started" && !postSourceTried
       -- (b) stale `.olean` (alpha) older than the rewritten source (beta): the source is the input.
       IO.sleep 50
       IO.FS.writeFile src betaSrc
@@ -197,14 +219,16 @@ run_cmd do
       let corruptCensus := proved (← census id)
       let corruptRejBeta := rejects (← census (dupBinderMutant "l_beta")) "l_beta"
       return (freshCensus, freshPlan, freshRejAlpha, freshIgnoresBeta, staleCensus, stalePlan,
-        staleRejBeta, staleIgnoresAlpha, corruptCensus, corruptRejBeta)
+        staleRejBeta, staleIgnoresAlpha, corruptCensus, corruptRejBeta, helperOk)
     finally
       try IO.FS.removeFile olean catch _ => pure ()
       try IO.FS.removeDirAll dir catch _ => pure ()
       try IO.FS.removeDir oleanDir catch _ => pure ()
     : IO _)
   let (freshCensus, freshPlan, freshRejAlpha, freshIgnoresBeta, staleCensus, stalePlan, staleRejBeta,
-    staleIgnoresAlpha, corruptCensus, corruptRejBeta) := r
+    staleIgnoresAlpha, corruptCensus, corruptRejBeta, helperOk) := r
+  unless helperOk do
+    throwError "withIngestInput: a pre-validation failure must fall back to the source and a post-validation failure must propagate without trying the source"
   let only (xs : List String) (yes no : String) : Bool := xs.contains yes && !xs.any (·.startsWith no)
   unless only freshCensus "l_alpha" "l_beta" && only freshPlan "l_alpha" "l_beta" && freshRejAlpha && freshIgnoresBeta do
     throwError s!"fresh divergent .olean: census={freshCensus} plan={freshPlan} rejAlpha={freshRejAlpha} ignoresBeta={freshIgnoresBeta}"
@@ -214,20 +238,46 @@ run_cmd do
     throwError s!"corrupted .olean: census={corruptCensus} rejBeta={corruptRejBeta}"
 
 -- 8. `optimize`: stale artifacts are cleared before the validated ingest, a rejection never benchmarks
---    and leaves no artifact; the unmutated run completes and writes a fresh receipt.
+--    and leaves no artifact; the unmutated run completes and writes a fresh receipt. Cleanup is scoped
+--    to the current stem's manifest and the benchmark never touches `outDir/.bench_bins`.
 run_cmd do
   let r ← (do
     let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
     let outDir := System.FilePath.mk s!"{tmpBase}/lean-native-opt-gate-{← IO.monoNanosNow}"
     let stem := Optimize.optimizeSourceStem sipRoundPath
+    let rawSipModule := LeanNative.Proofs.Continuity.sipRoundRawModule
     let benchRan ← IO.mkRef false
-    let fakeBench : LNIR0.Module → List (String × String) → String → Nat → IO Optimize.BenchOutcome :=
-      fun _ _ _ _ => do benchRan.set true; pure ([], 0, [])
+    let benchDirs ← IO.mkRef ([] : List System.FilePath)
+    -- Same `.bench_bins` create/remove as `realOptimizeBench`, on the directory it is handed.
+    let fakeBench : System.FilePath → LNIR0.Module → List (String × String) → String → Nat →
+        IO Optimize.BenchOutcome :=
+      fun dir _ _ _ _ => do
+        benchRan.set true
+        benchDirs.modify (· ++ [dir])
+        IO.FS.createDirAll (dir / ".bench_bins")
+        IO.FS.writeFile (dir / ".bench_bins" / "ref_bin") "bin"
+        IO.FS.removeDirAll (dir / ".bench_bins")
+        pure ([], 0, [])
+    let unrelated : List System.FilePath :=
+      [outDir / ".bench_bins" / "user.bin", outDir / "notes.txt", outDir / "certs" / "keep.txt",
+       outDir / "OtherOptimized.lean", outDir / "certs" / "Certs" / "OtherCert.lean"]
+    let plantUnrelated : IO Unit := do
+      for p in unrelated do
+        if let some d := p.parent then IO.FS.createDirAll d
+        IO.FS.writeFile p "unrelated\n"
+    let unrelatedMissing : IO (List String) := do
+      let mut missing : List String := []
+      for p in unrelated do
+        unless (← p.pathExists) && (← IO.FS.readFile p) == "unrelated\n" do missing := missing ++ [p.toString]
+      return missing
     let plant : IO Unit := do
       for p in Optimize.optimizeArtifactPaths outDir stem do
         if let some d := p.parent then IO.FS.createDirAll d
         IO.FS.writeFile p "stale artifact from a previous run\n"
     try
+      unless !(Optimize.optimizeArtifactPaths outDir stem).any (unrelated.contains ·) do
+        throw <| IO.userError "unrelated fixture overlaps the optimize manifest"
+      plantUnrelated
       plant
       let rejected ← try
         discard <| optimizeValidated sipRoundPath outDir 11 (dupBinderMutant "l_sipRoundV1") fakeBench
@@ -241,15 +291,28 @@ run_cmd do
       let recp ← optimizeValidated sipRoundPath outDir 11 id fakeBench
       let receipt ← IO.FS.readFile (outDir / "certs" / "receipts.json")
       let staleSurvived ← (outDir / s!"{stem}Optimized.lean").pathExists
-      return (rejected, leftovers, rejBenchRan, recp.sourceFile, receipt, staleSurvived)
+      let missing ← unrelatedMissing
+      -- The SipRound gate does not benchmark, so drive the bench wrapper `optimizeValidated` uses directly.
+      discard <| withPrivateBenchDir fakeBench rawSipModule [] "" 11
+      let missingAfterBench ← unrelatedMissing
+      let dirs ← benchDirs.get
+      let mut privateBench := dirs.length == 1 && missingAfterBench.isEmpty
+      for d in dirs do
+        privateBench := privateBench && d != outDir && !(← d.pathExists)
+      return (rejected, leftovers, rejBenchRan, recp.sourceFile, receipt, staleSurvived, missing,
+        privateBench)
     finally
       try IO.FS.removeDirAll outDir catch _ => pure ()
     : IO _)
-  let (rejected, leftovers, rejBenchRan, srcFile, receipt, staleSurvived) := r
+  let (rejected, leftovers, rejBenchRan, srcFile, receipt, staleSurvived, missing, privateBench) := r
+  unless missing.isEmpty do
+    throwError s!"optimize cleanup removed or changed files outside the current stem manifest: {missing}"
   unless rejected && leftovers.isEmpty && !rejBenchRan do
     throwError s!"optimize corrupted: rejected={rejected} leftovers={leftovers} benchRan={rejBenchRan}"
   unless srcFile == sipRoundPath && !(receipt.startsWith "stale") && !staleSurvived do
     throwError s!"optimize positive: source={srcFile} receipt={receipt.take 80} staleOptimized={staleSurvived}"
+  unless privateBench do
+    throwError "optimize bench must run once in a fresh private directory (never outDir) that is removed afterwards, leaving outDir/.bench_bins intact"
 
 -- 9. `unreach` and `reset` / `reuse`
 run_cmd do
@@ -264,11 +327,24 @@ run_cmd do
         "def main : IO Unit := IO.println \"ok\"\n")
       let (names, rejected) ← ingestValidateInput src none `Main
       let (_, recp, _) ← classifyAndEmitSource src .hybrid .x86_64 "off" (strict := true)
-      return (names, rejected, recp.provedDecls)
+      -- The fixture really exercises `unreach`: the LCNF body is `unreach` and the ingest is
+      -- `unreachable` after the unit binding of the erased `Fin 0` argument.
+      let exercised ← withElaboratedFile src `Main do
+        let (m, _, _) ← IngestValidate.ingestValidatedModule src ""
+        let (srcs, _) ← IngestValidate.localImpureSources ""
+        let srcUnreach := srcs.any fun d =>
+          d.name == `fin0._redArg && match d.value with | .code (.unreach _) => true | _ => false
+        let lnUnreach := match m.findDecl? "l_fin0___redArg" with
+          | some d => match d.body with | .letLit _ .unit .unit .unreachable => true | _ => false
+          | none => false
+        return srcUnreach && lnUnreach
+      return (names, rejected, recp.provedDecls, exercised)
     finally
       try IO.FS.removeDirAll dir catch _ => pure ()
     : IO _)
-  let (names, rejected, proved) := r
+  let (names, rejected, proved, exercised) := r
+  unless exercised do
+    throwError "unreach: fin0._redArg is not `unreach` in LCNF and `unreachable` after ingest; the fixture does not exercise unreach"
   unless rejected.isEmpty && names.contains "l_fin0___redArg" && proved.contains "l_fin0___redArg" do
     throwError s!"unreach: validated={names} rejected={rejected} proved={proved}"
 

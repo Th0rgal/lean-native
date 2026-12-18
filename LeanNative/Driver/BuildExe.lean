@@ -545,13 +545,14 @@ private def autoPrebuiltOleanEnabled : IO Bool := do
     still propagate fail-closed), returning `(rawMod, initFallbacks, directImportNames, cOut)`. The
     ingest output passes `ingestValidatedForMode` exactly as on the source route. -/
 private def ingestFromOleanRaw (label : String) (modName : Lean.Name) (mode : BackendMode)
-    (strict : Bool) (mutate : LNIR0.Module → LNIR0.Module) :
+    (strict : Bool) (mutate : LNIR0.Module → LNIR0.Module) (validationStarted : IO.Ref Bool) :
     IO (LNIR0.Module × List (String × String) × List Lean.Name × String) := do
   let emitStockC := mode != .lnir
   withImportedOlean modName fun pkgPfx pkg? directImports => do
     let env ← Lean.getEnv
     let rawC ← if emitStockC then Lean.Compiler.LCNF.emitC modName else pure ""
     let fixedC := if emitStockC then rewriteSelfInitInEmitC env modName pkg? directImports rawC else ""
+    validationStarted.set true
     let (rawMod, initFallbacks) ← ingestValidatedForMode label mode strict mutate pkgPfx
     return (rawMod, initFallbacks, (directImports.map (·.module)).toList, fixedC)
 
@@ -574,68 +575,70 @@ def resolveIngestInput (filePath : String) (fromOlean? : Option Lean.Name) :
     else (System.FilePath.mk effectiveSrcPath).pathExists
   return (candMod?, effectiveSrcPath, srcExists)
 
+/-- The one `.olean`-or-source input choice shared by `classifyAndEmitSource`, `ingestValidateInput`
+    and `Main.withValidatedIngest`. A fresh `.olean` candidate runs
+    `onOlean validationStarted label module`, which sets `validationStarted` immediately before
+    ingest validation. The source route (`onSource effectiveSrcPath`) is taken after a fresh `.olean`
+    only when `onOlean` failed before validation started and the source exists; any exception once
+    validation has started propagates, so a validated input is never silently replaced by another. -/
+def withIngestInput {α : Type} (filePath : String) (fromOlean? : Option Lean.Name)
+    (onOlean : IO.Ref Bool → String → Lean.Name → IO α) (onSource : String → IO α) : IO α := do
+  let (candMod?, effectiveSrcPath, srcExists) ← resolveIngestInput filePath fromOlean?
+  if let some targetMod := candMod? then
+    if (← findFreshOlean? targetMod (if srcExists then some effectiveSrcPath else none)).isSome then
+      let label := if !effectiveSrcPath.isEmpty then effectiveSrcPath else targetMod.toString
+      let validationStarted ← IO.mkRef false
+      try
+        return ← onOlean validationStarted label targetMod
+      catch e =>
+        if !srcExists || (← validationStarted.get) then throw e
+    else if !srcExists then
+      throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effectiveSrcPath}' is absent)"
+  onSource effectiveSrcPath
+
 /-- Inspect and classify a `.lean` source file or pre-elaborated `--from-olean <Mod>` module under `mode`,
-    falling back cleanly to `withElaboratedFile` when a candidate `.olean` is absent, stale, or unreadable.
-    Both routes run `ingestValidatedForMode`; `strict` makes every rejection throw (the CLI default). -/
+    falling back to `withElaboratedFile` when a candidate `.olean` is absent, stale, or fails before
+    validation starts (`withIngestInput`). Both routes run `ingestValidatedForMode`; `strict` makes
+    every rejection throw (the CLI default). -/
 def classifyAndEmitSource (filePath : String) (mode : BackendMode) (arch : TargetArch := .x86_64)
     (ltoMode : String := "off") (fromOlean? : Option Lean.Name := none) (strict : Bool := false)
     (mutate : LNIR0.Module → LNIR0.Module := id) :
-    IO (LNIR0.Module × BackendReceipt × String) := do
-  let (candMod?, effectiveSrcPath, srcExists) ← resolveIngestInput filePath fromOlean?
-  let mut oleanIngested? : Option (LNIR0.Module × List (String × String) × List Lean.Name × String) := none
-  if let some targetMod := candMod? then
-    let freshOlean? ← findFreshOlean? targetMod (if srcExists then some effectiveSrcPath else none)
-    if freshOlean?.isSome then
-      let label := if !effectiveSrcPath.isEmpty then effectiveSrcPath else targetMod.toString
-      try
-        oleanIngested? := some (← ingestFromOleanRaw label targetMod mode strict mutate)
-      catch e =>
-        -- An ingest validation rejection is final: never retry it on the source route.
-        if !srcExists || (toString e).startsWith "[lean-native] fail-closed: ingest validation rejected" then
-          throw e
-    else if !srcExists then
-      throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effectiveSrcPath}' is absent)"
-  match oleanIngested? with
-  | some (rawMod, initFallbacks, directImportMods, cOut) =>
-    let label := if !effectiveSrcPath.isEmpty then effectiveSrcPath else rawMod.moduleName
-    if mode == .lnir && directImportMods.any (· != `Init) then
-      throw <| IO.userError "[lean-native] --backend=lnir standalone driver supports only Init imports"
-    let (closedMod, recp) ← classifyFromIngested label rawMod initFallbacks mode arch ltoMode
-    return (closedMod, recp, cOut)
-  | none =>
-    withElaboratedFile effectiveSrcPath `Main do
-      if mode == .lnir then
-        let env ← Lean.getEnv
-        if env.header.imports.any (fun imp => imp.module != `Init) then
-          Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
-      -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
-      let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
-      let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
-      let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
-      return (closedMod, recp, cOut)
+    IO (LNIR0.Module × BackendReceipt × String) :=
+  withIngestInput filePath fromOlean?
+    (fun validationStarted label targetMod => do
+      let (rawMod, initFallbacks, directImportMods, cOut) ←
+        ingestFromOleanRaw label targetMod mode strict mutate validationStarted
+      if mode == .lnir && directImportMods.any (· != `Init) then
+        throw <| IO.userError "[lean-native] --backend=lnir standalone driver supports only Init imports"
+      let (closedMod, recp) ← classifyFromIngested label rawMod initFallbacks mode arch ltoMode
+      return (closedMod, recp, cOut))
+    fun effectiveSrcPath =>
+      withElaboratedFile effectiveSrcPath `Main do
+        if mode == .lnir then
+          let env ← Lean.getEnv
+          if env.header.imports.any (fun imp => imp.module != `Init) then
+            Lean.throwError "[lean-native] --backend=lnir standalone driver supports only Init imports"
+        -- Zero-EmitC `--backend=lnir`: no `EmitC` stock C is generated at all (`stockC = ""`).
+        let cOut ← if mode == .lnir then pure "" else Lean.Compiler.LCNF.emitC `Main
+        let (rawMod, initFallbacks) ← ingestValidatedForMode effectiveSrcPath mode strict mutate
+        let (closedMod, recp) ← classifyFromIngested effectiveSrcPath rawMod initFallbacks mode arch ltoMode
+        return (closedMod, recp, cOut)
 
-/-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, falling back to the
-    source exactly as `classifyAndEmitSource` does) and run `IngestValidate.validateDecl` on every
-    declaration, returning `(validated decl names, rejected decl names)`. -/
+/-- The `ingest-check` CLI gate: ingest `filePath` (or `--from-olean <modName>`, choosing the input
+    through `withIngestInput` exactly as `classifyAndEmitSource` does) and run
+    `IngestValidate.validateDecl` on every declaration, returning
+    `(validated decl names, rejected decl names)`. -/
 def ingestValidateInput (filePath : String) (fromOlean? : Option Lean.Name := none)
     (modName : Lean.Name := `Main) (mutate : LNIR0.Module → LNIR0.Module := id) :
     IO (List String × List String) := do
-  let (candMod?, effectiveSrcPath, srcExists) ← resolveIngestInput filePath fromOlean?
   let summarize (r : LNIR0.Module × List (String × String) × List String) : List String × List String :=
     (r.1.decls.map (·.name), r.2.2)
-  if let some targetMod := candMod? then
-    let freshOlean? ← findFreshOlean? targetMod (if srcExists then some effectiveSrcPath else none)
-    if freshOlean?.isSome then
-      let label := if !effectiveSrcPath.isEmpty then effectiveSrcPath else targetMod.toString
-      try
-        return summarize (← withImportedOlean targetMod fun pkgPfx _ _ =>
-          IngestValidate.ingestValidatedModule label pkgPfx mutate)
-      catch e =>
-        if !srcExists then throw e
-    else if !srcExists then
-      throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effectiveSrcPath}' is absent)"
-  summarize <$> withElaboratedFile effectiveSrcPath modName
-    (IngestValidate.ingestValidatedModule effectiveSrcPath "" mutate)
+  withIngestInput filePath fromOlean?
+    (fun validationStarted label targetMod => summarize <$> withImportedOlean targetMod fun pkgPfx _ _ => do
+      validationStarted.set true
+      IngestValidate.ingestValidatedModule label pkgPfx mutate)
+    fun effectiveSrcPath => summarize <$> withElaboratedFile effectiveSrcPath modName
+      (IngestValidate.ingestValidatedModule effectiveSrcPath "" mutate)
 
 /-- Built-in rejected mutant: declaration `sym` with its last binder renamed to its first binder's name. -/
 def dupBinderMutant (sym : String) (m : LNIR0.Module) : LNIR0.Module :=

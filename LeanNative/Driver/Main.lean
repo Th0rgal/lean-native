@@ -170,31 +170,24 @@ def runSelfTest : IO UInt32 := do
     prebuilt lookup). Inside that environment `prep pkgPfx` runs first (e.g. `emitC`), then
     `IngestValidate.ingestValidatedModule ingestName pkgPfx mutate`; any rejection is returned as
     `.error rejected` and is final, otherwise `act label pkgPfx prepResult validatedModule fallbacks`
-    runs on the validated module. The source route is taken after a fresh `.olean` only when its
-    import failed before validation started, so no input is ever validated twice. -/
+    runs on the validated module. The input choice is `BuildExe.withIngestInput`: the source route is
+    taken after a fresh `.olean` only when its import failed before validation started, so no input is
+    ever validated twice and an exception after validation starts always propagates. -/
 def withValidatedIngest {α β : Type} (srcPath : String) (fromOlean? : Option Lean.Name)
     (modName : Lean.Name) (ingestName? : Option String) (mutate : LNIR0.Module → LNIR0.Module)
     (prep : String → Lean.CoreM β)
     (act : String → String → β → LNIR0.Module → List (String × String) → Lean.CoreM α) :
     IO (Except (List String) α) := do
-  let (candMod?, effSrc, srcExists) ← resolveIngestInput srcPath (some (fromOlean?.getD .anonymous))
-  let validationStarted ← IO.mkRef false
-  let run (label pkgPfx : String) : Lean.CoreM (Except (List String) α) := do
+  let run (validationStarted : IO.Ref Bool) (label pkgPfx : String) : Lean.CoreM (Except (List String) α) := do
     let pre ← prep pkgPfx
     validationStarted.set true
     let (m, fbs, rejected) ← IngestValidate.ingestValidatedModule (ingestName?.getD label) pkgPfx mutate
     unless rejected.isEmpty do return .error rejected
     return .ok (← act label pkgPfx pre m fbs)
-  if let some targetMod := candMod? then
-    if (← findFreshOlean? targetMod (if srcExists then some effSrc else none)).isSome then
-      let label := if effSrc.isEmpty then targetMod.toString else effSrc
-      try
-        return ← withImportedOlean targetMod fun pkgPfx _ _ => run label pkgPfx
-      catch e =>
-        if !srcExists || (← validationStarted.get) then throw e
-    else if !srcExists then
-      throw <| IO.userError s!"[lean-native] prebuilt .olean for '{targetMod}' not found (and source '{effSrc}' is absent)"
-  withElaboratedFile effSrc modName (run effSrc "")
+  withIngestInput srcPath (some (fromOlean?.getD .anonymous))
+    (fun validationStarted label targetMod =>
+      withImportedOlean targetMod fun pkgPfx _ _ => run validationStarted label pkgPfx)
+    fun effSrc => do withElaboratedFile effSrc modName (run (← IO.mkRef false) effSrc "")
 
 /-- Report an ingest rejection of command `cmd` on stderr and map the result to the CLI exit path. -/
 def reportRejected {α : Type} (cmd : String) : Except (List String) α → IO (Option α)
@@ -263,13 +256,33 @@ def planRowValidated (rowName : String) (mode : BackendMode) (ltoMode : String :
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
+/-- Run `bench` in a fresh private directory under `$TMPDIR` that is created here and removed
+    afterwards, so the benchmark's `.bench_bins` never shares a directory with user files. -/
+def withPrivateBenchDir
+    (bench : System.FilePath → Module → List (String × String) → String → Nat → IO BenchOutcome)
+    (m : Module) (fbs : List (String × String)) (cOut : String) (n : Nat) : IO BenchOutcome := do
+  let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
+  let benchDir := System.FilePath.mk s!"{tmpBase}/lean-native-optimize-bench-{← IO.monoNanosNow}"
+  IO.FS.createDirAll tmpBase
+  -- `createDir` fails if the path exists, so `benchDir` is ours alone before anything is removed.
+  IO.FS.createDir benchDir
+  try bench benchDir m fbs cOut n
+  finally try IO.FS.removeDirAll benchDir catch _ => pure ()
+
 /-- `optimize`: `Optimize.runOptimizeWith` (stale artifact cleanup first, then `runs ≥ 11`) whose
     ingestion elaborates `srcPath` once and hands the validated module to `bench`. A rejection throws
-    after cleanup, so no receipt or certificate from a previous run survives. -/
+    after cleanup, so no receipt or certificate from a previous run survives.
+
+    Cleanup is scoped to `optimizeArtifactPaths outDir stem` for the current source stem only: the
+    stem's `<stem>Optimized.lean` and `certs/Certs/<stem>Cert.lean`, plus the four fixed
+    `certs/receipts.json`, `certs/Certs.lean`, `certs/lakefile.lean` and `certs/lean-toolchain` paths.
+    Any other file in `outDir` (other stems' artifacts included) is never removed. `bench` gets a
+    fresh private directory instead of `outDir`, so `realOptimizeBench` creates and removes its
+    `.bench_bins` there and never touches an existing `outDir/.bench_bins` (`withPrivateBenchDir`). -/
 def optimizeValidated (srcPath : String) (outDir : System.FilePath) (runs : Nat)
     (mutate : LNIR0.Module → LNIR0.Module := id)
-    (bench : Module → List (String × String) → String → Nat → IO BenchOutcome :=
-      realOptimizeBench srcPath outDir) :
+    (bench : System.FilePath → Module → List (String × String) → String → Nat → IO BenchOutcome :=
+      realOptimizeBench srcPath) :
     IO OptimizeRunReceipt :=
   runOptimizeWith srcPath outDir runs
     (do
@@ -278,7 +291,7 @@ def optimizeValidated (srcPath : String) (outDir : System.FilePath) (runs : Nat)
       | .ok r => pure r
       | .error rejected =>
         throw <| IO.userError s!"[lean-native] optimize: fail-closed: ingest validation rejected {rejected}")
-    bench
+    (withPrivateBenchDir bench)
 
 def printUsage : IO Unit := do
   IO.println s!"lean-native v{LeanNative.version} — Formally Verified Lean 4 Compiler (LNIR0 / OmniEval / LLVMAst)"
