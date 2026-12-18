@@ -18,6 +18,8 @@ live `SipRound.lean` ingest:
    enters `proved_decls` or `compiled_decls`;
 4. bypassing `validateDecl` (raw `ingestLocalImpureModule` + mutant) puts the mutant in
    `proved_decls`, so the gate of (3) fails on the bypass;
+4b. a renamed `l_sipRoundV1` and an extra unknown symbol are each rejected under the name they carry,
+   are `ingest_validate_rejected` fallbacks under `hybrid` and fail strict and `lnir` ingest closed;
 5. CLI entry points, positive: `ingestValidateInput` (what `ingest-check` prints) validates all 8
    declarations, and the single-pass `census` / `backend-plan` adapters (`censusValidated`,
    `planValidated`, `planRowValidated`) report exactly the validated declarations;
@@ -27,6 +29,11 @@ live `SipRound.lean` ingest:
 6b. real CLI dispatch: a child `lean --run` of `LeanNative.Driver.Main`'s `main` (no prebuilt
    executable) runs `ingest-check` on `SipRound.lean`, exits 0 validating all 8 declarations, and
    exits non-zero rejecting `l_sipRoundV1` under `LEAN_NATIVE_INGEST_MUTANT=l_sipRoundV1`;
+6c. the same child dispatch for `backend-plan`, `census`, `emit-llvm <file>`,
+   `emit-llvm --from-olean <M>`, `build-exe --backend=hybrid` and `optimize`: under the mutant each
+   exits non-zero with its exact fail-closed diagnostic naming `[l_sipRoundV1]` and writes no output;
+   without it the same argv is the positive control (plans, censuses, emits, links a running binary,
+   writes a fresh `optimize` receipt), and non-validation failures carry no rejection diagnostic;
 7. one input per command: with a `--from-olean` module whose `.olean` and source diverge, census and
    plan lower the module that was validated (the fresh `.olean`, or the source when the `.olean` is
    stale), a mutant on the other copy's declaration changes nothing, and a corrupted `.olean` falls
@@ -112,6 +119,34 @@ run_cmd do
   if gateHolds bypassRec then
     throwError s!"bypass mutant must reach proved_decls and fail the gate: {bypassRec.toJson}"
 
+  -- 4b. Renamed and unknown symbols: `validateDecl` requires `d.name = mangleDeclName pkgPfx src.name`,
+  --     so a symbol no local LCNF source produces is rejected under the name it carries, is an
+  --     `ingest_validate_rejected` fallback under `hybrid`, and fails strict and `lnir` ingest closed.
+  --     The validator checks every symbol the ingest emits; a declaration dropped from the ingest
+  --     output altogether is outside that contract and is not asserted here.
+  let renamedSym := s!"{mutantSym}_renamed"
+  let unknownSym := "l_unknownDecl"
+  let renamed (m : LNIR0.Module) : LNIR0.Module :=
+    { m with decls := m.decls.map fun d => if d.name == mutantSym then { d with name := renamedSym } else d }
+  let unknown (m : LNIR0.Module) : LNIR0.Module :=
+    { m with decls := m.decls ++ (m.decls.filter (·.name == mutantSym)).map fun d => { d with name := unknownSym } }
+  for (mutate, sym, keepsOriginal) in [(renamed, renamedSym, false), (unknown, unknownSym, true)] do
+    let (m, fbs, rej) ← onSip (IngestValidate.ingestValidatedModule sipRoundPath "" mutate)
+    unless rej == [sym] && !m.decls.any (·.name == sym) && fbs.contains (sym, "ingest_validate_rejected") &&
+        m.decls.any (·.name == mutantSym) == keepsOriginal do
+      throwError s!"{sym}: expected exactly {sym} rejected, got rejected={rej} kept={m.decls.map (·.name)}"
+    let (recp, strictMsg, lnirMsg) ← onSip do
+      let failure (act : CoreM Unit) : CoreM String := try act; pure "" catch e => e.toMessageData.toString
+      let (m', fbs') ← ingestValidatedForMode sipRoundPath .hybrid (mutate := mutate)
+      return ((← classifyFromIngested sipRoundPath m' fbs' .hybrid .x86_64 "off").2,
+        ← failure (discard <| ingestValidatedForMode sipRoundPath .hybrid true mutate),
+        ← failure (discard <| ingestValidatedForMode sipRoundPath .lnir (mutate := mutate)))
+    let diag := s!"[lean-native] fail-closed: ingest validation rejected [{sym}]"
+    unless recp.fallbackDecls.contains sym && !recp.provedDecls.contains sym && !recp.compiledDecls.contains sym do
+      throwError s!"{sym}: hybrid receipt must list it as a fallback only: {recp.toJson}"
+    unless strictMsg == diag && lnirMsg == diag do
+      throwError s!"{sym}: strict and lnir ingest must fail closed with `{diag}`: strict={strictMsg} lnir={lnirMsg}"
+
 -- 5./6. CLI entry points on the real `withElaboratedFile` route
 run_cmd do
   let mutant := dupBinderMutant "l_sipRoundV1"
@@ -187,6 +222,153 @@ run_cmd do
   let some (negOk, negRej) := fields neg | throwError s!"CLI dispatch mutant: no ingest-check JSON: {describe neg}"
   unless neg.exitCode != 0 && negRej == ["l_sipRoundV1"] && negOk == expected.erase "l_sipRoundV1" do
     throwError s!"CLI dispatch mutant: LEAN_NATIVE_INGEST_MUTANT=l_sipRoundV1 must exit non-zero rejecting it: {describe neg}"
+
+-- 6c. Real CLI dispatch on every other validating arm, through the same `lean --run` stub as 6b:
+--     `backend-plan`, `census`, `emit-llvm <file>`, `emit-llvm --from-olean <M>` (a private `.olean`
+--     of `SipRound.lean` reachable only through the child's `LEAN_PATH`), `build-exe --backend=hybrid`
+--     (`SipRound.lean` plus a `main`, so the unmutated build links and runs) and `optimize`. Under
+--     `LEAN_NATIVE_INGEST_MUTANT=l_sipRoundV1` each exits non-zero with its exact fail-closed
+--     diagnostic naming `[l_sipRoundV1]` as a stderr line, prints nothing on stdout and leaves none of
+--     its outputs (all fresh private paths; `optimize`'s planted stale artifacts are removed). The same
+--     argv without the mutant is the positive control, so the rejection cannot come from argument
+--     parsing, a missing tool or input, or a downstream failure. Two non-validation failures show that a
+--     non-zero exit alone is not accepted: unmutated `build-exe SipRound.lean` (no `main`, link fails)
+--     and `--from-olean` without the private `.olean` both fail without any rejection diagnostic.
+run_cmd do
+  let mutant := "l_sipRoundV1"
+  let r ← (do
+    let (expected, _) ← ingestValidateInput sipRoundPath none `Main
+    let nonce ← IO.monoNanosNow
+    let tmpBase := (← IO.getEnv "TMPDIR").getD "/tmp"
+    let dir := System.FilePath.mk s!"{tmpBase}/lean-native-cli-arms-{nonce}"
+    IO.FS.createDirAll dir
+    let stub := dir / "CliArms.lean"
+    let lean := ((← resolveLeanSysroot) / "bin" / "lean").toString
+    let oleanMod := s!"LeanNativeCliSip{nonce}"
+    let oleanDir := dir / "olean"
+    let childTmp := dir / "tmp"
+    let optDir := dir / "opt"
+    let p (f : String) : String := (dir / f).toString
+    let sipMain := p "SipMain.lean"
+    let parentPath := (← IO.getEnv "LEAN_PATH").getD ""
+    let runCli (args : Array String) (sym? : Option String) (withOlean : Bool := false) :
+        IO IO.Process.Output :=
+      let leanPath := s!"{oleanDir}{System.SearchPath.separator}{parentPath}"
+      let olean := if withOlean then #[("LEAN_PATH", some leanPath)] else #[]
+      IO.Process.output { cmd := lean, args := #["--run", stub.toString] ++ args,
+                          env := #[("LEAN_NATIVE_INGEST_MUTANT", sym?), ("TMPDIR", some childTmp.toString)] ++ olean }
+    let existing (paths : List String) : IO (List String) :=
+      paths.filterM fun f => (System.FilePath.mk f).pathExists
+    let stem := Optimize.optimizeSourceStem sipRoundPath
+    let plantStale : IO Unit := do
+      for f in Optimize.optimizeArtifactPaths optDir stem do
+        if let some d := f.parent then IO.FS.createDirAll d
+        IO.FS.writeFile f "stale artifact from a previous run\n"
+    let plan := #["backend-plan", sipRoundPath, "--backend=hybrid"]
+    let census := #["census", sipRoundPath, "--module", "Main"]
+    let emitSrc := #["emit-llvm", sipRoundPath, "-o", p "src.ll"]
+    let emitOlean := #["emit-llvm", "--from-olean", oleanMod, "-o", p "olean.ll"]
+    let build := #["build-exe", sipMain, "--backend=hybrid", "-o", p "sip.bin",
+      "--backend-receipt", p "rec.json", "--receipt-out", p "stage4.json"]
+    let buildOutputs := [p "sip.bin", p "sip.bin.lnir.ll", p "rec.json", p "stage4.json"]
+    let optimize := #["optimize", sipRoundPath, "--out-dir", optDir.toString, "--runs", "11"]
+    try
+      IO.FS.writeFile stub "import LeanNative.Driver.Main\n"
+      IO.FS.createDirAll childTmp
+      IO.FS.createDirAll oleanDir
+      let sipSrc ← IO.FS.readFile sipRoundPath
+      IO.FS.writeFile (p "SipCopy.lean") sipSrc
+      let compiled ← IO.Process.output
+        { cmd := lean, args := #[s!"--root={dir}", "-o", (oleanDir / s!"{oleanMod}.olean").toString, p "SipCopy.lean"] }
+      if compiled.exitCode != 0 then throw <| IO.userError s!"lean -o failed: {compiled.stderr}"
+      IO.FS.writeFile sipMain (sipSrc ++ "def main : IO Unit := IO.println (sipRoundV1 1 2)\n")
+      -- Corrupted: every arm rejects before writing anything.
+      let planNeg ← runCli plan (some mutant)
+      let censusNeg ← runCli census (some mutant)
+      let emitSrcNeg ← runCli emitSrc (some mutant)
+      let emitOleanNeg ← runCli emitOlean (some mutant) true
+      let buildNeg ← runCli build (some mutant)
+      plantStale
+      let optNeg ← runCli optimize (some mutant)
+      let negLeft ← existing ([p "src.ll", p "olean.ll"] ++ buildOutputs ++
+        (Optimize.optimizeArtifactPaths optDir stem).map (·.toString))
+      -- Non-validation failures.
+      let buildNoMain ← runCli #["build-exe", sipRoundPath, "--backend=hybrid", "-o", p "nomain.bin"] none
+      let emitNoOlean ← runCli emitOlean none
+      let noOleanLeft ← existing [p "olean.ll"]
+      -- Positive controls: the same argv without the mutant.
+      let planPos ← runCli plan none
+      let censusPos ← runCli census none
+      let emitSrcPos ← runCli emitSrc none
+      let emitOleanPos ← runCli emitOlean none true
+      let readOr (f : String) : IO String := do
+        if ← (System.FilePath.mk f).pathExists then IO.FS.readFile f else pure ""
+      let srcLL ← readOr (p "src.ll")
+      let oleanLL ← readOr (p "olean.ll")
+      let buildPos ← runCli build none
+      let buildLeft ← existing buildOutputs
+      let binOut ← if buildLeft.contains (p "sip.bin") then
+          some <$> IO.Process.output { cmd := p "sip.bin" } else pure none
+      plantStale
+      let optPos ← runCli optimize none
+      let receipt ← readOr (optDir / "certs" / "receipts.json").toString
+      let optStaleLeft ← (Optimize.optimizeArtifactPaths optDir stem).filterM fun f => do
+        if ← f.pathExists then return (← IO.FS.readFile f).startsWith "stale artifact" else return false
+      return (expected, [("backend-plan", planNeg), ("census", censusNeg), ("emit-llvm <file>", emitSrcNeg),
+          ("emit-llvm --from-olean", emitOleanNeg), ("build-exe", buildNeg), ("optimize", optNeg)], negLeft,
+        buildNoMain, emitNoOlean, noOleanLeft, planPos, censusPos, emitSrcPos, emitOleanPos, srcLL, oleanLL,
+        buildPos, buildLeft, binOut, optPos, receipt, optStaleLeft)
+    finally
+      try IO.FS.removeDirAll dir catch _ => pure ()
+    : IO _)
+  let (expected, negs, negLeft, buildNoMain, emitNoOlean, noOleanLeft, planPos, censusPos, emitSrcPos,
+    emitOleanPos, srcLL, oleanLL, buildPos, buildLeft, binOut, optPos, receipt, optStaleLeft) := r
+  let describe (out : IO.Process.Output) := s!"exit={out.exitCode} stdout={out.stdout} stderr={out.stderr}"
+  let has (s pat : String) : Bool := (s.splitOn pat).length > 1
+  let rejection := s!"ingest validation rejected [{mutant}]"
+  let diagOf (arm : String) : String :=
+    if arm == "backend-plan" || arm == "census" || arm == "optimize" then
+      s!"[lean-native] {arm}: fail-closed: {rejection}"
+    else s!"[lean-native] fail-closed: {rejection}"
+  let rejectedBy (out : IO.Process.Output) (diag : String) : Bool :=
+    out.exitCode != 0 && out.stdout.trimAscii.toString.isEmpty &&
+      (out.stderr.splitOn "\n").any (·.trimAscii.toString == diag)
+  for (arm, out) in negs do
+    unless rejectedBy out (diagOf arm) do
+      throwError s!"CLI {arm} mutant: expected non-zero exit, empty stdout and stderr line `{diagOf arm}`: {describe out}"
+  unless negLeft.isEmpty do
+    throwError s!"CLI mutant runs left outputs behind: {negLeft}"
+  for (what, out) in [("build-exe without main", buildNoMain), ("--from-olean without the .olean", emitNoOlean)] do
+    if out.exitCode == 0 || has out.stderr "ingest validation rejected" then
+      throwError s!"CLI control {what}: expected a non-zero exit without any rejection diagnostic: {describe out}"
+  unless has emitNoOlean.stderr s!"prebuilt .olean for 'LeanNativeCliSip" && noOleanLeft.isEmpty do
+    throwError s!"CLI control --from-olean without the .olean must fail on the missing input: {describe emitNoOlean}"
+  let jsonList (out : IO.Process.Output) (key : String) : List String :=
+    (((Json.parse out.stdout.trimAscii.toString).toOption.bind
+      fun j => (j.getObjValAs? (List String) key).toOption)).getD []
+  let lowered (xs : List String) : Bool := xs.contains mutant && xs.all expected.contains
+  for (arm, out, key) in [("backend-plan", planPos, "proved_decls"), ("census", censusPos, "proved")] do
+    unless out.exitCode == 0 && lowered (jsonList out key) do
+      throwError s!"CLI {arm} positive: expected exit 0 lowering {mutant} within {expected}: {describe out}"
+  let defines (ll : String) : Bool := has ll s!"@{mutant}("
+  unless emitSrcPos.exitCode == 0 && emitOleanPos.exitCode == 0 && defines srcLL && defines oleanLL do
+    throwError s!"CLI emit-llvm positive: <file> {describe emitSrcPos} / --from-olean {describe emitOleanPos}; \
+      @{mutant} in <file>={defines srcLL} --from-olean={defines oleanLL}"
+  let binOk := match binOut with
+    | some o => o.exitCode == 0 && o.stdout == "15032795139\n"
+    | none => false
+  unless buildPos.exitCode == 0 && (jsonList buildPos "proved_decls").contains mutant &&
+      buildLeft.length == 4 && binOk do
+    throwError s!"CLI build-exe positive: expected exit 0, every output written and a running binary: \
+      {describe buildPos} outputs={buildLeft}"
+  -- Unmutated `optimize` on `SipRound.lean` writes its receipt and exits 1 on the Wave 3 gate
+  -- (`not_benchmarked`: no changed scalar cone), so the control is the fresh receipt, not the exit code.
+  let srcOf (s : String) : Option String :=
+    (Json.parse s.trimAscii.toString).toOption.bind fun j => (j.getObjValAs? String "source_file").toOption
+  unless !has optPos.stderr "ingest validation rejected" && srcOf optPos.stdout == some sipRoundPath &&
+      srcOf receipt == some sipRoundPath && optStaleLeft.isEmpty do
+    throwError s!"CLI optimize positive: expected a fresh receipt for {sipRoundPath} and no stale artifacts \
+      {optStaleLeft}: {describe optPos}"
 
 -- 7. Divergent `.olean` and source for one `--from-olean` module: census and plan lower exactly the
 --    validated copy. The `.olean` goes to `.lake/build/lib/lean` (an `oleanSearchDirs` entry) and is
