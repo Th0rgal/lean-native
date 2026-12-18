@@ -137,6 +137,20 @@ class HotConeCoverageTest(unittest.TestCase):
         self.assert_rejected(lambda r: r.update(stage_pct_sum=87))
         self.assert_rejected(lambda r: r['workloads'][1]['hot_cones'][0].update(extra_metric=1))
 
+    def test_executable_cones_exclude_proof_helpers(self):
+        cones = {c['declaration']: c for w in self.report['workloads'] for c in w['hot_cones']}
+        indexer = cones['indexJsonObjectRef']['inner_declarations']
+        self.assertIn('scanJsonQuoteWordStrided', indexer)
+        self.assertFalse({'pack8', 'scanJsonQuoteBytewise'}.intersection(indexer))
+        sdf = cones['sdfRoundedRect16Ref']
+        self.assertNotIn('newtonBody', sdf['inner_declarations'])
+        self.assertIn('all pixels', sdf['scope'])
+        mixer = cones['mix64Word']
+        self.assertEqual(mixer['entries_per_run'], 3121152 + 18432 + 10752 + 12288 + 12288 + 8192)
+        self.assertEqual(mixer['evidence_class'], 'passed_executable_check')
+        self.assertEqual(mixer['evidence_refs'], [hcc.XXH])
+        self.assertTrue(mixer['residual_open_obligations'])
+
     def test_pinned_execution_denominators(self):
         by_id = {w['workload_id']: w for w in self.report['workloads']}
         xxh_cones = {c['declaration']: c['entries_per_run'] for c in by_id['WL-HASH-XXH64']['hot_cones']}
