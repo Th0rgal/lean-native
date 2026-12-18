@@ -47,7 +47,7 @@ WORKLOAD_KEYS = ('workload_id', 'workload_source', 'harness_source', 'workload_s
                  'registry_pinned_revision', 'registry_correctness_placeholder', 'executable_record', 'weight_basis',
                  'hot_cone_count', 'hot_cone_denominator', 'hot_cones', 'whole_module_closure', 'hot_cone_weights_by_class')
 EXEC_REC_KEYS = ('pair_id', 'git_head', 'gate_passed', 'evidence_quality', 'path')
-CONE_KEYS = ('declaration', 'declaration_source', 'entries_per_run', 'evidence_class', 'evidence_refs',
+CONE_KEYS = ('csimp_comparison', 'declaration', 'declaration_source', 'entries_per_run', 'evidence_class', 'evidence_refs',
              'discharged_premises', 'scope', 'residual_open_obligations', 'inner_declarations',
              'hot_path_weight_permille', 'hot_path_weight_rational', 'hot_path_weight')
 CLOSURE_STOCK_KEYS = ('backend', 'receipt_present', 'fully_proved_closure')
@@ -81,6 +81,32 @@ ENTRY = 'stock EmitC entrypoint printing work_units, error_count and digest'
 JSON_INNER = ('indexJsonObjectOpt', 'indexJsonObjectWith', 'scanJsonQuoteWordStrided', 'byteAt', 'readWord64LEOpt', 'swarZeroByte', 'swarHit', 'skipWs', 'scanRawValue',
               'ByteSlice.getByteD', 'verifyJsonlTape')
 SDF_INNER = ('sdfRoundedRect16Opt', 'outLenFast', 'outLenShipped', 'isqrt')
+
+# The declaration-entry denominator is independent of the replacement inventory.
+# Bind credit to the actual csimp equation in the hash-pinned workload source.
+CSIMP_REPLACEMENTS = types.MappingProxyType({
+    XXH: ('xxh64Slice_csimp', 'xxh64Slice', 'xxh64SliceFast', ('mixBlocksU', 'readWord64U')),
+    JSONT: ('indexJsonObject_csimp', 'indexJsonObjectRef', 'indexJsonObjectOpt', ()),
+    SDF: ('sdfRoundedRect16_csimp', 'sdfRoundedRect16Ref', 'sdfRoundedRect16Opt', ()),
+})
+
+
+def csimp_comparison(path, decl):
+    if path not in CSIMP_REPLACEMENTS:
+        return None
+    theorem, lhs, rhs, blocks = CSIMP_REPLACEMENTS[path]
+    if decl != lhs and decl not in blocks:
+        return None
+    return {'theorem': theorem, 'reference': lhs, 'replacement': rhs,
+            'credit': 'replacement_entry_only' if decl == lhs else 'replacement_only_block',
+            'credited_declaration': decl}
+
+
+def has_csimp_equation(source, comparison):
+    line = ('@[csimp] theorem {theorem} : @{reference} = @{replacement} := by'
+            .format(**comparison))
+    return source.splitlines().count(line) == 1
+
 
 def cone(decl, entries, cls, refs, scope, residual=(), inner=(), src='workload_source', premises=()):
     return types.MappingProxyType({
@@ -126,14 +152,14 @@ WORKLOADS = (
         cone('indexJsonObjectRef', 10240, 'passed_executable_check', [JSONT], 'Only the indexer replacement is compared, once per document per round. '
              'indexJsonObjectOpt changes the quote scanner. Shared code including indexJsonObjectWith, '
              'skipWs, scanRawValue, byteAt and verifyJsonlTape remains unchecked by this comparison '
-             ' (indexJsonObjectRef_eq_opt, indexJsonObject_csimp); passed csimp-stock gate (ab_gain_permille 221 >= 2 * aa_spread_permille 3)', FRONT + CLANG, JSON_INNER)]),
+             '(indexJsonObjectRef_eq_opt, indexJsonObject_csimp); passed csimp-stock gate (ab_gain_permille 221 >= 2 * aa_spread_permille 3)', FRONT + CLANG, JSON_INNER)]),
     workload('WL-UI-SDF', 'benchmarks/Wave3Dogfood/SdfLayout.lean', SDF, 'declaration entries per measured run of the pinned harness (rasterDigest over 4 frames x 8 scene rectangles = 976,096 pixel evaluations + 1 centre-pixel check in main = 976,097 sdfRoundedRect16Ref entries); inner declarations have no separate count or evidence credit', [
         cone('main', 1, 'external_assumption', STD_TCB, ENTRY, STOCK),
         cone('rasterDigest', 1, 'external_assumption', SRC_TCB, 'driver over 4 frames x 8 scene rectangles folding 976,096 pixel evaluations; no in-repo statement of its contract', FRONT, ('scene',)),
         cone('sdfRoundedRect16Ref', 976097, 'passed_executable_check', [SDF], 'Only the sdfRoundedRect16Opt replacement is compared at 976,097 entries, including the centre check. '
              'The outLenFast shortcut changes axis-aligned cases. Shared isqrt and common geometry '
              'remain unchecked by this comparison '
-             ' (sdfRoundedRect16Ref_eq_opt, sdfRoundedRect16_csimp); passed csimp-stock gate (ab_gain_permille 409 >= 2 * aa_spread_permille 0); replacement equivalence holds for all pixels including corners. isqrt_mul_self establishes the square-root property for m * m when m < 2^32', FRONT + CLANG, SDF_INNER)]),
+             '(sdfRoundedRect16Ref_eq_opt, sdfRoundedRect16_csimp); passed csimp-stock gate (ab_gain_permille 409 >= 2 * aa_spread_permille 0); replacement equivalence holds for all pixels including corners. isqrt_mul_self establishes the square-root property for m * m when m < 2^32', FRONT + CLANG, SDF_INNER)]),
     workload('WL-CRYPTO-SIPROUND', 'verification/c2-lake-packages/C2CryptoSipHash/C2CryptoSipHash/SipRound.lean', SIP, 'declaration entries per measured run of the pinned harness appended by benchmarks/lab/run_bench.py (runSipLoop over 2,000,000 iterations: 2 sipRoundV0 and 2 sipRoundV1 entries, 10 rotl64Sip and 4 rotl32Chacha entries per iteration); recursive base cases are not counted', [
         cone('main', 1, 'external_assumption', STD_TCB, ENTRY, STOCK, src='pinned_harness'),
         cone('runSipLoop', 2000000, 'open_obligation', SIP_OPEN, 'pinned harness loop; the committed backend-hybrid record matches digest 3886207224923293643 and work_units 2000000 but its gate failed (ab_gain_permille = 0) and --backend=lnir fails closed on l_rotl32Chacha___boxed', src='pinned_harness'),
@@ -267,6 +293,7 @@ def build(repo):
         cones = []
         for sc in spec['hot_cones']:
             c = dict(sc)
+            c['csimp_comparison'] = csimp_comparison(spec['executable_record'], sc['declaration'])
             for list_key in ('evidence_refs', 'discharged_premises', 'residual_open_obligations', 'inner_declarations'):
                 c[list_key] = list(sc[list_key])
             cones.append(c)
@@ -472,6 +499,14 @@ def cone_problems(c, wid, ctx, texts, rec, rec_path, total, pm, spec_cone=None):
         check(out, c.get('residual_open_obligations') == list(spec_cone['residual_open_obligations']), f'{wid}/{decl}: residual_open_obligations do not match pinned cone contract')
         check(out, c.get('inner_declarations') == list(spec_cone['inner_declarations']), f'{wid}/{decl}: inner_declarations do not match pinned cone contract')
     text, refs = texts.get(c.get('declaration_source')), c.get('evidence_refs')
+    comparison = csimp_comparison(rec_path, decl)
+    check(out, c.get('csimp_comparison') == comparison, f'{wid}/{decl}: wrong csimp comparison')
+    if rec_path in CSIMP_REPLACEMENTS:
+        check(out, (cls == 'passed_executable_check') == (comparison is not None),
+              f'{wid}/{decl}: executable credit must match the replacement inventory')
+        if comparison:
+            check(out, has_csimp_equation(texts['workload_source'], comparison),
+                  f'{wid}/{decl}: missing csimp equation in workload source')
     open_refs = set(ctx['gaps']) | set(ctx['edges'])
     for name in [decl] + c.get('inner_declarations'):
         check(out, text is not None and len(re.findall(rf'def\s+{re.escape(name)}\s*[\(:=]', text)) == 1, f'{wid}/{name}: declaration not found exactly once in its pinned source')

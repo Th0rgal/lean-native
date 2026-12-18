@@ -161,6 +161,23 @@ class HotConeCoverageTest(unittest.TestCase):
             for name in helpers:
                 self.assert_rejected(lambda r: r['workloads'][i]['hot_cones'][-1]['inner_declarations'].remove(name))
 
+    def test_csimp_credit_requires_exact_source_equation(self):
+        for i, entries in [(1, {'xxh64Slice', 'mixBlocksU', 'readWord64U'}),
+                           (2, {'indexJsonObjectRef'}), (3, {'sdfRoundedRect16Ref'})]:
+            w = self.report['workloads'][i]
+            source = (REPO / w['workload_source']).read_text()
+            compared = {c['declaration']: c['csimp_comparison'] for c in w['hot_cones']
+                        if c['csimp_comparison'] is not None}
+            self.assertEqual(set(compared), entries)
+            for name, binding in compared.items():
+                self.assertEqual(binding['credited_declaration'], name)
+                self.assertTrue(hcc.has_csimp_equation(source, binding))
+                changed = source.replace('@[csimp] theorem', 'theorem')
+                self.assertFalse(hcc.has_csimp_equation(changed, binding))
+            self.assert_rejected(lambda r: next(
+                c for c in r['workloads'][i]['hot_cones'] if c['csimp_comparison']
+            )['csimp_comparison'].update(credit='whole_implementation'))
+
     def test_shared_mixer_is_not_checked_by_csimp_comparison(self):
         xxh = self.report['workloads'][1]
         self.assertTrue(xxh['executable_record']['gate_passed'])
