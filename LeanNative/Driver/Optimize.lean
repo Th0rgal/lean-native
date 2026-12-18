@@ -611,10 +611,7 @@ def certPrecheckMismatches (existing : String) (sections : List (String × Strin
     let fpLine := (sect.splitOn "\n").headD ""
     if onDisk.any (fun (n, fp) => n == cleanName && fp != some fpLine) then some cleanName else none
 
-/-- Emit Stage-1 pure-Lean C-FFI-free `@[csimp]` module (`0` compiler deps, verifiable by stock `lake build`)
-    and Stage-2/3 `certs/` Lake package with `private theorem` `simp only` certificates, returning
-    `(stage1Path, stage2Path, certifiedDeclNames)`. -/
-def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
+private def writeSplitArtifacts (outDir : System.FilePath) (stem : String)
     (refDecls optDecls : List Decl) (checkedTriples : List (Decl × Decl × FastCheckResult String)) :
     IO (String × String × List String) := do
   IO.FS.createDirAll outDir
@@ -648,7 +645,7 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
     s!"namespace {stem}Certs",
     ""
   ] ++ certHelperLemmas
-  let mut certifiedNames : List String := []
+  let mut renderedNames : List String := []
 
   let mut certSections : List (String × String) := []
 
@@ -659,7 +656,7 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
       | some refLines, some optLines, some certSection =>
         let pDecls := String.intercalate " " (dRef.params.map fun p => s!"(v_{p.id} : UInt64)")
         let cleanName := cleanNameOf dRef
-        certifiedNames := certifiedNames ++ [dRef.name]
+        renderedNames := renderedNames ++ [dRef.name]
         certSections := certSections ++ [(cleanName, String.intercalate "\n" certSection)]
         stage1Blocks := stage1Blocks ++ [
           s!"def {cleanName}_ref {pDecls} : UInt64 :=",
@@ -678,11 +675,9 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
           ""
         ]
         stage2Blocks := stage2Blocks ++ certSection
-      | _, _, _ => pure ()
-
-  let anyEligible := checkedTriples.any fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
-  if anyEligible && certifiedNames.isEmpty then
-    throw <| IO.userError "[lean-native optimize] fail-closed: 0 Stage-1/2 certificates emitted for FastCheck-eligible cones"
+      | _, _, _ =>
+        throw <| IO.userError
+          s!"[lean-native optimize] fail-closed: cannot render eligible cone `{dRef.name}`"
 
   stage1Blocks := stage1Blocks ++ [s!"end {stem}Optimized\n"]
   stage2Blocks := stage2Blocks ++ [s!"end {stem}Certs\n"]
@@ -713,7 +708,7 @@ def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
   IO.FS.writeFile (certsDir / "lakefile.lean")
     ("import Lake\nopen Lake DSL\n\npackage «certs» where\n  leanOptions := #[⟨`autoImplicit, false⟩]\n\n" ++
      "@[default_target]\nlean_lib «Certs» where\n  roots := #[`Certs]\n")
-  return (stage1Path.toString, stage2CertPath.toString, certifiedNames)
+  return (stage1Path.toString, stage2CertPath.toString, renderedNames)
 
 def coneReceiptToJson (c : OptimizeConeReceipt) : String :=
   s!"\{\"decl\":\"{escJson c.declName}\",\"call_free\":{c.callFree}," ++
@@ -767,6 +762,24 @@ def clearStaleOptimizeArtifacts (outDir : System.FilePath) (stem : String) : IO 
       present := present ++ [stale]
   for stale in present do
     IO.FS.removeFile stale
+
+/-- Return certified names only after stock Lean accepts both files on disk. -/
+def emitSplitArtifacts (outDir : System.FilePath) (stem : String)
+    (refDecls optDecls : List Decl) (checkedTriples : List (Decl × Decl × FastCheckResult String)) :
+    IO (String × String × List String) := do
+  try
+    let (stage1, stage2, names) ← writeSplitArtifacts outDir stem refDecls optDecls checkedTriples
+    let lean ← IO.FS.realPath ((← BuildExe.resolveLeanSysroot) / "bin" / "lean")
+    for file in [stage1, stage2] do
+      let path ← IO.FS.realPath file
+      let r ← IO.Process.output { cmd := lean.toString, args := #[path.toString] }
+      unless r.exitCode == 0 do
+        throw <| IO.userError
+          s!"[lean-native optimize] fail-closed: Lean rejected {path} (exit {r.exitCode})\n{r.stdout}{r.stderr}"
+    return (stage1, stage2, names)
+  catch e =>
+    clearStaleOptimizeArtifacts outDir stem
+    throw e
 
 def optimizeSourceStem (srcFile : String) : String :=
   ((System.FilePath.mk srcFile).fileStem).getD "Target"

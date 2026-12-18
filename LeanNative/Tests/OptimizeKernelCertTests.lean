@@ -14,7 +14,7 @@ every theorem depends only on `propext`, `Classical.choice` and `Quot.sound`.
    operands, with constant folds, CSE, call inlining, and 1- and 3-parameter cones) goes through the
    real `proposeDagModule` + `optimizeModuleCore` + `fastCheckDeclPair` path; every cone is a
    certificate candidate and `emitSplitArtifacts` certifies all of them.
-2. Both generated files are elaborated in-process (kernel-checked, no subprocess): zero errors, one
+2. Both files are checked again in-process after standalone Lean accepts them: zero errors, one
    theorem per cone, and every theorem's axioms are among the three standard ones.
 3. Endpoint mutations: adding `1` to the result of every `_opt` (resp. `_ref`) endpoint makes every
    cone's proof fail, so the proofs are not vacuous.
@@ -159,6 +159,7 @@ def checkedTriples : List (Decl × Decl × FastCheckResult String) :=
 def optDecls : List Decl :=
   (optimizeModuleCore (proposeDagModule DagLand.produce [] corpusModule)).decls
 
+#guard corpus.length == 78
 #guard checkedTriples.length == corpus.length
 #guard checkedTriples.all fun (dRef, dOpt, fc) => coneCertEligible dRef dOpt fc
 
@@ -229,9 +230,12 @@ def checkClean (label : String) (src : String) (suffix : String) : CoreM Unit :=
   -- Kernel replay needs constants only, so no extensions have to be initialized.
   let base ← importModules #[{ module := `Init }] {}
   let decls := e.env.constants.foldStage2 (fun cs n ci => cs.insert n ci) (∅ : Std.HashMap Name ConstantInfo)
-  let _ ← base.toKernelEnv.replay decls
   let thms := theoremsEndingWith e.env suffix
   check s!"{label}: {thms.length} theorems for {corpus.length} cones" (thms.length == corpus.length)
+  for d in corpus do
+    check s!"{label}: missing {d.name}{suffix} in replay" <|
+      thms.any fun n => n.getString! == cleanNameOf d ++ suffix && decls.contains n
+  let _ ← base.toKernelEnv.replay decls
   for n in thms do
     let axs ← axiomsOf e.env n
     check s!"{label}: {n} depends on {axs}" (axs.all standardAxioms.contains)
@@ -244,7 +248,32 @@ def checkMutantKilled (label : String) (src : String) (suffix : String) : CoreM 
   check s!"{label}: {thms.length} theorems for {corpus.length} cones" (thms.length == corpus.length)
   for n in thms do
     let axs ← axiomsOf e.env n
+    let some r ← withEnv e.env (findDeclarationRangesCore? n) | throwError "missing range for {n}"
+    check s!"{label}: expected unsolved goals for {n}" <|
+      e.errors.any fun err => [r.range.pos.line:r.range.endPos.line + 1].toList.any fun line =>
+        err.startsWith s!"<generated>:{line}:" &&
+          ((err.splitOn "\n").headD "").endsWith ": error: unsolved goals"
     check s!"{label}: mutant {n} still proved" (!axs.all standardAxioms.contains)
+
+/-- FastCheck accepts both pairs. Addition commutation is absent from the proof script,
+and signed division cannot render even alongside a good cone. -/
+private def checkRejection (root : System.FilePath) : IO Unit := do
+  let add := cone "swap" (op 2 (.add .i64) [0, 1] (.ret 2))
+  let swap := cone "swap" (op 2 (.add .i64) [1, 0] (.ret 2))
+  let div := cone "signed" (lit 2 1 (op 3 (.sdiv .i64) [0, 2] (.ret 3)))
+  for (a, b, good, reason) in [(add, swap, [], "unsolved goals"),
+      (div, cone "signed" (.ret 0), checkedTriples.take 1, "cannot render eligible cone `signed`")] do
+    let fc := fastCheckDeclPair a b
+    check a.name (coneCertEligible a b fc)
+    let paths := optimizeArtifactPaths root a.name
+    IO.FS.createDirAll (root / "certs" / "Certs")
+    for path in paths do IO.FS.writeFile path "-- stale"
+    let err ← try
+      let _ ← emitSplitArtifacts root a.name (a :: corpus) (b :: optDecls) (good ++ [(a, b, fc)])
+      pure ""
+    catch e => pure e.toString
+    check s!"{a.name}: expected {reason}, got {err}" (err.contains reason)
+    for path in paths do check s!"stale {path}" !(← path.pathExists)
 
 def kernelCertE2E : CoreM Unit := do
   let root ← IO.FS.createTempDir
@@ -256,6 +285,7 @@ def kernelCertE2E : CoreM Unit := do
     for tok in forbiddenTokens do
       check s!"Stage-1 contains `{tok}`" (!containsSection s1 tok)
       check s!"Stage-2 contains `{tok}`" (!containsSection s2 tok)
+    checkRejection (root / "reject")
     checkClean "Stage-1" s1 "_csimp"
     checkClean "Stage-2" s2 "_lnir_veir_cert"
     let isDef (pre suffix : String) (line : String) := line.startsWith pre && containsSection line suffix
