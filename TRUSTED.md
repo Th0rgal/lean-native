@@ -100,13 +100,17 @@ host CPU hardware.
 - **Not tested:** Executing project FFI calls (`lean-sys`, `lean-ui`): `build-exe` does not link
   project C libraries, so those calls are exercised only by the coverage census.
 
-### Fail-closed extern ingestion regression
+### Countdown source eligibility
 
 `LeanNative/Tests/CountdownAttributes.lean`, 63 lines
 
-- **Does** exercise rejection of compiler replacements on local declarations and imported operations.
-- **Trusted** markers occur in test fixtures for `implemented_by` and inline `extern`. No test executes external code.
-- **Limits** include the imported environment and code generation. These checks cover source eligibility only.
+- **Does** check that the source observer rejects compiler replacements on local declarations
+  and a local rewrite of an explicitly referenced imported operation.
+- **Trusted** declarations use `implemented_by` and inline `extern` only as test fixtures.
+  The tests run during elaboration and never invoke external code.
+- **Not tested** here are replacements hidden inside imported definitions and emitted machine code.
+
+### Fail-closed extern ingestion regression
 
 `LeanNative/Tests/Wave1CoverageTests.lean`, 194 lines
 

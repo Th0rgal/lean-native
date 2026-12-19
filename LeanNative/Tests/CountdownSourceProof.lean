@@ -5,12 +5,14 @@ namespace LeanNative.Countdown.SourceProof.Tests
 
 open Lean Elab Command
 
--- Both calls use the same fresh name. The dry run must not register the declaration.
+-- The same valid declaration must replay twice without registering its name.
 run_cmd liftTermElabM do
   let valid : TheoremVal := {
     name := `countdownKernelProbe, levelParams := [],
     type := mkConst ``True, value := mkConst ``True.intro }
   checkTheorem valid
+  checkTheorem valid
+  if (← getEnv).contains valid.name then throwError "kernel probe registered a theorem"
   try
     checkTheorem { valid with type := mkConst ``False }
   catch ex =>
