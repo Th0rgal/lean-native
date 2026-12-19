@@ -15,7 +15,7 @@ it either produces a proof term of
   `∀ (n : Nat) (a : UInt64), f n a = srcFold (Bridge.wordStep e) n a`
 
 or refuses with an error. The produced term is only a candidate: `addSourceProof` hands it to
-the kernel via `addDecl`, which is the sole trust point. Nothing here inspects fixture names;
+the kernel for independent checking before registration. Nothing here inspects fixture names;
 `f`, `e` and the unfold list are arbitrary inputs.
 
 Proof shape (fixed, no search):
@@ -195,6 +195,16 @@ def buildSourceProof (f : Name) (e : WordExpr) (unfolds : Array Name) : MetaM Ex
   if proof.hasMVar || proof.hasFVar || proof.hasLooseBVars then throwError "source proof: internal error, open proof term"
   return proof
 
+/-- Replay the declaration with the kernel before registering it in the elaborator.
+The kernel API always checks the term, independent of elaborator debugging options. -/
+def checkTheorem (thm : TheoremVal) : MetaM Unit := do
+  let opts ← getOptions
+  let kernel := (← getEnv).toKernelEnv
+  match kernel.addDeclCore (Core.getMaxHeartbeats opts).toUSize
+      (maxRecDepth.get opts).toUSize (.thmDecl thm) none with
+  | .ok _ => pure ()
+  | .error _ => throwError "source proof: kernel rejected {thm.name}"
+
 /-- Build the proof, check its type against the frozen statement, and add it to the
 environment as an (inert) theorem `thm` via the kernel. -/
 def addSourceProof (thm f : Name) (e : WordExpr) (unfolds : Array Name) : MetaM Unit := do
@@ -202,8 +212,8 @@ def addSourceProof (thm f : Name) (e : WordExpr) (unfolds : Array Name) : MetaM 
   let pf ← buildSourceProof f e unfolds
   unless (← isDefEq (← inferType pf) stmt) do
     throwError "source proof: internal error, proof type mismatch"
-  if Lean.debug.skipKernelTC.get (← getOptions) then
-    throwError "source proof: kernel checking must be enabled"
-  addDecl <| .thmDecl { name := thm, levelParams := [], type := stmt, value := pf }
+  let decl : TheoremVal := { name := thm, levelParams := [], type := stmt, value := pf }
+  checkTheorem decl
+  addDecl (.thmDecl decl)
 
 end LeanNative.Countdown.SourceProof

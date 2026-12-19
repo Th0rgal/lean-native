@@ -102,6 +102,12 @@ host CPU hardware.
 
 ### Fail-closed extern ingestion regression
 
+`LeanNative/Tests/CountdownAttributes.lean`, 63 lines
+
+- **Does** exercise rejection of compiler replacements on local declarations and imported operations.
+- **Trusted** markers occur in test fixtures for `implemented_by` and inline `extern`. No test executes external code.
+- **Limits** include the imported environment and code generation. These checks cover source eligibility only.
+
 `LeanNative/Tests/Wave1CoverageTests.lean`, 194 lines
 
 - **Does:** Declares real `@[extern c inline "…"]`, `@[extern "…"]` and `@[extern inline "…"]`

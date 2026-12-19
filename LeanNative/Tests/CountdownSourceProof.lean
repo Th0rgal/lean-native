@@ -5,6 +5,19 @@ namespace LeanNative.Countdown.SourceProof.Tests
 
 open Lean Elab Command
 
+-- Both calls use the same fresh name. The dry run must not register the declaration.
+run_cmd liftTermElabM do
+  let valid : TheoremVal := {
+    name := `countdownKernelProbe, levelParams := [],
+    type := mkConst ``True, value := mkConst ``True.intro }
+  checkTheorem valid
+  try
+    checkTheorem { valid with type := mkConst ``False }
+  catch ex =>
+    if (← ex.toMessageData.toString).startsWith "source proof: kernel rejected" then return
+    throw ex
+  throwError "ill-typed theorem accepted"
+
 def scale (x k : UInt64) := (((x * 8 + 0) ^^^ k) ^^^ k)
 
 @[noinline] def transform (x k : UInt64) := scale x k * 4 + (x - x)

@@ -13,7 +13,7 @@ inductive Reason where
   | stale
   | unsupported (status : Status)
   | implementedBy (decl : Name)
-  | extern (decl : Name)
+  | externalCode (decl : Name)
   | csimp (decl : Name)
   deriving BEq, Repr
 
@@ -27,10 +27,11 @@ def check (env : Environment) (stored : Snapshot) : Except Reason (Array Name) :
   let rewrites := (Compiler.CSimp.ext.getState env).map
   let mut names := #[]
   for d in fresh.deps do
+    -- A local theorem can replace an imported operation.
+    if (rewrites.find? d.name).isSome then throw (.csimp d.name)
     if d.kind == .local then
       if (Compiler.getImplementedBy? env d.name).isSome then throw (.implementedBy d.name)
-      if (getExternAttrData? env d.name).isSome then throw (.extern d.name)
-      if (rewrites.find? d.name).isSome then throw (.csimp d.name)
+      if (getExternAttrData? env d.name).isSome then throw (.externalCode d.name)
       if d.name != fresh.decl then names := names.push d.name
   return names
 
