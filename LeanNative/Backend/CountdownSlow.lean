@@ -150,7 +150,8 @@ private def bindFresh (bound : List RegName) (r : RegName) : Except Reject (List
 /-- `box(0)` then `nat_dec_eq(%p, %box)`. Both results are fresh. -/
 private def entryCalls (bound : List RegName) (ptr : RegName) (i0 i1 : LLVMInstr) :
     Except Reject (List RegName × RegName) := do
-  let .call (some box0) (.ptr 0) c0 [(_, z)] := i0 | throw .order
+  -- Match attributes explicitly so non-default values reach the full call comparison.
+  let .call (some box0) (.ptr 0) c0 [(_, z)] _ _ _ := i0 | throw .order
   let .call (some eq) (.int .i8) c1 [(pTy, pOp), (bTy, bOp)] cc retA argA := i1 | throw .order
   if c0 != rtBox || c1 != rtDecEq then throw .foreign
   -- `nat_dec_eq` returns an i8; the capture carries `zeroext`. No other attribute is admitted.
@@ -169,10 +170,10 @@ private def entryCalls (bound : List RegName) (ptr : RegName) (i0 i1 : LLVMInstr
 private def bodyCalls (bound : List RegName) (ptr : RegName) (is : List LLVMInstr) :
     Except Reject (List RegName × RegName × RegName) := do
   let [i0, i1, i2, i3] := is | throw .order
-  let .call (some one) (.ptr 0) c0 [(_, o)] := i0 | throw .order
-  let .call (some sub) (.ptr 0) c1 [(pTy, pOp), (oTy, oOp)] := i1 | throw .order
-  let .call none .void c2 [(dTy, dOp)] := i2 | throw .order
-  let .call (some pred) ret c3 [(sTy, sOp)] := i3 | throw .order
+  let .call (some one) (.ptr 0) c0 [(_, o)] _ _ _ := i0 | throw .order
+  let .call (some sub) (.ptr 0) c1 [(pTy, pOp), (oTy, oOp)] _ _ _ := i1 | throw .order
+  let .call none .void c2 [(dTy, dOp)] _ _ _ := i2 | throw .order
+  let .call (some pred) ret c3 [(sTy, sOp)] _ _ _ := i3 | throw .order
   if c0 != rtBox || c1 != rtSub || c2 != rtDec || c3 != rtOfNat then throw .foreign
   if !(i0 == plainCall (some one) (.ptr 0) rtBox [(i64w, o)] &&
       i1 == plainCall (some sub) (.ptr 0) rtSub [(pTy, pOp), (oTy, oOp)] &&

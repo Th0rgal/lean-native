@@ -51,6 +51,7 @@ private def i64t : LLVMType := .int .i64
 
 #guard !check src (mapNamed parsed box.name fun e => { e with retTy := i64t })
 #guard !check src (mapNamed parsed box.name fun e => { e with paramTys := [.int .i32] })
+#guard !check src (mapNamed parsed box.name fun e => { e with paramExtAttrs := [some .signext] })
 #guard !check src (mapNamed parsed decEq.name fun e => { e with retTy := .int .i32 })
 #guard !check src (mapNamed parsed decEq.name fun e => { e with paramTys := [.ptr 0] })
 #guard !check src (mapNamed parsed natSub.name fun e => { e with retTy := i64t })

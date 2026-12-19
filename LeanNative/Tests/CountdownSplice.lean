@@ -206,9 +206,21 @@ private def selfCall (step : Operand) : LLVMInstr :=
 #guard slowIs (mapInstr slowFn fun
   | .call d t "lean_native_rt_nat_dec_eq" as _ r ea => .call d t "lean_native_rt_nat_dec_eq" as .fastcc r ea
   | i => i) .badAttribute
-#guard !slowOk (mapInstr slowFn fun
+#guard slowIs (mapInstr slowFn fun
   | .call d t "lean_native_rt_uint64_of_nat" as cc _ ea => .call d t "lean_native_rt_uint64_of_nat" as cc (some .zeroext) ea
-  | i => i)
+  | i => i) .badAttribute
+
+private def fastCallIn (label symbol : String) : LLVMFn :=
+  onBody slowFn label fun body => body.map fun
+    | .call d t name args cc r ea =>
+      .call d t name args (if name == symbol then .fastcc else cc) r ea
+    | i => i
+
+#guard slowIs (fastCallIn "entry" "lean_native_rt_box") .badAttribute
+#guard slowIs (fastCallIn "b2" "lean_native_rt_box") .badAttribute
+#guard slowIs (fastCallIn "b2" "lean_native_rt_nat_sub") .badAttribute
+#guard slowIs (fastCallIn "b2" "lean_native_rt_dec") .badAttribute
+
 -- Check the actual release call attributes in the zero arm.
 private def zeroRelease (cc : CallingConv) (ret : Option ParamAttr)
     (args : List (Option ParamAttr)) : LLVMFn :=
