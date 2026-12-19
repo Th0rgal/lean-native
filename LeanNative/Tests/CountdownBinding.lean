@@ -1,0 +1,44 @@
+import LeanNative.Proofs.Countdown.Binding
+
+namespace LeanNative.Countdown.Binding.Tests
+
+open Lean Elab Command LeanNative.IR
+
+def mix (x k : UInt64) := (((x * 8 + 0) ^^^ k) ^^^ k)
+
+@[noinline] def advance (x k : UInt64) := mix x k * 4 + (x - x)
+
+def loop : Nat → UInt64 → UInt64
+  | 0, a => a
+  | n + 1, a => loop n (a ^^^ advance (a + n.toUInt64) 17)
+
+run_cmd liftTermElabM do
+  let stored := Source.observe (← getEnv) ``loop
+  let (raw, _, []) ← IngestValidate.ingestValidatedModule "test" | throwError "ingest"
+  let opt := proposed raw
+  let sym := LCNFIngest.mangleDeclName "" stored.decl
+  let some d := opt.findDecl? sym | throwError "missing loop"
+  let refuse := fun (reason : String) (m : LNIR0.Module) => do
+    try
+      replay `unexpected stored m
+    catch ex =>
+      if (← ex.toMessageData.toString) == "countdown: " ++ reason then return
+      throw ex
+    throwError "accepted {reason}"
+  refuse "signature mismatch" { opt with externSigs := [] }
+  refuse "missing or ambiguous retained declaration" { opt with decls := [] }
+  refuse "missing or ambiguous retained declaration" { opt with decls := d :: opt.decls }
+  refuse "changed declaration" { opt with decls := [{ d with body := .ret 1 }] }
+  -- Four passes alone retain a cancelling XOR pair in this fixture.
+  let other := LeanNative.Transform.optimizeModuleCore raw
+  let some alt := other.findDecl? sym | throwError "missing alternative"
+  let .ok _ := Match.recognize alt | throwError "alternative should match"
+  refuse "changed declaration" other
+  replay `LeanNative.Countdown.Binding.Tests.verified stored opt
+
+example : ∀ n a, loop n a = srcFold (Bridge.wordStep
+    (.xor .acc (.shl (.shl (.add .acc .pred) (.lit 3)) (.lit 2)))) n a := verified
+
+#print axioms verified
+
+end LeanNative.Countdown.Binding.Tests

@@ -23,6 +23,7 @@ All arithmetic wraps at 64 bits. Shift counts are masked with 63. The scalar cas
 | Do generated instructions implement the word expression? | `Countdown.countdown_body_correct` | `Proofs/Countdown/Word.lean` |
 | Does the loop terminate with the required result? | `Countdown.Fold.loop_fold` | `Proofs/Countdown/Fold.lean` |
 | Does the sample source loop equal the candidate fold for every count and seed? | `Countdown.SourceProof.Tests.verified` | `Tests/CountdownSourceProof.lean` |
+| Does the step extracted after the default DAG proposal and four passes satisfy the sample fold? | `Countdown.Binding.Tests.verified` | `Tests/CountdownBinding.lean` |
 | Which branch executes? | `Countdown.Checked.checked_dispatch` | `Proofs/Countdown/Checked.lean` |
 | Does argument binding give the same scalar result? | `Countdown.Function.checked_execFn_odd` | `Proofs/Countdown/Function.lean` |
 | Does the tagged reference machine agree? | `Countdown.Bridge.bridge_dispatch` | `Proofs/Countdown/Bridge.lean` |
@@ -63,3 +64,14 @@ The untrusted builder in `Proofs/Countdown/SourceProof.lean` attempts induction 
 ## Outside scope
 
 There is no machine-code theorem, compiler activation, performance guarantee or claim of improved timings. The C runtime, LLVM optimizer, linker and hardware remain external to the evaluator proof.
+
+### Retained declaration replay
+
+`Proofs/Countdown/Binding.lean` checks a live source snapshot, local impure identity,
+owned parameters, recursive callee and self signature. It validates raw ingest before
+reconstructing the default DAG proposal and four passes. The retained declaration
+must match exactly. Even an equivalent step with a different syntax is refused.
+The kernel checks the source fold using the recognized step and current local dependencies.
+The test supplies a same-environment snapshot and a proposed module. The theorem covers
+the source fold only. Pre-erasure capture, imported definitions, package identity, supported
+step closure, actual hybrid classification, emitted bytes and heap execution remain open.
