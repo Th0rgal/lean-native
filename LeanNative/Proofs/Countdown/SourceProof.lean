@@ -202,6 +202,8 @@ def addSourceProof (thm f : Name) (e : WordExpr) (unfolds : Array Name) : MetaM 
   let pf ← buildSourceProof f e unfolds
   unless (← isDefEq (← inferType pf) stmt) do
     throwError "source proof: internal error, proof type mismatch"
+  if Lean.debug.skipKernelTC.get (← getOptions) then
+    throwError "source proof: kernel checking must be enabled"
   addDecl <| .thmDecl { name := thm, levelParams := [], type := stmt, value := pf }
 
 end LeanNative.Countdown.SourceProof

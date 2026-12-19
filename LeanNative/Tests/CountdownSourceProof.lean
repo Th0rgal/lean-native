@@ -30,16 +30,23 @@ example : ∀ n a, countdown n a = srcFold (Bridge.wordStep candidate) n a := ve
 
 #print axioms verified
 
-private def expectRefusal (f : Name) (e : WordExpr) (deps : Array Name) : MetaM Unit := do
-  let accepted ← observing? (buildSourceProof f e deps)
-  if accepted.isSome then throwError "unexpected proof for {f}"
+private def expectRefusal (reason : String) (f : Name) (e : WordExpr)
+    (deps : Array Name) : MetaM Unit := do
+  try
+    discard <| buildSourceProof f e deps
+  catch ex =>
+    let msg ← ex.toMessageData.toString
+    if msg.startsWith ("source proof: " ++ reason) then return
+    throw ex
+  throwError "unexpected proof for {f}"
 
 run_cmd liftTermElabM do
   let deps := #[``transform, ``scale]
-  expectRefusal ``badBase candidate deps
-  expectRefusal ``badIndex candidate deps
-  expectRefusal ``countdown candidate #[``transform]
-  expectRefusal ``countdown (.xor .acc (.shl (.shl (.add .acc .pred) (.lit 3)) (.lit 3))) deps
+  let step := "step equality not proved"
+  expectRefusal "base case not closed" ``badBase candidate deps
+  expectRefusal step ``badIndex candidate deps
+  expectRefusal step ``countdown candidate #[``transform]
+  expectRefusal step ``countdown (.xor .acc (.shl (.shl (.add .acc .pred) (.lit 3)) (.lit 3))) deps
 
 #guard countdown 1 1 == 33
 #guard badBase 0 0 != countdown 0 0
