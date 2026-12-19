@@ -54,6 +54,7 @@ theorem cellsCapScan_spec {β : Type} (cap : Nat) (m : List (List β)) :
   | nil => simp [cellsCapScan, cells]
   | cons row rest ih =>
     rw [cellsCapScan, cells_cons]
+    dsimp only
     have := List.length_take (l := row) (i := cap)
     split
     · have := ih (cap - ((row.take cap).length + 1)); dsimp only; omega

@@ -165,7 +165,7 @@ theorem callback_sound : ∀ (fuel : Nat) (e : Lean.Expr) (f : UInt64 → UInt64
       obtain ⟨l, hl, r, hr, h⟩ := h
       simp only [bind, Option.bind_eq_some_iff]
       refine ⟨l, callback_sound fuel x l hl, r, callback_sound fuel y r hr, ?_⟩
-      cases k <;> exact h
+      cases k <;> first | exact h | (simp only [ConstructiveBitwise.wXor_impl] at h; exact h)
     · rename_i hb
       simp only [bind, Option.bind_eq_some_iff] at h
       obtain ⟨⟨x, y⟩, hm, l, hl, r, hr, h⟩ := h
@@ -197,7 +197,7 @@ private theorem reducer_sound (hext : ext.Sound) {e : Lean.Expr} {op : ReduceOp}
   all_goals try contradiction
   all_goals cases h
   all_goals first
-    | simp [binary_sound ‹binary? e = _›, scalar, WordBin.kind, ReduceOp.eval]
+    | simp [binary_sound ‹binary? e = _›, scalar, WordBin.kind, ReduceOp.eval, ConstructiveBitwise.wXor_impl] <;> rfl
     | simp [mul_bin ‹mulArgs? e = _›, scalar, mul_eq, *, ReduceOp.eval]
 
 private theorem map_sound {e : Lean.Expr} {f : ScalarFn1} {env : Env} {n : UInt64}

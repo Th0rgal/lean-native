@@ -187,7 +187,9 @@ theorem execBlockBy_annot
         execInstrsBy call (commitPhis st (evalPhis st st.prevBlock b.phis)) b.body :=
       execInstrsBy_annot call _ b.body
     rw [execBlockBy, execBlockBy, annotateBlock_phis, annotateBlock_body, annotateBlock_term,
-      annotateBlock_label, hIns]
+      annotateBlock_label]
+    dsimp only
+    rw [hIns]
     cases execInstrsBy call (commitPhis st (evalPhis st st.prevBlock b.phis)) b.body with
     | inl out => cases out <;> rfl
     | inr st' =>

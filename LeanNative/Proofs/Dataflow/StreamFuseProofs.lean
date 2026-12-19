@@ -4,19 +4,23 @@ import LeanNative.Semantics.DataflowEval
 
 namespace LeanNative.Dataflow
 
-theorem streamFuse_sound (s : Stream) : Result.scalar (evalStream s) = evalPlan (streamFuse s) := by
+theorem streamFuse_comp : Result.scalar ∘ evalStream = evalPlan ∘ streamFuse := by
+  funext s
+  simp only [Function.comp_apply]
   cases s <;> simp [evalStream, streamFuse, evalPlan, fusedMapReduce, Extract.words,
     List.zipWith_map, List.zipWith_self, List.foldl_map, Function.comp_def, ReduceOp.eval]
 
-private theorem fold_range (n : Nat) (z : UInt64) (f : UInt64 → Nat → UInt64) :
-    n.fold (fun i _ a => f a i) z = (List.range n).foldl f z := by
-  induction n with
-  | zero => rfl
-  | succ n ih => simp [List.range_succ, ih]
+theorem streamFuse_sound (s : Stream) : Result.scalar (evalStream s) = evalPlan (streamFuse s) :=
+  congrFun streamFuse_comp s
 
-theorem runFused_sound (s : Stream) : runFused (streamFuse s) = some (evalStream s) := by
-  cases s <;> simp [evalStream, streamFuse, runFused, Extract.words, fold_range,
+theorem runFused_comp : runFused ∘ streamFuse = some ∘ evalStream := by
+  funext s
+  simp only [Function.comp_apply]
+  cases s <;> simp [evalStream, streamFuse, runFused, Extract.words, foldWords,
     List.zipWith_map, List.zipWith_self, List.foldl_map, Function.comp_def, ReduceOp.eval]
+
+theorem runFused_sound (s : Stream) : runFused (streamFuse s) = some (evalStream s) :=
+  congrFun runFused_comp s
 
 open Extract
 
@@ -42,6 +46,6 @@ theorem extract_pipeline_sound (hext : ext.Sound) {e xs rhs z : Lean.Expr} {env 
     unfold recognizeProducer at hp
     split at hp <;> simp [bind, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hp
   | map | zipWith =>
-    simp [runFused, evalPlan, fusedMapReduce, ResultRel, fold_range]
+    simp [runFused, evalPlan, fusedMapReduce, ResultRel, foldWords]
 
 end LeanNative.Dataflow

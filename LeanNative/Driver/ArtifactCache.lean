@@ -46,7 +46,7 @@ open LeanNative.Backend.VeIRValidator
 open LeanNative.Backend.FastCheck
 open LeanNative.Driver
 
-def compilerCacheVersion : String := "2.0.0"
+def compilerCacheVersion : String := s!"2.0.0+lean.{Lean.versionString}.{Lean.githash}"
 
 /-! ## 1. Pure Total BLAKE3 (RFC / Official Reference Port) -/
 
@@ -915,13 +915,13 @@ private def planFingerprint : Nat → DataflowPlan → String
   | _ + 1, .seqLoopFallback n z _ => s!"seqLoopFallback({n},{z})"
 
 def scheduleCertKey (plan : DataflowPlan) (hw : HardwareProfile) : String :=
-  blake3Str s!"lean-native.g10-schedule.v2|plan={planFingerprint 32 plan}|cores={hw.cpuCores}|gpu={hw.gpuCores}|simd={hw.simdLanes}|ovh={hw.spawnOverheadNs}|cost={hw.elemCostNs}"
+  blake3Str s!"lean-native.g10-schedule.v3|compiler={compilerCacheVersion}|plan={planFingerprint 32 plan}|cores={hw.cpuCores}|gpu={hw.gpuCores}|simd={hw.simdLanes}|ovh={hw.spawnOverheadNs}|cost={hw.elemCostNs}"
 
 def encodeScheduleCertEnvelope (sched : Schedule) : String :=
   (Json.mkObj [
     ("schema", .num 1),
     ("kind", .str "lnir_schedule_cert"),
-    ("lean_toolchain", .str "leanprover/lean4:v4.36.0"),
+    ("lean_toolchain", .str Lean.toolchain),
     ("witness", .str (scheduleToJson sched).compress),
     ("metadata", Json.mkObj [("tool", .str "lean-native"), ("version", .str compilerCacheVersion)])
   ]).compress
@@ -934,7 +934,11 @@ def verifyScheduleCertEnvelope? (plan : DataflowPlan) (facts : AlgebraicFacts) (
   let j ← (Json.parse rawJson).toOption
   let schema ← (j.getObjValAs? Nat "schema").toOption
   let kind ← (j.getObjValAs? String "kind").toOption
-  if schema != 1 || kind != "lnir_schedule_cert" then none
+  let tc ← (j.getObjValAs? String "lean_toolchain").toOption
+  let metadata ← (j.getObjVal? "metadata").toOption
+  let compiler ← (metadata.getObjValAs? String "version").toOption
+  if schema != 1 || kind != "lnir_schedule_cert" || tc != Lean.toolchain ||
+      compiler != compilerCacheVersion then none
   else do
     let witnessStr ← (j.getObjValAs? String "witness").toOption
     let witnessJson ← (Json.parse witnessStr).toOption

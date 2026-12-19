@@ -50,7 +50,7 @@ open LeanNative.IR.LCNFIngest
 open LeanNative.Transform
 open LeanNative.Backend.LLVMLower
 
-/-- Locate the active Lean 4.36 toolchain sysroot reliably across hosted and managed-VM environments. -/
+/-- Locate the active Lean toolchain sysroot reliably across hosted and managed-VM environments. -/
 def resolveLeanSysroot : IO System.FilePath := do
   if let some envRoot ← IO.getEnv "LEAN_SYSROOT" then
     if !envRoot.isEmpty then
@@ -64,14 +64,12 @@ def resolveLeanSysroot : IO System.FilePath := do
     Lean.findSysroot
   catch _ =>
     let home := (← IO.getEnv "HOME").getD ""
-    for cand in [
-      s!"{home}/.elan/toolchains/leanprover--lean4---v4.36.0",
-      "/var/lib/sandboxed-node/.elan/toolchains/leanprover--lean4---v4.36.0",
-      "/var/lib/orb-node/work/caches/elan/toolchains/leanprover--lean4---v4.36.0"
-    ] do
-      let p := System.FilePath.mk cand
-      if ← p.pathExists then return p
-    return System.FilePath.mk s!"{home}/.elan/toolchains/leanprover--lean4---v4.36.0"
+    let elan := (← IO.getEnv "ELAN_HOME").getD s!"{home}/.elan"
+    let tc := (Lean.toolchain.replace "/" "--").replace ":" "---"
+    for base in [elan, "/var/lib/sandboxed-node/.elan", "/var/lib/orb-node/work/caches/elan"] do
+      let p := System.FilePath.mk base / "toolchains" / tc
+      if !tc.isEmpty && (← (p / "bin" / "lean").pathExists) then return p
+    throw <| IO.userError s!"could not locate the Lean sysroot for {Lean.toolchain}"
 
 /-- Resolved runtime shim artifact for `lean_native_rt` / `lean_native_par_rt`:
     pre-compiled LLVM bitcode (`.bc` for ThinLTO), pre-compiled object (`.o` for `--lto=off`),

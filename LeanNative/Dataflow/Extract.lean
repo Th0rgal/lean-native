@@ -68,6 +68,9 @@ def isIndex : Expr → Bool
   | .app (.const `UInt64.ofNat []) (.bvar 0) => true
   | _ => false
 
+-- Sparse matches lower to Nat.hasNotBit, which uses nonconstructive bitwise recursion
+-- in Lean 4.37. Use ordinary cases only for the matchers reachable from Certified.
+set_option backward.match.sparseCases false in
 /-- Peels an application spine into `(head, args)`. Proved equal to
 `Semantics.ExprDenote.unfoldApps` in `ExtractProofs`. -/
 def spine : Expr → List Expr → Expr × List Expr
@@ -79,6 +82,7 @@ inductive WordBin where
   | u64Add | u64Sub | u64Xor
   deriving DecidableEq
 
+set_option backward.match.sparseCases false in
 /-- Canonical homogeneous `UInt64` `+`, `-`, `^^^` with the standard instances only. Proved to
 agree with `Semantics.ExprDenote.matchCanonicalHBin` in `ExtractProofs`. -/
 def canonicalBin : Name → List Level → List Expr → Option (WordBin × Expr × Expr)
@@ -97,6 +101,7 @@ def canonicalBin : Name → List Level → List Expr → Option (WordBin × Expr
     some (.u64Xor, a, b)
   | _, _, _ => none
 
+set_option backward.match.sparseCases false in
 def mulArgs? (e : Expr) : Option (Expr × Expr) := match spine e [] with
   | (.const `HMul.hMul [.zero,.zero,.zero], [.const `UInt64 [], .const `UInt64 [],
       .const `UInt64 [], .app (.app (.const `instHMul [.zero]) (.const `UInt64 []))
@@ -107,6 +112,7 @@ def isSquare (e : Expr) : Bool := match mulArgs? e with
   | some (x, y) => isIndex x && isIndex y
   | none => false
 
+set_option backward.match.sparseCases false in
 def binary? (e : Expr) : Option (WordBin × Expr × Expr) := match spine e [] with
   | (.const name us, args) => canonicalBin name us args
   | _ => none
@@ -165,6 +171,7 @@ def producer : ScalarFn1 → Producer
   | .index => .range
   | f => .map f
 
+set_option backward.match.sparseCases false in
 /-- The meaning of a two-binder reducer callback, built only from the core recognizers above
 (`.bvar 1` is the accumulator, `.bvar 0` the element). Unknown heads, noncanonical instances
 and effects such as `dbgTrace` have no meaning. `ExtractProofs.callback_sound` relates it to
@@ -181,7 +188,7 @@ def callback : Nat → Expr → Option (UInt64 → UInt64 → UInt64)
         match k with
         | .u64Add => return fun a b => l a b + r a b
         | .u64Sub => return fun a b => l a b - r a b
-        | .u64Xor => return fun a b => l a b ^^^ r a b
+        | .u64Xor => return fun a b => ConstructiveBitwise.wXor (l a b) (r a b)
       | none => do
         let (x, y) ← mulArgs? e
         let l ← callback fuel x

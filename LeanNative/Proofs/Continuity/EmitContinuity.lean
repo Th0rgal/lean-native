@@ -103,7 +103,9 @@ theorem execBlockBy_congr_on {P : String → Bool} {R1 R2 : RunCall}
     have hBlk : blk.body.all (InstrCallsIn P) = true := List.all_eq_true.mp hFn blk hmem
     have hIns := execInstrsBy_congr_on hR blk.body
       (commitPhis st (evalPhis st st.prevBlock blk.phis)) hBlk
-    rw [execBlockBy, execBlockBy, hIns]
+    rw [execBlockBy, execBlockBy]
+    dsimp only
+    rw [hIns]
     cases execInstrsBy R2 (commitPhis st (evalPhis st st.prevBlock blk.phis)) blk.body with
     | inl out =>
       cases out <;> rfl
