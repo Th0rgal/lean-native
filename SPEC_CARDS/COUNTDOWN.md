@@ -21,6 +21,7 @@ All arithmetic wraps at 64 bits. Shift counts are masked with 63. The scalar cas
 | What does module reconstruction preserve? | `CountdownSplice.splice_accept_shape`, `CountdownSplice.splice_refusal_bytes` | `Backend/CountdownSplice.lean` |
 | Do generated instructions implement the word expression? | `Countdown.countdown_body_correct` | `Proofs/Countdown/Word.lean` |
 | Does the loop terminate with the required result? | `Countdown.Fold.loop_fold` | `Proofs/Countdown/Fold.lean` |
+| Does the sample source loop equal the candidate fold for every count and seed? | `Countdown.SourceProof.Tests.verified` | `Tests/CountdownSourceProof.lean` |
 | Which branch executes? | `Countdown.Checked.checked_dispatch` | `Proofs/Countdown/Checked.lean` |
 | Does argument binding give the same scalar result? | `Countdown.Function.checked_execFn_odd` | `Proofs/Countdown/Function.lean` |
 | Does the tagged reference machine agree? | `Countdown.Bridge.bridge_dispatch` | `Proofs/Countdown/Bridge.lean` |
@@ -40,6 +41,8 @@ In `Tests/CountdownExecution.lean`, pointer 5 encodes two iterations. Starting a
 `Tests/CountdownMatch.lean` covers the LNIR0 skeleton and budgets. `Tests/CountdownSplice.lean` exercises reconstruction and the retained function on a parsed fixture. These guards are finite tests. The slow validator admits at most 64 instructions and 64 expanded nodes, a stricter limit than the matcher.
 
 ## Unchecked obligations
+
+The untrusted builder in `Proofs/Countdown/SourceProof.lean` attempts induction on the count with a fixed set of simplification rules. The kernel checks the resulting theorem for a specific function and word expression. The sample proof covers all natural counts and UInt64 seeds. The tests exercise a changed base case, a wrong predecessor, an incomplete unfolding list and a changed shift. The builder alone gives no evidence that the compiler emitted the selected expression or that the caller supplied a bounded input.
 
 - `Driver/CountdownSource.lean` compares fresh observations within a pinned imported environment. It does not authenticate that environment, capture all compiler attributes, or prove that erasure, inlining and rewriting preserved the source.
 - `Backend/CountdownMatch.lean` and `Backend/CountdownSlow.lean` perform structural checks. The caller must bind the supplied expression to the original typed declaration, runtime calls, target ABI, annotated module and serialized bytes.
