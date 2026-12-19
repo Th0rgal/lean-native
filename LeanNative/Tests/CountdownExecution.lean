@@ -36,6 +36,10 @@ private def returns (expr : WordExpr) (ptr seed expected : BitVec 64) : Bool :=
 -- Wrap and mask a variable shift by the word width.
 #guard returns (.add .acc (.lit 1)) 3 18446744073709551615 0
 #guard returns (.shl (.lit 3) .acc) 3 65 6
+#guard returns (.shl (.lit 1) .acc) 3 127 9223372036854775808
+#guard returns (.sub .pred .acc) 3 1 18446744073709551615
+#guard returns (.mul .acc (.lit 3)) 5 7 63
+#guard returns (.xor .acc .pred) 7 8 11
 -- Heap-entry sentinel observes the unchanged address and accumulator.
 #guard returns .pred 4096 71 4167
 #guard returns .pred 8192 22 8214

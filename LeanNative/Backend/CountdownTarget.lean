@@ -107,6 +107,9 @@ private def canonicalEntry (fn : LLVMFn) : Bool :=
   | [] => false
   | b :: rest =>
     b.label == "entry" && rest.all (·.label != "entry") &&
+    -- Prepending the guard moves the original entry out of the LLVM entry position.
+    -- Do not turn a static allocation into a dynamic one on a recursive path.
+    !(b.body.any fun i => i matches .alloca ..) &&
     fn.blocks.all fun src => !anyTarget src.term (· == "entry")
 
 /-- Only entry gains an incoming edge. Every old outgoing edge, including one from
@@ -258,7 +261,10 @@ private def refused (fn : LLVMFn) (why : Reject) : Bool :=
 
 #guard refused { exampleFn with name := "2invalid" } .invalidIdentifier
 #guard refused { exampleFn with params := [{ input with name := "0" }, initial] } .invalidIdentifier
+#guard refused { exampleFn with params := [] } .unsupportedSignature
 #guard refused { exampleFn with params := [input] } .unsupportedSignature
+#guard refused { exampleFn with params := [input, initial, { initial with name := "extra" }] }
+  .unsupportedSignature
 #guard refused { exampleFn with params := [input, { initial with ty := .int .i32 }] }
   .unsupportedSignature
 #guard refused { exampleFn with params := [{ input with ty := .ptr 1 }, initial] }
@@ -276,6 +282,9 @@ private def refused (fn : LLVMFn) (why : Reject) : Bool :=
 #guard refused { exampleFn with blocks := [firstBlock,
   { joinBlock with body := [.add "cd.t0" .none .i64 (c64 1) (c64 2)] }] } .nameCollision
 #guard refused { exampleFn with blocks := [joinBlock, firstBlock] } .noncanonicalEntry
+#guard refused { exampleFn with blocks := [
+  { firstBlock with body := .alloca "tmp" i64w 8 :: firstBlock.body }, joinBlock] }
+  .noncanonicalEntry
 #guard refused { exampleFn with blocks := [firstBlock, { joinBlock with term := .br "entry" }] }
   .noncanonicalEntry
 #guard refused { exampleFn with blocks := [
