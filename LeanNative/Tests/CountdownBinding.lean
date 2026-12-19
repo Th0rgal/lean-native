@@ -41,11 +41,29 @@ run_cmd liftTermElabM do
     throwError "unexpected DAG step"
   if altStep = step then throwError "expected different step syntax"
   refuse stored "changed declaration" other
-  replay `LeanNative.Countdown.Binding.Tests.verified stored opt
+  let bound ← replayFrom (← getEnv) `LeanNative.Countdown.Binding.Tests.verified stored opt
+  unless bound = step do throwError "wrong replay step"
 
 example : ∀ n a, loop n a = srcFold (Bridge.wordStep
     (.xor .acc (.shl (.shl (.add .acc .pred) (.lit 3)) (.lit 2)))) n a := verified
 
 #print axioms verified
+
+def replacement (x k : UInt64) := mix x k
+
+-- Change only the proof environment after capturing a valid original.
+run_cmd do
+  let original ← getEnv
+  let stored := Source.observe original ``loop
+  let (raw, _, []) ← liftCoreM <| IngestValidate.ingestValidatedModule "test" | throwError "ingest"
+  let opt := proposed raw
+  elabCommand (← `(@[local csimp] theorem swapMix : mix = replacement := rfl))
+  liftTermElabM do
+    try
+      discard <| replayFrom original `unexpectedSwap stored opt
+    catch ex =>
+      if (← ex.toMessageData.toString) == "countdown: invalid proof snapshot" then return
+      throw ex
+    throwError "accepted changed proof environment"
 
 end LeanNative.Countdown.Binding.Tests

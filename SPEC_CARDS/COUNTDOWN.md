@@ -75,3 +75,10 @@ The elaboration test checks the binding. The kernel checks the resulting source 
 The test supplies a same-environment snapshot and a proposed module. The theorem covers
 the source fold only. Pre-erasure capture, imported definitions, package identity, supported
 step closure, actual hybrid classification, emitted bytes and heap execution remain open.
+
+`Binding.replayFrom` runs extraction in a fresh compiler state using the original
+environment. The proof environment must independently pass the source snapshot
+and dependency checks. The test adds a local compiler rewrite only on the proof
+side and requires refusal. On success, the proof builder registers the theorem
+in the private proof environment, checks its axioms and audits its dependency cone.
+Discard the private environment on any failure. The caller must pin both environments.

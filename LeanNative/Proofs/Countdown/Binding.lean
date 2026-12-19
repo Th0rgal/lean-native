@@ -1,3 +1,4 @@
+import LeanNative.Proofs.AxiomCone
 import LeanNative.Driver.CountdownAttributes
 import LeanNative.IR.IngestValidate
 import LeanNative.Transform.DagLand
@@ -64,5 +65,25 @@ def replay (thm : Name) (stored : Source.Snapshot) (retained : LNIR0.Module)
     (pkgPfx : String := "") : MetaM Unit := do
   let (step, deps) ← extract stored retained pkgPfx
   SourceProof.addSourceProof thm stored.decl step deps
+
+/-- Use a fresh Core state for the original module. Importing proof support can
+change unrelated specialization decisions. The proof environment must independently
+agree on the snapshot and dependencies. Both environments require external pinning.
+Run in a private proof environment and discard that environment on failure. -/
+def replayFrom (original : Environment) (thm : Name) (stored : Source.Snapshot)
+    (retained : LNIR0.Module) (pkgPfx : String := "") : MetaM WordExpr := do
+  let ((step, deps), _) ← (extract stored retained pkgPfx).toIO
+    { fileName := retained.moduleName, fileMap := default } { env := original }
+  let .ok current := Attributes.check (← getEnv) stored
+    | throwError "countdown: invalid proof snapshot"
+  unless current == deps do throwError "countdown: changed proof dependencies"
+  SourceProof.addSourceProof thm stored.decl step current
+  for ax in ← collectAxioms thm do
+    unless LeanNative.Proofs.allowedPureAxioms.contains ax do
+      throwError "countdown: unexpected axiom {ax}"
+  let violations := LeanNative.Proofs.auditCone (← getEnv) [thm]
+  unless violations.isEmpty do
+    throwError "countdown: {LeanNative.Proofs.renderConeViolations violations}"
+  return step
 
 end LeanNative.Countdown.Binding
