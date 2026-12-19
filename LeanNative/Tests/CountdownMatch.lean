@@ -16,22 +16,30 @@ private structure Skeleton where
   zeroTag : Nat := 0
   scrut : VarId := 3
   result : VarId := 1
+  eqArgs : List VarId := [0, 2]
+  subArgs : List VarId := [0, 4]
+  convertArg : VarId := 5
+  released : VarId := 0
+  zeroReleases : Nat := 1
+  zeroCase : BitVec 64 := 1
+  positiveCase : BitVec 64 := 0
+  converted : VarId := 6
 
 private def fixture (tail : Code) (release : Nat := 1) (unit : Nat := 1)
     (sub : String := "lean_native_rt_nat_sub") (swap : Bool := false)
     (fallback : Option Code := none) (early : Bool := false)
     (sk : Skeleton := {}) : LNIR0.Decl :=
-  let zero : Alt Code := .litAlt (.word .i8 1) (.rcDec 0 1 (.ret sk.result))
-  let convert := Code.call 6 sk.convertTy sk.convertName [5] tail
-  let next := if early then Code.rcDec 0 release (.call 5 sk.subTy sub [0, 4] convert)
-              else Code.call 5 sk.subTy sub [0, 4] (.rcDec 0 release convert)
-  let pos : Alt Code := .litAlt (.word .i8 0) (.letLit 4 sk.unitTy (.imm unit) next)
+  let zero : Alt Code := .litAlt (.word .i8 sk.zeroCase) (.rcDec 0 sk.zeroReleases (.ret sk.result))
+  let convert := Code.call sk.converted sk.convertTy sk.convertName [sk.convertArg] tail
+  let next := if early then Code.rcDec 0 release (.call 5 sk.subTy sub sk.subArgs convert)
+              else Code.call 5 sk.subTy sub sk.subArgs (.rcDec sk.released release convert)
+  let pos : Alt Code := .litAlt (.word .i8 sk.positiveCase) (.letLit 4 sk.unitTy (.imm unit) next)
   { name := "sample"
     params := [{ id := 0, ty := .obj }, { id := 1, ty := word }]
     retTy := word
     recursive := true
     body := .letLit 2 sk.zeroTy (.imm sk.zeroTag)
-      (.call 3 sk.eqTy sk.eqName [0, 2]
+      (.call 3 sk.eqTy sk.eqName sk.eqArgs
         (.cases sk.scrut (if swap then [pos, zero] else [zero, pos]) fallback)) }
 
 private def finish (x : VarId) : Code := .call 999 word "sample" [5, x] (.ret 999)
@@ -46,7 +54,16 @@ private def finish (x : VarId) : Code := .call 999 word "sample" [5, x] (.ret 99
 private def rejects (sk : Skeleton) : Bool :=
   recognize (fixture (finish 6) (sk := sk)) matches .error .shape
 
-#guard !rejects {}
+#guard recognize (fixture (finish 6)) matches .ok .pred
+#guard rejects { eqArgs := [2, 0] }
+#guard rejects { subArgs := [4, 0] }
+#guard rejects { convertArg := 0 }
+#guard rejects { released := 5 }
+#guard rejects { zeroReleases := 2 }
+#guard rejects { zeroCase := 2 }
+#guard rejects { positiveCase := 2 }
+-- Keep the returned word in scope even when the conversion shadows a scalar.
+#guard recognize (fixture (finish 1) (sk := { converted := 1 })) matches .error .shape
 #guard rejects { eqName := "other" }
 #guard rejects { convertName := "other" }
 #guard rejects { zeroTy := word }
