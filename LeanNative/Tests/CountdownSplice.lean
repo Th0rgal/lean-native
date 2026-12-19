@@ -209,6 +209,28 @@ private def selfCall (step : Operand) : LLVMInstr :=
 #guard !slowOk (mapInstr slowFn fun
   | .call d t "lean_native_rt_uint64_of_nat" as cc _ ea => .call d t "lean_native_rt_uint64_of_nat" as cc (some .zeroext) ea
   | i => i)
+-- Check the actual release call attributes in the zero arm.
+private def zeroRelease (cc : CallingConv) (ret : Option ParamAttr)
+    (args : List (Option ParamAttr)) : LLVMFn :=
+  onBody slowFn "b0" fun _ =>
+    [.call none .void "lean_native_rt_dec" [(.ptr 0, .reg "v0_0")] cc ret args]
+#guard slowOk (zeroRelease .ccc none [])
+#guard slowIs (zeroRelease .fastcc none []) .badAttribute
+#guard slowIs (zeroRelease .ccc (some .zeroext) []) .badAttribute
+#guard slowIs (zeroRelease .ccc none [some .signext]) .badAttribute
+#guard slowIs (onBody slowFn "b0" fun is => is ++ is) .shape
+#guard slowIs (mapInstr slowFn fun
+  | .add "v7_9" f w _ b => .add "v7_9" f w (.reg "t11") b
+  | i => i) .dangling
+private def invertBranch (label : BlockLabel) : LLVMFn :=
+  { slowFn with blocks := slowFn.blocks.map fun b =>
+    if b.label != label then b else
+      match b.term with
+      | .condBr c t f => { b with term := .condBr c f t }
+      | _ => b }
+#guard slowIs (invertBranch "entry") .shape
+#guard slowIs (invertBranch "b1") .shape
+
 -- Wrong release: wrong object, missing release, release moved after the conversion.
 #guard slowIs (onBody slowFn "b2" fun is => is.map fun
   | .call none .void "lean_native_rt_dec" _ => .call none .void "lean_native_rt_dec" [(.ptr 0, .reg "v4_6")]

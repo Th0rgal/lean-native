@@ -279,10 +279,9 @@ def validate (fn : LLVMFn) (step : WordExpr) : Except Reject Unit := do
     if t != c || e != eqByte || one != .constInt .i8 1 then throw .order
     if !fresh bound t then throw .shadow
     match b0.body, b0.term with
-    | [.call none .void dec [(pty, .reg q)]], .ret (some (rty, .reg a)) =>
+    | [.call none .void dec [(pty, .reg q)] cc retAttr argAttrs], .ret (some (rty, .reg a)) =>
       if dec != rtDec then throw .foreign
-      if !(plainCall none .void rtDec [(pty, .reg q)] ==
-          .call none .void dec [(pty, .reg q)]) then
+      if cc != .ccc || retAttr.isSome || !argAttrs.isEmpty then
         throw .badAttribute
       if pty != .ptr 0 then throw .order
       if q != p.name || a != seed.name || rty != i64w then throw .dangling
