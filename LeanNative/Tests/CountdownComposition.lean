@@ -38,16 +38,21 @@ theorem selected_result :
       execFn (output candidate) fn [.ptr 3#64, .bits .i64 1#64] 6 (fun _ _ _ => none)) =
       some (.returned (some (.bits .i64 33#64))) ∧ countdown 1 1 = 33 := by decide +kernel
 
-private def internalResult (fuel : Nat) (cc : CallingConv) : Option LLVMVal :=
-  match runCallWith (output candidate) fuel { regs := [("dst", .bits .i64 0)] }
-      (some "dst") cc (.int .i64) "f" [.ptr 3#64, .bits .i64 1#64] (fun _ _ _ => none) with
-  | .inr st => lookupReg st "dst"
-  | .inl _ => none
+private def caller : ExecState :=
+  { regs := [("dst", .bits .i64 0), ("live", .ptr 42)]
+    globals := [("global", 16)]
+    mem := { cells := [(16, .init 42)] } }
 
--- The internal call must overwrite the old destination, and needs all six blocks.
+private def internalResult (fuel : Nat) (cc : CallingConv) : ExecOutcome ⊕ ExecState :=
+  runCallWith (output candidate) fuel caller (some "dst") cc (.int .i64)
+    "f" [.ptr 3#64, .bits .i64 1#64] (fun _ _ _ => none)
+
+-- Compare the complete caller frame. Distinguish exhausted fuel from dispatch UB.
 theorem internal_result :
-    internalResult 6 .ccc = some (.bits .i64 33#64) ∧
-    internalResult 5 .ccc = none ∧ internalResult 6 .fastcc = none := by decide +kernel
+    internalResult 6 .ccc = .inr (bindReg caller "dst" (.bits .i64 33#64)) ∧
+    internalResult 5 .ccc = .inl .outOfFuel ∧
+    internalResult 6 .fastcc = .inl (.ub "calling convention mismatch") := by
+  decide +kernel
 
 -- The structural splice also admits an addition step. On input (1, 1)
 -- that function returns 1 while the source returns 33.
