@@ -123,25 +123,25 @@ private def predecessorChangeOk (fn : LLVMFn) : Bool :=
 
 private def i64w : LLVMType := .int .i64
 
-private def c64 (n : UInt64) : Operand :=
+def c64 (n : UInt64) : Operand :=
   .constInt .i64 n.toBitVec
 
-private abbrev Emit := StateM (Array LLVMInstr)
+abbrev Emit := StateM (Array LLVMInstr)
 
-private def emit (mk : RegName → LLVMInstr) : Emit Operand := do
+def emit (mk : RegName → LLVMInstr) : Emit Operand := do
   let code ← get
   let dst := s!"cd.t{code.size}"
   set (code.push (mk dst))
   return .reg dst
 
 /-- Each child runs once, left to right. The array length supplies fresh SSA indices. -/
-private def binary (mk : RegName → Operand → Operand → LLVMInstr)
+def binary (mk : RegName → Operand → Operand → LLVMInstr)
     (left right : Emit Operand) : Emit Operand := do
   let a ← left
   let b ← right
   emit fun dst => mk dst a b
 
-private def emitWord : WordExpr → Emit Operand
+def emitWord : WordExpr → Emit Operand
   | .acc => pure (.reg "cd.acc")
   | .pred => pure (.reg "cd.n1")
   | .lit n => pure (c64 n)
@@ -155,7 +155,7 @@ private def emitWord : WordExpr → Emit Operand
     let amt ← emit fun d => .and_ d .i64 y (c64 63)
     emit fun d => .shl d .none .i64 x amt
 
-private def template (ptr seed : RegName) (step : WordExpr) : List LLVMBlock :=
+def template (ptr seed : RegName) (step : WordExpr) : List LLVMBlock :=
   let (next, code) := (emitWord step).run #[]
   [{ label := "cd.entry"
      body := [
