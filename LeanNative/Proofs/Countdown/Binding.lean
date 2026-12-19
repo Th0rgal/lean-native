@@ -1,3 +1,4 @@
+import LeanNative.Driver.CountdownBeforeLowering
 import LeanNative.Driver.CountdownStepSyntax
 import LeanNative.Proofs.AxiomCone
 import LeanNative.Driver.CountdownAttributes
@@ -88,5 +89,14 @@ def replayFrom (original : Environment) (thm : Name) (stored : Source.Snapshot)
   unless violations.isEmpty do
     throwError "countdown: {LeanNative.Proofs.renderConeViolations violations}"
   return step
+
+/-- Diagnostic entry requiring a unique current side-table row for binder zero.
+The caller supplies the original module environment and owns both frontend pins. -/
+def replayCaptured (original : Environment) (thm root : Name)
+    (table : BeforeLowering.Table) (retained : LNIR0.Module) (pkgPfx : String := "") :
+    MetaM WordExpr := do
+  let some stored := BeforeLowering.lookup original table root 0
+    | throwError "countdown: missing or stale observation"
+  replayFrom original thm stored retained pkgPfx
 
 end LeanNative.Countdown.Binding

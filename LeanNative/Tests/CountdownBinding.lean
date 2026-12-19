@@ -12,6 +12,14 @@ def loop : Nat → UInt64 → UInt64
   | 0, a => a
   | n + 1, a => loop n (a ^^^ advance (a + n.toUInt64) 17)
 
+def withDeadOp (x : UInt64) : UInt64 :=
+  let _ignored := x / x
+  x
+
+def unsupported : Nat → UInt64 → UInt64
+  | 0, a => a
+  | n+1, a => unsupported n (withDeadOp a + n.toUInt64)
+
 run_cmd liftTermElabM do
   let stored := Source.observe (← getEnv) ``loop
   let (raw, _, []) ← IngestValidate.ingestValidatedModule "test" | throwError "ingest"
@@ -25,6 +33,7 @@ run_cmd liftTermElabM do
       if (← ex.toMessageData.toString) == "countdown: " ++ reason then return
       throw ex
     throwError "accepted {reason}"
+  refuse (Source.observe (← getEnv) ``unsupported) "unsupported source step" opt
   let changed := stored.deps.map fun dep =>
     if dep.name == ``mix then { dep with body? := some (mkConst ``advance) } else dep
   refuse { stored with deps := changed } "invalid source snapshot" opt
@@ -41,7 +50,15 @@ run_cmd liftTermElabM do
     throwError "unexpected DAG step"
   if altStep = step then throwError "expected different step syntax"
   refuse stored "changed declaration" other
-  let bound ← replayFrom (← getEnv) `LeanNative.Countdown.Binding.Tests.verified stored opt
+  for bad in [#[], #[stored, stored], #[{ stored with deps := changed }]] do
+    let refused ← try
+      discard <| replayCaptured (← getEnv) `badCapture ``loop bad opt
+      pure false
+    catch ex =>
+      if (← ex.toMessageData.toString) != "countdown: missing or stale observation" then throw ex
+      pure true
+    unless refused do throwError "accepted invalid capture"
+  let bound ← replayCaptured (← getEnv) `LeanNative.Countdown.Binding.Tests.verified ``loop #[stored] opt
   unless bound = step do throwError "wrong replay step"
 
 example : ∀ n a, loop n a = srcFold (Bridge.wordStep

@@ -73,8 +73,8 @@ reconstructing the default DAG proposal and four passes. The retained declaratio
 must match exactly. The test rejects a second recognizable declaration with different step syntax.
 The elaboration test checks the binding. The kernel checks the resulting source fold theorem.
 The test supplies a same-environment snapshot and a proposed module. The theorem covers
-the source fold only. Pre-erasure capture, imported definitions, package identity, supported
-step closure, actual hybrid classification, emitted bytes and heap execution remain open.
+the source fold only. Authentication of imported definitions, package identity,
+actual hybrid classification, emitted bytes and heap execution remain open.
 
 `Binding.replayFrom` runs extraction in a fresh compiler state using the original
 environment. The proof environment must independently pass the source snapshot
@@ -99,3 +99,24 @@ Unsupported elaborator shapes are refused. This check is inert.
 `Tests/CountdownStepSyntax.lean` covers shared helpers, a changed base, a changed
 predecessor, dead division, an imported operation, a non-tail call and a custom
 addition instance.
+
+## Observation before lowering
+
+`Driver/CountdownBeforeLowering.lean` accepts a caller-initialized, pinned header
+environment. It elaborates a private copy of each parsed definition with the
+noncomputable modifier, preserving the original syntax of types and bodies.
+It requires empty base, mono and impure LCNF tables. This is a separate observer
+for trusted definition-only input with Init imports, limited to 255 commands
+including module documentation, and at most 64 distinct requested roots.
+The normal compiler still sees the original input. The caller must provide
+the matching module name, header and toolchain. The table alone does not
+authenticate its origin.
+
+`Binding.replayCaptured` requires exactly one row for module, declaration and
+binder zero, then checks the observation against ordinary elaboration and
+replays the source theorem. Unsupported input or missing evidence must keep
+the original output. No production path calls this diagnostic.
+
+`Tests/CountdownBeforeLowering.lean` checks matching elaborations, stale and
+unrelated edits, unsupported input and missing, duplicate or wrong keys.
+`Tests/CountdownBinding.lean` checks rejection at the replay boundary.
