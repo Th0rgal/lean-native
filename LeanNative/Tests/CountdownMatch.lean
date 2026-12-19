@@ -5,21 +5,34 @@ open LeanNative.IR LeanNative.IR.LNIR0
 
 private def word : LNIRType := .scalar .i64
 
+private structure Skeleton where
+  eqName : String := "lean_native_rt_nat_dec_eq"
+  convertName : String := "lean_native_rt_uint64_of_nat"
+  zeroTy : LNIRType := .obj
+  eqTy : LNIRType := .scalar .i8
+  unitTy : LNIRType := .obj
+  subTy : LNIRType := .obj
+  convertTy : LNIRType := word
+  zeroTag : Nat := 0
+  scrut : VarId := 3
+  result : VarId := 1
+
 private def fixture (tail : Code) (release : Nat := 1) (unit : Nat := 1)
     (sub : String := "lean_native_rt_nat_sub") (swap : Bool := false)
-    (fallback : Option Code := none) (early : Bool := false) : LNIR0.Decl :=
-  let zero : Alt Code := .litAlt (.word .i8 1) (.rcDec 0 1 (.ret 1))
-  let convert := Code.call 6 word "lean_native_rt_uint64_of_nat" [5] tail
-  let next := if early then Code.rcDec 0 release (.call 5 .obj sub [0, 4] convert)
-              else Code.call 5 .obj sub [0, 4] (.rcDec 0 release convert)
-  let pos : Alt Code := .litAlt (.word .i8 0) (.letLit 4 .obj (.imm unit) next)
+    (fallback : Option Code := none) (early : Bool := false)
+    (sk : Skeleton := {}) : LNIR0.Decl :=
+  let zero : Alt Code := .litAlt (.word .i8 1) (.rcDec 0 1 (.ret sk.result))
+  let convert := Code.call 6 sk.convertTy sk.convertName [5] tail
+  let next := if early then Code.rcDec 0 release (.call 5 sk.subTy sub [0, 4] convert)
+              else Code.call 5 sk.subTy sub [0, 4] (.rcDec 0 release convert)
+  let pos : Alt Code := .litAlt (.word .i8 0) (.letLit 4 sk.unitTy (.imm unit) next)
   { name := "sample"
     params := [{ id := 0, ty := .obj }, { id := 1, ty := word }]
     retTy := word
     recursive := true
-    body := .letLit 2 .obj (.imm 0)
-      (.call 3 (.scalar .i8) "lean_native_rt_nat_dec_eq" [0, 2]
-        (.cases 3 (if swap then [pos, zero] else [zero, pos]) fallback)) }
+    body := .letLit 2 sk.zeroTy (.imm sk.zeroTag)
+      (.call 3 sk.eqTy sk.eqName [0, 2]
+        (.cases sk.scrut (if swap then [pos, zero] else [zero, pos]) fallback)) }
 
 private def finish (x : VarId) : Code := .call 999 word "sample" [5, x] (.ret 999)
 
@@ -29,6 +42,26 @@ private def finish (x : VarId) : Code := .call 999 word "sample" [5, x] (.ret 99
 #guard recognize (fixture (finish 1) (sub := "other")) matches .error .shape
 #guard recognize { (fixture (finish 1)) with recursive := false } matches .error .shape
 #guard recognize (fixture (.letOp 7 word (.udiv .i64) [1, 6] (finish 7))) matches .error .shape
+
+private def rejects (sk : Skeleton) : Bool :=
+  recognize (fixture (finish 6) (sk := sk)) matches .error .shape
+
+#guard !rejects {}
+#guard rejects { eqName := "other" }
+#guard rejects { convertName := "other" }
+#guard rejects { zeroTy := word }
+#guard rejects { eqTy := word }
+#guard rejects { unitTy := word }
+#guard rejects { subTy := word }
+#guard rejects { convertTy := .obj }
+#guard rejects { zeroTag := 1 }
+#guard rejects { scrut := 0 }
+#guard rejects { result := 0 }
+#guard recognize { (fixture (finish 1)) with name := "renamed" } matches .error .shape
+#guard (recognize (fixture (.letOp 7 word (.sub .i64) [6, 1] (finish 7)))).toOption ==
+  some (.sub .pred .acc)
+#guard (recognize (fixture (.letOp 7 word (.mul .i64) [1, 6] (finish 7)))).toOption ==
+  some (.mul .acc .pred)
 
 -- Post-inlining operand order with non-monotone SSA ids, copies and dead pure bindings.
 private def workload (shift : Nat) : Code :=
@@ -124,5 +157,7 @@ private def captured (sym : String) (offset : Nat) : LNIR0.Decl :=
 
 #guard (recognize (captured "l_runLoop" 0)).toOption == some (expected 3)
 #guard (recognize (captured "other" 200)).toOption == some (expected 3)
+
+#guard recognize (captured "lean_native_rt_uint64_of_nat" 0) matches .error .shape
 
 end LeanNative.Countdown.Match.Tests

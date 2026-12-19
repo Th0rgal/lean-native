@@ -95,7 +95,8 @@ private def matchBody (self : String) (p a : VarId) : Code → Except Refusal Wo
 The result is the scalar step, or a refusal when the shape, a binder, an operator, a call, the
 argument order, or the expanded size is not the countdown candidate. -/
 def recognize (d : LNIR0.Decl) : Except Refusal WordExpr :=
-  if !d.recursive then .error .shape
+  -- Never allow the recursive symbol to alias a runtime shim.
+  if !d.recursive || d.name.startsWith "lean_native_rt_" then .error .shape
   else
     match d.params, d.retTy with
     | [p, a], .scalar .i64 =>
