@@ -40,9 +40,13 @@ In `Tests/CountdownExecution.lean`, pointer 5 encodes two iterations. Starting a
 
 `Tests/CountdownMatch.lean` covers the LNIR0 skeleton and budgets. `Tests/CountdownSplice.lean` exercises reconstruction and the retained function on a parsed fixture. These guards are finite tests. The slow validator admits at most 64 instructions and 64 expanded nodes, a stricter limit than the matcher.
 
-## Unchecked obligations
+## Source proof example
 
 The untrusted builder in `Proofs/Countdown/SourceProof.lean` attempts induction on the count with a fixed set of simplification rules. The kernel checks the resulting theorem for a specific function and word expression. The sample proof covers all natural counts and UInt64 seeds. The tests exercise a changed base case, a wrong predecessor, an incomplete unfolding list and a changed shift. The builder alone gives no evidence that the compiler emitted the selected expression or that the caller supplied a bounded input.
+
+`Driver/CountdownAttributes.lean` requires two successful matching observations. It rejects local `implemented_by`, `extern` and `csimp` replacements. The example uses its list of local definitions for unfolding. That list can include generated recursion helpers. It does not certify that every definition belongs to the supported step language.
+
+## Unchecked obligations
 
 - `Driver/CountdownSource.lean` compares fresh observations within a pinned imported environment. It does not authenticate that environment, capture all compiler attributes, or prove that erasure, inlining and rewriting preserved the source.
 - `Backend/CountdownMatch.lean` and `Backend/CountdownSlow.lean` perform structural checks. The caller must bind the supplied expression to the original typed declaration, runtime calls, target ABI, annotated module and serialized bytes.

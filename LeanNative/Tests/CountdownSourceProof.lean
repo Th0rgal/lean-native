@@ -1,3 +1,4 @@
+import LeanNative.Driver.CountdownAttributes
 import LeanNative.Proofs.Countdown.SourceProof
 
 namespace LeanNative.Countdown.SourceProof.Tests
@@ -23,8 +24,11 @@ def badIndex : Nat → UInt64 → UInt64
 def candidate : WordExpr := .xor .acc (.shl (.shl (.add .acc .pred) (.lit 3)) (.lit 2))
 
 run_cmd liftTermElabM do
+  let env ← getEnv
+  let snapshot := Source.observe env ``countdown
+  let .ok names := Attributes.check env snapshot | throwError "source observation rejected"
   addSourceProof `LeanNative.Countdown.SourceProof.Tests.verified
-    ``countdown candidate #[``transform, ``scale]
+    snapshot.decl candidate names
 
 example : ∀ n a, countdown n a = srcFold (Bridge.wordStep candidate) n a := verified
 
