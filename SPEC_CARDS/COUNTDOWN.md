@@ -40,6 +40,12 @@ In `Tests/CountdownExecution.lean`, pointer 5 encodes two iterations. Starting a
 
 `Tests/CountdownMatch.lean` covers the LNIR0 skeleton and budgets. `Tests/CountdownSplice.lean` exercises reconstruction and the retained function on a parsed fixture. These guards are finite tests. The slow validator admits at most 64 instructions and 64 expanded nodes, a stricter limit than the matcher.
 
+## From source equality to the selected function
+
+`Countdown.Composition.splice_exec_source` connects an accepted module splice to the function selected by symbol in the output module. It requires successful initialization of that module's globals and a proof that the supplied source function equals the fold for the supplied word expression on every count and seed. For tagged scalar inputs, every external oracle and fuel `2*n + 4 + k` with natural `k`, the evaluator returns the source result.
+
+`Tests/CountdownComposition.lean` applies this result to a sample proof and a module whose retained body is a sentinel. It also checks a counterexample. Replacing the step with addition still passes the structural splice check. At count 1 and seed 1 the selected function returns 1 while the source returns 33, refuting the required fold equality. The example covers scalar execution only. It does not derive the word expression from a production compilation.
+
 ## Source proof example
 
 The untrusted builder in `Proofs/Countdown/SourceProof.lean` attempts induction on the count with a fixed set of simplification rules. The builder calls the kernel directly before registering the resulting theorem for a specific function and word expression. The sample proof covers all natural counts and UInt64 seeds. The tests exercise a changed base case, a wrong predecessor, an incomplete unfolding list and a changed shift. The builder alone gives no evidence that the compiler emitted the selected expression or that the caller supplied a bounded input.

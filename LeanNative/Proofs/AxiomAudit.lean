@@ -7,6 +7,7 @@ import LeanNative.Backend.CountdownSplice
 import LeanNative.Proofs.Countdown.Bridge
 import LeanNative.Proofs.Countdown.Witness
 import LeanNative.Tests.CountdownSourceProof
+import LeanNative.Tests.CountdownComposition
 import LeanNative.Proofs.Continuity.ExprToLCNFContinuity
 import LeanNative.Proofs.RV32Leaf
 import LeanNative.Proofs.RV32Memory
@@ -232,6 +233,13 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Bridge.bridge_dispatch
   , ``LeanNative.Countdown.SourceProof.twoPow_ofNat
   , ``LeanNative.Countdown.SourceProof.Tests.verified
+  , ``LeanNative.Countdown.Composition.splice_ok_accepted
+  , ``LeanNative.Countdown.Composition.splice_exec_source
+  , ``LeanNative.Countdown.Composition.Tests.accepted
+  , ``LeanNative.Countdown.Composition.Tests.selected_source
+  , ``LeanNative.Countdown.Composition.Tests.wrong_step_accepted
+  , ``LeanNative.Countdown.Composition.Tests.wrong_step_result
+  , ``LeanNative.Countdown.Composition.Tests.wrong_step_not_source
   , ``LeanNative.Countdown.Function.checked_execFn_odd
   , ``LeanNative.Countdown.Function.afterGuard_frame
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
