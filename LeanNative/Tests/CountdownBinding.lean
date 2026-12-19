@@ -18,22 +18,29 @@ run_cmd liftTermElabM do
   let opt := proposed raw
   let sym := LCNFIngest.mangleDeclName "" stored.decl
   let some d := opt.findDecl? sym | throwError "missing loop"
-  let refuse := fun (reason : String) (m : LNIR0.Module) => do
+  let refuse := fun (snapshot : Source.Snapshot) (reason : String) (m : LNIR0.Module) => do
     try
-      replay `unexpected stored m
+      replay `unexpected snapshot m
     catch ex =>
       if (← ex.toMessageData.toString) == "countdown: " ++ reason then return
       throw ex
     throwError "accepted {reason}"
-  refuse "signature mismatch" { opt with externSigs := [] }
-  refuse "missing or ambiguous retained declaration" { opt with decls := [] }
-  refuse "missing or ambiguous retained declaration" { opt with decls := d :: opt.decls }
-  refuse "changed declaration" { opt with decls := [{ d with body := .ret 1 }] }
+  let changed := stored.deps.map fun dep =>
+    if dep.name == ``mix then { dep with body? := some (mkConst ``advance) } else dep
+  refuse { stored with deps := changed } "invalid source snapshot" opt
+  refuse stored "signature mismatch" { opt with externSigs := [] }
+  refuse stored "missing or ambiguous retained declaration" { opt with decls := [] }
+  refuse stored "missing or ambiguous retained declaration" { opt with decls := d :: opt.decls }
+  refuse stored "changed declaration" { opt with decls := [{ d with body := .ret 1 }] }
   -- Four passes alone retain a cancelling XOR pair in this fixture.
   let other := LeanNative.Transform.optimizeModuleCore raw
   let some alt := other.findDecl? sym | throwError "missing alternative"
-  let .ok _ := Match.recognize alt | throwError "alternative should match"
-  refuse "changed declaration" other
+  let .ok altStep := Match.recognize alt | throwError "alternative should match"
+  let (step, _) ← extract stored opt
+  unless step = .xor .acc (.shl (.shl (.add .acc .pred) (.lit 3)) (.lit 2)) do
+    throwError "unexpected DAG step"
+  if altStep = step then throwError "expected different step syntax"
+  refuse stored "changed declaration" other
   replay `LeanNative.Countdown.Binding.Tests.verified stored opt
 
 example : ∀ n a, loop n a = srcFold (Bridge.wordStep

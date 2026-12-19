@@ -21,10 +21,9 @@ def proposed (raw : LNIR0.Module) : LNIR0.Module :=
   optimizeModuleCore { raw with decls := raw.decls.map fun d =>
     { d with body := DagLand.proposeSubCones DagLand.produce d.body } }
 
-/-- Replay against the live local impure source. The theorem is about the source
-and the extracted step. It does not assert correctness of the compiler passes. -/
-def replay (thm : Name) (stored : Source.Snapshot) (retained : LNIR0.Module)
-    (pkgPfx : String := "") : MetaM Unit := do
+/-- Check against the original compiler environment, before adding any proof imports. -/
+def extract (stored : Source.Snapshot) (retained : LNIR0.Module)
+    (pkgPfx : String := "") : CoreM (WordExpr × Array Name) := do
   let .ok deps := Attributes.check (← getEnv) stored
     | throwError "countdown: invalid source snapshot"
   let root := stored.decl
@@ -57,6 +56,13 @@ def replay (thm : Name) (stored : Source.Snapshot) (retained : LNIR0.Module)
     | throwError "countdown: missing or ambiguous retained declaration"
   unless actual.exactEq expected do throwError "countdown: changed declaration"
   let .ok step := Match.recognize actual | throwError "countdown: unsupported shape"
-  SourceProof.addSourceProof thm root step deps
+  return (step, deps)
+
+/-- Same-environment replay. The theorem relates the source to the extracted step.
+It does not assert correctness of the compiler passes. -/
+def replay (thm : Name) (stored : Source.Snapshot) (retained : LNIR0.Module)
+    (pkgPfx : String := "") : MetaM Unit := do
+  let (step, deps) ← extract stored retained pkgPfx
+  SourceProof.addSourceProof thm stored.decl step deps
 
 end LeanNative.Countdown.Binding
