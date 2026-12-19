@@ -207,6 +207,33 @@ def check (slow : LLVMFn) (eligible : Bool) (step : WordExpr) (candidate : LLVMF
   | some (expected, none) => some (decide (candidate = expected))
   | _ => none
 
+/-- An accepted `generate` result is exactly the template prepended to the slow function. -/
+theorem generate_accept_shape {slow fn : LLVMFn} {step : WordExpr}
+    (h : generate slow true step = some (fn, none)) :
+    ∃ p seed, slow.params = [p, seed] ∧
+      fn = { slow with blocks := template p.name seed.name step ++ slow.blocks } := by
+  unfold generate at h
+  split at h
+  · simp at h
+  split at h
+  · rename_i p seed hp
+    refine ⟨p, seed, hp, ?_⟩
+    repeat (split at h <;> try simp at h)
+    exact h.symm
+  · simp at h
+
+/-- A successful `check` certifies the candidate has the same generated shape. -/
+theorem check_true_shape {slow candidate : LLVMFn} {step : WordExpr}
+    (h : check slow true step candidate = some true) :
+    ∃ p seed, slow.params = [p, seed] ∧
+      candidate = { slow with blocks := template p.name seed.name step ++ slow.blocks } := by
+  unfold check at h
+  split at h
+  · rename_i expected hgen
+    obtain ⟨p, seed, hp, he⟩ := generate_accept_shape hgen
+    exact ⟨p, seed, hp, by simpa [he] using h⟩
+  · simp at h
+
 /- Structural regression tests. The slow path uses t0 and a legal entry → join edge. -/
 private def input : LLVMParam := { name := "p", ty := .ptr 0 }
 private def initial : LLVMParam := { name := "seed", ty := i64w }

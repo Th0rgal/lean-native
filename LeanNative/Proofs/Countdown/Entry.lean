@@ -8,10 +8,9 @@ open LeanNative.Backend.TargetIR
 
 /-!
 The generated entry guard is `ptrtoint` / `and 1` / `icmp ne 0` / `condbr`.
-`generate` keeps its acceptance checks private, so this file does not derive that shape from an
-arbitrary successful call. It proves the evaluator claim on the explicit block that public
-`generate` emits for an eligible function: for every pointer value, with no poison, the resulting
-`cd.isOdd` bit is the pointer's low bit and memory is unchanged.
+For an accepted candidate, the first block branches on the original pointer's low bit.
+The evaluator result assumes a defined pointer. The Lean runtime representation of Nat
+and the interpretation of the successor blocks are separate obligations.
 -/
 
 abbrev RunCall :=
@@ -196,12 +195,23 @@ theorem even_case (R : RunCall) :
   rw [hbit] at hreg
   exact ⟨st', hexec, hreg, hmem⟩
 
-/-!
-`generate slow true expr = some (fn, none)` does put this block first for an eligible slow
-function, but the checks that reach that branch (`canonicalEntry`, `validId`, `localNames`,
-`predecessorChangeOk`) are private. No kernel proof here connects an arbitrary successful
-`generate` result to `entryBlock`. The evaluator theorem is on that explicit block.
--/
+/-- The selected entry is the checked block, with the original first parameter.
+    Its branch condition is exactly bit zero, and no memory is changed. -/
+theorem checked_entry {slow candidate : LLVMFn} {step : WordExpr}
+    (h : check slow true step candidate = some true) :
+    ∃ ptr seed, slow.params = [ptr, seed] ∧
+      candidate.blocks.head? = some (entryBlock ptr.name) ∧
+      ∀ (R : RunCall) (st : ExecState) (p : BitVec 64),
+        evalOperand st (.reg ptr.name) = .ptr p →
+        ∃ st', execInstrsBy R st (entryBlock ptr.name).body = .inr st' ∧
+          st'.mem = st.mem ∧
+          lookupReg st' "cd.isOdd" = some (.bits .i1 (if p.getLsbD 0 then 1 else 0)) := by
+  obtain ⟨ptr, seed, hp, hc⟩ := check_true_shape h
+  refine ⟨ptr, seed, hp, ?_, ?_⟩
+  · rw [hc]
+    rfl
+  · intro R st p hptr
+    exact entry_guard_lowBit R st ptr.name p hptr
 
 end LeanNative.Countdown.Entry
 
@@ -210,3 +220,5 @@ end LeanNative.Countdown.Entry
 #print axioms LeanNative.Countdown.Entry.entry_guard_lowBit
 #print axioms LeanNative.Countdown.Entry.positive_case
 #print axioms LeanNative.Countdown.Entry.even_case
+
+#print axioms LeanNative.Countdown.Entry.checked_entry
