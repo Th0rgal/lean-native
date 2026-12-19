@@ -3,6 +3,9 @@ import LeanNative.Proofs.Dataflow.ScheduleSoundness
 import LeanNative.Proofs.Dataflow.TiledMatmulSoundness
 import LeanNative.Proofs.Dataflow.GPUBridgeSoundness
 import LeanNative.Proofs.AxiomCone
+import LeanNative.Backend.CountdownSplice
+import LeanNative.Proofs.Countdown.Bridge
+import LeanNative.Proofs.Countdown.Witness
 import LeanNative.Proofs.Continuity.ExprToLCNFContinuity
 import LeanNative.Proofs.RV32Leaf
 import LeanNative.Proofs.RV32Memory
@@ -222,7 +225,22 @@ open Lean Elab Command
 
 /-- Theorems required to depend ONLY on `[propext, Classical.choice, Quot.sound]`. -/
 def pureKernelTheorems : List Name :=
-  [ ``LeanNative.AMDGPU.HsacoTV.parsed_source
+  [ ``LeanNative.CountdownSplice.splice_accept_shape
+  , ``LeanNative.CountdownSplice.splice_refusal_bytes
+  , ``LeanNative.Countdown.Checked.checked_dispatch
+  , ``LeanNative.Countdown.Bridge.bridge_dispatch
+  , ``LeanNative.Countdown.Function.checked_execFn_odd
+  , ``LeanNative.Countdown.Function.afterGuard_frame
+  , ``LeanNative.Countdown.Witness.refinesOn_of_check
+  , ``LeanNative.Countdown.Witness.witness_check
+  , ``LeanNative.Countdown.Witness.witness_generate
+  , ``LeanNative.Countdown.Witness.witness_refines
+  , ``LeanNative.Countdown.Witness.witness_run_n2
+  , ``LeanNative.Countdown.Witness.guardMutant_check
+  , ``LeanNative.Countdown.Witness.bodyMutant_check
+  , ``LeanNative.Countdown.Witness.guardMutant_not_refines
+  , ``LeanNative.Countdown.Witness.bodyMutant_not_refines
+  , ``LeanNative.AMDGPU.HsacoTV.parsed_source
   , ``LeanNative.Dataflow.addLaw
   , ``LeanNative.Dataflow.mulLaw
   , ``LeanNative.Dataflow.xorLaw
