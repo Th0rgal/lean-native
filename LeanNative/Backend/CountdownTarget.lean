@@ -324,4 +324,59 @@ private def refused (fn : LLVMFn) (why : Reject) : Bool :=
 #guard refused { exampleFn with blocks := [firstBlock, { joinBlock with term := .br "cd.loop" }] }
   .invalidPredecessorChange
 
+/-- An accepted `generate` result also records the facts its acceptance checks established:
+neither parameter name starts with `cd.`, and the slow function starts with a block labelled
+`entry`. -/
+theorem generate_accept_facts {slow fn : LLVMFn} {step : WordExpr}
+    (h : generate slow true step = some (fn, none)) :
+    ∃ p seed, slow.params = [p, seed] ∧
+      fn = { slow with blocks := template p.name seed.name step ++ slow.blocks } ∧
+      p.name.startsWith "cd." = false ∧ seed.name.startsWith "cd." = false ∧
+      ∃ b rest, slow.blocks = b :: rest ∧ b.label = "entry" := by
+  unfold generate at h
+  split at h
+  · simp at h
+  split at h
+  · rename_i p seed hp
+    refine ⟨p, seed, hp, ?_⟩
+    split at h; · simp at h
+    split at h; · simp at h
+    split at h; · simp at h
+    rename_i hcan
+    dsimp only at h
+    split at h; · simp at h
+    split at h; · simp at h
+    rename_i hcoll
+    split at h; · simp at h
+    simp at h
+    refine ⟨h.symm, ?_⟩
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hcoll
+    have hany := hcoll.1
+    simp [localNames, hp] at hany
+    refine ⟨by simpa using hany.1, by simpa using hany.2.1, ?_⟩
+    unfold canonicalEntry at hcan
+    revert hcan
+    cases hb : slow.blocks with
+    | nil => simp
+    | cons b rest =>
+      intro hcan
+      simp only [Bool.not_eq_true] at hcan
+      exact ⟨b, rest, rfl, by simp at hcan; exact hcan.1.1.1⟩
+  · simp at h
+
+/-- A successful `check` yields the generated shape together with the non-collision and entry facts
+that `generate` established. -/
+theorem check_true_facts {slow candidate : LLVMFn} {step : WordExpr}
+    (h : check slow true step candidate = some true) :
+    ∃ p seed, slow.params = [p, seed] ∧
+      candidate = { slow with blocks := template p.name seed.name step ++ slow.blocks } ∧
+      p.name.startsWith "cd." = false ∧ seed.name.startsWith "cd." = false ∧
+      ∃ b rest, slow.blocks = b :: rest ∧ b.label = "entry" := by
+  unfold check at h
+  split at h
+  · rename_i expected hgen
+    obtain ⟨p, seed, hp, he, hpn, hsn, hentry⟩ := generate_accept_facts hgen
+    exact ⟨p, seed, hp, by simpa [he] using h, hpn, hsn, hentry⟩
+  · simp at h
+
 end LeanNative.Countdown
