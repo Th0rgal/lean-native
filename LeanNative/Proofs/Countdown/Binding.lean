@@ -1,3 +1,4 @@
+import LeanNative.Driver.CountdownStepSyntax
 import LeanNative.Proofs.AxiomCone
 import LeanNative.Driver.CountdownAttributes
 import LeanNative.IR.IngestValidate
@@ -27,6 +28,8 @@ def extract (stored : Source.Snapshot) (retained : LNIR0.Module)
     (pkgPfx : String := "") : CoreM (WordExpr × Array Name) := do
   let .ok deps := Attributes.check (← getEnv) stored
     | throwError "countdown: invalid source snapshot"
+  unless (StepSyntax.recognize (← getEnv) stored).isSome do
+    throwError "countdown: unsupported source step"
   let root := stored.decl
   let sym := LCNFIngest.mangleDeclName pkgPfx root
   let (srcs, callees) ← IngestValidate.localImpureSources pkgPfx

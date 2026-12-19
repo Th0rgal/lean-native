@@ -82,3 +82,20 @@ and dependency checks. The test adds a local compiler rewrite only on the proof
 side and requires refusal. On success, the proof builder registers the theorem
 in the private proof environment, checks its axioms and audits its dependency cone.
 Discard the private environment on any failure. The caller must pin both environments.
+
+## Supported source steps
+
+`Driver/CountdownStepSyntax.lean` checks the pinned elaborator's two-equation
+`Nat.brecOn` and `Nat.casesOn` structure. It locates the auxiliary definitions
+by their positions in the term. The base returns the seed. The successor permits
+word lets before one tail application, with the predecessor used through
+`Nat.toUInt64`. A bounded, acyclic source snapshot supplies all local helpers.
+Each must take one or more explicit UInt64 arguments and return UInt64. Every
+call must be saturated. The syntax check accepts standard UInt64 literals,
+addition, subtraction, multiplication, XOR and left shift. The separate source
+proof still has to establish the exact argument order, constants and step equality.
+Unsupported elaborator shapes are refused. This check is inert.
+
+`Tests/CountdownStepSyntax.lean` covers shared helpers, a changed base, a changed
+predecessor, dead division, an imported operation, a non-tail call and a custom
+addition instance.
