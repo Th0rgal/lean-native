@@ -379,4 +379,38 @@ theorem check_true_facts {slow candidate : LLVMFn} {step : WordExpr}
     exact ⟨p, seed, hp, by simpa [he] using h, hpn, hsn, hentry⟩
   · simp at h
 
+/-- An accepted `generate` result has two parameters with distinct names: both names are in
+`localNames slow`, which acceptance requires to be duplicate-free. -/
+theorem generate_accept_params_distinct {slow fn : LLVMFn} {step : WordExpr}
+    (h : generate slow true step = some (fn, none)) :
+    ∃ p seed, slow.params = [p, seed] ∧ p.name ≠ seed.name := by
+  unfold generate at h
+  split at h
+  · simp at h
+  split at h
+  · rename_i p seed hp
+    refine ⟨p, seed, hp, ?_⟩
+    split at h; · simp at h
+    split at h; · simp at h
+    split at h; · simp at h
+    dsimp only at h
+    split at h; · simp at h
+    split at h; · simp at h
+    rename_i hcoll
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hcoll
+    have hnd := hcoll.2
+    simp [localNames, hp] at hnd
+    exact hnd.1.1
+  · simp at h
+
+/-- A successful `check` yields two parameters with distinct names. -/
+theorem check_true_params_distinct {slow candidate : LLVMFn} {step : WordExpr}
+    (h : check slow true step candidate = some true) :
+    ∃ p seed, slow.params = [p, seed] ∧ p.name ≠ seed.name := by
+  unfold check at h
+  split at h
+  · rename_i expected hgen
+    exact generate_accept_params_distinct hgen
+  · simp at h
+
 end LeanNative.Countdown
