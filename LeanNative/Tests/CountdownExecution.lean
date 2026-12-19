@@ -15,7 +15,7 @@ private def sentinel : LLVMFn := {
   blocks := [{
     label := "entry"
     body := [.ptrtoint "addr" 0 (.reg "counter") .i64,
-             .xor "marker" .i64 (.reg "addr") (.reg "seed")]
+             .sub "marker" .none .i64 (.reg "addr") (.reg "seed")]
     term := .ret (some (.int .i64, .reg "marker"))
   }]
 }
@@ -43,7 +43,7 @@ private def returns (expr : WordExpr) (ptr seed expected : BitVec 64) : Bool :=
 #guard returns (.xor .acc .pred) 5 8 9
 #guard returns (.xor .acc .pred) 7 8 11
 -- Heap-entry sentinel observes the unchanged address and accumulator.
-#guard returns .pred 4096 71 4167
-#guard returns .pred 8192 22 8214
+#guard returns .pred 4096 71 4025
+#guard returns .pred 8192 22 8170
 
 end LeanNative.Countdown.ExecutionTests

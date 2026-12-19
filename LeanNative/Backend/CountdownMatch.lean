@@ -9,7 +9,7 @@ namespace LeanNative.Countdown.Match
 open LeanNative.IR LeanNative.IR.LNIR0
 
 inductive Refusal where
-  | shape | instructions | expansion
+  | shape | instructions | expansion | bindings
   deriving Repr, DecidableEq, BEq
 
 private structure Binding where
@@ -54,6 +54,9 @@ private def walk (self : String) (pred : VarId) :
     let b ← evalOp env op args
     walk self pred fuel (dst :: used) ((dst, b) :: env) k
   | _ + 1, used, env, .call dst (.scalar .i64) callee [q, x] (.ret r) => do
+    -- Count all scalar SSA names, including the seed, equality byte, predecessor
+    -- conversion and recursive result. The four object ids are p, z, u and q.
+    if used.length + 1 - 4 > 256 then throw .bindings
     if callee != self || q != pred || dst != r || !fresh used dst then throw .shape
     return (← lookup env x).expr
   | _ + 1, _, _, _ => .error .shape

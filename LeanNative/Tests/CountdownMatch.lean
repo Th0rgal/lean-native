@@ -57,12 +57,64 @@ private def chain (dup : Bool) : Nat → VarId → Code
     if dup then .letOp dst word (.add .i64) [x, x] k
     else .letOp dst word .copy [x] k
 
--- A full binary expression always has odd size. 255 is the largest possible under 256.
-#guard recognize (fixture (chain true 7 1)) matches .ok _
+-- Isolate the recursive counter check with a valid accumulator.
+#guard recognize (fixture (.call 999 word "sample" [0, 1] (.ret 999))) matches .error .shape
+
+private def tree : Nat → WordExpr
+  | 0 => .acc
+  | n + 1 => .add (tree n) (tree n)
+
+-- Binary trees have odd size. Add one leaf to 255 nodes to reach 257.
+#guard (recognize (fixture (chain true 7 1))).toOption == some (tree 7)
+private def tooLarge : Code :=
+  let rec go : Nat → VarId → Code
+    | 0, x => .letOp 42 word (.add .i64) [x, 1] (finish 42)
+    | n + 1, x => .letOp (10+n) word (.add .i64) [x, x] (go n (10+n))
+  go 7 1
+#guard recognize (fixture tooLarge) matches .error .expansion
 #guard recognize (fixture (chain true 8 1)) matches .error .expansion
 #guard recognize (fixture (chain true 12 1)) matches .error .expansion
-#guard recognize (fixture (chain false 255 1)) matches .ok .acc
-#guard recognize (fixture (chain false 256 1)) matches .ok .acc
+-- The fixed skeleton binds 4 scalars. Instruction exhaustion takes precedence.
+#guard recognize (fixture (chain false 251 1)) matches .ok .acc
+#guard recognize (fixture (chain false 252 1)) matches .ok .acc
+#guard recognize (fixture (chain false 253 1)) matches .error .bindings
+#guard recognize (fixture (chain false 255 1)) matches .error .bindings
+#guard recognize (fixture (chain false 256 1)) matches .error .bindings
 #guard recognize (fixture (chain false 257 1)) matches .error .instructions
+
+-- Post-inlining HotPoly declaration from 19365599. Vary all local ids and the
+-- recursive symbol consistently to ensure recognition is independent of names.
+private def captured (sym : String) (offset : Nat) : LNIR0.Decl :=
+  let v := fun i => offset + i
+  { name := sym
+    params := [{ id := v 0, name := "x.1", ty := .obj }, { id := v 1, name := "x.2", ty := word }]
+    retTy := word
+    recursive := true
+    body := .letLit (v 2) .obj (.imm 0)
+      (.call (v 3) (.scalar .i8) "lean_native_rt_nat_dec_eq" [v 0, v 2]
+        (.cases (v 3) [
+          .litAlt (.word .i8 1) (.rcDec (v 0) 1 (.ret (v 1))),
+          .litAlt (.word .i8 0)
+            (.letLit (v 4) .obj (.imm 1)
+              (.call (v 5) .obj "lean_native_rt_nat_sub" [v 0, v 4]
+                (.rcDec (v 0) 1
+                  (.call (v 6) word "lean_native_rt_uint64_of_nat" [v 5] <|
+                    .letOp (v 7) word (.add .i64) [v 1, v 6] <|
+                    .letLit (v 8) word (.word .i64 0x9e3779b97f4a7c15) <|
+                    .letOp (v 13) word .copy [v 7] <|
+                    .letOp (v 14) word .copy [v 8] <|
+                    .letOp (v 19) word .copy [v 13] <|
+                    .letOp (v 20) word .copy [v 14] <|
+                    .letLit (v 25) word (.word .i64 3) <|
+                    .letOp (v 29) word (.shl .i64) [v 19, v 25] <|
+                    .letOp (v 15) word .copy [v 29] <|
+                    .letLit (v 16) word (.word .i64 2) <|
+                    .letOp (v 17) word (.shl .i64) [v 15, v 16] <|
+                    .letOp (v 9) word .copy [v 17] <|
+                    .letOp (v 10) word (.bxor .i64) [v 1, v 9] <|
+                    .call (v 11) word sym [v 5, v 10] (.ret (v 11))))))] none)) }
+
+#guard (recognize (captured "l_runLoop" 0)).toOption == some (expected 3)
+#guard (recognize (captured "other" 200)).toOption == some (expected 3)
 
 end LeanNative.Countdown.Match.Tests
