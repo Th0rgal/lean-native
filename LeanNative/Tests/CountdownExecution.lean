@@ -46,4 +46,16 @@ private def returns (expr : WordExpr) (ptr seed expected : BitVec 64) : Bool :=
 #guard returns .pred 4096 71 4025
 #guard returns .pred 8192 22 8170
 
+-- A high bit distinguishes logical and arithmetic shifts without executing a huge fold.
+private def maximalScalar : Bool := Id.run do
+  let some (fn, none) := generate sentinel true .pred | return false
+  let entry :: odd :: _ := fn.blocks | return false
+  let st : ExecState := { regs := [("counter", .ptr 0xffffffffffffffff)] }
+  let .inr tagged := execInstrs {} 10 st entry.body | return false
+  let .inr unboxed := execInstrs {} 10 tagged odd.body | return false
+  return lookupReg tagged "cd.isOdd" == some (.bits .i1 1) &&
+    lookupReg unboxed "cd.n0" == some (.bits .i64 0x7fffffffffffffff)
+
+#guard maximalScalar
+
 end LeanNative.Countdown.ExecutionTests

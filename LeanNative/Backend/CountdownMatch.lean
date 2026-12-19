@@ -23,7 +23,7 @@ private def lookup (env : Env) (id : VarId) : Except Refusal Binding :=
   | some b => .ok b
   | none => .error .shape
 
-/-- Cache expanded size at definition time so a duplicated operand is never traversed. -/
+/-- Bound every definition, including dead bindings. Cache sizes to avoid repeated traversal. -/
 private def combine (make : WordExpr → WordExpr → WordExpr) (x y : Binding) :
     Except Refusal Binding :=
   let n := 1 + x.nodes + y.nodes

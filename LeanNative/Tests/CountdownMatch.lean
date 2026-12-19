@@ -5,22 +5,30 @@ open LeanNative.IR LeanNative.IR.LNIR0
 
 private def word : LNIRType := .scalar .i64
 
-private def fixture (tail : Code) (release : Nat := 1) (unit : Nat := 1) : LNIR0.Decl :=
+private def fixture (tail : Code) (release : Nat := 1) (unit : Nat := 1)
+    (sub : String := "lean_native_rt_nat_sub") (swap : Bool := false)
+    (fallback : Option Code := none) (early : Bool := false) : LNIR0.Decl :=
+  let zero : Alt Code := .litAlt (.word .i8 1) (.rcDec 0 1 (.ret 1))
+  let convert := Code.call 6 word "lean_native_rt_uint64_of_nat" [5] tail
+  let next := if early then Code.rcDec 0 release (.call 5 .obj sub [0, 4] convert)
+              else Code.call 5 .obj sub [0, 4] (.rcDec 0 release convert)
+  let pos : Alt Code := .litAlt (.word .i8 0) (.letLit 4 .obj (.imm unit) next)
   { name := "sample"
     params := [{ id := 0, ty := .obj }, { id := 1, ty := word }]
     retTy := word
     recursive := true
     body := .letLit 2 .obj (.imm 0)
       (.call 3 (.scalar .i8) "lean_native_rt_nat_dec_eq" [0, 2]
-        (.cases 3 [
-          .litAlt (.word .i8 1) (.rcDec 0 1 (.ret 1)),
-          .litAlt (.word .i8 0)
-            (.letLit 4 .obj (.imm unit)
-              (.call 5 .obj "lean_native_rt_nat_sub" [0, 4]
-                (.rcDec 0 release
-                  (.call 6 word "lean_native_rt_uint64_of_nat" [5] tail))))] none)) }
+        (.cases 3 (if swap then [pos, zero] else [zero, pos]) fallback)) }
 
 private def finish (x : VarId) : Code := .call 999 word "sample" [5, x] (.ret 999)
+
+#guard recognize (fixture (finish 1) (early := true)) matches .error .shape
+#guard recognize (fixture (finish 1) (swap := true)) matches .error .shape
+#guard recognize (fixture (finish 1) (fallback := some (.ret 1))) matches .error .shape
+#guard recognize (fixture (finish 1) (sub := "other")) matches .error .shape
+#guard recognize { (fixture (finish 1)) with recursive := false } matches .error .shape
+#guard recognize (fixture (.letOp 7 word (.udiv .i64) [1, 6] (finish 7))) matches .error .shape
 
 -- Post-inlining operand order with non-monotone SSA ids, copies and dead pure bindings.
 private def workload (shift : Nat) : Code :=

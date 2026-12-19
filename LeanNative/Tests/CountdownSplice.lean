@@ -26,7 +26,7 @@ private def before : LLVMFn :=
 private def after : LLVMFn :=
   { name := "h", retTy := .void, params := [], blocks := [{ label := "entry", term := .ret none }] }
 private def orig : LLVMModule :=
-  { dataLayout := "e-m:e-i64:64-n8:16:32:64-S128", triple := "x86_64-unknown-linux-gnu"
+  { dataLayout := "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128", triple := "x86_64-unknown-linux-gnu"
     globals := [{ name := "k", ty := i64t, init := some (c64 7), align := 8 }]
     externs := [{ name := "lean_inc_x", retTy := i64t, paramTys := [i64t] }]
     fns := [before, target, after] }
@@ -36,6 +36,7 @@ private def out : LLVMModule := (splice orig "f" true stepAdd).1
 
 #guard (splice orig "f" true stepAdd).2 == none
 #guard checkModule orig "f" true stepAdd out
+#guard PP.ppFn out.fns[0]! == PP.ppFn before && PP.ppFn out.fns[2]! == PP.ppFn after
 #guard out.fns.length == 3 && out.fns.map (·.name) == ["g", "f", "h"]
 #guard out.fns[0]! == before && out.fns[2]! == after
 #guard (out.fns[1]!.blocks.map (·.label)).take 5 == ["cd.entry", "cd.odd", "cd.loop", "cd.body", "cd.exit"]
@@ -44,7 +45,7 @@ private def out : LLVMModule := (splice orig "f" true stepAdd).1
 #guard { out with fns := [] } == { orig with fns := [] }
 #guard PP.ppModule out != PP.ppModule orig
 
--- Mutations of the candidate must fail the independent check.
+-- Mutations of the candidate must fail the structural check.
 private def onTarget (m : LLVMModule) (g : LLVMFn → LLVMFn) : LLVMModule :=
   { m with fns := m.fns.map fun f => if f.name == "f" then g f else f }
 private def onBlocks (m : LLVMModule) (g : LLVMBlock → LLVMBlock) : LLVMModule :=
@@ -77,6 +78,9 @@ private def rejects (cand : LLVMModule) : Bool := !checkModule orig "f" true ste
 private def refuses (m : LLVMModule) (sym : GlobalSym) (eligible : Bool) (r : Refusal) : Bool :=
   splice m sym eligible stepAdd == (m, some r)
 
+#guard refuses { orig with triple := "aarch64-unknown-linux-gnu" } "f" true .ineligible
+#guard refuses { orig with dataLayout := orig.dataLayout ++ "-ni:1" } "f" true .ineligible
+#guard refuses { orig with dataLayout := "" } "f" true .ineligible
 #guard refuses orig "f" false .ineligible
 #guard refuses orig "missing" true .missingSymbol
 #guard refuses orig "lean_inc_x" true .missingSymbol
@@ -150,7 +154,8 @@ private def recursiveControls : Bool := Id.run do
   let badPtr := mutate [(.ptr 0, .reg "v0_0"), (i64t, .reg "v10_14")]
   let badAcc := mutate [(.ptr 0, .reg "v5_7"), (i64t, .reg "v1_1")]
   let swappedArgs := mutate [(i64t, .reg "v10_14"), (.ptr 0, .reg "v5_7")]
-  return checkModule m sym true step cand &&
+  let some parsed := parseModule (PP.ppModule cand) | return false
+  return decide (parsed = cand) && checkModule m sym true step parsed &&
     [badPtr, badAcc, swappedArgs].all (fun bad => !checkModule m sym true step bad)
 
 #guard recursiveControls
