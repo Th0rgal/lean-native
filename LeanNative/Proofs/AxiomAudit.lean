@@ -5,6 +5,7 @@ import LeanNative.Proofs.Dataflow.GPUBridgeSoundness
 import LeanNative.Proofs.AxiomCone
 import LeanNative.Backend.CountdownSplice
 import LeanNative.Proofs.Countdown.Bridge
+import LeanNative.Proofs.Countdown.External
 import LeanNative.Proofs.Countdown.Witness
 import LeanNative.Tests.CountdownSourceProof
 import LeanNative.Tests.CountdownComposition
@@ -246,6 +247,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Function.checked_execFn_odd
   , ``LeanNative.Countdown.Function.afterGuard_frame
   , ``LeanNative.Countdown.Function.checked_runCall_odd
+  , ``LeanNative.Countdown.Runtime.wrapper_call
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate

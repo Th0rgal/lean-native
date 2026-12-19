@@ -131,3 +131,11 @@ LLVM evaluator. The theorem begins after the runtime calls and the arithmetic
 that supply both arguments. It leaves heap representation, generic execution,
 ownership and native stack bounds open. The composition test checks destination
 replacement, insufficient fuel and a mismatched calling convention.
+
+## External dispatch
+
+`Runtime.wrapper_call` derives the positive-fuel lookup rule from
+`Runtime.check` on the module being executed. None of the five required
+symbols resolves to an internal function, trap or intrinsic. The result still
+depends on the supplied oracle, including its memory update and possible
+failure. ABI checking alone gives no equation for a C implementation.
