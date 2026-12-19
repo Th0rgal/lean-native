@@ -32,6 +32,12 @@ theorem selected_source :
           .returned (some (.bits .i64 (countdown n seed).toBitVec)) :=
   splice_exec_source accepted verified {} [] (by decide +kernel)
 
+/-- Execute the selected function on the same input as the wrong-step witness. -/
+theorem selected_result :
+    (selected (output candidate) "f").map (fun fn =>
+      execFn (output candidate) fn [.ptr 3#64, .bits .i64 1#64] 6 (fun _ _ _ => none)) =
+      some (.returned (some (.bits .i64 33#64))) ∧ countdown 1 1 = 33 := by decide +kernel
+
 -- The structural splice also admits an addition step. On input (1, 1)
 -- that function returns 1 while the source returns 33.
 theorem wrong_step_accepted :

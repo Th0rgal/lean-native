@@ -17,6 +17,7 @@ All arithmetic wraps at 64 bits. Shift counts are masked with 63. The scalar cas
 
 | Question | Declaration under `LeanNative` | File under `LeanNative/` |
 |---|---|---|
+| Does an accepted splice return the source result on tagged scalar inputs given fold equality and initialized globals? | `Countdown.Composition.splice_exec_source` | `Proofs/Countdown/Composition.lean` |
 | What does function acceptance fix? | `Countdown.check_true_facts`, `Countdown.check_true_params_distinct` | `Backend/CountdownTarget.lean` |
 | What does module reconstruction preserve? | `CountdownSplice.splice_accept_shape`, `CountdownSplice.splice_refusal_bytes` | `Backend/CountdownSplice.lean` |
 | Do generated instructions implement the word expression? | `Countdown.countdown_body_correct` | `Proofs/Countdown/Word.lean` |

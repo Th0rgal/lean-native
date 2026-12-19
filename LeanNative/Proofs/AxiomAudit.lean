@@ -237,6 +237,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Composition.splice_exec_source
   , ``LeanNative.Countdown.Composition.Tests.accepted
   , ``LeanNative.Countdown.Composition.Tests.selected_source
+  , ``LeanNative.Countdown.Composition.Tests.selected_result
   , ``LeanNative.Countdown.Composition.Tests.wrong_step_accepted
   , ``LeanNative.Countdown.Composition.Tests.wrong_step_result
   , ``LeanNative.Countdown.Composition.Tests.wrong_step_not_source
