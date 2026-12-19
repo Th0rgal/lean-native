@@ -39,17 +39,17 @@ theorem bindArgs_two (mem : ByteMem) (globals : List (GlobalSym × BitVec 64))
     bindArgs { mem := mem, globals := globals } [p, sd] [a, b] =
       some { regs := [(sd.name, b), (p.name, a)], mem := mem, globals := globals } := rfl
 
-/-- **Whole-function odd run.** For a candidate accepted by `check`, `execFn` on the tagged scalar
-`2 * n + 1` (`n < 2^63`) and any `i64` seed returns the countdown fold, for every oracle. -/
-theorem checked_execFn_odd {slow candidate : LLVMFn} {step : WordExpr} {mod_ : LLVMModule}
-    {mem : ByteMem} {globals : List (GlobalSym × BitVec 64)}
+/-- The same argument binding is used at top level and on recursive reentry.
+Keep the returned memory in the statement so a caller can use the frame. -/
+private theorem bound_odd {slow candidate : LLVMFn} {step : WordExpr}
     (h : check slow true step candidate = some true)
-    (hg : initGlobals mod_ = some (mem, globals))
-    (oracle : GlobalSym → List LLVMVal → ByteMem → Option ExtResult)
+    (mem : ByteMem) (globals : List (GlobalSym × BitVec 64))
     (n k : Nat) (hn : n < 2 ^ 63) (seed : BitVec 64) :
-    execFn mod_ candidate [.ptr (BitVec.ofNat 64 (2 * n + 1)), .bits .i64 seed]
-        (2 * n + 4 + k) oracle =
-      .returned (some (.bits .i64 (Fold.countdown step n seed))) := by
+    ∃ entry rest st, candidate.blocks = entry :: rest ∧
+      bindArgs { mem := mem, globals := globals } candidate.params
+        [.ptr (BitVec.ofNat 64 (2 * n + 1)), .bits .i64 seed] = some st ∧
+      ∀ rc, execBlockBy rc candidate (2 * n + 4 + k) st entry =
+        .returned (some (.bits .i64 (Fold.countdown step n seed))) mem := by
   obtain ⟨p, sd, hp, hc, hhead, hodd⟩ := Checked.checked_odd h
   obtain ⟨p', sd', hp', hne⟩ := check_true_params_distinct h
   rw [hp] at hp'
@@ -68,12 +68,52 @@ theorem checked_execFn_odd {slow candidate : LLVMFn} {step : WordExpr} {mod_ : L
     simp [st, lookupReg, List.lookup, hpb]
   have hseed : lookupReg st sd.name = some (.bits .i64 seed) := by
     simp [st, lookupReg, List.lookup]
+  exact ⟨_, rest, st, hblocks, by rw [hparams]; rfl,
+    fun rc => hodd rc n k seed st hn hptr hseed⟩
+
+/-- **Whole-function odd run.** For a candidate accepted by `check`, `execFn` on the tagged scalar
+`2 * n + 1` (`n < 2^63`) and any `i64` seed returns the countdown fold, for every oracle. -/
+theorem checked_execFn_odd {slow candidate : LLVMFn} {step : WordExpr} {mod_ : LLVMModule}
+    {mem : ByteMem} {globals : List (GlobalSym × BitVec 64)}
+    (h : check slow true step candidate = some true)
+    (hg : initGlobals mod_ = some (mem, globals))
+    (oracle : GlobalSym → List LLVMVal → ByteMem → Option ExtResult)
+    (n k : Nat) (hn : n < 2 ^ 63) (seed : BitVec 64) :
+    execFn mod_ candidate [.ptr (BitVec.ofNat 64 (2 * n + 1)), .bits .i64 seed]
+        (2 * n + 4 + k) oracle =
+      .returned (some (.bits .i64 (Fold.countdown step n seed))) := by
+  obtain ⟨entry, rest, st, hb, ha, hr⟩ := bound_odd h mem globals n k hn seed
   unfold execFn
   rw [hg]
-  simp only [hblocks, hparams, bindArgs_two]
+  simp only [hb, ha]
   unfold execBlock
-  rw [hodd _ n k seed st hn hptr hseed]
+  rw [hr]
   rfl
+
+/-- An internal call with a tagged predecessor runs the checked scalar loop.
+The caller receives the fold in the destination register and retains all other
+state, including the memory supplied after the preceding runtime calls.
+This does not establish how the caller obtained the predecessor or its seed. -/
+theorem checked_runCall_odd {slow candidate : LLVMFn} {step : WordExpr} {mod_ : LLVMModule}
+    (h : check slow true step candidate = some true)
+    (resolve : mod_.fns.find? (fun f => f.name == candidate.name) = some candidate)
+    (cc : candidate.cc = .ccc) (safe : candidate.name ≠ "llvm.trap")
+    (oracle : GlobalSym → List LLVMVal → ByteMem → Option ExtResult)
+    (caller : ExecState) (dst : RegName)
+    (n k : Nat) (hn : n < 2 ^ 63) (seed : BitVec 64) :
+    runCallWith mod_ (2 * n + 4 + k) caller (some dst) .ccc (.int .i64) candidate.name
+        [.ptr (BitVec.ofNat 64 (2 * n + 1)), .bits .i64 seed] oracle =
+      .inr (bindReg caller dst (.bits .i64 (Fold.countdown step n seed))) := by
+  obtain ⟨entry, rest, st, hb, ha, hr⟩ := bound_odd h caller.mem caller.globals n k hn seed
+  have hi : intrinsicResult candidate.name
+      [.ptr (BitVec.ofNat 64 (2 * n + 1)), .bits .i64 seed] = none := by
+    unfold intrinsicResult
+    split <;> first | rfl | (rename_i hargs; cases hargs)
+  have htrap := beq_false_of_ne safe
+  have hf : 2 * n + 4 + k = (2 * n + 3 + k) + 1 := by omega
+  rw [hf] at hr ⊢
+  rw [runCallWith]
+  simp only [htrap, Bool.false_eq_true, ↓reduceIte, hi, resolve, cc, bne_self_eq_false, hb, ha, hr]
 
 end LeanNative.Countdown.Function
 
@@ -82,3 +122,4 @@ end LeanNative.Countdown.Function
 #print axioms LeanNative.Countdown.Function.afterGuard_frame
 #print axioms LeanNative.Countdown.Function.bindArgs_two
 #print axioms LeanNative.Countdown.Function.checked_execFn_odd
+#print axioms LeanNative.Countdown.Function.checked_runCall_odd

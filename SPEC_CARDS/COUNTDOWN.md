@@ -120,3 +120,14 @@ the original output. No production path calls this diagnostic.
 `Tests/CountdownBeforeLowering.lean` checks matching elaborations, stale and
 unrelated edits, unsupported input and missing, duplicate or wrong keys.
 `Tests/CountdownBinding.lean` checks rejection at the replay boundary.
+
+## Internal scalar reentry
+
+`Function.checked_runCall_odd` covers an internal C-convention call resolving to
+the checked function with a tagged scalar predecessor and a word seed. It uses
+the caller's current memory and globals, returns the fold in the requested
+register and preserves the remaining caller state. The fuel bound is for the
+LLVM evaluator. The theorem begins after the runtime calls and the arithmetic
+that supply both arguments. It leaves heap representation, generic execution,
+ownership and native stack bounds open. The composition test checks destination
+replacement, insufficient fuel and a mismatched calling convention.

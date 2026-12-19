@@ -245,6 +245,7 @@ def pureKernelTheorems : List Name :=
   , ``LeanNative.Countdown.Composition.Tests.wrong_step_not_source
   , ``LeanNative.Countdown.Function.checked_execFn_odd
   , ``LeanNative.Countdown.Function.afterGuard_frame
+  , ``LeanNative.Countdown.Function.checked_runCall_odd
   , ``LeanNative.Countdown.Witness.refinesOn_of_check
   , ``LeanNative.Countdown.Witness.witness_check
   , ``LeanNative.Countdown.Witness.witness_generate
