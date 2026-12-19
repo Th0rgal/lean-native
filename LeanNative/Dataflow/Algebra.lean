@@ -22,12 +22,15 @@ theorem addLaw : MonoidLaw ReduceOp.u64Add.eval 0 :=
   ⟨UInt64.add_assoc, fun a => by simp [ReduceOp.eval], fun a => by simp [ReduceOp.eval]⟩
 theorem mulLaw : MonoidLaw ReduceOp.u64Mul.eval 1 :=
   ⟨UInt64.mul_assoc, fun a => by simp [ReduceOp.eval], fun a => by simp [ReduceOp.eval]⟩
-theorem xorLaw : MonoidLaw ReduceOp.u64Xor.eval 0 :=
-  ⟨UInt64.xor_assoc, fun _ => UInt64.zero_xor, fun _ => UInt64.xor_zero⟩
-theorem bandLaw : MonoidLaw ReduceOp.u64Band.eval 0xffffffffffffffff :=
-  ⟨UInt64.and_assoc, fun _ => UInt64.neg_one_and, fun _ => UInt64.and_neg_one⟩
-theorem borLaw : MonoidLaw ReduceOp.u64Bor.eval 0 :=
-  ⟨UInt64.or_assoc, fun _ => UInt64.zero_or, fun _ => UInt64.or_zero⟩
+theorem xorLaw : MonoidLaw ReduceOp.u64Xor.eval 0 := by
+  rw [show ReduceOp.u64Xor.eval = ConstructiveBitwise.wXor from rfl, ConstructiveBitwise.wXor_impl]
+  exact ⟨UInt64.xor_assoc, fun _ => UInt64.zero_xor, fun _ => UInt64.xor_zero⟩
+theorem bandLaw : MonoidLaw ReduceOp.u64Band.eval 0xffffffffffffffff := by
+  rw [show ReduceOp.u64Band.eval = ConstructiveBitwise.wAnd from rfl, ConstructiveBitwise.wAnd_impl]
+  exact ⟨UInt64.and_assoc, fun _ => UInt64.neg_one_and, fun _ => UInt64.and_neg_one⟩
+theorem borLaw : MonoidLaw ReduceOp.u64Bor.eval 0 := by
+  rw [show ReduceOp.u64Bor.eval = ConstructiveBitwise.wOr from rfl, ConstructiveBitwise.wOr_impl]
+  exact ⟨UInt64.or_assoc, fun _ => UInt64.zero_or, fun _ => UInt64.or_zero⟩
 theorem subNonAssoc : ∃ a b c : UInt64, (a - b) - c ≠ a - (b - c) :=
   ⟨0, 0, 1, by decide⟩
 

@@ -520,7 +520,7 @@ def certUInt64SimpLemmas : String :=
 
 /-- Lowercase hex rendering of a structural fingerprint. -/
 def hexOfUInt64 (n : UInt64) : String :=
-  String.mk (Nat.toDigits 16 n.toNat)
+  String.ofList (Nat.toDigits 16 n.toNat)
 
 /-- The Stage-1/Stage-2 identifier a declaration's cones are emitted under. -/
 def cleanNameOf (d : Decl) : String :=
@@ -703,7 +703,7 @@ private def writeSplitArtifacts (outDir : System.FilePath) (stem : String)
     unless containsSection written sect do
       throw <| IO.userError
         s!"[lean-native optimize] fail-closed: certificate endpoints for `{cleanName}` do not match the canonical render of the ingested declarations"
-  IO.FS.writeFile (certsDir / "lean-toolchain") "leanprover/lean4:v4.36.0\n"
+  IO.FS.writeFile (certsDir / "lean-toolchain") (Lean.toolchain ++ "\n")
   IO.FS.writeFile (certsDir / "Certs.lean") s!"import Certs.{stem}Cert\n"
   IO.FS.writeFile (certsDir / "lakefile.lean")
     ("import Lake\nopen Lake DSL\n\npackage «certs» where\n  leanOptions := #[⟨`autoImplicit, false⟩]\n\n" ++

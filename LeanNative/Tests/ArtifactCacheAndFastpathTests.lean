@@ -380,6 +380,11 @@ run_cmd liftTermElabM do
     let oldKey := blake3Str
       s!"lean-native.g10-schedule.v1|plan=rangeMap(512,{reprStr ScalarFn1.index})|cores=2|gpu=64|simd=1|ovh=0|cost=1"
     writeFileAtomic (certCachePath unitCas oldKey) (encodeScheduleCertEnvelope .seq)
+    -- The v2 policy key predates compiler isolation. Even a current envelope under
+    -- this key must miss, so only v3 can seed the warm read below.
+    let policyKey := blake3Str
+      s!"lean-native.g10-schedule.v2|plan=rangeMap(512,{reprStr ScalarFn1.index})|cores=2|gpu=64|simd=1|ovh=0|cost=1"
+    writeFileAtomic (certCachePath unitCas policyKey) (encodeScheduleCertEnvelope (.gpuGrid 64))
     let cold ← resolveCachedSchedule mapPlan vectorHw {} (some unitCas)
     let warm ← resolveCachedSchedule mapPlan vectorHw {} (some unitCas)
     logInfo m!"G10 legacy seq, current cold={repr cold}, warm={repr warm}"
@@ -424,6 +429,13 @@ run_cmd liftTermElabM do
     unless subSched == .seq && !subHit do
       throwError s!"tampered non-associative G10 schedule cert was NOT rejected: {repr subSched}/{subHit}"
 
+    let validCert := encodeScheduleCertEnvelope .seq
+    unless (verifyScheduleCertEnvelope? assocPlan {} validCert).isSome do
+      throwError "valid schedule certificate rejected"
+    for stale in [validCert.replace Lean.toolchain "leanprover/lean4:v0.0.0",
+                  validCert.replace compilerCacheVersion "unknown-compiler"] do
+      if (verifyScheduleCertEnvelope? assocPlan {} stale).isSome then
+        throwError "schedule certificate from another compiler accepted"
     -- Tamper cached schedule certificate for `assocPlan` to claim illegal `.parChunked 64` (> maxWorkers = 16):
     let addCertKey := scheduleCertKey assocPlan hw8
     writeFileAtomic (certCachePath unitCas addCertKey) (encodeScheduleCertEnvelope (.parChunked 64))

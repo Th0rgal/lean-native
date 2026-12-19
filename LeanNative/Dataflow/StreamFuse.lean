@@ -19,12 +19,29 @@ def streamFuse : Stream → DataflowPlan
   | .zipMap n z l r zip g op =>
     .zipMapReduce n z l r (.custom ⟨fun x y => g.eval (zip.eval x y)⟩) op
 
+/-- The semantics are a fold over a range. Compilation uses the equivalent
+single-pass implementation below. This keeps the semantic dependency cone
+independent of the arithmetic tactics used to discharge bounds in Nat.fold. -/
+def foldWords (n : Nat) (f : UInt64 → Nat → UInt64) (z : UInt64) : UInt64 :=
+  (List.range n).foldl f z
+
+private def foldWordsImpl (n : Nat) (f : UInt64 → Nat → UInt64) (z : UInt64) : UInt64 :=
+  n.fold (fun i _ a => f a i) z
+
+@[csimp] private theorem foldWords_impl : foldWords = foldWordsImpl := by
+  funext n f z
+  unfold foldWords foldWordsImpl
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [List.range_succ, ih]
+
+set_option backward.match.sparseCases false in
 /-- Execute fused plans without materializing even the range. -/
 def runFused : DataflowPlan → Option UInt64
   | .fusedMapReduce n z f op =>
-    some (n.toNat.fold (fun i _ a => op.eval a (f.eval (UInt64.ofNat i))) z)
+    some (foldWords n.toNat (fun a i => op.eval a (f.eval (UInt64.ofNat i))) z)
   | .zipMapReduce n z l r zip op =>
-    some (n.toNat.fold (fun i _ a =>
+    some (foldWords n.toNat (fun a i =>
       let x := UInt64.ofNat i
       op.eval a (zip.eval (l.eval x) (r.eval x))) z)
   | _ => none

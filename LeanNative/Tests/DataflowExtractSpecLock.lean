@@ -195,12 +195,14 @@ where it would turn the source result `1` into `13`. -/
 
 private def acceptAll : Lean.Expr → Option (UserMonoid UInt64) := fun _ => some reverseAdd
 
+set_option backward.match.sparseCases false in
 /-- Ignores the instance argument: matches any `HAdd.hAdd` head. -/
 private def acceptAnyAdd (e : Lean.Expr) : Option (UserMonoid UInt64) :=
   match spine e [] with
   | (.const `HAdd.hAdd _, _) => some reverseAdd
   | _ => none
 
+set_option backward.match.sparseCases false in
 /-- Canonical syntax, wrong meaning: claims `a - x` is `x + a`. -/
 private def subAsAdd (e : Lean.Expr) : Option (UserMonoid UInt64) :=
   match binary? e with
@@ -272,12 +274,18 @@ run_cmd Lean.Elab.Command.liftTermElabM do
     for ext in [noExtensions, extended] do
       unless (LeanNative.Dataflow.extract d.value 4 ext).isNone do throwError "accepted {name}"
 
+/-- Even pointwise agreement with an uncertified lookup is impossible. -/
+private theorem rejects_uncertified {lookup : Lean.Expr → Option (UserMonoid UInt64)}
+    (bad : ¬ Certified lookup) (ext : Reducers) : ¬ ∀ e, ext.lookup e = lookup e := by
+  intro agree
+  exact bad ((funext agree) ▸ ext.certified)
+
 /-- No `Reducers` value can expose any of these lookups. -/
 theorem no_unsound_reducers (ext : Reducers) :
     ext.lookup ≠ acceptAll ∧ ext.lookup ≠ acceptAnyAdd ∧ ext.lookup ≠ subAsAdd :=
-  ⟨fun h => acceptAll_uncertified (h ▸ ext.certified),
-   fun h => acceptAnyAdd_uncertified (h ▸ ext.certified),
-   fun h => subAsAdd_uncertified (h ▸ ext.certified)⟩
+  ⟨fun h => rejects_uncertified acceptAll_uncertified ext (congrFun h),
+   fun h => rejects_uncertified acceptAnyAdd_uncertified ext (congrFun h),
+   fun h => rejects_uncertified subAsAdd_uncertified ext (congrFun h)⟩
 
 open Lean in
 run_cmd do

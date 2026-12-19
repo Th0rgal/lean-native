@@ -147,10 +147,27 @@ theorem clmulHorner_isF2Linear_right (n a : Nat) : IsF2Linear (clmulHorner n a) 
     simp only [clmulHorner, xor_shiftRight, (ih _).2, xor_shiftLeft, Nat.testBit_xor]
     cases x.testBit 0 <;> cases y.testBit 0 <;> simp [Nat.xor_assoc, xor_left_comm, xor_xor_cancel]
 
+-- Expose the low bit first, so that the two recurrences have matching recursive calls.
+private theorem clmulNat_low (n a b : Nat) :
+    clmulNat (n + 1) a b =
+      (if b.testBit 0 then a else 0) ^^^ (clmulNat n a (b >>> 1) <<< 1) := by
+  induction n with
+  | zero => simp [clmulNat]
+  | succ n ih =>
+    rw [clmulNat, ih, clmulNat, xor_shiftLeft, Nat.xor_assoc,
+      Nat.testBit_shiftRight, Nat.add_comm 1 n]
+    by_cases h : b.testBit (n + 1) = true <;> simp [h, Nat.shiftLeft_add]
+
+private theorem clmulNat_eq_horner (n a b : Nat) : clmulNat n a b = clmulHorner n a b := by
+  induction n generalizing b with
+  | zero => rfl
+  | succ n ih => rw [clmulNat_low, ih, clmulHorner]
+
 /-- `pclmulqdq` model equals the Horner reference on all 64-bit operands (`64 × 64` basis pairs). -/
 theorem clmul64_eq_horner : ∀ a b, a < 2 ^ 64 → b < 2 ^ 64 → clmul64 a b = clmulHorner 64 a b :=
   checkF2BilinearBasis_sound (clmulNat_isF2Linear_left 64) (clmulNat_isF2Linear_right 64)
-    (clmulHorner_isF2Linear_left 64) (clmulHorner_isF2Linear_right 64) (by decide +kernel)
+    (clmulHorner_isF2Linear_left 64) (clmulHorner_isF2Linear_right 64) (by
+      simp [checkF2BilinearBasis, checkF2LinearBasis, clmul64, clmulNat_eq_horner])
 
 theorem packLanes_isF2Linear {w : Nat} {lane : Nat → Nat → Nat} (h : ∀ i, IsF2Linear (lane · i)) :
     ∀ n, IsF2Linear fun x => packLanes w n (lane x)
@@ -652,7 +669,9 @@ private theorem shufb_go (m d c n : Nat) (hn : n ≤ m) :
   induction n with
   | zero => simp [shufbEvalPrimSpec.go, packLanes]
   | succ n ih =>
-    rw [shufbEvalPrimSpec.go, shufbEvalPrimByte_spec, ih (by omega)]
+    rw [shufbEvalPrimSpec.go]
+    dsimp only
+    rw [shufbEvalPrimByte_spec, ih (by omega)]
     simp only [bind, Option.bind, pure, byte_mask _ (shufbByte_lt ..),
       packLanes, Nat.add_zero, xor_shiftLeft, ← Nat.shiftLeft_add]
     rw [show 8 + 8 * (m - (n + 1)) = 8 * (m - n) by omega]
